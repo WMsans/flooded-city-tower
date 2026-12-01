@@ -26,6 +26,7 @@ chem_ignition_temperature = 250.0
 chem_burn_duration = 12.0
 chem_burn_temperature = 700.0
 chem_fire_spread = 1.0
+chem_burnt_material = 11
 
 [sub_resource type="VoxelMaterialDef" id="3"]
 resource_name = "Steel"
@@ -115,5 +116,84 @@ color_a = Color(0.45, 0.43, 0.4, 1)
 color_b = Color(0.55, 0.52, 0.48, 1)
 density = 1800.0
 
+[sub_resource type="VoxelMaterialDef" id="9"]
+resource_name = "Rubber"
+name = "Rubber"
+color_a = Color(0.1, 0.1, 0.11, 1)
+color_b = Color(0.16, 0.16, 0.17, 1)
+hardness = 1
+density = 950.0
+friction = 1.2
+bounce = 0.8
+chem_thermal_conductivity = 0.1
+chem_ignition_temperature_enabled = true
+chem_ignition_temperature = 300.0
+chem_burn_duration = 25.0
+chem_burn_temperature = 650.0
+chem_fire_spread = 0.6
+
+[sub_resource type="VoxelMaterialDef" id="10"]
+resource_name = "Foam"
+name = "Foam"
+color_a = Color(0.86, 0.8, 0.6, 1)
+color_b = Color(0.95, 0.9, 0.72, 1)
+density = 60.0
+friction = 0.8
+chem_thermal_conductivity = 0.02
+chem_ignition_temperature_enabled = true
+chem_ignition_temperature = 150.0
+chem_burn_duration = 1.5
+chem_burn_temperature = 600.0
+chem_fire_spread = 1.0
+
+[sub_resource type="VoxelMaterialDef" id="11"]
+resource_name = "Char"
+name = "Char"
+color_a = Color(0.05, 0.045, 0.04, 1)
+color_b = Color(0.12, 0.11, 0.1, 1)
+density = 350.0
+friction = 0.7
+chem_thermal_conductivity = 0.2
+chem_electrical_resistivity = 8.0
+chem_ignition_temperature_enabled = true
+chem_ignition_temperature = 350.0
+chem_burn_duration = 20.0
+chem_burn_temperature = 900.0
+chem_fire_spread = 0.8
+
+[sub_resource type="VoxelMaterialDef" id="12"]
+resource_name = "Foundation"
+name = "Foundation"
+color_a = Color(0.3, 0.31, 0.33, 1)
+color_b = Color(0.38, 0.39, 0.41, 1)
+hardness = 255
+density = 2400.0
+friction = 0.9
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+
+[sub_resource type="VoxelMaterialDef" id="13"]
+resource_name = "Sludge"
+name = "Sludge"
+color_a = Color(0.22, 0.2, 0.17, 1)
+color_b = Color(0.3, 0.27, 0.22, 1)
+density = 1900.0
+friction = 0.2
+
+[sub_resource type="VoxelMaterialDef" id="14"]
+resource_name = "Permafrost"
+name = "Permafrost"
+color_a = Color(0.5, 0.53, 0.56, 1)
+color_b = Color(0.6, 0.64, 0.68, 1)
+hardness = 3
+density = 1900.0
+friction = 0.4
+chem_thermal_conductivity = 0.3
+chem_rest_temperature_enabled = true
+chem_rest_temperature = -5.0
+chem_melt_temperature_enabled = true
+chem_melt_temperature = 5.0
+chem_melted_material = 0
+
 [resource]
-materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("4"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8")])
+materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("4"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14")])
