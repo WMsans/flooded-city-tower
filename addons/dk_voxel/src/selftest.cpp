@@ -5,6 +5,7 @@
 #include "core/chemistry/sim.h"
 #include "core/chemistry/sim_set.h"
 #include "core/chemistry/tick_pool.h"
+#include "terrain/city_terrain.h"
 #include "terrain/demo_terrain.h"
 #include "terrain/level_terrain.h"
 #include "core/fragment_core.h"
@@ -348,6 +349,82 @@ int main() {
 		CHECK(fresh, "a key that was overwritten is not served stale");
 		ColumnCache<float, 8, 8> other;
 		CHECK(other.acquire(1, 0, 0, fresh) != nullptr && fresh, "a second cache on the same thread starts cold");
+	}
+
+	printf("city generator\n");
+	for (uint32_t seed : {0u, 1u, 0xFFFFFFFFu}) {
+		const CityTerrain g(seed);
+		int clusters[3] = {0, 0, 0}, landmarks = 0;
+		for (const CityTower &t : g.towers) {
+			if (t.kind == CityTower::LANDMARK) landmarks++;
+			else clusters[t.cluster]++;
+		}
+		for (int c = 0; c < 3; c++) CHECK(clusters[c] >= 4 && clusters[c] <= 6, "seed %u: cluster %d has %d towers", seed, c, clusters[c]);
+		CHECK(landmarks == 1, "seed %u: %d landmarks", seed, landmarks);
+		bool apart = true;
+		for (size_t i = 0; i < g.towers.size(); i++)
+			for (size_t j = i + 1; j < g.towers.size(); j++) {
+				const CityTower &a = g.towers[i], &b = g.towers[j];
+				apart &= a.x1 + 6 <= b.x0 || b.x1 + 6 <= a.x0 || a.z1 + 6 <= b.z0 || b.z1 + 6 <= a.z0;
+			}
+		CHECK(apart, "seed %u: towers overlap or crowd", seed);
+
+		// The foundation.
+		CHECK(g.solid({0, 1.9f, 0}) && !g.solid({0, 2.1f, 0}) && g.solid({0, -13, 0}), "seed %u: foundation", seed);
+		CHECK(g.solid({100, -20, -100}), "seed %u: no bed", seed);
+
+		// Every block is a pure function of its place: the same from any thread, in any order, and voxel by voxel.
+		std::vector<std::array<int, 3>> blocks = {{-8, -8, -8}, {0, 0, 0}, {-1 * 8, 0, 0}};
+		for (const CityTower &t : g.towers) // the corners and an edge of every tower, where blocks straddle it
+			for (float x : {t.x0, t.x1})
+				for (float z : {t.z0, t.z1})
+					for (float y : {-1.0f, 5.0f, t.roof})
+						blocks.push_back({floordiv((int)std::floor(x * 2), 8) * 8, floordiv((int)std::floor(y * 2), 8) * 8, floordiv((int)std::floor(z * 2), 8) * 8});
+		std::vector<std::array<Voxel, 512>> fwd(blocks.size()), rev(blocks.size());
+		for (size_t i = 0; i < blocks.size(); i++) g.generate_block(blocks[i].data(), 0.5f, fwd[i].data());
+		std::thread([&] {
+			const CityTerrain h(seed);
+			for (size_t i = blocks.size(); i-- > 0;) h.generate_block(blocks[i].data(), 0.5f, rev[i].data());
+		}).join();
+		bool same = true, pure = true, known = true;
+		int solids = 0;
+		for (size_t i = 0; i < blocks.size(); i++) {
+			same &= fwd[i] == rev[i];
+			for (int k = 0; k < 512; k += 7) {
+				const Voxel v = g.voxel(blocks[i][0] + (k & 7), blocks[i][1] + ((k >> 3) & 7), blocks[i][2] + (k >> 6), 0.5f);
+				pure &= v == fwd[i][k];
+				solids += v.d >= 128;
+				known &= v.m < CITY_MATERIALS;
+			}
+		}
+		CHECK(same, "seed %u: thread or order changed a block", seed);
+		CHECK(pure, "seed %u: a block differs from its voxels", seed);
+		CHECK(known, "seed %u: unknown material", seed);
+		CHECK(solids > 500, "seed %u: towers are empty (%d)", seed, solids);
+	}
+	{
+		int unfair = 0;
+		for (uint32_t seed = 0; seed < 3000; seed++) unfair += !CityTerrain(seed * 7919u).fair;
+		CHECK(unfair == 0, "%d of 3000 seeds ran out of tries for a fair city", unfair);
+	}
+	{
+		// A tower is hollow, and its shaft can be walked up.
+		const CityTerrain g(7);
+		const CityTower &t = g.towers[0];
+		int solid = 0, all = 0;
+		for (float x = t.x0 + 2; x < t.x1 - 2; x += 0.5f)
+			for (float z = t.z0 + 2; z < t.z1 - 2; z += 0.5f) solid += g.solid({x, 3.5f, z}), all++;
+		CHECK(solid < all / 2, "rooms are full: %d of %d", solid, all);
+		const float sx = t.x0 + 4, sz = t.z0 + 3; // even flights: 2 m wide, rising 4 m over 4 m of z
+		CHECK(g.solid({sx, 1.2f, sz + 1}) && !g.solid({sx, 2.6f, sz + 1}) && g.solid({sx, 4.2f, sz + 3.9f}) && !g.solid({sx, 6.0f, sz + 3.9f}), "no stairs");
+		auto t0 = std::chrono::steady_clock::now();
+		Voxel out[512];
+		int n = 0;
+		for (int x = -160; x < 160; x += 8) for (int z = -160; z < 160; z += 8) for (int y = -16; y < 96; y += 8, n++) {
+			const int o[3] = {x, y, z};
+			g.generate_block(o, 0.5f, out);
+		}
+		printf("  %.1f us a block\n", ms_since(t0) * 1000 / n);
 	}
 
 	printf("demo material ids\n");

@@ -2,6 +2,9 @@
 // terrain adds its generators beside these (or instead of them) and registers them the same way.
 #pragma once
 #include "core/voxel_resources.h"
+#include "city_terrain.h"
+
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 
 // Today's hills, caves and ore.
 class DemoTerrainGenerator : public VoxelGenerator {
@@ -38,6 +41,30 @@ public:
 	String get_level_path() const { return level_path; }
 	Vector3 get_level_size() const;
 	Vector3 get_spawn_point() const;
+
+protected:
+	static void _bind_methods();
+};
+
+// This game's city (local to this project's copy of the addon; see ENGINE_VERSIONS.md).
+class CityTerrainGenerator : public VoxelGenerator {
+	GDCLASS(CityTerrainGenerator, VoxelGenerator)
+
+	int64_t seed = 0;
+	mutable std::shared_ptr<const dkv::CityTerrain> city; // for the queries; laid out once per seed
+
+	const dkv::CityTerrain &get_city() const;
+
+public:
+	std::shared_ptr<const dkv::Generator> create_generator() const override;
+
+	void set_seed(int64_t v) { seed = v; city.reset(); } // any int: taken modulo 2^32
+	int64_t get_seed() const { return seed; }
+	bool is_solid(Vector3 pos) const;
+	// Points for crate, drum, tank, slab, backpack, player or core: clear, with a floor 1.2 m below.
+	PackedVector3Array get_spawn_points(const StringName &kind) const;
+	// {aabb, cluster (-1 outside), kind (tower, landmark)} each, from the waterline up. The skyline is not listed.
+	Array get_towers() const;
 
 protected:
 	static void _bind_methods();

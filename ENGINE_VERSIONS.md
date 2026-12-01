@@ -11,4 +11,7 @@ This project carries its own copies, so neither engine repo is touched and both 
 
 None to `addons/tk_build` or `native`. To update a copy, re-export it and re-apply what is listed here for dk_voxel:
 
-(none yet)
+- `src/terrain/city_terrain.{h,cpp}`: new, the city generator.
+- `src/terrain/terrain_resources.{h,cpp}`: `CityTerrainGenerator`, and its registration.
+- `SConscript`, `SConstruct`: one line each, compiling `city_terrain.cpp`.
+- `src/selftest.cpp`: the "city generator" checks.
