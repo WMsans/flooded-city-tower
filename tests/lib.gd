@@ -1,0 +1,102 @@
+class_name TestLib
+extends SceneTree
+## Base of every headless test: subclasses override _run(). Prints one line a check and "<n> failed" at the end,
+## which is what tests/run.sh reads.
+
+const MATERIALS := "res://game/materials/city_materials.tres"
+
+var fails := 0
+var _root: Node3D ## holds whatever a test makes
+
+
+func _initialize() -> void:
+	_root = Node3D.new()
+	root.add_child(_root)
+	await step(2)
+	await _run()
+	done()
+
+
+## Override: the test. May await.
+func _run() -> void:
+	pass
+
+
+func check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		fails += 1
+
+
+func done() -> void:
+	print("%d failed" % fails)
+	quit(mini(fails, 1))
+
+
+## n physics frames.
+func step(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+func wait(s: float) -> void:
+	var t := Time.get_ticks_msec() + int(s * 1000.0)
+	while Time.get_ticks_msec() < t:
+		await physics_frame
+
+
+## Waits until c() is true, at most s seconds. Returns whether it became true.
+func until(s: float, c: Callable) -> bool:
+	var t := Time.get_ticks_msec() + int(s * 1000.0)
+	while Time.get_ticks_msec() < t:
+		if c.call():
+			return true
+		await physics_frame
+	return c.call()
+
+
+## A loose body outside the voxel world.
+func box(pos: Vector3, mass := 1.0, size := Vector3.ONE) -> RigidBody3D:
+	var b := RigidBody3D.new()
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	b.add_child(cs)
+	b.mass = mass
+	b.position = pos
+	_root.add_child(b)
+	return b
+
+
+## An empty bounded voxel world with the city's materials, a bond server and the bridge between them.
+func small_world() -> Dictionary:
+	var world := VoxelWorld.new()
+	world.cell_size = 0.5
+	world.bounds_size = Vector3i(8, 4, 8)
+	world.material_set = load(MATERIALS)
+	_root.add_child(world)
+	world.reset()
+	var viewer := VoxelViewer.new()
+	viewer.chemistry_distance = 40.0
+	viewer.position = Vector3(32, 16, 32)
+	_root.add_child(viewer)
+	var bonds := BondServer.new()
+	_root.add_child(bonds)
+	var bridge := VoxelBridge.new()
+	bridge.world = world
+	bridge.bonds = bonds
+	bridge.parts_parent = _root
+	_root.add_child(bridge)
+	await settle(world)
+	return {"world": world, "bonds": bonds, "bridge": bridge, "viewer": viewer}
+
+
+## Waits until the voxel workers have nothing left to mesh.
+func settle(world: VoxelWorld) -> void:
+	for i in 15:
+		await process_frame
+	while world.get_pending_count() > 0:
+		await process_frame
+	for i in 15:
+		await process_frame
