@@ -58,7 +58,8 @@ light_energy = 1.3
 shadow_enabled = true
 shadow_bias = 0.04
 shadow_normal_bias = 1.4
-directional_shadow_max_distance = 160.0
+directional_shadow_mode = 1
+directional_shadow_max_distance = 100.0
 
 [node name="World" type="VoxelWorld" parent="."]
 material = SubResource("terrain")
@@ -87,3 +88,4 @@ environment = SubResource("env")
 
 [node name="DynamicResolution" type="Node" parent="."]
 script = ExtResource("drs")
+target_fps = 64.0
