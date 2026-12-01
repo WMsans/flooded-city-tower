@@ -28,7 +28,7 @@ most of what players find was never written down, and nothing points at it: no t
 ## Non-goals (later projects)
 
 Networking, voice, downed-teammate rescue, the other mutant types, weather and events, rescue altitude and endless
-mode, mid-rise and penthouse materials and devices, gliders, grappling, saving a run, menus beyond start and restart,
+mode, mid-rise and penthouse districts, homing carts, gliders, grappling, saving a run, menus beyond start and restart,
 character customisation, music.
 
 ## Anti-goals
@@ -45,7 +45,7 @@ character customisation, music.
 
 ## Constraints
 
-- Godot 4.7, Jolt, GDScript for the game. C++ only for the city generator.
+- Godot 4.7, Jolt, GDScript for the game. C++ only for the city generator and the oil rule.
 - 32 material slots; `BondServer.max_parts` 1,000 per build; voxel cell 0.5 m.
 - The engines' measured limits hold: 1,000 tracked pieces, 10 Hz chemistry.
 - Player `CharacterBody3D` on its own collision layer, outside the builds' mask (tk_build README).
