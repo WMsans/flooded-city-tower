@@ -22,7 +22,8 @@ most of what players find was never written down, and nothing points at it: no t
 3. A small seeded city, read by sightlines rather than a minimap.
 4. A flood that forces the Core upward.
 5. A siege by mutants that obey the same physics and chemistry as everything else.
-6. Multiplicative play **(user)**: any two pieces that meet are likely to do something, with no code for that pair.
+6. Multiplicative play **(user)**: elements × voxel materials first, then physics on top. Any two pieces that meet are
+   likely to do something, with no code for that pair.
 7. 60 fps at 1080p on the creator's M1 (8 GB), with dynamic resolution.
 
 ## Non-goals (later projects)
@@ -45,7 +46,7 @@ character customisation, music.
 
 ## Constraints
 
-- Godot 4.7, Jolt, GDScript for the game. C++ only for the city generator and the oil rule.
+- Godot 4.7, Jolt, GDScript for the game. C++ only for the city generator and the frost and thermal-shock rules.
 - 32 material slots; `BondServer.max_parts` 1,000 per build; voxel cell 0.5 m.
 - The engines' measured limits hold: 1,000 tracked pieces, 10 Hz chemistry.
 - Player `CharacterBody3D` on its own collision layer, outside the builds' mask (tk_build README).
@@ -75,8 +76,8 @@ tests/                  headless checks, one script per area
 
 Both addons are copied, not only dk_voxel **(my call:** then neither repo is touched and the two versions are pinned
 together**)**. `ENGINE_VERSIONS.md` records the source commits and the exact local changes to dk_voxel: the two
-generator files and one oil rule file, one line in `SConscript`, one resource class and its registration in
-`terrain_resources.*`. Compiled libraries and
+generator files, one line in `SConscript`, one resource class and its registration in `terrain_resources.*`, and the
+frost and thermal-shock rules with the material properties they read (see Behaviours). Compiled libraries and
 `thirdparty/` are git-ignored; each `build.sh` fetches godot-cpp and builds. The hand rule is a game subclass of
 `UltraHand`, so tk_build stays a clean copy.
 
@@ -95,8 +96,8 @@ generator files and one oil rule file, one line in `SConscript`, one resource cl
 and the backpack there. Every seed is guaranteed every device, the backpack and at least 20 m³ of each material. Caches
 prefer pieces that act on each other's states (see Behaviours), so things worth trying lie in sight of each other.
 - **Materials.** `city_materials.tres` from the demo as the base: rubble, concrete, broken concrete, timber, steel,
-  glass, ice, fuel and water, plus rubber (bouncy, insulating, floats) and foam (very light, floats, burns fast). Both
-  are data only. **(my call)**
+  glass, ice, fuel and water, plus rubber (bouncy, insulating, floats), foam (very light, floats, burns fast) and
+  char (what timber burns to). All three are data only. **(my call)**
 - **Flood.** One flat plane, `flood_y`, drawn with the engine's water shader on a plane mesh and passed to
   `VoxelWorld.flood_height`. It rises 6 m during the night **(my call)**, permanently.
 - **Submerged parts.** Before anything is removed, every part that crosses `flood_y` and belongs to an anchored build
@@ -107,7 +108,7 @@ prefer pieces that act on each other's states (see Behaviours), so things worth 
 
 - First person, as in both demos, with the demo's cel look **(my call, shown and not corrected)**.
 - Walk, sprint, jump, mantle ledges up to 1.5 m, swim at the surface and dive. **(my call)**
-- **Climb (user).** Any surface that is not slick: glass, ice, and anything wet or oiled are slick, to mutants as well as to
+- **Climb (user).** Any surface that is not slick: glass, ice, and anything wet or frosted are slick, to mutants as well as to
   players. Both hands must be free, so a held object is let go. No stamina meter **(my call)**. A moving wall carries you.
 - Health is hidden, shown by screen edges. Drowning starts after 10 s under water. Falls hurt above 14 m/s, not into
   deep water. **(my calls)**
@@ -120,7 +121,7 @@ prefer pieces that act on each other's states (see Behaviours), so things worth 
   with it too.
 - **Water bucket.** Fills from the flood; a throw is a wetness element (1.5 m ball). Thrown
   into a hollow it stands there as voxel water, which can be frozen.
-- **Shove.** Knocks a mutant back and does no damage; contraptions do the killing **(my call)**.
+- **No weapons, no melee (user).** The hand is the only way to touch a mutant directly; see Night.
 
 ## The hand
 
@@ -179,15 +180,25 @@ Parts float by their volume against water density: timber, glass, rubber and foa
 
 - **Clock.** Day 5:00, dusk 1:00, night 3:00 **(my calls)**. Dusk is told by siren, sky and swell. No on-screen timer.
 - **Climbers.** The one mutant: a rotation-locked `RigidBody3D` in group `mutant`, so springs, blasts and falling
-  slabs act on it as on anything. They swim up in three waves, 24 in all, at most 12 alive.
+  slabs act on it as on anything. It counts as a piece of a material, flesh, and takes every element by the table below.
 - **Movement.** They crawl any surface by feeling with short rays, steering along the surface toward the nearest of
   player, Core or what blocks them. No navmesh. Slick surfaces shed them, exactly as they shed players.
 - **Blocked.** After 4 s without progress they chew what is in front of them (`dig_sphere`), or climb over each
   other. They never choose a target at or below the waterline parts, so the tower's foot is safe from deliberate
   chewing (GDD).
-- **Chemistry.** They arrive wet. Charge in the voxels under them, or a shock
-  pulse, stuns wet ones for 3 s. All five states act on them by the same rules as on any piece.
-- **Death.** Damage comes from impact impulse, fire, shock, falling and blasts. Bodies sink.
+- **Fighting (user).** The hand can pick up a mutant and throw it out. There is no other direct attack. The swarm is so
+  large that the hand alone practically cannot hold: contraptions and elements must.
+  - One mutant in the hand at a time, and nothing else with it. It struggles free after 1.5 s. **(my call)**
+  - A throw delays; it does not kill. A thrown mutant that lands in the sea swims back. What kills is what it is thrown
+    into: a fire, a wheel, a charged floor, a drop onto something hard. **(my call)**
+  - A mutant in any state keeps it through the air: a burning one is a firebomb, a frozen one shatters.
+  - They cannot be glued by hand (`tk_no_bond`), but a frozen one can be stuck by ice like any wet thing.
+- **Swarm size (my calls).** 200 over the night, at most 60 alive, arriving in three swells that peak at 90 a minute. The
+  hand manages about 20 throws a minute. Two tests fix the balance: a scripted player that throws perfectly every 2 s
+  and builds nothing loses the Core before dawn; the same night with a modest contraption tower is won without a throw.
+- **Elements on the swarm.** They arrive wet, so charge runs from one touching body to the next, frost takes hold twice as
+  deep, and fire must dry them first.
+- **Death.** Fire, charge, shattering, blasts, falling on hard ground and heavy things. Bodies sink.
 - **Dawn.** Survivors retreat over the edge. The run is won if the Core stands.
 - **Lost.** Core drowned, Core destroyed, or the player down twice.
 
@@ -195,75 +206,105 @@ After a win or a loss: one screen with the seed, a restart on the same seed and 
 
 ## Behaviours
 
-No pair is ever coded. Each piece says what it **gives** and what it **takes**; the pairs follow. Five states, three
-ways to meet, and a few rules apply to everything.
+No pair is ever coded. **Element × voxel material is the heart (user)**: a material says how it takes each element, and
+everything else (devices, bodies, physics) carries elements to materials or materials to each other.
 
 Sources: roguelike-star's element rules (states and materials link both ways; cancel, double, jump), Noita's carriers
-(a stain moves a state somewhere else), and the idea of joining two objects so each changes the other.
+(a stain moves a state somewhere else), the dk_voxel chemistry rules, and joining two objects so each changes the other.
 
-### States
+### What exists and what is new
 
-Hot/burning, cold, wet, charged and oiled. Voxel cells already hold the first four (dk_voxel fields); oiled is one new
-rule file. Devices, players, mutants and loose objects hold the same five as plain numbers, exchanged with whatever
-they touch, **both ways**: a burning body lights timber, wet timber wets a body.
+| Element | In dk_voxel today | This project adds |
+|---|---|---|
+| fire | heat, ignition, spread, burning out, blasts | char, smoke, thermal shock |
+| water | wetness, soaking, drying, standing voxel water | soaking changes weight and grip |
+| electricity | charge through conductors and wet cells, heating | magnetism, static in rubber |
+| **frost (user)** | only cold temperature, and water ⇄ ice | a `frost` field and rule: a frozen state for every solid |
+| wind | nothing | game-side: a cone that moves the other four and pushes light things |
 
-| Meeting on one piece | Result |
+**Frost rule** (`25_frost.cpp`, in the local copy). `frost`, 0..1, is raised by a frost element, twice as fast on wet cells.
+Reaching 1 uses up wetness and makes an ice coat. Heat melts frost back into wetness. Frost cancels burning. Frosted
+wet cells stop conducting. It lasts about 40 s, then thaws **(my call)**. New material properties: `frozen_shatter_impulse`
+(a blow that breaks the frozen cell, read by `impact`), and `soak` (how much water it holds, which adds to its mass).
+Frozen state is drawn on the piece (frost tint), like the existing per-cell state.
+
+### Elements × materials
+
+Each cell follows from properties on the material, not from code for the pair. Numbers are tuning.
+
+| | Fire | Water | Electricity | Frost | Wind |
+|---|---|---|---|---|---|
+| **timber** | burns slowly, leaves char | soaks: will not light, heavier, conducts | a direct strike lights it when dry | stiff and brittle; splits along a blow | fans its fire downwind |
+| **foam** | flash fire, black smoke | sponge: soaks until it no longer floats | blocks; a strike flashes it | rigid and brittle, keeps floating | is blown away |
+| **rubber** | burns long, thick smoke | slick only | insulates; holds a static charge and gives it on touch | hard, no bounce, shatters | nothing much |
+| **char** | reburns hotter and longer | dies, becomes inert | conducts badly and glows hot: a heater | crumbles | embers fly and light things |
+| **steel** | stores heat, glows, gives it later | slick, conducts better | carries charge far; becomes a magnet | brittle: shatters at a blow it would shrug off | cools it |
+| **concrete** | holds heat | soaks a little, conducts weakly when wet | blocks when dry | if wet, freezing cracks it to rubble | nothing much |
+| **rubble** | nothing much | turns soft, easy to dig, slumps | blocks when dry | frozen solid: as hard as concrete until it thaws | dust that blinds mutants |
+| **glass** | hot: sudden cooling shatters it | slick | insulates | shatters at a tap | nothing much |
+| **ice** | melts to water | grows colder and thicker when wet | insulates | does not melt, hardens | nothing much |
+| **water** | boils to steam | joins | conducts to everything in it | becomes ice, walkable and buildable | sprayed: wets what is downwind |
+| **fuel** | blasts, spreads, floats and burns on water | floats on it | ignites | gels: cannot ignite until it thaws | vapour carries a spark to it from further |
+| **flesh** | burns once dry | wet | stuns, runs to the next wet one | slows, then freezes solid and can be shattered | pushed, or off a ledge |
+
+### Elements × elements
+
+| Meeting | Result |
 |---|---|
-| burning + wet | cancel, with a burst of steam that scalds and pushes upward |
-| burning + cold | cancel; brittle material (glass, ice, concrete) that changes this fast cracks |
-| wet + cold | freezes twice as deep; wet voxel water becomes ice |
-| wet + charged | the charge travels further and into everything wet it touches |
-| oiled + wet | neither: oil keeps water out |
-| oiled + burning | burns twice as hot and water does not put it out |
+| fire + water | cancel, with a burst of steam that scalds and pushes upward |
+| fire + frost | cancel, leaving wetness; a brittle material that changes this fast cracks (thermal shock) |
+| water + frost | ice: freezes twice as deep, and wet surfaces that touch freeze together into a real weld until thaw |
+| water + electricity | the charge travels further, into everything wet it touches |
+| frost + electricity | ice insulates: freezing a live puddle cuts it off |
+| wind + fire | spreads downwind, and flares up |
+| wind + water | dries what it blows over, carries spray further |
+| wind + frost | reaches further, chills more |
+| fire + electricity | a spark lights anything that would burn and is dry |
 
-### Ways to meet
+### Carriers and bodies
 
-- **Touch:** states exchange; hard blows, scraping and friction act.
-- **Glue:** states pass through the joint, and a device **borrows** from the piece it is glued to (below).
-- **Reach:** a cone, a blast or a stream carries a state across a gap.
+Devices, players, mutants and loose objects hold burning, wet, charged and frozen as plain numbers, exchanged **both
+ways** with the voxels they touch. A burning body lights timber; a wet one wets it; a frozen one chills it. So any
+thing that moves is a way to move an element: thrown mutants, floating rafts, rolling barrels, falling slabs.
 
-### What any material does to any other
+### Physics on top
 
-- Fast scraping of steel on steel, concrete or stone throws sparks, which light what lights.
-- Charged steel pulls loose steel within 4 m, and lets go when the charge goes. Rubber blocks charge.
-- Two wet surfaces touching in the cold freeze together: a real weld, until it thaws.
-- Wet, oiled, glass and icy surfaces are slick: cargo slides, climbers and players fall off.
+- Fast scraping of steel on steel, concrete or rubble throws sparks, which light what lights.
+- Charged steel pulls loose steel within 4 m, and lets go when the charge goes.
+- Wet, frosted, glass and icy surfaces are slick: cargo slides, climbers and players fall off.
 - Heavy on brittle breaks it; the pieces keep their states and carry them down.
-- Hot pieces stay hot for a while: steel stores heat and gives it to what it touches later.
-- Smoke from anything burning blocks mutants' sight.
+- Smoke and dust block mutants' sight.
 
-### What any state does to any device
+### Devices carry elements to materials
 
-Five rules, written once in a shared base, covering all fourteen devices:
+Each of the five elements has a source: flame emitter, bucket, shock emitter, chiller, fan. Rules shared by all fourteen,
+written once:
 
-| State | Device |
+| State of the device | Effect |
 |---|---|
 | charged | runs, whatever its switch says; a wire of steel is a remote control |
 | hot | runs half as strong again, wears three times as fast, heats what it is glued to |
-| cold | runs at half strength and stores the other half, let out at once when it thaws |
+| frozen | runs at half strength and stores the other half, let out at once when it thaws |
 | wet | leaks any charge it has or makes into everything wet that touches it |
-| oiled | wears half as fast; a spark sets it alight |
 
-### What a device borrows from the piece it is glued to, or that touches its mouth
+And one borrowing rule per device, over every material and state:
 
-One rule per device, over every material and state:
-
-| Device | Borrows |
+| Device | Borrows from the piece it is glued to, or that touches its mouth |
 |---|---|
-| fan | blows whatever state is at its back out of its front, and pushes light things |
+| fan | blows whatever element is at its back out of its front, and pushes light things |
 | cannon | cuts its shot out of that piece: the ball is that material, in that state |
 | time bomb | its blast throws pieces of it, in their state |
 | spring | stiffness from it: rubber far, steel hard, glass once, as shards |
-| balloon | lift from the temperature under it: hot rises, cold sinks |
+| balloon | lift from the temperature under it: hot rises, frozen sinks |
 | rocket | its exhaust heats and shoves what is behind; glued fuel makes it burn longer |
 | wheel | its rim is that material: grip, sparks, slip or cutting |
 | flame, chiller, shock | pour into the whole piece when pressed to it, instead of a cone |
-| trigger plate | senses that piece: weight on it, or its becoming hot, cold, wet or charged |
+| trigger plate | senses that piece: weight on it, or its becoming burning, wet, charged or frozen |
 | hover plate | holds while that piece is charged, lets go when it is not (with no conductor: its own switch) |
 | stabilizer | rights the build toward that piece's up; frozen, it locks the angle |
 | steering stick | drives every device in the build; its button pulses them all |
 
-Adding a material or a device multiplies: one new row meets everything above.
+Adding a material, an element or a device multiplies: one new row meets everything above.
 
 ### Keeping it sane
 
@@ -274,14 +315,14 @@ Adding a material or a device multiplies: one new row meets everything above.
 
 ### How we know it multiplies
 
-A headless **pair sweep** puts every device and material against every other, by touch, glue and reach, in each state, and
-compares with the pieces apart. It reports dead pairs and fails on crashes, runaway energy or missed budgets. Target: at
-least 70% of pairs do something in at least one state **(my call)**. Dead pairs are fixed by a better general rule, never
-by a special case. Each row of the tables above also has one test.
+A headless **sweep** applies every element to every material, dry, wet and frozen, then puts every device and material
+against every other, by touch, glue and reach, and compares with the pieces apart. It reports dead cells and fails on
+crashes, runaway energy or missed budgets. Target: at least 70% of cells do something **(my call)**. Dead cells are
+fixed by a better general rule, never by a special case. Each row of the tables above also has one test.
 
 ## Performance
 
-Build order starts with the generator and a benchmark scene: the city, the flood plane and a 300-part tower at 1080p.
+Build order starts with the generator and a benchmark scene: the city, the flood plane, a 300-part tower and 60 crawling stand-in mutants at 1080p.
 Target p99 ≤ 16.7 ms with dynamic resolution. If it misses, city density, facade detail and far levels are cut before
 gameplay work starts. Then the day–night loop, then Behaviours in rows, each playable as it lands.
 
@@ -289,7 +330,7 @@ gameplay work starts. Then the day–night loop, then Behaviours in rows, each p
 
 Headless Godot scripts in `tests/`, in the style of both engines: generator determinism and sightlines, flood and
 culling, support rule and Core rule (a raft must not raise the Core), buoyancy and thrust, inventory, climber movement and states, the
-behaviour rows and the pair sweep, and a scripted run that wins and one that loses. Feel is judged by the creator playing it.
+behaviour rows and the pair sweep, the two swarm tests, and a scripted run that wins and one that loses. Feel is judged by the creator playing it.
 
 ## Left to the builder
 
