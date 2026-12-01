@@ -1,0 +1,89 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/world/city_world.gd" id="city"]
+[ext_resource type="Script" path="res://game/world/flood.gd" id="flood"]
+[ext_resource type="Script" path="res://game/look/underwater.gd" id="under"]
+[ext_resource type="Script" path="res://addons/tk_build/voxel/voxel_bridge.gd" id="bridge"]
+[ext_resource type="VoxelMaterialSet" path="res://game/materials/city_materials.tres" id="mats"]
+[ext_resource type="Shader" path="res://addons/dk_voxel/voxel_terrain.gdshader" id="shader"]
+[ext_resource type="Material" path="res://game/look/flood_material.tres" id="water"]
+[ext_resource type="Script" path="res://game/look/dynamic_resolution.gd" id="drs"]
+
+[sub_resource type="ProceduralSkyMaterial" id="skymat"]
+sky_top_color = Color(0.36, 0.5, 0.72, 1)
+sky_horizon_color = Color(0.78, 0.82, 0.86, 1)
+ground_bottom_color = Color(0.55, 0.66, 0.78, 1)
+ground_horizon_color = Color(0.72, 0.82, 0.92, 1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("skymat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.6, 0.57, 0.55, 1)
+ambient_light_energy = 1.15
+tonemap_mode = 4
+ssao_enabled = true
+ssao_radius = 1.6
+ssao_intensity = 1.1
+glow_enabled = true
+glow_intensity = 0.6
+glow_bloom = 0.05
+fog_enabled = true
+fog_light_color = Color(0.7, 0.8, 0.92, 1)
+fog_density = 0.0012
+fog_aerial_perspective = 0.6
+fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_contrast = 1.08
+adjustment_saturation = 1.15
+
+[sub_resource type="ShaderMaterial" id="terrain"]
+shader = ExtResource("shader")
+shader_parameter/normal_strength = 1.0
+shader_parameter/rim = 0.35
+
+[node name="City" type="Node3D"]
+script = ExtResource("city")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8191522, 0.38379726, -0.42625028, 0, 0.743145, 0.6691304, 0.5735762, -0.5481196, 0.60874885, 0, 0, 0)
+light_color = Color(1, 0.94, 0.82, 1)
+light_energy = 1.3
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.4
+directional_shadow_max_distance = 160.0
+
+[node name="World" type="VoxelWorld" parent="."]
+material = SubResource("terrain")
+material_set = ExtResource("mats")
+far_levels = 3
+
+[node name="Bonds" type="BondServer" parent="."]
+
+[node name="Parts" type="Node3D" parent="."]
+
+[node name="Bridge" type="Node" parent="." node_paths=PackedStringArray("world", "bonds", "parts_parent")]
+script = ExtResource("bridge")
+world = NodePath("../World")
+bonds = NodePath("../Bonds")
+parts_parent = NodePath("../Parts")
+
+[node name="Flood" type="Node3D" parent="." node_paths=PackedStringArray("world")]
+script = ExtResource("flood")
+world = NodePath("../World")
+material = ExtResource("water")
+
+[node name="Underwater" type="Node" parent="." node_paths=PackedStringArray("flood")]
+script = ExtResource("under")
+flood = NodePath("../Flood")
+environment = SubResource("env")
+
+[node name="DynamicResolution" type="Node" parent="."]
+script = ExtResource("drs")

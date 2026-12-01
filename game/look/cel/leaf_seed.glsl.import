@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ce4us8ewwjnbn"
+path="res://.godot/imported/leaf_seed.glsl-24f58fa8a28f2c7f8d08ae9a49fdc52c.res"
+
+[deps]
+
+source_file="res://game/look/cel/leaf_seed.glsl"
+dest_files=["res://.godot/imported/leaf_seed.glsl-24f58fa8a28f2c7f8d08ae9a49fdc52c.res"]
+
+[params]
+

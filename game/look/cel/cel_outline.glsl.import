@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d4cmkl0ahcukk"
+path="res://.godot/imported/cel_outline.glsl-1107a20c7286058e6c14cd5411708e62.res"
+
+[deps]
+
+source_file="res://game/look/cel/cel_outline.glsl"
+dest_files=["res://.godot/imported/cel_outline.glsl-1107a20c7286058e6c14cd5411708e62.res"]
+
+[params]
+

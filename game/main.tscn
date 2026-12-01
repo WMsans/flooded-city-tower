@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/main.gd" id="main"]
+[ext_resource type="PackedScene" path="res://game/world/city_world.tscn" id="city"]
+[ext_resource type="PackedScene" path="res://game/player/player.tscn" id="player"]
+[ext_resource type="Script" path="res://game/look/voxel_flames.gd" id="flames"]
+
+[sub_resource type="Gradient" id="Gradient_flame"]
+offsets = PackedFloat32Array(0, 0.4, 1)
+colors = PackedColorArray(1, 0.9, 0.4, 1, 1, 0.45, 0.1, 0.8, 0.2, 0.06, 0.02, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_flame"]
+gradient = SubResource("Gradient_flame")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_flame"]
+gravity = Vector3(0, 0.8, 0)
+damping_min = 0.5
+damping_max = 1.0
+scale_min = 0.6
+scale_max = 1.1
+color_ramp = SubResource("GradientTexture1D_flame")
+
+[sub_resource type="Gradient" id="Gradient_lick"]
+offsets = PackedFloat32Array(0, 0.5, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_lick"]
+gradient = SubResource("Gradient_lick")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_flame"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1, 1, 1, 0.4)
+albedo_texture = SubResource("GradientTexture2D_lick")
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="QuadMesh_flame"]
+material = SubResource("StandardMaterial3D_flame")
+size = Vector2(0.35, 0.35)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("main")
+
+[node name="City" parent="." instance=ExtResource("city")]
+
+[node name="Player" parent="." instance=ExtResource("player")]
+
+[node name="Flames" type="GPUParticles3D" parent="." node_paths=PackedStringArray("world", "camera")]
+emitting = false
+amount = 576
+lifetime = 0.6
+process_material = SubResource("ParticleProcessMaterial_flame")
+draw_pass_1 = SubResource("QuadMesh_flame")
+script = ExtResource("flames")
+world = NodePath("../City/World")
+camera = NodePath("../Player/Camera")
