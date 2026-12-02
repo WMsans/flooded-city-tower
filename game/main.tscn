@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" path="res://game/world/city_world.tscn" id="city"]
 [ext_resource type="PackedScene" path="res://game/player/player.tscn" id="player"]
 [ext_resource type="Script" path="res://game/look/voxel_flames.gd" id="flames"]
+[ext_resource type="PackedScene" path="res://game/debug/creative.tscn" id="creative"]
 
 [sub_resource type="Gradient" id="Gradient_flame"]
 offsets = PackedFloat32Array(0, 0.4, 1)
@@ -59,3 +60,5 @@ draw_pass_1 = SubResource("QuadMesh_flame")
 script = ExtResource("flames")
 world = NodePath("../City/World")
 camera = NodePath("../Player/Camera")
+
+[node name="Creative" parent="." instance=ExtResource("creative")]

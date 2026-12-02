@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://game/debug/creative.gd" id="creative"]
+[ext_resource type="PackedScene" path="res://game/debug/creative_ui.tscn" id="ui"]
+
+[node name="Creative" type="Node"]
+script = ExtResource("creative")
+
+[node name="UI" parent="." instance=ExtResource("ui")]
