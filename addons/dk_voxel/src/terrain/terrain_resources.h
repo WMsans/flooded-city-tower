@@ -61,9 +61,12 @@ public:
 	void set_seed(int64_t v) { seed = v; city.reset(); } // any int: taken modulo 2^32
 	int64_t get_seed() const { return seed; }
 	bool is_solid(Vector3 pos) const;
-	// Points for crate, drum, tank, slab, backpack, player or core: clear, with a floor 1.2 m below.
+	bool is_solid_lod(Vector3 pos, float cell) const;
+	// Points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, backpack, player or core.
 	PackedVector3Array get_spawn_points(const StringName &kind) const;
-	// {aabb, cluster (-1 outside), kind (tower, landmark)} each, from the waterline up. The skyline is not listed.
+	// {aabb, kind (island, ship, wall, floating_island, spire, ruin_cluster), tier, center} for each non-skyline POI.
+	Array get_pois() const;
+	// Compatibility wrapper returning non-skyline POIs (mapping spire -> landmark).
 	Array get_towers() const;
 
 protected:

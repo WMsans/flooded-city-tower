@@ -65,7 +65,11 @@ std::shared_ptr<const dkv::Generator> CityTerrainGenerator::create_generator() c
 }
 
 bool CityTerrainGenerator::is_solid(Vector3 pos) const {
-	return get_city().solid({(float)pos.x, (float)pos.y, (float)pos.z});
+	return get_city().solid({(float)pos.x, (float)pos.y, (float)pos.z}, 0.5f);
+}
+
+bool CityTerrainGenerator::is_solid_lod(Vector3 pos, float cell) const {
+	return get_city().solid({(float)pos.x, (float)pos.y, (float)pos.z}, cell);
 }
 
 PackedVector3Array CityTerrainGenerator::get_spawn_points(const StringName &kind) const {
@@ -74,13 +78,42 @@ PackedVector3Array CityTerrainGenerator::get_spawn_points(const StringName &kind
 	return out;
 }
 
+static StringName poi_kind_name(dkv::CityPOI::Kind k) {
+	switch (k) {
+		case dkv::CityPOI::ISLAND: return StringName("island");
+		case dkv::CityPOI::SHIP: return StringName("ship");
+		case dkv::CityPOI::WALL: return StringName("wall");
+		case dkv::CityPOI::FLOATING_ISLAND: return StringName("floating_island");
+		case dkv::CityPOI::SPIRE: return StringName("spire");
+		case dkv::CityPOI::RUIN_CLUSTER: return StringName("ruin_cluster");
+		default: return StringName("skyline");
+	}
+}
+
+Array CityTerrainGenerator::get_pois() const {
+	Array out;
+	for (const dkv::CityPOI &p : get_city().pois) {
+		Dictionary d;
+		d["aabb"] = AABB(Vector3(p.bmin.x, p.bmin.y, p.bmin.z),
+				Vector3(p.bmax.x - p.bmin.x, p.bmax.y - p.bmin.y, p.bmax.z - p.bmin.z));
+		d["kind"] = poi_kind_name(p.kind);
+		d["tier"] = p.tier;
+		d["center"] = Vector3(p.center.x, p.center.y, p.center.z);
+		out.push_back(d);
+	}
+	return out;
+}
+
 Array CityTerrainGenerator::get_towers() const {
 	Array out;
-	for (const dkv::CityTower &t : get_city().towers) {
+	int cluster_idx = 0;
+	for (const dkv::CityPOI &p : get_city().pois) {
 		Dictionary d;
-		d["aabb"] = AABB(Vector3(t.x0, 0, t.z0), Vector3(t.x1 - t.x0, t.roof, t.z1 - t.z0));
-		d["cluster"] = t.cluster;
-		d["kind"] = t.kind == dkv::CityTower::LANDMARK ? StringName("landmark") : StringName("tower");
+		const float y0 = std::max(0.0f, p.bmin.y);
+		d["aabb"] = AABB(Vector3(p.bmin.x, y0, p.bmin.z),
+				Vector3(p.bmax.x - p.bmin.x, std::max(1.0f, p.bmax.y - y0), p.bmax.z - p.bmin.z));
+		d["cluster"] = (p.kind == dkv::CityPOI::ISLAND && cluster_idx < 3) ? cluster_idx++ : -1;
+		d["kind"] = p.kind == dkv::CityPOI::SPIRE ? StringName("landmark") : poi_kind_name(p.kind);
 		out.push_back(d);
 	}
 	return out;
@@ -90,7 +123,9 @@ void CityTerrainGenerator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_seed", "seed"), &CityTerrainGenerator::set_seed);
 	ClassDB::bind_method(D_METHOD("get_seed"), &CityTerrainGenerator::get_seed);
 	ClassDB::bind_method(D_METHOD("is_solid", "pos"), &CityTerrainGenerator::is_solid);
+	ClassDB::bind_method(D_METHOD("is_solid_lod", "pos", "cell"), &CityTerrainGenerator::is_solid_lod);
 	ClassDB::bind_method(D_METHOD("get_spawn_points", "kind"), &CityTerrainGenerator::get_spawn_points);
+	ClassDB::bind_method(D_METHOD("get_pois"), &CityTerrainGenerator::get_pois);
 	ClassDB::bind_method(D_METHOD("get_towers"), &CityTerrainGenerator::get_towers);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 }

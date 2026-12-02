@@ -1,4 +1,5 @@
-// The flooded city: a foundation ringed by three clusters of towers, a landmark, and a skyline to the horizon.
+// The flooded archipelago: a central foundation ringed by five POI tiers (islands, ships, walls, floating islands,
+// beacon spire), solid ruined building hills, PEAK-style random exterior props, and a skyline to the horizon.
 // Godot-free. Everything is a pure function of the seed and the place.
 #pragma once
 #include "core/voxel_generator.h"
@@ -32,34 +33,54 @@ enum CityMaterial : uint8_t {
 	CITY_MATERIALS,
 };
 
-struct CityTower {
-	enum Kind : uint8_t { TOWER, LANDMARK, SKYLINE };
-	float x0 = 0, z0 = 0, x1 = 0, z1 = 0, roof = 0; // whole metres; `roof` is the top of the roof slab
-	int cluster = -1; // 0..2, -1 outside the clusters
-	Kind kind = TOWER;
-	uint32_t id = 0; // hashes everything inside
+struct CityProp {
+	enum Shape : uint8_t { OBB, CYLINDER, ROCK_BLOB };
+	Shape shape = OBB;
+	Vec3 pos{0, 0, 0};
+	Vec3 half_extents{1, 1, 1};
+	Vec3 rot_axis{0, 1, 0};
+	float rot_angle = 0.0f;
+	uint8_t material = CITY_CONCRETE;
+	float noise_amp = 0.0f;
+	bool carve = false;
+	bool far_visible = false;
+	Vec3 bmin{0, 0, 0}, bmax{0, 0, 0};
+};
+
+struct CityPOI {
+	enum Kind : uint8_t { ISLAND, SHIP, WALL, FLOATING_ISLAND, SPIRE, RUIN_CLUSTER, SKYLINE };
+	Kind kind = ISLAND;
+	Vec3 center{0, 0, 0};
+	Vec3 size{16, 16, 16}; // local extents (x, y, z) before yaw rotation
+	float yaw = 0.0f;
+	float base_y = -14.0f;
+	float roof_y = 12.0f;
+	Vec3 bmin{0, 0, 0}, bmax{0, 0, 0}; // world AABB enclosing macro shape and props
+	int tier = 1;
+	uint32_t id = 0;
+	std::vector<CityProp> props;
 };
 
 struct CityTerrain : Generator {
 	uint32_t seed = 0;
-	std::vector<CityTower> towers; // the clusters' and the landmark; the skyline is hashed where it is asked for
+	std::vector<CityPOI> pois; // non-skyline POIs; the skyline is hashed on demand
 
-	bool fair = false; // the layout passed its own rules (spacing and sightlines)
+	bool fair = false; // the layout passed its own rules (clearances and sightlines)
 
 	explicit CityTerrain(uint32_t seed);
 	void generate_block(const int origin[3], float cell, Voxel out[512]) const override;
 	Voxel voxel(int x, int y, int z, float cell) const; // the one voxel, as generate_block makes it
-	bool solid(Vec3 p) const;
-	// Standing points for one kind of thing (crate, drum, tank, slab, backpack, player, core): clear of solids, with
-	// floor 1.2 m below.
+	bool solid(Vec3 p, float cell = 0.5f) const;
+	// Outdoor standing points for one kind of thing (crate, crate_low, crate_mid, crate_high, drum, tank, slab,
+	// backpack, player, core): clear of solids, with floor 1.2 m below.
 	std::vector<Vec3> spawn_points(const std::string &kind) const;
 
 private:
 	bool lay_out(uint32_t attempt);
 	bool sightlines() const;
-	void skyline(float x0, float z0, float x1, float z1, std::vector<CityTower> &out) const;
-	void near_towers(const float lo[2], const float hi[2], std::vector<CityTower> &out) const;
-	Voxel voxel_at(const Vec3 &p, float cell, const std::vector<CityTower> &near) const;
+	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;
+	void near_pois(const float lo[2], const float hi[2], std::vector<CityPOI> &out) const;
+	Voxel voxel_at(const Vec3 &p, float cell, const std::vector<CityPOI> &near) const;
 };
 
 } // namespace dkv
