@@ -11,7 +11,7 @@ const FOG_DENSITY := 1.0 / 16.0
 @export var flood: Flood
 @export var environment: Environment
 
-var effect: VoxelUnderwaterEffect
+@export var effect: VoxelUnderwaterEffect
 var _under := false
 var _saved := {}
 

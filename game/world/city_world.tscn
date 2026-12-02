@@ -1,13 +1,17 @@
-[gd_scene format=3]
+[gd_scene format=4 uid="uid://dfab2b832b3uc"]
 
-[ext_resource type="Script" path="res://game/world/city_world.gd" id="city"]
-[ext_resource type="Script" path="res://game/world/flood.gd" id="flood"]
-[ext_resource type="Script" path="res://game/look/underwater.gd" id="under"]
-[ext_resource type="Script" path="res://addons/tk_build/voxel/voxel_bridge.gd" id="bridge"]
+[ext_resource type="Texture2D" uid="uid://cn2ljikl3pnic" path="res://game/look/cel/cel_ramp.tres" id="2_k6hpn"]
+[ext_resource type="Script" uid="uid://dikrw2cajhx7u" path="res://addons/tk_build/voxel/voxel_bridge.gd" id="bridge"]
+[ext_resource type="Script" uid="uid://8ne5rvyaxgaf" path="res://game/look/cel/cel_effect.gd" id="cel_fx"]
+[ext_resource type="Script" uid="uid://bo6t7onwqaqah" path="res://game/world/city_world.gd" id="city"]
+[ext_resource type="Script" uid="uid://df3sj4txwnqqu" path="res://addons/dk_voxel/water/scene_color_effect.gd" id="copy_fx"]
+[ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
+[ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
 [ext_resource type="VoxelMaterialSet" path="res://game/materials/city_materials.tres" id="mats"]
-[ext_resource type="Shader" path="res://addons/dk_voxel/voxel_terrain.gdshader" id="shader"]
+[ext_resource type="Shader" uid="uid://btm5lbw3oouf8" path="res://addons/dk_voxel/voxel_terrain.gdshader" id="shader"]
+[ext_resource type="Script" uid="uid://brrcqw2huongj" path="res://game/look/underwater.gd" id="under"]
+[ext_resource type="Script" uid="uid://gjy57t31lqj0" path="res://addons/dk_voxel/water/underwater_effect.gd" id="under_fx"]
 [ext_resource type="Material" path="res://game/look/flood_material.tres" id="water"]
-[ext_resource type="Script" path="res://game/look/dynamic_resolution.gd" id="drs"]
 
 [sub_resource type="ProceduralSkyMaterial" id="skymat"]
 sky_top_color = Color(0.36, 0.5, 0.72, 1)
@@ -40,18 +44,61 @@ adjustment_enabled = true
 adjustment_contrast = 1.08
 adjustment_saturation = 1.15
 
+[sub_resource type="CompositorEffect" id="copy"]
+resource_local_to_scene = false
+resource_name = ""
+enabled = true
+effect_callback_type = 4
+needs_motion_vectors = false
+needs_normal_roughness = false
+script = ExtResource("copy_fx")
+material = ExtResource("water")
+
+[sub_resource type="CompositorEffect" id="cel"]
+resource_local_to_scene = false
+resource_name = ""
+enabled = true
+effect_callback_type = 4
+needs_motion_vectors = false
+needs_normal_roughness = false
+script = ExtResource("cel_fx")
+outline_color = Color(0.219, 0.219, 0.3, 1)
+thickness = 0.5
+depth_threshold = 2.0
+scene_color = SubResource("copy")
+
+[sub_resource type="CompositorEffect" id="under"]
+resource_local_to_scene = false
+resource_name = ""
+enabled = true
+effect_callback_type = 4
+needs_motion_vectors = false
+needs_normal_roughness = false
+script = ExtResource("under_fx")
+
+[sub_resource type="Compositor" id="compositor"]
+compositor_effects = Array[CompositorEffect]([SubResource("cel"), SubResource("copy"), SubResource("under")])
+
 [sub_resource type="ShaderMaterial" id="terrain"]
+render_priority = 0
 shader = ExtResource("shader")
+shader_parameter/color_a = PackedColorArray(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+shader_parameter/color_b = PackedColorArray(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+shader_parameter/params = PackedVector4Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 shader_parameter/normal_strength = 1.0
 shader_parameter/rim = 0.35
+shader_parameter/object_space = false
+shader_parameter/chem_origin = Vector3(0, 0, 0)
+shader_parameter/chem_size = 0.0
 
-[node name="City" type="Node3D"]
+[node name="City" type="Node3D" unique_id=1354942168]
 script = ExtResource("city")
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1399739801]
 environment = SubResource("env")
+compositor = SubResource("compositor")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1922215702]
 transform = Transform3D(0.8191522, 0.38379726, -0.42625028, 0, 0.743145, 0.6691304, 0.5735762, -0.5481196, 0.60874885, 0, 0, 0)
 light_color = Color(1, 0.94, 0.82, 1)
 light_energy = 1.3
@@ -59,33 +106,34 @@ shadow_enabled = true
 shadow_bias = 0.04
 shadow_normal_bias = 1.4
 directional_shadow_mode = 1
-directional_shadow_max_distance = 100.0
 
-[node name="World" type="VoxelWorld" parent="."]
+[node name="World" type="VoxelWorld" parent="." unique_id=41372622]
+far_levels = 3
+flood_height = nan
 material = SubResource("terrain")
 material_set = ExtResource("mats")
-far_levels = 3
 
-[node name="Bonds" type="BondServer" parent="."]
+[node name="Bonds" type="BondServer" parent="." unique_id=899467237]
 
-[node name="Parts" type="Node3D" parent="."]
+[node name="Parts" type="Node3D" parent="." unique_id=2021965558]
 
-[node name="Bridge" type="Node" parent="." node_paths=PackedStringArray("world", "bonds", "parts_parent")]
+[node name="Bridge" type="Node" parent="." unique_id=342119164 node_paths=PackedStringArray("world", "bonds", "parts_parent")]
 script = ExtResource("bridge")
 world = NodePath("../World")
 bonds = NodePath("../Bonds")
 parts_parent = NodePath("../Parts")
 
-[node name="Flood" type="Node3D" parent="." node_paths=PackedStringArray("world")]
+[node name="Flood" type="Node3D" parent="." unique_id=1275197010 node_paths=PackedStringArray("world")]
 script = ExtResource("flood")
 world = NodePath("../World")
 material = ExtResource("water")
 
-[node name="Underwater" type="Node" parent="." node_paths=PackedStringArray("flood")]
+[node name="Underwater" type="Node" parent="." unique_id=859501168 node_paths=PackedStringArray("flood")]
 script = ExtResource("under")
 flood = NodePath("../Flood")
 environment = SubResource("env")
+effect = SubResource("under")
 
-[node name="DynamicResolution" type="Node" parent="."]
+[node name="DynamicResolution" type="Node" parent="." unique_id=1667278400]
 script = ExtResource("drs")
 target_fps = 64.0

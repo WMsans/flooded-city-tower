@@ -13,7 +13,8 @@ var generator := CityTerrainGenerator.new()
 @onready var bridge: VoxelBridge = $Bridge
 @onready var flood: Flood = $Flood
 @onready var parts: Node3D = $Parts
-@onready var environment: Environment = ($WorldEnvironment as WorldEnvironment).environment
+@onready var world_environment: WorldEnvironment = $WorldEnvironment
+@onready var environment: Environment = world_environment.environment
 @onready var sun: DirectionalLight3D = $Sun
 
 
@@ -40,18 +41,11 @@ func _wait_ready() -> void:
 	ready_to_play.emit()
 
 
-## The cel look, the flood's view of the scene behind it, and the underwater effect, in the order they must run.
+## Lights the scene for the cel look placed in this scene's WorldEnvironment (its compositor holds the cel effect,
+## the flood's scene copy and the underwater effect, in the order they must run).
 func _build_look() -> void:
-	var copy := VoxelSceneColorEffect.new()
-	copy.material = flood.material
-	var cel := CelEffect.new()
-	cel.outline_color = Color(0.219, 0.219, 0.3)
-	cel.thickness = 2.0
-	cel.depth_threshold = 2.0
-	cel.scene_color = copy
-	var under := VoxelUnderwaterEffect.new()
-	var c := Compositor.new()
-	c.compositor_effects = [cel, copy, under] as Array[CompositorEffect]
-	($WorldEnvironment as WorldEnvironment).compositor = c
-	($Underwater as FloodUnderwater).effect = under
-	cel.light(world.material, sun, environment)
+	if not world_environment.compositor:
+		return
+	for effect in world_environment.compositor.compositor_effects:
+		if effect is CelEffect:
+			effect.light(world.material, sun, environment)
