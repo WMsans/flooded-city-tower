@@ -1,24 +1,68 @@
 [gd_resource type="VoxelMaterialSet" format=3]
 
+[ext_resource type="Texture2D" path="res://game/materials/textures/breakstone/breakstone_albedo.png" id="1_qfj52"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/breakstone/breakstone_ao.png" id="2_hv4em"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/breakstone/breakstone_normal.png" id="3_3a4yh"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/breakstone/breakstone_roughness.png" id="4_5t2h5"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged/concrete_damaged_albedo.png" id="5_8kjns"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged/concrete_damaged_ao.png" id="6_j1mm3"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged/concrete_damaged_normal.png" id="7_km51q"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged/concrete_damaged_roughness.png" id="8_wfdq7"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ice/ice_albedo.png" id="9_c4i2g"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ice/ice_ao.png" id="10_big0p"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ice/ice_normal.png" id="11_0jwrn"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ice/ice_roughness.png" id="12_vydy7"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged_cracked/concrete_damaged_cracked_albedo.png" id="13_08bny"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged_cracked/concrete_damaged_cracked_ao.png" id="14_50a2c"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged_cracked/concrete_damaged_cracked_normal.png" id="15_w42m5"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/concrete_damaged_cracked/concrete_damaged_cracked_roughness.png" id="16_nhvil"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ground_stone_01/ground_stone_01_albedo.png" id="17_ko80i"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ground_stone_01/ground_stone_01_ao.png" id="18_aa8f8"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ground_stone_01/ground_stone_01_normal.png" id="19_8o2gh"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/ground_stone_01/ground_stone_01_roughness.png" id="20_2hgfm"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/mud_01/mud_01_albedo.png" id="21_nu353"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/mud_01/mud_01_ao.png" id="22_wp81t"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/mud_01/mud_01_normal.png" id="23_1uh21"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/mud_01/mud_01_roughness.png" id="24_jkljn"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/frozen_earth/frozen_earth_albedo.png" id="25_ldaas"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/frozen_earth/frozen_earth_ao.png" id="26_fa3qx"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/frozen_earth/frozen_earth_normal.png" id="27_nlt1f"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/frozen_earth/frozen_earth_roughness.png" id="28_msqgc"]
+
+[sub_resource type="VoxelMaterialDef" id="0"]
+name = "Rubble"
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.35
+albedo = ExtResource("1_qfj52")
+normal = ExtResource("3_3a4yh")
+roughness_map = ExtResource("4_5t2h5")
+ao_map = ExtResource("2_hv4em")
+density = 1800.0
+resource_name = "Rubble"
+
 [sub_resource type="VoxelMaterialDef" id="1"]
-resource_name = "Concrete"
 name = "Concrete"
-color_a = Color(0.52, 0.52, 0.5, 1)
-color_b = Color(0.64, 0.63, 0.6, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.2
 hardness = 3
+inner_material = 8
+albedo = ExtResource("5_8kjns")
+normal = ExtResource("7_km51q")
+roughness_map = ExtResource("8_wfdq7")
+ao_map = ExtResource("6_j1mm3")
 density = 2400.0
 friction = 0.9
-inner_material = 8
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.1
+resource_name = "Concrete"
 
 [sub_resource type="VoxelMaterialDef" id="2"]
-resource_name = "Timber"
 name = "Timber"
 color_a = Color(0.5, 0.3, 0.13, 1)
 color_b = Color(0.64, 0.41, 0.2, 1)
 hardness = 1
-density = 600.0
 friction = 0.7
 chem_thermal_conductivity = 0.3
 chem_ignition_temperature_enabled = true
@@ -27,9 +71,9 @@ chem_burn_duration = 12.0
 chem_burn_temperature = 700.0
 chem_fire_spread = 1.0
 chem_burnt_material = 11
+resource_name = "Timber"
 
 [sub_resource type="VoxelMaterialDef" id="3"]
-resource_name = "Steel"
 name = "Steel"
 color_a = Color(0.3, 0.33, 0.38, 1)
 color_b = Color(0.4, 0.43, 0.48, 1)
@@ -41,9 +85,9 @@ friction = 0.6
 chem_heat_capacity = 1.5
 chem_thermal_conductivity = 3.0
 chem_electrical_resistivity = 0.1
+resource_name = "Steel"
 
 [sub_resource type="VoxelMaterialDef" id="4"]
-resource_name = "Glass"
 name = "Glass"
 color_a = Color(0.45, 0.72, 0.74, 1)
 color_b = Color(0.6, 0.84, 0.85, 1)
@@ -53,13 +97,18 @@ friction = 0.25
 shatter_impulse = 40.0
 shatter_radius = 2.5
 chem_thermal_conductivity = 0.2
+resource_name = "Glass"
 
 [sub_resource type="VoxelMaterialDef" id="5"]
-resource_name = "Ice"
 name = "Ice"
-color_a = Color(0.72, 0.87, 0.95, 1)
-color_b = Color(0.84, 0.94, 1, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.2
 roughness = 0.1
+albedo = ExtResource("9_c4i2g")
+normal = ExtResource("11_0jwrn")
+roughness_map = ExtResource("12_vydy7")
+ao_map = ExtResource("10_big0p")
 density = 900.0
 friction = 0.02
 chem_thermal_conductivity = 0.5
@@ -68,9 +117,9 @@ chem_rest_temperature = -10.0
 chem_melt_temperature_enabled = true
 chem_melt_temperature = 5.0
 chem_melted_material = 7
+resource_name = "Ice"
 
 [sub_resource type="VoxelMaterialDef" id="6"]
-resource_name = "Fuel"
 name = "Fuel"
 color_a = Color(0.7, 0.12, 0.08, 1)
 color_b = Color(0.82, 0.2, 0.1, 1)
@@ -84,40 +133,37 @@ chem_ignition_temperature = 120.0
 chem_burn_duration = 0.4
 chem_burn_temperature = 900.0
 chem_fire_spread = 1.0
+resource_name = "Fuel"
 
 [sub_resource type="VoxelMaterialDef" id="7"]
-resource_name = "Water"
 name = "Water"
 color_a = Color(0.1, 0.35, 0.45, 1)
 color_b = Color(0.15, 0.45, 0.55, 1)
-density = 1000.0
 liquid = true
+density = 1000.0
 chem_heat_capacity = 4.0
 chem_electrical_resistivity = 0.5
 chem_freeze_temperature_enabled = true
 chem_freeze_temperature = -5.0
 chem_frozen_material = 5
+resource_name = "Water"
 
 [sub_resource type="VoxelMaterialDef" id="8"]
-resource_name = "Broken concrete"
 name = "Broken concrete"
-color_a = Color(0.4, 0.4, 0.39, 1)
-color_b = Color(0.55, 0.53, 0.5, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.25
 hardness = 2
+albedo = ExtResource("13_08bny")
+normal = ExtResource("15_w42m5")
+roughness_map = ExtResource("16_nhvil")
+ao_map = ExtResource("14_50a2c")
 density = 2200.0
-friction = 1.0
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.1
-
-[sub_resource type="VoxelMaterialDef" id="0"]
-resource_name = "Rubble"
-name = "Rubble"
-color_a = Color(0.45, 0.43, 0.4, 1)
-color_b = Color(0.55, 0.52, 0.48, 1)
-density = 1800.0
+resource_name = "Broken concrete"
 
 [sub_resource type="VoxelMaterialDef" id="9"]
-resource_name = "Rubber"
 name = "Rubber"
 color_a = Color(0.09, 0.1, 0.1, 1)
 color_b = Color(0.15, 0.16, 0.16, 1)
@@ -131,9 +177,9 @@ chem_ignition_temperature = 300.0
 chem_burn_duration = 25.0
 chem_burn_temperature = 650.0
 chem_fire_spread = 0.6
+resource_name = "Rubber"
 
 [sub_resource type="VoxelMaterialDef" id="10"]
-resource_name = "Foam"
 name = "Foam"
 color_a = Color(0.9, 0.78, 0.35, 1)
 color_b = Color(0.97, 0.88, 0.5, 1)
@@ -145,9 +191,9 @@ chem_ignition_temperature = 150.0
 chem_burn_duration = 1.5
 chem_burn_temperature = 600.0
 chem_fire_spread = 1.0
+resource_name = "Foam"
 
 [sub_resource type="VoxelMaterialDef" id="11"]
-resource_name = "Char"
 name = "Char"
 color_a = Color(0.05, 0.045, 0.04, 1)
 color_b = Color(0.12, 0.11, 0.1, 1)
@@ -160,32 +206,46 @@ chem_ignition_temperature = 350.0
 chem_burn_duration = 20.0
 chem_burn_temperature = 900.0
 chem_fire_spread = 0.8
+resource_name = "Char"
 
 [sub_resource type="VoxelMaterialDef" id="12"]
-resource_name = "Foundation"
 name = "Foundation"
-color_a = Color(0.3, 0.31, 0.33, 1)
-color_b = Color(0.38, 0.39, 0.41, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.2
 hardness = 255
+albedo = ExtResource("17_ko80i")
+normal = ExtResource("19_8o2gh")
+roughness_map = ExtResource("20_2hgfm")
+ao_map = ExtResource("18_aa8f8")
 density = 2400.0
 friction = 0.9
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.1
+resource_name = "Foundation"
 
 [sub_resource type="VoxelMaterialDef" id="13"]
-resource_name = "Sludge"
 name = "Sludge"
-color_a = Color(0.22, 0.2, 0.17, 1)
-color_b = Color(0.3, 0.27, 0.22, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.5
+albedo = ExtResource("21_nu353")
+normal = ExtResource("23_1uh21")
+roughness_map = ExtResource("24_jkljn")
+ao_map = ExtResource("22_wp81t")
 density = 1900.0
 friction = 0.2
+resource_name = "Sludge"
 
 [sub_resource type="VoxelMaterialDef" id="14"]
-resource_name = "Permafrost"
 name = "Permafrost"
-color_a = Color(0.5, 0.53, 0.56, 1)
-color_b = Color(0.6, 0.64, 0.68, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
 hardness = 3
+albedo = ExtResource("25_ldaas")
+normal = ExtResource("27_nlt1f")
+roughness_map = ExtResource("28_msqgc")
+ao_map = ExtResource("26_fa3qx")
 density = 1900.0
 friction = 0.4
 chem_thermal_conductivity = 0.3
@@ -194,6 +254,7 @@ chem_rest_temperature = -5.0
 chem_melt_temperature_enabled = true
 chem_melt_temperature = 5.0
 chem_melted_material = 0
+resource_name = "Permafrost"
 
 [resource]
 materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("4"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14")])

@@ -12,6 +12,11 @@ func _run() -> void:
 	check(ids.size() == 15, "15 ids")
 	for n: String in ids:
 		check(defs[ids[n]].name.to_upper().replace(" ", "_") == n, "%d is %s" % [ids[n], n])
+	var textured := ["RUBBLE", "CONCRETE", "BROKEN_CONCRETE", "FOUNDATION", "ICE", "SLUDGE", "PERMAFROST"]
+	for n: String in textured:
+		var d: VoxelMaterialDef = defs[ids[n]]
+		check(d.albedo != null and d.normal != null and d.roughness_map != null and d.ao_map != null, "%s has all four maps" % n)
+		check(d.albedo.get_size() == Vector2(1024, 1024), "%s albedo is the array size" % n)
 	var w := await small_world()
 	var at := Vector3(8, 6, 8)
 	for n: String in FLOATS:
