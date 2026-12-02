@@ -19,7 +19,7 @@ constexpr float SEA_GAP = 32.0f; // macro 2D water gap so post-scatter bounds st
 constexpr float FLOAT_GAP = 24.0f; // macro 3D gap so post-scatter bounds stay >= 20 m apart
 constexpr float SKY_FROM = 220.0f, SKY_PITCH = 48.0f;
 constexpr int SKY_PERCENT = 30;
-constexpr int ATTEMPTS = 64;
+constexpr int ATTEMPTS = 128;
 
 constexpr uint32_t SEED_LAYOUT = 101, SEED_SKY = 211, SEED_BED = 701;
 
@@ -44,18 +44,20 @@ float unit(uint32_t h) { return (h & 0xffff) / 65535.0f; }
 float range(uint32_t h, float lo, float hi) { return lo + (hi - lo) * unit(h); }
 float snap(float v) { return std::floor(v + 0.5f); }
 
-// Compute world AABB for a yaw-rotated local box, padded for cantilevered macro features (docks, buttresses, decks).
+// Compute world AABB for a yaw-rotated local box, padded for cantilevered/tilted/craggy macro features.
 void compute_poi_bounds(CityPOI &poi) {
 	const float c = std::fabs(std::cos(poi.yaw)), s = std::fabs(std::sin(poi.yaw));
 	float pad = 0.0f;
 	if (poi.kind == CityPOI::SPIRE) pad = 4.0f;
-	else if (poi.kind == CityPOI::WALL || poi.kind == CityPOI::ISLAND) pad = 3.0f;
-	else if (poi.kind == CityPOI::SHIP) pad = 2.0f;
+	else if (poi.kind == CityPOI::WALL || poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::FLOATING_ISLAND) pad = 3.0f;
+	else if (poi.kind == CityPOI::SHIP) pad = 2.5f;
 	const float hx = poi.size.x * 0.5f + pad, hz = poi.size.z * 0.5f + pad;
 	const float rx = c * hx + s * hz;
 	const float rz = s * hx + c * hz;
-	poi.bmin = Vec3(poi.center.x - rx, poi.base_y, poi.center.z - rz);
-	poi.bmax = Vec3(poi.center.x + rx, poi.roof_y, poi.center.z + rz);
+	const float y_pad_lo = (poi.kind == CityPOI::SHIP) ? 4.0f : 0.0f;
+	const float y_pad_hi = (poi.kind == CityPOI::SHIP) ? 2.5f : 0.0f;
+	poi.bmin = Vec3(poi.center.x - rx, poi.base_y - y_pad_lo, poi.center.z - rz);
+	poi.bmax = Vec3(poi.center.x + rx, poi.roof_y + y_pad_hi, poi.center.z + rz);
 }
 
 float box_gap_2d(const Vec3 &amin, const Vec3 &amax, const Vec3 &bmin, const Vec3 &bmax) {
@@ -626,7 +628,7 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	auto try_place = [&](CityPOI::Kind kind, int tier, int slot, float base_angle, float jitter_rad,
 							 float r_lo, float r_hi, float sx_lo, float sx_hi, float sz_lo, float sz_hi,
 							 float by_lo, float by_hi, float h_lo, float h_hi, bool tangent_yaw) -> bool {
-		for (int t = 0; t < 40; t++) {
+		for (int t = 0; t < 64; t++) {
 			const uint32_t h1 = hash3(slot, t * 3 + 1, (int)kind, s);
 			const uint32_t h2 = hash3(slot, t * 3 + 2, (int)kind, s);
 			const uint32_t h3 = hash3(slot, t * 3 + 3, (int)kind, s);
@@ -851,7 +853,7 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 	if (kind == "player") return {Vec3(4, 3, 0), Vec3(-4, 3, 0), Vec3(0, 3, 4), Vec3(0, 3, -4)};
 
 	auto place_on_poi = [&](const CityPOI &poi, int want, float min_y, float max_y, uint32_t salt,
-								std::vector<Vec3> &dst) {
+								std::vector<Vec3> &dst, bool center_first = false) {
 		const float lo[2] = {poi.bmin.x - 1.0f, poi.bmin.z - 1.0f};
 		const float hi[2] = {poi.bmax.x + 1.0f, poi.bmax.z + 1.0f};
 		std::vector<CityPOI> near;
@@ -871,14 +873,13 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 		const float y_hi = std::min(max_y, poi.bmax.y + 1.5f);
 		const float y_lo = std::max(min_y, 1.5f);
 		int placed = 0;
-		for (int t = 0; t < 96 && placed < want; t++) {
+		for (int t = 0; t < 112 && placed < want; t++) {
 			const uint32_t h = hash3(t, (int)salt, (int)poi.id, seed + 601u);
-			const float px = (t == 0) ? poi.center.x : range(h, x0, x1);
-			const float pz = (t == 0) ? poi.center.z : range(h >> 16, z0, z1);
+			const float px = (center_first && t == 0) ? poi.center.x : range(h, x0, x1);
+			const float pz = (center_first && t == 0) ? poi.center.z : range(h >> 16, z0, z1);
 			for (float py = y_hi; py >= y_lo; py -= 0.5f) {
 				const Vec3 p(px, py, pz);
 				if (is_sol(p)) {
-					// Just hit surface from above; test standing spot right above it.
 					const Vec3 stand(px, py + 1.0f, pz);
 					if (clear_spot(stand)) {
 						dst.push_back(stand);
@@ -927,8 +928,8 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 		for (const CityPOI &p : pois) {
 			if (p.kind != CityPOI::SPIRE) continue;
 			const float crown_y = p.roof_y - 18.0f;
-			place_on_poi(p, 1, crown_y - 6.0f, crown_y + 4.0f, 97u, out);
-			if (out.empty()) place_on_poi(p, 1, 20.0f, p.bmax.y + 1.5f, 99u, out);
+			place_on_poi(p, 1, crown_y - 6.0f, crown_y + 4.0f, 97u, out, true);
+			if (out.empty()) place_on_poi(p, 1, 20.0f, p.bmax.y + 1.5f, 99u, out, true);
 			break;
 		}
 	}

@@ -354,20 +354,21 @@ int main() {
 	printf("city generator\n");
 	for (uint32_t seed : {0u, 1u, 0xFFFFFFFFu}) {
 		const CityTerrain g(seed);
-		int clusters[3] = {0, 0, 0}, landmarks = 0;
-		for (const CityTower &t : g.towers) {
-			if (t.kind == CityTower::LANDMARK) landmarks++;
-			else clusters[t.cluster]++;
+		int islands = 0, ships = 0, walls = 0, floats = 0, spires = 0, ruins = 0;
+		for (const CityPOI &p : g.pois) {
+			if (p.kind == CityPOI::ISLAND) islands++;
+			else if (p.kind == CityPOI::SHIP) ships++;
+			else if (p.kind == CityPOI::WALL) walls++;
+			else if (p.kind == CityPOI::FLOATING_ISLAND) floats++;
+			else if (p.kind == CityPOI::SPIRE) spires++;
+			else if (p.kind == CityPOI::RUIN_CLUSTER) ruins++;
 		}
-		for (int c = 0; c < 3; c++) CHECK(clusters[c] >= 4 && clusters[c] <= 6, "seed %u: cluster %d has %d towers", seed, c, clusters[c]);
-		CHECK(landmarks == 1, "seed %u: %d landmarks", seed, landmarks);
-		bool apart = true;
-		for (size_t i = 0; i < g.towers.size(); i++)
-			for (size_t j = i + 1; j < g.towers.size(); j++) {
-				const CityTower &a = g.towers[i], &b = g.towers[j];
-				apart &= a.x1 + 6 <= b.x0 || b.x1 + 6 <= a.x0 || a.z1 + 6 <= b.z0 || b.z1 + 6 <= a.z0;
-			}
-		CHECK(apart, "seed %u: towers overlap or crowd", seed);
+		CHECK(islands >= 3 && islands <= 4, "seed %u: %d islands", seed, islands);
+		CHECK(ships >= 2 && ships <= 3, "seed %u: %d ships", seed, ships);
+		CHECK(walls == 2, "seed %u: %d walls", seed, walls);
+		CHECK(floats >= 3 && floats <= 4, "seed %u: %d floating islands", seed, floats);
+		CHECK(spires == 1, "seed %u: %d spires", seed, spires);
+		CHECK(ruins >= 2 && ruins <= 3, "seed %u: %d ruin clusters", seed, ruins);
 
 		// The foundation.
 		CHECK(g.solid({0, 1.9f, 0}) && !g.solid({0, 2.1f, 0}) && g.solid({0, -13, 0}), "seed %u: foundation", seed);
@@ -375,10 +376,10 @@ int main() {
 
 		// Every block is a pure function of its place: the same from any thread, in any order, and voxel by voxel.
 		std::vector<std::array<int, 3>> blocks = {{-8, -8, -8}, {0, 0, 0}, {-1 * 8, 0, 0}};
-		for (const CityTower &t : g.towers) // the corners and an edge of every tower, where blocks straddle it
-			for (float x : {t.x0, t.x1})
-				for (float z : {t.z0, t.z1})
-					for (float y : {-1.0f, 5.0f, t.roof})
+		for (const CityPOI &p : g.pois)
+			for (float x : {p.bmin.x, p.center.x, p.bmax.x})
+				for (float z : {p.bmin.z, p.center.z, p.bmax.z})
+					for (float y : {std::max(-1.0f, p.bmin.y), (p.bmin.y + p.bmax.y) * 0.5f, p.bmax.y - 2.0f})
 						blocks.push_back({floordiv((int)std::floor(x * 2), 8) * 8, floordiv((int)std::floor(y * 2), 8) * 8, floordiv((int)std::floor(z * 2), 8) * 8});
 		std::vector<std::array<Voxel, 512>> fwd(blocks.size()), rev(blocks.size());
 		for (size_t i = 0; i < blocks.size(); i++) g.generate_block(blocks[i].data(), 0.5f, fwd[i].data());
@@ -400,7 +401,7 @@ int main() {
 		CHECK(same, "seed %u: thread or order changed a block", seed);
 		CHECK(pure, "seed %u: a block differs from its voxels", seed);
 		CHECK(known, "seed %u: unknown material", seed);
-		CHECK(solids > 500, "seed %u: towers are empty (%d)", seed, solids);
+		CHECK(solids > 500, "seed %u: archipelago is empty (%d)", seed, solids);
 	}
 	{
 		int unfair = 0;
@@ -408,15 +409,14 @@ int main() {
 		CHECK(unfair == 0, "%d of 3000 seeds ran out of tries for a fair city", unfair);
 	}
 	{
-		// A tower is hollow, and its shaft can be walked up.
+		// Ruined buildings are solid BotW-hill monoliths (no hollow interiors), and block generation is fast.
 		const CityTerrain g(7);
-		const CityTower &t = g.towers[0];
-		int solid = 0, all = 0;
-		for (float x = t.x0 + 2; x < t.x1 - 2; x += 0.5f)
-			for (float z = t.z0 + 2; z < t.z1 - 2; z += 0.5f) solid += g.solid({x, 3.5f, z}), all++;
-		CHECK(solid < all / 2, "rooms are full: %d of %d", solid, all);
-		const float sx = t.x0 + 4, sz = t.z0 + 3; // even flights: 2 m wide, rising 4 m over 4 m of z
-		CHECK(g.solid({sx, 1.2f, sz + 1}) && !g.solid({sx, 2.6f, sz + 1}) && g.solid({sx, 4.2f, sz + 3.9f}) && !g.solid({sx, 6.0f, sz + 3.9f}), "no stairs");
+		for (const CityPOI &p : g.pois) {
+			if (p.kind == CityPOI::RUIN_CLUSTER) {
+				CHECK(g.solid({p.center.x, 8.0f, p.center.z}), "ruin cluster core is solid");
+				break;
+			}
+		}
 		auto t0 = std::chrono::steady_clock::now();
 		Voxel out[512];
 		int n = 0;

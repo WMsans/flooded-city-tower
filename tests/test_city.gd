@@ -138,7 +138,7 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 		var c: Vector3 = isl.center
 		check(g.is_solid(Vector3(c.x, 2.0, c.z)), "island plinth is solid")
 
-	# Floating islands: solid core, tapered air corners at bottom, open air 12 m below, solid in far LOD.
+	# Floating islands: solid core, tapered air corners at bottom, open air 12 m below, unclipped XZ rim, solid in far LOD.
 	for fl: Dictionary in floats:
 		var b: AABB = fl.aabb
 		var c: Vector3 = fl.center
@@ -146,6 +146,12 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 		check(g.is_solid(core), "floating island core is solid")
 		check(not g.is_solid(Vector3(c.x, b.position.y - 12.0, c.z)), "floating island has open air 12 m below")
 		check(not g.is_solid(Vector3(b.position.x + 1.0, b.position.y + 1.0, b.position.z + 1.0)), "floating island underside tapers")
+		var rim_y := b.position.y + b.size.y * 0.6
+		var rim_clipped := g.is_solid(Vector3(b.position.x + 0.1, rim_y, c.z)) \
+			or g.is_solid(Vector3(b.end.x - 0.1, rim_y, c.z)) \
+			or g.is_solid(Vector3(c.x, rim_y, b.position.z + 0.1)) \
+			or g.is_solid(Vector3(c.x, rim_y, b.end.z - 0.1))
+		check(not rim_clipped, "floating island rim is not clipped at AABB edge")
 		check(g.is_solid_lod(core, 2.0) and g.is_solid_lod(core, 4.0), "floating island visible in far LOD")
 
 	# Beacon Spire: solid shaft at y=20, 60, crown, tapered air at top corners, solid in far LOD.
@@ -231,3 +237,16 @@ func _check_spawns(spire: Dictionary) -> void:
 			if g.is_solid(pt) or g.is_solid(pt + Vector3(0, 0.8, 0)) or not g.is_solid(pt - Vector3(0, 1.2, 0)):
 				bad += 1
 	check(bad == 0, "every spawn point is clear with solid floor below (%d bad)" % bad)
+
+	# Cross-kind spawn separation: crates, drums, tanks, and slabs must not stack on the exact same point.
+	var item_kinds: Array[StringName] = [&"crate", &"drum", &"tank", &"slab"]
+	var overlap := 0
+	for i in item_kinds.size():
+		var pts_a := g.get_spawn_points(item_kinds[i])
+		for j in range(i + 1, item_kinds.size()):
+			var pts_b := g.get_spawn_points(item_kinds[j])
+			for pa in pts_a:
+				for pb in pts_b:
+					if pa.distance_squared_to(pb) < 0.25:
+						overlap += 1
+	check(overlap == 0, "distinct spawn item kinds do not collide at same point (%d overlaps)" % overlap)
