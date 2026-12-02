@@ -2,14 +2,14 @@
 # The city's material set: the ids the generator writes, what floats, what cannot be broken, what timber burns to.
 extends TestLib
 
-const FLOATS := {"TIMBER": true, "GLASS": true, "RUBBER": true, "FOAM": true, "CONCRETE": false, "STEEL": false, "RUBBLE": false}
+const FLOATS := {"TIMBER": true, "RUBBER": true, "FOAM": true, "CONCRETE": false, "STEEL": false, "RUBBLE": false}
 
 
 func _run() -> void:
 	var defs := Mat.set_().materials
-	check(defs.size() == 15, "15 materials (%d)" % defs.size())
+	check(defs.size() == 14, "14 materials (%d)" % defs.size())
 	var ids: Dictionary = (load("res://game/materials/material_ids.gd") as Script).get_script_constant_map()
-	check(ids.size() == 15, "15 ids")
+	check(ids.size() == 14, "14 ids")
 	for n: String in ids:
 		check(defs[ids[n]].name.to_upper().replace(" ", "_") == n, "%d is %s" % [ids[n], n])
 	var textured := ["RUBBLE", "CONCRETE", "BROKEN_CONCRETE", "FOUNDATION", "ICE", "SLUDGE", "PERMAFROST"]

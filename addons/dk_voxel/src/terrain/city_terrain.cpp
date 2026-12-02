@@ -66,33 +66,33 @@ float shell_wear(const CityTower &t, const Vec3 &p, float along, float span) {
 }
 
 // Shared facade material for both near-field shell and far-field LOD so the exterior look never pops.
-uint8_t facade_material(const CityTower &t, const Vec3 &p, float along, float span, float up, float wear) {
+// On far levels (where windows aren't cut open), window bays show dark shadowed interior (CITY_CHAR).
+uint8_t facade_material(const CityTower &t, const Vec3 &p, float along, float span, float up, float wear, bool far_lod) {
 	const int style = tower_style(t);
 	const bool corner = along <= 1.0f || along >= span - 1.0f;
 	const float bay_pos = along - std::floor(along / 4.0f) * 4.0f;
-	const bool mullion = bay_pos < 0.55f || bay_pos > 3.45f;
 	const bool fractured = wear > -0.85f && !corner;
 	// Waterline grime/weathering near y = 0..1.5.
 	if (p.y < 1.3f && p.y > -2.5f && !corner && (up < 0.8f || style == 1))
 		return CITY_BROKEN_CONCRETE;
 	if (corner)
 		return style == 2 ? CITY_STEEL : CITY_CONCRETE;
-	if (style == 0) { // Modern curtain-wall: wide glass bands with crisp steel mullions and concrete spandrels
-		const bool band = up < 0.65f || up >= 2.95f;
-		if (band) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
+	if (style == 0) { // Modern concrete & steel: crisp steel mullions and concrete spandrels around open window bays
+		const bool mullion = bay_pos < 0.65f || bay_pos > 3.35f;
+		if (up < 0.85f || up >= 2.55f) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
 		if (mullion) return CITY_STEEL;
-		return CITY_GLASS;
+		return far_lod ? CITY_CHAR : CITY_CONCRETE;
 	}
-	if (style == 1) { // Brutalist concrete: heavy concrete pilasters & spandrels framing recessed glass
-		const bool band = up < 0.9f || up >= 2.9f;
-		const bool pilaster = bay_pos < 0.85f || bay_pos > 3.15f;
-		if (band || pilaster) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
-		return CITY_GLASS;
+	if (style == 1) { // Brutalist concrete: heavy concrete pilasters & spandrels framing deep open windows
+		const bool pilaster = bay_pos < 0.9f || bay_pos > 3.1f;
+		if (up < 0.9f || up >= 2.55f || pilaster) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
+		return far_lod ? CITY_CHAR : CITY_CONCRETE;
 	}
-	// Industrial steel-frame loft: steel spandrels & piers, concrete sills, tall glass bays
-	if (up < 0.5f || up >= 3.0f || mullion) return CITY_STEEL;
-	if (up < 1.0f) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
-	return CITY_GLASS;
+	// Industrial steel-frame loft: steel spandrels & piers, concrete sills, wide open bays
+	const bool mullion = bay_pos < 0.65f || bay_pos > 3.35f;
+	if (up < 0.45f || up >= 2.65f || mullion) return CITY_STEEL;
+	if (up < 0.9f) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
+	return far_lod ? CITY_CHAR : CITY_STEEL;
 }
 
 // Face parameters of point p relative to a tower's outer walls.
@@ -105,24 +105,30 @@ void face_coords(const CityTower &t, const Vec3 &p, int &face, float &along, flo
 	span = on_x ? t.z1 - t.z0 : t.x1 - t.x0;
 }
 
-// Signed distance to everything cut out of the tower's outer skin (waterline doors, window openings, ruin wear).
-float shell_hole(const CityTower &t, const Vec3 &p, int face, float along, float span, float up, float wear, bool with_openings) {
+// Signed distance to everything cut out of the tower's outer skin (waterline doors, open window bays, ruin wear).
+float shell_hole(const CityTower &t, const Vec3 &p, int face, float along, float span, float up, float wear, bool with_windows) {
 	float hole = 1e9f;
 	// The way in: the middle of every face, through the waterline.
 	hole = std::min(hole, std::max(std::max(span * 0.5f - 1.5f - along, along - span * 0.5f - 1.5f), std::max(-1.0f - p.y, p.y - 3.0f)));
-	if (with_openings) {
+	if (with_windows && along > 1.0f && along < span - 1.0f && p.y > 0.5f && p.y < t.roof - 1.0f) {
+		const int style = tower_style(t);
+		const float margin = style == 1 ? 0.9f : 0.65f;
+		const float sill = style == 0 ? 0.85f : 0.9f;
+		const float a = along - std::floor(along / 4.0f) * 4.0f;
+		// Real open window bays framed by sills, lintels, and vertical mullions/pilasters.
+		const float win = std::max(std::max(margin - a, a - (4.0f - margin)), std::max(sill - up, up - 2.55f));
+		hole = std::min(hole, win);
+		// Occasional larger broken-out bay (12%) where the sill/mullion also gave way.
 		const float fl = floor_of(p.y);
 		const int bay = (int)std::floor(along / 4.0f), storey = (int)std::lround((fl - 1.0f) / FLOOR);
-		if (is_opening(t, face, bay, storey)) {
-			const float a = along - bay * 4.0f;
-			hole = std::min(hole, std::max(std::max(0.6f - a, a - 3.4f), std::max(0.5f - up, up - 2.5f)));
-		}
+		if (is_opening(t, face, bay, storey))
+			hole = std::min(hole, std::max(std::max(0.45f - a, a - 3.55f), std::max(0.2f - up, up - 2.55f)));
 	}
 	hole = std::min(hole, -wear);
 	return hole;
 }
 
-// The shell: a 1 m skin of styled concrete/steel/glass, holed, and broken away by noise.
+// The shell: a 1 m skin of styled concrete and steel with open framed windows, holed and broken away by noise.
 void add_shell(Nearest &n, const CityTower &t, const Vec3 &p, float outer) {
 	const float d = std::max(outer, -(outer + 1.0f));
 	if (d >= 1.25f) return;
@@ -132,15 +138,11 @@ void add_shell(Nearest &n, const CityTower &t, const Vec3 &p, float outer) {
 	const float up = p.y - floor_of(p.y); // 0..4 above the walking surface
 	const float wear = shell_wear(t, p, along, span);
 	const float hole = shell_hole(t, p, face, along, span, up, wear, true);
-	uint8_t m = facade_material(t, p, along, span, up, wear);
-	// Brutalist style recesses its glass panes slightly for real 3D window depth.
-	float shell_d = d;
-	if (m == CITY_GLASS && tower_style(t) == 1)
-		shell_d = std::max(outer + 0.25f, -(outer + 1.0f));
+	uint8_t m = facade_material(t, p, along, span, up, wear, false);
 	// Steel lintel framing the waterline lobby entrance.
 	if (p.y >= 2.85f && p.y <= 3.55f && std::fabs(along - span * 0.5f) <= 2.1f)
 		m = CITY_STEEL;
-	n.add(std::max(shell_d, -hole), m);
+	n.add(std::max(d, -hole), m);
 }
 
 void add_floors(Nearest &n, const CityTower &t, const Vec3 &p) {
@@ -267,15 +269,16 @@ void add_rooms(Nearest &n, const CityTower &t, const Vec3 &p) {
 	// Pick floor archetype: 0 = Office, 1 = Apartment, 2 = Storage/Mechanical, 3 = Ruined/Collapsed
 	const int arch = (int)((h >> 2) % 10 < 2 ? 3 : (h >> 5) % 3);
 
-	if (arch == 0) { // --- OFFICE FLOOR: glass corner office, desks, server racks ---
+	if (arch == 0) { // --- OFFICE FLOOR: open steel-framed partition, desks, server racks ---
 		const float wall_z = sz + SHAFT + 2.0f;
 		if (wall_z + 3.0f < t.z1) {
-			// Glass-and-steel office partition across Z with a 2 m doorway
+			// Steel-framed half-wall + transom header across Z with a 2 m doorway and open pass-throughs
 			const float door_x = t.x0 + 3.0f + (float)((h >> 8) % std::max(1, (int)(w - 8.0f)));
 			const float part = box(p, t.x0 + 1.0f, fl, wall_z, t.x1 - 1.0f, fl + 2.85f, wall_z + 0.5f);
 			const float door = box(p, door_x, fl - 0.5f, wall_z - 0.5f, door_x + 2.0f, fl + 2.35f, wall_z + 1.0f);
-			const bool frame = up < 0.7f || up > 2.35f || std::fmod(std::fabs(p.x - t.x0), 2.5f) < 0.35f;
-			n.add(std::max(part, -door), frame ? CITY_STEEL : CITY_GLASS);
+			const float px = std::fmod(std::fabs(p.x - t.x0), 2.5f);
+			const float win = std::max(std::max(0.35f - px, px - 2.15f), std::max(1.05f - up, up - 2.35f));
+			n.add(std::max(std::max(part, -door), -win), CITY_STEEL);
 		}
 		// Tall steel server/filing cabinets lined up along the East wall (clear of windows)
 		if (up < 2.4f && p.x > t.x1 - 2.6f) {
@@ -425,14 +428,14 @@ void add_tower(Nearest &n, const CityTower &t, const Vec3 &p, float cell) {
 		const float up = p.y - floor_of(p.y);
 		if (cell > 4.5f) {
 			// Distant horizon skyline (level 3+): styled facade bands & corners without fine holes.
-			n.add(outer, facade_material(t, p, along, span, up, -2.0f));
+			n.add(outer, facade_material(t, p, along, span, up, -2.0f, true));
 			return;
 		}
 		// Mid/far LOD (levels 1 & 2): apply the SAME wear holes & entries over a dark recessed inner core,
 		// so holes and broken silhouettes already exist before the near chunks stream in!
 		const float wear = shell_wear(t, p, along, span);
-		const float hole = shell_hole(t, p, face, along, span, up, wear, cell <= 2.5f);
-		const uint8_t shell_m = facade_material(t, p, along, span, up, wear);
+		const float hole = shell_hole(t, p, face, along, span, up, wear, false);
+		const uint8_t shell_m = facade_material(t, p, along, span, up, wear, true);
 		n.add(std::max(outer, -hole), shell_m);
 		const float inset = std::max(2.0f, cell * 1.15f);
 		const float core = box(p, t.x0 + inset, BED - 4, t.z0 + inset, t.x1 - inset, t.roof - 1, t.z1 - inset);

@@ -14,7 +14,6 @@ enum CityMaterial : uint8_t {
 	CITY_CONCRETE,
 	CITY_TIMBER,
 	CITY_STEEL,
-	CITY_GLASS,
 	CITY_ICE,
 	CITY_FUEL,
 	CITY_WATER,

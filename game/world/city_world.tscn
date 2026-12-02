@@ -7,7 +7,7 @@
 [ext_resource type="Script" uid="uid://df3sj4txwnqqu" path="res://addons/dk_voxel/water/scene_color_effect.gd" id="copy_fx"]
 [ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
 [ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
-[ext_resource type="VoxelMaterialSet" path="res://game/materials/city_materials.tres" id="mats"]
+[ext_resource type="VoxelMaterialSet" uid="uid://hc3qrqu3g7s0" path="res://game/materials/city_materials.tres" id="mats"]
 [ext_resource type="Shader" uid="uid://btm5lbw3oouf8" path="res://addons/dk_voxel/voxel_terrain.gdshader" id="shader"]
 [ext_resource type="Script" uid="uid://brrcqw2huongj" path="res://game/look/underwater.gd" id="under"]
 [ext_resource type="Script" uid="uid://gjy57t31lqj0" path="res://addons/dk_voxel/water/underwater_effect.gd" id="under_fx"]
@@ -63,7 +63,7 @@ needs_motion_vectors = false
 needs_normal_roughness = false
 script = ExtResource("cel_fx")
 outline_color = Color(0.219, 0.219, 0.3, 1)
-thickness = 0.5
+thickness = 0.0
 depth_threshold = 2.0
 scene_color = SubResource("copy")
 

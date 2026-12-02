@@ -14,7 +14,7 @@ func _run() -> void:
 	await step(2)
 	var world: VoxelWorld = w.world
 	check(mode.world == world and mode.bridge == w.bridge, "finds the world and the bridge on its own")
-	check(mode.ui.button_count() == world.material_set.materials.size(), "the palette has every material (15)")
+	check(mode.ui.button_count() == world.material_set.materials.size(), "the palette has every material (%d)" % world.material_set.materials.size())
 	check(not mode.on, "starts off")
 
 	print("terrain")
@@ -54,7 +54,7 @@ func _run() -> void:
 	check(is_equal_approx(mode.brush, CreativeMode.MIN_BRUSH), "the brush stops at its smallest")
 	mode.set_brush(9.0)
 	check(is_equal_approx(mode.brush, CreativeMode.MAX_BRUSH), "and its largest")
-	mode.set_material(Mat.GLASS)
-	check(mode.material == Mat.GLASS, "a material can be chosen")
+	mode.set_material(Mat.TIMBER)
+	check(mode.material == Mat.TIMBER, "a material can be chosen")
 	mode.ui.material_chosen.emit(Mat.ICE)
 	check(mode.material == Mat.ICE, "and the palette's signal reaches the mode")

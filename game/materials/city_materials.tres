@@ -28,6 +28,14 @@
 [ext_resource type="Texture2D" uid="uid://die8qw77khscn" path="res://game/materials/textures/frozen_earth/frozen_earth_ao.png" id="26_fa3qx"]
 [ext_resource type="Texture2D" uid="uid://ogbcunirwd0h" path="res://game/materials/textures/frozen_earth/frozen_earth_normal.png" id="27_nlt1f"]
 [ext_resource type="Texture2D" uid="uid://brieryx06fhvk" path="res://game/materials/textures/frozen_earth/frozen_earth_roughness.png" id="28_msqgc"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/bricks_wall_02/bricks_wall_02_albedo.png" id="29_timber_alb"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/bricks_wall_02/bricks_wall_02_ao.png" id="30_timber_ao"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/bricks_wall_02/bricks_wall_02_normal.png" id="31_timber_nrm"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/bricks_wall_02/bricks_wall_02_roughness.png" id="32_timber_rgh"]
+[ext_resource type="Texture2D" uid="uid://3k2heabnoyvl" path="res://game/materials/textures/steel/steel_albedo.png" id="33_steel_alb"]
+[ext_resource type="Texture2D" uid="uid://cj0cvqdwc3ff5" path="res://game/materials/textures/steel/steel_ao.png" id="34_steel_ao"]
+[ext_resource type="Texture2D" uid="uid://d4glrbcaf75ux" path="res://game/materials/textures/steel/steel_normal.png" id="35_steel_nrm"]
+[ext_resource type="Texture2D" uid="uid://bi6m2yly8gulv" path="res://game/materials/textures/steel/steel_roughness.png" id="36_steel_rgh"]
 
 [sub_resource type="VoxelMaterialDef" id="0"]
 name = "Rubble"
@@ -47,7 +55,7 @@ color_a = Color(1, 1, 1, 1)
 color_b = Color(1, 1, 1, 1)
 pattern_scale = 0.2
 hardness = 3
-inner_material = 8
+inner_material = 7
 albedo = ExtResource("5_8kjns")
 normal = ExtResource("7_km51q")
 roughness_map = ExtResource("8_wfdq7")
@@ -60,9 +68,14 @@ resource_name = "Concrete"
 
 [sub_resource type="VoxelMaterialDef" id="2"]
 name = "Timber"
-color_a = Color(0.5, 0.3, 0.13, 1)
-color_b = Color(0.64, 0.41, 0.2, 1)
+color_a = Color(0.85, 0.62, 0.4, 1)
+color_b = Color(1, 0.78, 0.54, 1)
+pattern_scale = 0.35
 hardness = 1
+albedo = ExtResource("29_timber_alb")
+normal = ExtResource("31_timber_nrm")
+roughness_map = ExtResource("32_timber_rgh")
+ao_map = ExtResource("30_timber_ao")
 friction = 0.7
 chem_thermal_conductivity = 0.3
 chem_ignition_temperature_enabled = true
@@ -70,34 +83,27 @@ chem_ignition_temperature = 250.0
 chem_burn_duration = 12.0
 chem_burn_temperature = 700.0
 chem_fire_spread = 1.0
-chem_burnt_material = 11
+chem_burnt_material = 10
 resource_name = "Timber"
 
 [sub_resource type="VoxelMaterialDef" id="3"]
 name = "Steel"
-color_a = Color(0.3, 0.33, 0.38, 1)
-color_b = Color(0.4, 0.43, 0.48, 1)
-roughness = 0.4
+color_a = Color(0.36, 0.4, 0.46, 1)
+color_b = Color(0.52, 0.57, 0.63, 1)
+pattern_scale = 0.4
+roughness = 0.45
 metallic = 0.9
 hardness = 5
+albedo = ExtResource("33_steel_alb")
+normal = ExtResource("35_steel_nrm")
+roughness_map = ExtResource("36_steel_rgh")
+ao_map = ExtResource("34_steel_ao")
 density = 7800.0
 friction = 0.6
 chem_heat_capacity = 1.5
 chem_thermal_conductivity = 3.0
 chem_electrical_resistivity = 0.1
 resource_name = "Steel"
-
-[sub_resource type="VoxelMaterialDef" id="4"]
-name = "Glass"
-color_a = Color(0.45, 0.72, 0.74, 1)
-color_b = Color(0.6, 0.84, 0.85, 1)
-roughness = 0.08
-density = 900.0
-friction = 0.25
-shatter_impulse = 40.0
-shatter_radius = 2.5
-chem_thermal_conductivity = 0.2
-resource_name = "Glass"
 
 [sub_resource type="VoxelMaterialDef" id="5"]
 name = "Ice"
@@ -116,7 +122,7 @@ chem_rest_temperature_enabled = true
 chem_rest_temperature = -10.0
 chem_melt_temperature_enabled = true
 chem_melt_temperature = 5.0
-chem_melted_material = 7
+chem_melted_material = 6
 resource_name = "Ice"
 
 [sub_resource type="VoxelMaterialDef" id="6"]
@@ -145,7 +151,7 @@ chem_heat_capacity = 4.0
 chem_electrical_resistivity = 0.5
 chem_freeze_temperature_enabled = true
 chem_freeze_temperature = -5.0
-chem_frozen_material = 5
+chem_frozen_material = 4
 resource_name = "Water"
 
 [sub_resource type="VoxelMaterialDef" id="8"]
@@ -257,4 +263,4 @@ chem_melted_material = 0
 resource_name = "Permafrost"
 
 [resource]
-materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("4"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14")])
+materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14")])

@@ -5,17 +5,16 @@ const RUBBLE := 0
 const CONCRETE := 1
 const TIMBER := 2
 const STEEL := 3
-const GLASS := 4
-const ICE := 5
-const FUEL := 6
-const WATER := 7
-const BROKEN_CONCRETE := 8
-const RUBBER := 9
-const FOAM := 10
-const CHAR := 11
-const FOUNDATION := 12
-const SLUDGE := 13
-const PERMAFROST := 14
+const ICE := 4
+const FUEL := 5
+const WATER := 6
+const BROKEN_CONCRETE := 7
+const RUBBER := 8
+const FOAM := 9
+const CHAR := 10
+const FOUNDATION := 11
+const SLUDGE := 12
+const PERMAFROST := 13
 
 
 static func set_() -> VoxelMaterialSet:
