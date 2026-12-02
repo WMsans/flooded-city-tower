@@ -846,9 +846,93 @@ bool CityTerrain::solid(Vec3 p, float cell) const {
 }
 
 std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
+	std::vector<Vec3> out;
 	if (kind == "core") return {Vec3(0, 3, 0)};
 	if (kind == "player") return {Vec3(4, 3, 0), Vec3(-4, 3, 0), Vec3(0, 3, 4), Vec3(0, 3, -4)};
-	return {};
+
+	auto place_on_poi = [&](const CityPOI &poi, int want, float min_y, float max_y, uint32_t salt,
+								std::vector<Vec3> &dst) {
+		const float lo[2] = {poi.bmin.x - 1.0f, poi.bmin.z - 1.0f};
+		const float hi[2] = {poi.bmax.x + 1.0f, poi.bmax.z + 1.0f};
+		std::vector<CityPOI> near;
+		near_pois(lo, hi, near);
+		auto is_sol = [&](const Vec3 &p) { return voxel_at(p, 0.5f, near).d >= 128; };
+		auto clear_spot = [&](const Vec3 &p) {
+			if (is_sol(p) || is_sol(Vec3(p.x, p.y + 0.8f, p.z)) || !is_sol(Vec3(p.x, p.y - 1.2f, p.z)))
+				return false;
+			for (const Vec3 &prev : dst) {
+				const float dx = p.x - prev.x, dy = p.y - prev.y, dz = p.z - prev.z;
+				if (dx * dx + dy * dy + dz * dz < 9.0f) return false;
+			}
+			return true;
+		};
+		const float x0 = poi.bmin.x + 1.5f, x1 = std::max(x0 + 1.0f, poi.bmax.x - 1.5f);
+		const float z0 = poi.bmin.z + 1.5f, z1 = std::max(z0 + 1.0f, poi.bmax.z - 1.5f);
+		const float y_hi = std::min(max_y, poi.bmax.y + 1.5f);
+		const float y_lo = std::max(min_y, 1.5f);
+		int placed = 0;
+		for (int t = 0; t < 96 && placed < want; t++) {
+			const uint32_t h = hash3(t, (int)salt, (int)poi.id, seed + 601u);
+			const float px = (t == 0) ? poi.center.x : range(h, x0, x1);
+			const float pz = (t == 0) ? poi.center.z : range(h >> 16, z0, z1);
+			for (float py = y_hi; py >= y_lo; py -= 0.5f) {
+				const Vec3 p(px, py, pz);
+				if (is_sol(p)) {
+					// Just hit surface from above; test standing spot right above it.
+					const Vec3 stand(px, py + 1.0f, pz);
+					if (clear_spot(stand)) {
+						dst.push_back(stand);
+						placed++;
+					}
+					break;
+				}
+			}
+		}
+	};
+
+	auto add_tier = [&](const std::string &tier_kind, std::vector<Vec3> &dst) {
+		for (const CityPOI &p : pois) {
+			if (tier_kind == "crate_low" && (p.kind == CityPOI::ISLAND || p.kind == CityPOI::RUIN_CLUSTER)) {
+				place_on_poi(p, 2, 2.0f, p.bmax.y + 1.5f, 11u, dst);
+			} else if (tier_kind == "crate_mid" && (p.kind == CityPOI::SHIP || p.kind == CityPOI::WALL)) {
+				place_on_poi(p, 3, 4.0f, p.bmax.y + 1.5f, 23u, dst);
+			} else if (tier_kind == "crate_high" && (p.kind == CityPOI::FLOATING_ISLAND || p.kind == CityPOI::SPIRE)) {
+				place_on_poi(p, p.kind == CityPOI::SPIRE ? 3 : 2, 20.0f, p.bmax.y + 1.5f, 37u, dst);
+			}
+		}
+	};
+
+	if (kind == "crate_low" || kind == "crate_mid" || kind == "crate_high") {
+		add_tier(kind, out);
+	} else if (kind == "crate") {
+		add_tier("crate_low", out);
+		add_tier("crate_mid", out);
+		add_tier("crate_high", out);
+	} else if (kind == "drum") {
+		for (const CityPOI &p : pois) {
+			if (p.kind == CityPOI::SHIP) place_on_poi(p, 2, 4.0f, p.bmax.y + 1.5f, 51u, out);
+			else if (p.kind == CityPOI::ISLAND || p.kind == CityPOI::WALL) place_on_poi(p, 1, 2.0f, p.bmax.y + 1.5f, 53u, out);
+		}
+	} else if (kind == "tank") {
+		for (const CityPOI &p : pois) {
+			if (p.kind == CityPOI::WALL || p.kind == CityPOI::SPIRE) place_on_poi(p, 2, 12.0f, p.bmax.y + 1.5f, 67u, out);
+			else if (p.kind == CityPOI::FLOATING_ISLAND) place_on_poi(p, 1, 40.0f, p.bmax.y + 1.5f, 71u, out);
+		}
+	} else if (kind == "slab") {
+		for (const CityPOI &p : pois) {
+			if (p.kind == CityPOI::ISLAND) place_on_poi(p, 2, 2.0f, p.bmax.y + 1.5f, 83u, out);
+			else if (p.kind == CityPOI::RUIN_CLUSTER || p.kind == CityPOI::FLOATING_ISLAND) place_on_poi(p, 1, 4.0f, p.bmax.y + 1.5f, 89u, out);
+		}
+	} else if (kind == "backpack") {
+		for (const CityPOI &p : pois) {
+			if (p.kind != CityPOI::SPIRE) continue;
+			const float crown_y = p.roof_y - 18.0f;
+			place_on_poi(p, 1, crown_y - 6.0f, crown_y + 4.0f, 97u, out);
+			if (out.empty()) place_on_poi(p, 1, 20.0f, p.bmax.y + 1.5f, 99u, out);
+			break;
+		}
+	}
+	return out;
 }
 
 } // namespace dkv

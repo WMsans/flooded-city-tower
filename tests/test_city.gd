@@ -31,6 +31,7 @@ func _run() -> void:
 		_check_sightlines(pois, islands, ships, walls, floats, spires[0])
 		_check_poi_geometry(islands, ships, walls, floats, spires[0], ruins)
 		_check_scatter(pois)
+		_check_spawns(spires[0])
 
 	var a := CityTerrainGenerator.new()
 	var b := CityTerrainGenerator.new()
@@ -202,3 +203,31 @@ func _check_scatter(pois: Array) -> void:
 	for kind: StringName in [&"player", &"core"]:
 		for pt in g.get_spawn_points(kind):
 			check(not g.is_solid(pt), "%s spawn clear of props" % kind)
+
+
+func _check_spawns(spire: Dictionary) -> void:
+	check(g.get_spawn_points(&"crate_low").size() >= 6, "crate_low >= 6 (%d)" % g.get_spawn_points(&"crate_low").size())
+	check(g.get_spawn_points(&"crate_mid").size() >= 8, "crate_mid >= 8 (%d)" % g.get_spawn_points(&"crate_mid").size())
+	check(g.get_spawn_points(&"crate_high").size() >= 6, "crate_high >= 6 (%d)" % g.get_spawn_points(&"crate_high").size())
+	check(g.get_spawn_points(&"crate").size() >= 28, "crate >= 28 (%d)" % g.get_spawn_points(&"crate").size())
+	for kind: StringName in [&"drum", &"tank", &"slab"]:
+		check(g.get_spawn_points(kind).size() >= 6, "%s >= 6 (%d)" % [kind, g.get_spawn_points(kind).size()])
+	var bp := g.get_spawn_points(&"backpack")
+	check(bp.size() == 1 and g.get_spawn_points(&"core").size() == 1, "one backpack, one core")
+	check(g.get_spawn_points(&"player").size() == 4, "four players can start")
+	check(g.get_spawn_points(&"nonsense").is_empty(), "unknown spawn kind is empty")
+
+	if bp.size() == 1:
+		var sb: AABB = spire.aabb
+		var p: Vector3 = bp[0]
+		var on_spire := p.x >= sb.position.x - 1.0 and p.x <= sb.end.x + 1.0 \
+			and p.z >= sb.position.z - 1.0 and p.z <= sb.end.z + 1.0 \
+			and p.y >= sb.end.y - 30.0
+		check(on_spire, "backpack spawns high on beacon spire (%s)" % str(p))
+
+	var bad := 0
+	for kind: StringName in [&"crate_low", &"crate_mid", &"crate_high", &"crate", &"drum", &"tank", &"slab", &"backpack", &"core", &"player"]:
+		for pt in g.get_spawn_points(kind):
+			if g.is_solid(pt) or g.is_solid(pt + Vector3(0, 0.8, 0)) or not g.is_solid(pt - Vector3(0, 1.2, 0)):
+				bad += 1
+	check(bad == 0, "every spawn point is clear with solid floor below (%d bad)" % bad)
