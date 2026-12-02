@@ -183,7 +183,7 @@ static void queue_far_mesh(WorldState &st, int k, WorldState::Chunk &c, std::vec
 	j.gen = st.generation;
 	j.level = (int8_t)k;
 	j.key = key;
-	j.lod = 2; // the level's coarse cell, then octree collapse: far terrain needs neither full cell detail nor collision
+	j.lod = k == 1 ? 1 : 2; // level 1 stays sharper where it meets the near field; coarser levels collapse further
 	j.version = c.version;
 	j.prio = priority(st, k, ctr);
 	out.push_back(std::move(j));

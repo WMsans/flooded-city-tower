@@ -50,30 +50,97 @@ float floor_of(float y) { return std::floor((y - 1) / FLOOR) * FLOOR + 1; }
 
 // One bay of one face on one storey: glass pane, hole, or plain wall.
 bool is_opening(const CityTower &t, int face, int bay, int storey) {
-	return hash3(face * 64 + bay, storey, (int)t.id, SEED_FACE) % 100 < 14;
+	return hash3(face * 64 + bay, storey, (int)t.id, SEED_FACE) % 100 < 12;
 }
 
-// The shell: a 1 m skin of concrete bands and glass panes, holed, and broken away by noise.
-void add_shell(Nearest &n, const CityTower &t, const Vec3 &p, float outer) {
-	const float d = std::max(outer, -(outer + 1));
-	if (d >= 1) return;
-	const bool on_x = std::min(std::fabs(p.x - t.x0), std::fabs(p.x - t.x1)) <= std::min(std::fabs(p.z - t.z0), std::fabs(p.z - t.z1));
-	const int face = on_x ? (std::fabs(p.x - t.x0) < std::fabs(p.x - t.x1) ? 0 : 1) : (std::fabs(p.z - t.z0) < std::fabs(p.z - t.z1) ? 2 : 3);
-	const float along = on_x ? p.z - t.z0 : p.x - t.x0, span = on_x ? t.z1 - t.z0 : t.x1 - t.x0;
-	const float fl = floor_of(p.y), up = p.y - fl; // 0..4 above the walking surface
-	const int bay = (int)std::floor(along / 4), storey = (int)std::lround((fl - 1) / FLOOR);
-	float hole = 1e9f; // signed distance to what is cut out of the skin
-	// The way in: the middle of every face, through the waterline.
-	hole = std::min(hole, std::max(std::max(span / 2 - 1.5f - along, along - span / 2 - 1.5f), std::max(-1 - p.y, p.y - 3)));
-	if (is_opening(t, face, bay, storey)) {
-		const float a = along - bay * 4;
-		hole = std::min(hole, std::max(std::max(0.5f - a, a - 3.5f), std::max(-up, up - 2.5f)));
+// Which architectural style this tower uses (0: modern curtain-wall, 1: brutalist concrete, 2: industrial steel loft).
+int tower_style(const CityTower &t) {
+	return t.kind == CityTower::LANDMARK ? 0 : (int)((t.id >> 24) % 3);
+}
+
+// Smooth ruin damage field for a tower's outer shell. Positive where the shell is broken away.
+// Corners (within 1 m of edges) and the top roof slab are protected so nothing hangs in the air and rooflines match across LODs.
+float shell_wear(const CityTower &t, const Vec3 &p, float along, float span) {
+	if (along <= 1.0f || along >= span - 1.0f || p.y >= t.roof - 1.0f) return -2.0f;
+	return (noise3(p.x / BREAK_SCALE, p.y / BREAK_SCALE, p.z / BREAK_SCALE, t.id + SEED_BREAK) - BREAK_OVER) * 4.0f;
+}
+
+// Shared facade material for both near-field shell and far-field LOD so the exterior look never pops.
+uint8_t facade_material(const CityTower &t, const Vec3 &p, float along, float span, float up, float wear) {
+	const int style = tower_style(t);
+	const bool corner = along <= 1.0f || along >= span - 1.0f;
+	const float bay_pos = along - std::floor(along / 4.0f) * 4.0f;
+	const bool mullion = bay_pos < 0.55f || bay_pos > 3.45f;
+	const bool fractured = wear > -0.85f && !corner;
+	// Waterline grime/weathering near y = 0..1.5.
+	if (p.y < 1.3f && p.y > -2.5f && !corner && (up < 0.8f || style == 1))
+		return CITY_BROKEN_CONCRETE;
+	if (corner)
+		return style == 2 ? CITY_STEEL : CITY_CONCRETE;
+	if (style == 0) { // Modern curtain-wall: wide glass bands with crisp steel mullions and concrete spandrels
+		const bool band = up < 0.65f || up >= 2.95f;
+		if (band) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
+		if (mullion) return CITY_STEEL;
+		return CITY_GLASS;
 	}
-	// The corner metre and a band at each slab never break, so nothing hangs in the air.
-	const float wear = (noise3(p.x / BREAK_SCALE, p.y / BREAK_SCALE, p.z / BREAK_SCALE, t.id + SEED_BREAK) - BREAK_OVER) * 4;
+	if (style == 1) { // Brutalist concrete: heavy concrete pilasters & spandrels framing recessed glass
+		const bool band = up < 0.9f || up >= 2.9f;
+		const bool pilaster = bay_pos < 0.85f || bay_pos > 3.15f;
+		if (band || pilaster) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
+		return CITY_GLASS;
+	}
+	// Industrial steel-frame loft: steel spandrels & piers, concrete sills, tall glass bays
+	if (up < 0.5f || up >= 3.0f || mullion) return CITY_STEEL;
+	if (up < 1.0f) return fractured ? CITY_BROKEN_CONCRETE : CITY_CONCRETE;
+	return CITY_GLASS;
+}
+
+// Face parameters of point p relative to a tower's outer walls.
+void face_coords(const CityTower &t, const Vec3 &p, int &face, float &along, float &span) {
+	const float dx0 = std::fabs(p.x - t.x0), dx1 = std::fabs(p.x - t.x1);
+	const float dz0 = std::fabs(p.z - t.z0), dz1 = std::fabs(p.z - t.z1);
+	const bool on_x = std::min(dx0, dx1) <= std::min(dz0, dz1);
+	face = on_x ? (dx0 < dx1 ? 0 : 1) : (dz0 < dz1 ? 2 : 3);
+	along = on_x ? p.z - t.z0 : p.x - t.x0;
+	span = on_x ? t.z1 - t.z0 : t.x1 - t.x0;
+}
+
+// Signed distance to everything cut out of the tower's outer skin (waterline doors, window openings, ruin wear).
+float shell_hole(const CityTower &t, const Vec3 &p, int face, float along, float span, float up, float wear, bool with_openings) {
+	float hole = 1e9f;
+	// The way in: the middle of every face, through the waterline.
+	hole = std::min(hole, std::max(std::max(span * 0.5f - 1.5f - along, along - span * 0.5f - 1.5f), std::max(-1.0f - p.y, p.y - 3.0f)));
+	if (with_openings) {
+		const float fl = floor_of(p.y);
+		const int bay = (int)std::floor(along / 4.0f), storey = (int)std::lround((fl - 1.0f) / FLOOR);
+		if (is_opening(t, face, bay, storey)) {
+			const float a = along - bay * 4.0f;
+			hole = std::min(hole, std::max(std::max(0.6f - a, a - 3.4f), std::max(0.5f - up, up - 2.5f)));
+		}
+	}
 	hole = std::min(hole, -wear);
-	const bool pane = up > 0.5f && up < 3 && along > 1 && along < span - 1;
-	n.add(std::max(d, -hole), pane ? CITY_GLASS : CITY_CONCRETE);
+	return hole;
+}
+
+// The shell: a 1 m skin of styled concrete/steel/glass, holed, and broken away by noise.
+void add_shell(Nearest &n, const CityTower &t, const Vec3 &p, float outer) {
+	const float d = std::max(outer, -(outer + 1.0f));
+	if (d >= 1.25f) return;
+	int face;
+	float along, span;
+	face_coords(t, p, face, along, span);
+	const float up = p.y - floor_of(p.y); // 0..4 above the walking surface
+	const float wear = shell_wear(t, p, along, span);
+	const float hole = shell_hole(t, p, face, along, span, up, wear, true);
+	uint8_t m = facade_material(t, p, along, span, up, wear);
+	// Brutalist style recesses its glass panes slightly for real 3D window depth.
+	float shell_d = d;
+	if (m == CITY_GLASS && tower_style(t) == 1)
+		shell_d = std::max(outer + 0.25f, -(outer + 1.0f));
+	// Steel lintel framing the waterline lobby entrance.
+	if (p.y >= 2.85f && p.y <= 3.55f && std::fabs(along - span * 0.5f) <= 2.1f)
+		m = CITY_STEEL;
+	n.add(std::max(shell_d, -hole), m);
 }
 
 void add_floors(Nearest &n, const CityTower &t, const Vec3 &p) {
@@ -82,6 +149,18 @@ void add_floors(Nearest &n, const CityTower &t, const Vec3 &p) {
 	const float sx = t.x0 + SHAFT_AT, sz = t.z0 + SHAFT_AT;
 	d = std::max(d, -std::max(std::max(sx - p.x, p.x - sx - SHAFT), std::max(sz - p.z, p.z - sz - SHAFT))); // the shaft goes through
 	n.add(d, CITY_CONCRETE);
+	// Stairwell core enclosure walls on the inner two sides of the shaft, with 2 m doorways on each floor.
+	if (p.y >= BED && p.y < t.roof) {
+		const float base = floor_of(p.y);
+		const float east_wall = box(p, sx + SHAFT, base, sz, sx + SHAFT + 0.5f, base + 3.0f, sz + SHAFT + 0.5f);
+		const float east_door = box(p, sx + SHAFT - 0.5f, base - 0.5f, sz + 1.0f, sx + SHAFT + 1.0f, base + 2.4f, sz + 3.0f);
+		n.add(std::max(east_wall, -east_door), CITY_CONCRETE);
+		const float south_wall = box(p, sx, base, sz + SHAFT, sx + SHAFT + 0.5f, base + 3.0f, sz + SHAFT + 0.5f);
+		const float south_door = box(p, sx + 1.0f, base - 0.5f, sz + SHAFT - 0.5f, sx + 3.0f, base + 2.4f, sz + SHAFT + 1.0f);
+		n.add(std::max(south_wall, -south_door), CITY_CONCRETE);
+		// Central steel handrail divider between the two flights.
+		n.add(box(p, sx + SHAFT * 0.5f - 0.15f, base, sz + 0.6f, sx + SHAFT * 0.5f + 0.15f, base + 1.1f, sz + SHAFT - 0.6f), CITY_STEEL);
+	}
 	// The stairs, as 45-degree ramps a metre thick: one flight a storey, back and forth, 2 m wide each.
 	const float base = floor_of(p.y);
 	for (int k = -1; k <= 1; k++) {
@@ -100,30 +179,233 @@ void add_columns(Nearest &n, const CityTower &t, const Vec3 &p) {
 	const float xs[3] = {t.x0 + 1, mx, t.x1 - 2}, zs[3] = {t.z0 + 1, mz, t.z1 - 2};
 	for (int i = 0; i < 9; i++)
 		if (i != 4) n.add(box(p, xs[i % 3], BED, zs[i / 3], xs[i % 3] + 1, t.roof, zs[i / 3] + 1), CITY_STEEL);
-}
-
-// What stands in a room: a partition across some storeys, and a block of furniture in some 4 m squares.
-void add_rooms(Nearest &n, const CityTower &t, const Vec3 &p) {
-	if (p.y > t.roof) return;
-	const float fl = floor_of(p.y);
-	const int storey = (int)std::lround((fl - 1) / FLOOR);
-	const uint32_t h = hash3(storey, 0, (int)t.id, SEED_ROOM);
-	if (h % 3) { // a wall across z, clear of the shaft, with a 2 m door
-		const float at = t.z0 + SHAFT_AT + SHAFT + 2, door = t.x0 + 3 + (h >> 4) % 4;
-		if (at + 3 < t.z1) {
-			const float wall = box(p, t.x0 + 1, fl, at, t.x1 - 1, fl + 3, at + 1);
-			n.add(std::max(wall, -box(p, door, fl - 1, at - 1, door + 2, fl + 2.5f, at + 2)), CITY_TIMBER);
+	// Exposed steel ceiling girders spanning between mid columns just beneath each floor slab.
+	if (p.y >= BED && p.y < t.roof - 0.5f) {
+		const float fl = floor_of(p.y);
+		const float up = p.y - fl;
+		if (up > 2.1f) {
+			const float sx = t.x0 + SHAFT_AT, sz = t.z0 + SHAFT_AT;
+			// Beam along X at mz, clear of the stair shaft
+			float bx = box(p, t.x0 + 1.0f, fl + 2.65f, mz + 0.25f, t.x1 - 1.0f, fl + 3.05f, mz + 0.75f);
+			bx = std::max(bx, -box(p, sx - 0.2f, fl, sz - 0.2f, sx + SHAFT + 0.2f, fl + 4.0f, sz + SHAFT + 0.2f));
+			n.add(bx, CITY_STEEL);
+			// Beam along Z at mx, clear of the stair shaft
+			float bz = box(p, mx + 0.25f, fl + 2.65f, t.z0 + 1.0f, mx + 0.75f, fl + 3.05f, t.z1 - 1.0f);
+			bz = std::max(bz, -box(p, sx - 0.2f, fl, sz - 0.2f, sx + SHAFT + 0.2f, fl + 4.0f, sz + SHAFT + 0.2f));
+			n.add(bz, CITY_STEEL);
 		}
 	}
-	const int cx = (int)std::floor((p.x - t.x0) / 4), cz = (int)std::floor((p.z - t.z0) / 4);
-	const float x0 = t.x0 + cx * 4 + 1.5f, z0 = t.z0 + cz * 4 + 1;
-	const bool shaft = x0 < t.x0 + SHAFT_AT + SHAFT + 1 && z0 < t.z0 + SHAFT_AT + SHAFT + 1;
-	if (shaft || x0 + 2 > t.x1 - 1 || z0 + 2 > t.z1 - 1) return;
-	const uint32_t f = hash3(cx, storey, cz, t.id + SEED_ROOM);
-	if (f % 100 >= 45) return;
-	const int pick = (f >> 8) % 20;
-	const uint8_t m = pick < 9 ? CITY_TIMBER : pick < 13 ? CITY_FOAM : pick < 17 ? CITY_RUBBER : CITY_STEEL;
-	n.add(box(p, x0, fl, z0, x0 + 1 + (f >> 16 & 1), fl + 1 + (f >> 17 & 1), z0 + 1 + (f >> 18 & 1)), m);
+}
+
+// Helper: add a desk (tabletop + side pedestals + optional divider and chair) instead of a solid cube.
+void add_desk_set(Nearest &n, const Vec3 &p, float x0, float fl, float z0, bool flip, bool with_divider) {
+	// Tabletop (1.6 m x 0.9 m at height 0.7..0.95)
+	n.add(box(p, x0, fl + 0.65f, z0, x0 + 1.6f, fl + 0.95f, z0 + 0.9f), CITY_TIMBER);
+	// Left & right legs / drawers
+	n.add(box(p, x0, fl, z0, x0 + 0.35f, fl + 0.65f, z0 + 0.9f), CITY_TIMBER);
+	n.add(box(p, x0 + 1.25f, fl, z0, x0 + 1.6f, fl + 0.65f, z0 + 0.9f), CITY_STEEL);
+	// Cubicle privacy screen on the back edge
+	if (with_divider) {
+		const float dz = flip ? z0 + 0.85f : z0 - 0.2f;
+		n.add(box(p, x0 - 0.1f, fl, dz, x0 + 1.7f, fl + 1.45f, dz + 0.25f), CITY_FOAM);
+	}
+	// Small office chair opposite the divider
+	const float cz = flip ? z0 - 0.55f : z0 + 1.05f;
+	n.add(box(p, x0 + 0.55f, fl, cz, x0 + 1.05f, fl + 0.55f, cz + 0.5f), CITY_RUBBER);
+}
+
+// Helper: add a sofa (cushioned base + backrest + low timber coffee table).
+void add_lounge_set(Nearest &n, const Vec3 &p, float x0, float fl, float z0, bool along_x) {
+	if (along_x) {
+		n.add(box(p, x0, fl, z0, x0 + 2.2f, fl + 0.55f, z0 + 0.9f), CITY_FOAM);
+		n.add(box(p, x0, fl + 0.55f, z0, x0 + 2.2f, fl + 1.05f, z0 + 0.35f), CITY_FOAM);
+		n.add(box(p, x0 + 0.4f, fl, z0 + 1.35f, x0 + 1.8f, fl + 0.45f, z0 + 1.95f), CITY_TIMBER);
+	} else {
+		n.add(box(p, x0, fl, z0, x0 + 0.9f, fl + 0.55f, z0 + 2.2f), CITY_FOAM);
+		n.add(box(p, x0, fl + 0.55f, z0, x0 + 0.35f, fl + 1.05f, z0 + 2.2f), CITY_FOAM);
+		n.add(box(p, x0 + 1.35f, fl, z0 + 0.4f, x0 + 1.95f, fl + 0.45f, z0 + 1.8f), CITY_TIMBER);
+	}
+}
+
+// Helper: add an industrial shelving rack (steel uprights + timber shelves).
+void add_shelf_rack(Nearest &n, const Vec3 &p, float x0, float fl, float z0, float len) {
+	// Uprights at both ends
+	n.add(box(p, x0, fl, z0, x0 + 0.25f, fl + 2.3f, z0 + 0.7f), CITY_STEEL);
+	n.add(box(p, x0 + len - 0.25f, fl, z0, x0 + len, fl + 2.3f, z0 + 0.7f), CITY_STEEL);
+	// Two shelves
+	n.add(box(p, x0, fl + 0.75f, z0, x0 + len, fl + 1.0f, z0 + 0.7f), CITY_TIMBER);
+	n.add(box(p, x0, fl + 1.65f, z0, x0 + len, fl + 1.9f, z0 + 0.7f), CITY_TIMBER);
+}
+
+// What stands in a room: varied floor archetypes (lobby, office, apartment, storage, ruined) with real furniture.
+void add_rooms(Nearest &n, const CityTower &t, const Vec3 &p) {
+	if (p.y >= t.roof || p.y < BED) return;
+	const float fl = floor_of(p.y);
+	const float up = p.y - fl;
+	const int storey = (int)std::lround((fl - 1.0f) / FLOOR);
+	const uint32_t h = hash3(storey, 0, (int)t.id, SEED_ROOM);
+	const float sx = t.x0 + SHAFT_AT, sz = t.z0 + SHAFT_AT;
+	const float w = t.x1 - t.x0, d = t.z1 - t.z0;
+	const float mx = std::floor((t.x0 + t.x1) * 0.5f), mz = std::floor((t.z0 + t.z1) * 0.5f);
+
+	// Ground / Waterline Lobby (storey == 0): open reception + flooded silt/rubble corners.
+	if (storey == 0) {
+		// L-shaped reception counter opposite the stair shaft, clear of all 4 waterline doors
+		const float rx = t.x1 - 4.5f, rz = t.z1 - 4.5f;
+		if (rx > sx + SHAFT + 1.0f && rz > sz + SHAFT + 1.0f) {
+			n.add(box(p, rx, fl, rz, rx + 2.4f, fl + 1.0f, rz + 0.75f), CITY_TIMBER);
+			n.add(box(p, rx + 1.65f, fl, rz, rx + 2.4f, fl + 1.0f, rz + 2.0f), CITY_TIMBER);
+		}
+		// Flooded sludge & rubble deposits tucked in two corners near the floor
+		if (up < 1.0f) {
+			n.add(box(p, t.x1 - 2.6f, fl, t.z0 + 1.1f, t.x1 - 1.1f, fl + 0.55f, t.z0 + 2.5f), CITY_SLUDGE);
+			n.add(box(p, t.x0 + 1.1f, fl, t.z1 - 2.6f, t.x0 + 2.5f, fl + 0.65f, t.z1 - 1.1f), CITY_RUBBLE);
+		}
+		return;
+	}
+
+	// Pick floor archetype: 0 = Office, 1 = Apartment, 2 = Storage/Mechanical, 3 = Ruined/Collapsed
+	const int arch = (int)((h >> 2) % 10 < 2 ? 3 : (h >> 5) % 3);
+
+	if (arch == 0) { // --- OFFICE FLOOR: glass corner office, desks, server racks ---
+		const float wall_z = sz + SHAFT + 2.0f;
+		if (wall_z + 3.0f < t.z1) {
+			// Glass-and-steel office partition across Z with a 2 m doorway
+			const float door_x = t.x0 + 3.0f + (float)((h >> 8) % std::max(1, (int)(w - 8.0f)));
+			const float part = box(p, t.x0 + 1.0f, fl, wall_z, t.x1 - 1.0f, fl + 2.85f, wall_z + 0.5f);
+			const float door = box(p, door_x, fl - 0.5f, wall_z - 0.5f, door_x + 2.0f, fl + 2.35f, wall_z + 1.0f);
+			const bool frame = up < 0.7f || up > 2.35f || std::fmod(std::fabs(p.x - t.x0), 2.5f) < 0.35f;
+			n.add(std::max(part, -door), frame ? CITY_STEEL : CITY_GLASS);
+		}
+		// Tall steel server/filing cabinets lined up along the East wall (clear of windows)
+		if (up < 2.4f && p.x > t.x1 - 2.6f) {
+			for (float cz = t.z0 + 2.0f; cz + 1.6f < t.z1 - 2.0f; cz += 3.5f) {
+				if (std::fabs(cz - wall_z) < 1.5f) continue;
+				if ((hash3((int)cz, storey, 1, (int)t.id + SEED_ROOM) & 3) != 0)
+					n.add(box(p, t.x1 - 1.9f, fl, cz, t.x1 - 1.1f, fl + 2.15f, cz + 1.3f), CITY_STEEL);
+			}
+		}
+		// Desk rows on a clean 4 m grid, clear of shaft and partition
+		if (up < 1.7f) {
+			const int cx = (int)std::floor((p.x - t.x0) / 4.0f), cz = (int)std::floor((p.z - t.z0) / 4.0f);
+			const float x0 = t.x0 + cx * 4.0f + 1.2f, z0 = t.z0 + cz * 4.0f + 1.2f;
+			const bool in_shaft = x0 < sx + SHAFT + 1.2f && z0 < sz + SHAFT + 1.2f;
+			const bool hits_wall = wall_z + 3.0f < t.z1 && std::fabs(z0 + 0.45f - wall_z) < 1.3f;
+			if (!in_shaft && !hits_wall && x0 + 1.8f < t.x1 - 2.0f && z0 + 1.6f < t.z1 - 1.2f) {
+				const uint32_t f = hash3(cx, storey, cz, t.id + SEED_ROOM);
+				if (f % 100 < 60)
+					add_desk_set(n, p, x0, fl, z0, (f & 1) != 0, (f & 2) != 0);
+			}
+		}
+		return;
+	}
+
+	if (arch == 1) { // --- APARTMENT FLOOR: multi-room timber partitions, lounge, kitchenette ---
+		const float wall_z = sz + SHAFT + 2.0f;
+		if (wall_z + 3.0f < t.z1) {
+			const float door_x = t.x0 + 3.0f + (float)((h >> 8) % std::max(1, (int)(w - 8.0f)));
+			const float wz = box(p, t.x0 + 1.0f, fl, wall_z, t.x1 - 1.0f, fl + 2.95f, wall_z + 0.55f);
+			const float dz = box(p, door_x, fl - 0.5f, wall_z - 0.5f, door_x + 2.0f, fl + 2.4f, wall_z + 1.1f);
+			n.add(std::max(wz, -dz), CITY_TIMBER);
+			// Cross-wall splitting the south room into two apartments/bedrooms
+			if (w >= 14.0f) {
+				const float wx = box(p, mx, fl, wall_z + 0.5f, mx + 0.55f, fl + 2.95f, t.z1 - 1.0f);
+				const float dx = box(p, mx - 0.5f, fl - 0.5f, wall_z + 1.5f, mx + 1.1f, fl + 2.4f, wall_z + 3.5f);
+				n.add(std::max(wx, -dx), CITY_TIMBER);
+			}
+			// Kitchenette counter + upper cabinets along the north side of wall_z
+			if (t.x1 - 5.0f > sx + SHAFT + 1.0f) {
+				const float kx = t.x1 - 4.6f;
+				n.add(box(p, kx, fl, wall_z - 0.85f, kx + 2.8f, fl + 0.95f, wall_z), CITY_TIMBER);
+				n.add(box(p, kx, fl + 1.95f, wall_z - 0.55f, kx + 2.8f, fl + 2.75f, wall_z), CITY_TIMBER);
+			}
+			// Lounge sofa + coffee table in the south-east room
+			if (up < 1.3f && t.x1 - mx > 4.5f && t.z1 - wall_z > 4.5f)
+				add_lounge_set(n, p, mx + 1.5f, fl, wall_z + 1.2f, true);
+		}
+		// Wardrobe / bookshelf against the east wall in the north half
+		if (up < 2.3f && t.x1 - (sx + SHAFT) > 3.5f)
+			n.add(box(p, t.x1 - 1.8f, fl, t.z0 + 2.2f, t.x1 - 1.1f, fl + 2.1f, t.z0 + 4.4f), CITY_TIMBER);
+		return;
+	}
+
+	if (arch == 2) { // --- STORAGE / MECHANICAL FLOOR: shelving racks, cargo stacks, overhead ducts ---
+		// Overhead steel ventilation duct running along Z
+		if (up > 2.2f && t.x1 - (sx + SHAFT) > 3.0f) {
+			const float duct_x = t.x1 - 3.2f;
+			n.add(box(p, duct_x, fl + 2.45f, t.z0 + 1.2f, duct_x + 0.65f, fl + 2.95f, t.z1 - 1.2f), CITY_STEEL);
+		}
+		// Rows of steel shelving racks in the open half of the floor
+		if (up < 2.5f) {
+			for (float rz = t.z0 + 2.2f; rz + 1.0f < t.z1 - 2.0f; rz += 3.8f) {
+				const float rx0 = rz < sz + SHAFT + 1.2f ? sx + SHAFT + 1.5f : t.x0 + 2.2f;
+				const float rlen = std::min(3.6f, t.x1 - 2.0f - rx0);
+				if (rlen >= 2.0f)
+					add_shelf_rack(n, p, rx0, fl, rz, rlen);
+			}
+			// Stepped rubber/foam supply stack in the south-west corner
+			if (t.z1 - (sz + SHAFT) > 3.5f) {
+				n.add(box(p, t.x0 + 1.6f, fl, t.z1 - 3.2f, t.x0 + 3.0f, fl + 0.9f, t.z1 - 1.8f), CITY_RUBBER);
+				n.add(box(p, t.x0 + 1.8f, fl + 0.9f, t.z1 - 3.0f, t.x0 + 2.7f, fl + 1.55f, t.z1 - 2.1f), CITY_FOAM);
+			}
+		}
+		return;
+	}
+
+	// --- RUINED / COLLAPSED FLOOR (arch == 3): broken partitions, rubble mounds, charred debris ---
+	const float wall_z = sz + SHAFT + 2.0f;
+	if (wall_z + 3.0f < t.z1) {
+		// Half-collapsed broken concrete partition with jagged noise top
+		const float jag = 1.4f + noise3(p.x * 0.45f, fl * 0.2f, p.z * 0.45f, t.id + SEED_BREAK) * 1.4f;
+		const float part = box(p, t.x0 + 1.0f, fl, wall_z, t.x1 - 1.0f, fl + jag, wall_z + 0.65f);
+		const float gap = box(p, mx - 1.2f, fl - 0.5f, wall_z - 0.5f, mx + 1.2f, fl + 3.0f, wall_z + 1.2f);
+		n.add(std::max(part, -gap), CITY_BROKEN_CONCRETE);
+	}
+	// Rubble & charred debris mounds near corners, keeping room center & spawns clear
+	if (up < 1.35f) {
+		const float m1 = box(p, t.x1 - 3.4f, fl, t.z0 + 1.4f, t.x1 - 1.2f, fl + 0.9f, t.z0 + 3.4f) - 0.25f * noise3(p.x, p.y, p.z, t.id + 17);
+		n.add(m1, (h & 1) ? CITY_RUBBLE : CITY_BROKEN_CONCRETE);
+		const float m2 = box(p, t.x0 + 1.4f, fl, t.z1 - 3.2f, t.x0 + 3.2f, fl + 0.75f, t.z1 - 1.4f);
+		n.add(m2, CITY_CHAR);
+	}
+}
+
+// Rooftop structures: stairwell bulkhead, weathered perimeter parapet (notched at corners for sightlines), HVAC units.
+void add_roof(Nearest &n, const CityTower &t, const Vec3 &p, float cell) {
+	if (p.y < t.roof - cell || p.y > t.roof + 4.0f + cell) return;
+	if (p.x < t.x0 - cell || p.x > t.x1 + cell || p.z < t.z0 - cell || p.z > t.z1 + cell) return;
+	const float sx = t.x0 + SHAFT_AT, sz = t.z0 + SHAFT_AT;
+	// Stairwell bulkhead / roof access penthouse over the stair shaft (inset 3 m from corners).
+	const float bulk_out = box(p, sx - 0.5f, t.roof, sz - 0.5f, sx + SHAFT + 0.5f, t.roof + 2.8f, sz + SHAFT + 0.5f);
+	if (cell > DETAIL_CELL) {
+		n.add(bulk_out, CITY_CONCRETE);
+	} else {
+		const float bulk_in = box(p, sx, t.roof - 0.5f, sz, sx + SHAFT, t.roof + 2.3f, sz + SHAFT);
+		const float bulk_door = box(p, sx + 1.0f, t.roof - 0.5f, sz + SHAFT - 0.5f, sx + 3.0f, t.roof + 2.2f, sz + SHAFT + 1.0f);
+		n.add(std::max(std::max(bulk_out, -bulk_in), -bulk_door), CITY_CONCRETE);
+	}
+	// Perimeter parapet wall along the middle of each edge (stopped 2.0 m before every corner so sightlines stay clear).
+	if (p.y < t.roof + 1.2f + cell) {
+		const float ph = 0.85f, pt = std::max(0.55f, cell * 0.45f);
+		float par = 1e9f;
+		if (t.x1 - t.x0 > 5.0f) {
+			par = std::min(par, box(p, t.x0 + 2.0f, t.roof, t.z0, t.x1 - 2.0f, t.roof + ph, t.z0 + pt));
+			par = std::min(par, box(p, t.x0 + 2.0f, t.roof, t.z1 - pt, t.x1 - 2.0f, t.roof + ph, t.z1));
+		}
+		if (t.z1 - t.z0 > 5.0f) {
+			par = std::min(par, box(p, t.x0, t.roof, t.z0 + 2.0f, t.x0 + pt, t.roof + ph, t.z1 - 2.0f));
+			par = std::min(par, box(p, t.x1 - pt, t.roof, t.z0 + 2.0f, t.x1, t.roof + ph, t.z1 - 2.0f));
+		}
+		if (par < cell) {
+			const float wear = (noise3(p.x / BREAK_SCALE, p.y / BREAK_SCALE, p.z / BREAK_SCALE, t.id + SEED_BREAK) - BREAK_OVER) * 4.0f;
+			n.add(std::max(par, wear), wear > -0.7f ? CITY_BROKEN_CONCRETE : CITY_CONCRETE);
+		}
+	}
+	// Rooftop HVAC unit opposite the stair bulkhead (inset 2.5 m from corners).
+	if (t.x1 - (sx + SHAFT) > 3.5f && t.z1 - (sz + SHAFT) > 3.5f) {
+		const float hx = t.x1 - 4.2f, hz = t.z1 - 4.2f;
+		n.add(box(p, hx, t.roof, hz, hx + 2.0f, t.roof + 1.3f, hz + 1.6f), CITY_STEEL);
+	}
 }
 
 void add_tower(Nearest &n, const CityTower &t, const Vec3 &p, float cell) {
@@ -132,11 +414,30 @@ void add_tower(Nearest &n, const CityTower &t, const Vec3 &p, float cell) {
 		const float mx = (t.x0 + t.x1) / 2, mz = (t.z0 + t.z1) / 2;
 		n.add(box(p, mx - 1, t.roof, mz - 1, mx + 1, t.roof + 12, mz + 1), CITY_STEEL);
 		n.add(box(p, mx - 12, t.roof + 10, mz - 1, mx + 28, t.roof + 12, mz + 1), CITY_STEEL);
+		n.add(box(p, mx - 12, t.roof + 8.5f, mz - 1.5f, mx - 8, t.roof + 10, mz + 1.5f), CITY_CONCRETE); // counterweight
 	}
+	if (cell <= 2.5f) add_roof(n, t, p, cell);
 	if (outer >= cell) return;
 	if (cell > DETAIL_CELL) {
+		int face;
+		float along, span;
+		face_coords(t, p, face, along, span);
 		const float up = p.y - floor_of(p.y);
-		n.add(outer, up > 0.5f && up < 3 ? CITY_GLASS : CITY_CONCRETE);
+		if (cell > 4.5f) {
+			// Distant horizon skyline (level 3+): styled facade bands & corners without fine holes.
+			n.add(outer, facade_material(t, p, along, span, up, -2.0f));
+			return;
+		}
+		// Mid/far LOD (levels 1 & 2): apply the SAME wear holes & entries over a dark recessed inner core,
+		// so holes and broken silhouettes already exist before the near chunks stream in!
+		const float wear = shell_wear(t, p, along, span);
+		const float hole = shell_hole(t, p, face, along, span, up, wear, cell <= 2.5f);
+		const uint8_t shell_m = facade_material(t, p, along, span, up, wear);
+		n.add(std::max(outer, -hole), shell_m);
+		const float inset = std::max(2.0f, cell * 1.15f);
+		const float core = box(p, t.x0 + inset, BED - 4, t.z0 + inset, t.x1 - inset, t.roof - 1, t.z1 - inset);
+		const uint8_t core_m = (up < 0.5f || up >= 2.95f) ? CITY_BROKEN_CONCRETE : CITY_CHAR;
+		n.add(core, core_m);
 		return;
 	}
 	add_shell(n, t, p, outer);
@@ -314,7 +615,7 @@ void CityTerrain::generate_block(const int origin[3], float cell, Voxel out[512]
 	}
 	float top = BED + 4;
 	if (hi[0] >= -FOUNDATION_HALF && lo[0] <= FOUNDATION_HALF && hi[1] >= -FOUNDATION_HALF && lo[1] <= FOUNDATION_HALF) top = FOUNDATION_TOP;
-	for (const CityTower &t : near) top = std::max(top, t.kind == CityTower::LANDMARK ? t.roof + 12 : t.roof);
+	for (const CityTower &t : near) top = std::max(top, t.kind == CityTower::LANDMARK ? t.roof + 12.5f : t.roof + 3.5f);
 	if (origin[1] * cell > top + 2 * cell) {
 		std::fill_n(out, 512, Voxel{});
 		return;
