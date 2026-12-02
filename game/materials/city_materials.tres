@@ -36,6 +36,22 @@
 [ext_resource type="Texture2D" uid="uid://cj0cvqdwc3ff5" path="res://game/materials/textures/steel/steel_ao.png" id="34_steel_ao"]
 [ext_resource type="Texture2D" uid="uid://d4glrbcaf75ux" path="res://game/materials/textures/steel/steel_normal.png" id="35_steel_nrm"]
 [ext_resource type="Texture2D" uid="uid://bi6m2yly8gulv" path="res://game/materials/textures/steel/steel_roughness.png" id="36_steel_rgh"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/red_bricks_01/red_bricks_01_albedo.png" id="37_brick_alb"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/red_bricks_01/red_bricks_01_ao.png" id="38_brick_ao"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/red_bricks_01/red_bricks_01_normal.png" id="39_brick_nrm"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/red_bricks_01/red_bricks_01_roughness.png" id="40_brick_rgh"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/grass_01/grass_01_albedo.png" id="41_grass_alb"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/grass_01/grass_01_ao.png" id="42_grass_ao"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/grass_01/grass_01_normal.png" id="43_grass_nrm"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/grass_01/grass_01_roughness.png" id="44_grass_rgh"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/cliff_stone_01/cliff_stone_01_albedo.png" id="45_rock_alb"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/cliff_stone_01/cliff_stone_01_ao.png" id="46_rock_ao"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/cliff_stone_01/cliff_stone_01_normal.png" id="47_rock_nrm"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/cliff_stone_01/cliff_stone_01_roughness.png" id="48_rock_rgh"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/sand_01/sand_01_albedo.png" id="49_sand_alb"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/sand_01/sand_01_ao.png" id="50_sand_ao"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/sand_01/sand_01_normal.png" id="51_sand_nrm"]
+[ext_resource type="Texture2D" path="res://game/materials/textures/sand_01/sand_01_roughness.png" id="52_sand_rgh"]
 
 [sub_resource type="VoxelMaterialDef" id="0"]
 name = "Rubble"
@@ -262,5 +278,93 @@ chem_melt_temperature = 5.0
 chem_melted_material = 0
 resource_name = "Permafrost"
 
+[sub_resource type="VoxelMaterialDef" id="15"]
+name = "Brick"
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.25
+hardness = 3
+albedo = ExtResource("37_brick_alb")
+normal = ExtResource("39_brick_nrm")
+roughness_map = ExtResource("40_brick_rgh")
+ao_map = ExtResource("38_brick_ao")
+density = 2000.0
+friction = 0.85
+chem_heat_capacity = 1.8
+chem_thermal_conductivity = 0.1
+resource_name = "Brick"
+
+[sub_resource type="VoxelMaterialDef" id="16"]
+name = "Overgrowth"
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.3
+hardness = 1
+albedo = ExtResource("41_grass_alb")
+normal = ExtResource("43_grass_nrm")
+roughness_map = ExtResource("44_grass_rgh")
+ao_map = ExtResource("42_grass_ao")
+density = 900.0
+friction = 0.8
+chem_thermal_conductivity = 0.2
+chem_ignition_temperature_enabled = true
+chem_ignition_temperature = 260.0
+chem_burn_duration = 8.0
+chem_burn_temperature = 650.0
+chem_fire_spread = 1.0
+chem_burnt_material = 10
+resource_name = "Overgrowth"
+
+[sub_resource type="VoxelMaterialDef" id="17"]
+name = "Rock"
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.25
+hardness = 4
+albedo = ExtResource("45_rock_alb")
+normal = ExtResource("47_rock_nrm")
+roughness_map = ExtResource("48_rock_rgh")
+ao_map = ExtResource("46_rock_ao")
+density = 2600.0
+friction = 0.9
+chem_heat_capacity = 2.2
+chem_thermal_conductivity = 0.15
+resource_name = "Rock"
+
+[sub_resource type="VoxelMaterialDef" id="18"]
+name = "Sand"
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
+pattern_scale = 0.3
+hardness = 1
+albedo = ExtResource("49_sand_alb")
+normal = ExtResource("51_sand_nrm")
+roughness_map = ExtResource("52_sand_rgh")
+ao_map = ExtResource("50_sand_ao")
+density = 1600.0
+friction = 0.75
+chem_heat_capacity = 1.5
+chem_thermal_conductivity = 0.1
+resource_name = "Sand"
+
+[sub_resource type="VoxelMaterialDef" id="19"]
+name = "Rusted steel"
+color_a = Color(0.55, 0.25, 0.14, 1)
+color_b = Color(0.72, 0.36, 0.2, 1)
+pattern_scale = 0.4
+roughness = 0.65
+metallic = 0.7
+hardness = 4
+albedo = ExtResource("33_steel_alb")
+normal = ExtResource("35_steel_nrm")
+roughness_map = ExtResource("36_steel_rgh")
+ao_map = ExtResource("34_steel_ao")
+density = 7600.0
+friction = 0.65
+chem_heat_capacity = 1.5
+chem_thermal_conductivity = 2.5
+chem_electrical_resistivity = 0.2
+resource_name = "Rusted steel"
+
 [resource]
-materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14")])
+materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14"), SubResource("15"), SubResource("16"), SubResource("17"), SubResource("18"), SubResource("19")])

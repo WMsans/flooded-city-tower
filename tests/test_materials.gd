@@ -2,24 +2,31 @@
 # The city's material set: the ids the generator writes, what floats, what cannot be broken, what timber burns to.
 extends TestLib
 
-const FLOATS := {"TIMBER": true, "RUBBER": true, "FOAM": true, "CONCRETE": false, "STEEL": false, "RUBBLE": false}
+const FLOATS := {
+	"TIMBER": true, "RUBBER": true, "FOAM": true, "OVERGROWTH": true,
+	"CONCRETE": false, "STEEL": false, "RUBBLE": false,
+	"BRICK": false, "ROCK": false, "SAND": false, "RUSTED_STEEL": false,
+}
 
 
 func _run() -> void:
 	var defs := Mat.set_().materials
-	check(defs.size() == 14, "14 materials (%d)" % defs.size())
+	check(defs.size() == 19, "19 materials (%d)" % defs.size())
 	var ids: Dictionary = (load("res://game/materials/material_ids.gd") as Script).get_script_constant_map()
-	check(ids.size() == 14, "14 ids")
+	check(ids.size() == 19, "19 ids")
 	for n: String in ids:
 		check(defs[ids[n]].name.to_upper().replace(" ", "_") == n, "%d is %s" % [ids[n], n])
-	var textured := ["RUBBLE", "CONCRETE", "BROKEN_CONCRETE", "FOUNDATION", "ICE", "SLUDGE", "PERMAFROST"]
+	var textured := ["RUBBLE", "CONCRETE", "BROKEN_CONCRETE", "FOUNDATION", "ICE", "SLUDGE", "PERMAFROST",
+		"BRICK", "OVERGROWTH", "ROCK", "SAND", "RUSTED_STEEL"]
 	for n: String in textured:
 		var d: VoxelMaterialDef = defs[ids[n]]
 		check(d.albedo != null and d.normal != null and d.roughness_map != null and d.ao_map != null, "%s has all four maps" % n)
 		check(d.albedo.get_size() == Vector2(1024, 1024), "%s albedo is the array size" % n)
 	var w := await small_world()
-	var at := Vector3(8, 6, 8)
+	var idx := 0
 	for n: String in FLOATS:
+		var at := Vector3(8.0 + (idx % 4) * 6.0, 6.0, 8.0 + int(idx / 4) * 6.0)
+		idx += 1
 		w.world.build_box(Transform3D(Basis(), at), Vector3(1.5, 1.5, 1.5), ids[n], true)
 		await settle(w.world)
 		var f: VoxelFragment = w.world.tear_box(Transform3D(Basis(), at), Vector3.ONE, 250)
@@ -27,7 +34,6 @@ func _run() -> void:
 		if f:
 			var density: float = f.get_mass() / f.get_volume()
 			check((density < 1000.0) == FLOATS[n], "%s %s (%.0f kg/m3)" % [n, "floats" if FLOATS[n] else "sinks", density])
-		at.x += 6.0
 	w.world.build_box(Transform3D(Basis(), Vector3(8, 6, 24)), Vector3(2, 2, 2), Mat.FOUNDATION, true)
 	check(not w.world.dig_sphere(Vector3(8, 8, 24), 1.5, 254).changed, "the foundation cannot be dug")
 	var wood := Vector3(24, 6, 24)

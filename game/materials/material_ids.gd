@@ -15,6 +15,11 @@ const CHAR := 10
 const FOUNDATION := 11
 const SLUDGE := 12
 const PERMAFROST := 13
+const BRICK := 14
+const OVERGROWTH := 15
+const ROCK := 16
+const SAND := 17
+const RUSTED_STEEL := 18
 
 
 static func set_() -> VoxelMaterialSet:
