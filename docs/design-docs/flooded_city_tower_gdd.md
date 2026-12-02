@@ -108,27 +108,26 @@ A run plays out over escalating **Day / Dusk / Night / Dawn** cycles against a p
 
 ## 5. World & Procedural City Design
 
-* **Flooded Metropolis:** A procedurally generated city of sunken skyscrapers grouped into navigable "island" clusters rising out of the water.
+* **Flooded Archipelago (*Wind Waker* Pacing):** A procedurally generated flooded metropolis arranged as an open-water archipelago—distinct points of interest and small ruined-building clusters separated by wide flooded channels (30–60 m of water) so custom daytime transport rigs (fan-rafts, rocket-skiffs, flyers, bridge-layers) genuinely matter for crossing and hauling voxel loads.
 
-* **BotW Triangle Rule:** Procedural placement enforces three-scale visual sightlines so exploration feels natural without minimap clutter:
+* **Ruined Buildings as BotW "Hills" (No Enterable Interiors):** Players do **not** enter city buildings. Ruined skyscrapers are solid, unenterable, tearable monoliths that serve as the medium and small "hills" in *Breath of the Wild*'s triangle rule—shaping silhouettes, hiding and revealing distant landmarks, and acting as vertical urban cliffs to climb, vault, or harvest voxel materials from.
 
-  * *Macro:* Towering landmark skyscrapers, giant cranes, tilted spires, and the distant Rescue Beacon.
+* **PEAK-Style Random Exterior Generation:** Rather than authoring guaranteed climbable stairways or designer-verified routes, the generator follows *PEAK*'s philosophy—throwing bold exterior voxel shapes (tilted concrete slabs, protruding steel girders, askew shipping containers, rubble mounds, broken skybridge stubs, breach craters, and upper-altitude slick ice/sludge patches) randomly onto and around every POI. Exploring feels like scaling an unpredictable ruined mountain where players improvise with climbing and sketchy contraptions.
 
-  * *Medium:* Collapsed skybridges, helipads, rooftop greenhouses, billboards, and glowing hazard zones.
+* **Five Risk/Reward POI Archetypes (All Visible from Day 1):**
+  Runs begin on a fixed central starter foundation pad surrounded by open water, ringed by five distinct POI tiers layered by distance and altitude:
 
-  * *Micro:* Exposed device crates, dangling loot, rooftop water tanks, and explosive barrels that reward detours.
+  * **Islands (*Wind Waker* — Early Game, Low Stake / Low Reward):** Low-lying sandy/overgrown rubble outcrops and sunken plazas topped with short ruined building stubs and timber docks near the waterline—forgiving early scavenging before the flood swallows them.
 
-* **Wind Waker Inter-Cluster Traversal:** Open flooded avenues separate skyscraper clusters, encouraging players to build dedicated daytime transport rigs (fan-rafts, rocket-skiffs, bridge-layers, crane-catapults) to cross water and haul heavy voxel loads back to the tower.
+  * **Huge Static Voxel Ships (Mid Game, Mid Stake / Mid Reward):** Massive wrecked freighters and barges wedged and tilted in the flooded channels—steep rusted-steel hulls, timber decks, cargo containers, and broken masts rich in fuel drums, steel, and mid-tier devices.
 
-* **Starting Anchor & Vertical Progression *(Proposed Call)*:**
+  * **Huge Walls (*Attack on Titan* — Late Game, Mid Stake / Mid Reward):** Colossal concrete-and-steel seawall/dam monoliths towering 45–65 m above the water with deep buttresses, battle breaches, and wide walkable battlement crowns stocked with supply caches.
 
-  * Runs begin on a fixed central starter foundation pad surrounded by ringed skyscraper clusters so sightlines radiate outward cleanly.
+  * **Floating Islands (*Skyward Sword* — Late Game, High Stake / High Reward):** Torn-off city blocks with jagged tapered rock undersides and overgrown ruined tops suspended 45–85 m in the sky—requiring flight/launch contraptions and carrying severe fall stakes for high-tier loot.
 
-  * *Lower Floors (Nights 1–2):* Offices, parking decks, storefronts—wood, drywall, glass, basic concrete, fans, wheels, flame emitters.
+  * **Beacon Spire ("Sheikah Tower" — Anytime Magnet, Extra High Stake / Extra High Reward):** One unmistakable 100–120 m salvaged broadcast/beacon monolith visible from anywhere in the archipelago, ringed by irregular cantilevered decks, slick upper-altitude ice hazards, and twin antenna masts—holding the Backpack and top-tier rewards.
 
-  * *Mid-Rise & Construction (Nights 3–4):* Steel-framed towers, cranes, utility floors—conductive steel girders, reinforced concrete, springs, shock emitters, rockets, time bombs.
-
-  * *Penthouses & Spires (Nights 5–7):* Rooftop labs, broadcast towers, helipads—hover stones, stabilizers, cannons, homing carts, volatile cryo/chemical tanks, dense flying threats.
+* **BotW Triangle Rule Sightlines:** Layout validation enforces three-scale sightlines without minimap clutter—from the starter foundation, players immediately spot early Islands, mid-ring Ships, Huge Walls, Floating Islands, and the towering Beacon Spire, with a distant ruined skyline continuing to the horizon.
 
 ## 6. Building, Voxel Materials & Multiplicative Chemistry
 

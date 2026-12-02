@@ -93,30 +93,45 @@ func settle() -> void:
 		await process_frame
 
 
+func _first_poi(kind: StringName) -> Dictionary:
+	for p: Dictionary in city.generator.get_pois():
+		if p.kind == kind:
+			return p
+	return {}
+
+
 func all_views(tag: String) -> void:
-	var eye := Vector3(0, 2, 12.0) if tag == "load" else Vector3(0, 2, 0) # in front of the tower
-	var landmark: Vector3
-	for t: Dictionary in city.generator.get_towers():
-		if t.kind == &"landmark":
-			landmark = (t.aabb as AABB).get_center()
-	for c in 3:
-		var at := Vector3.ZERO
-		for t: Dictionary in city.generator.get_towers():
-			if t.cluster == c:
-				at += (t.aabb as AABB).get_center() / 5.0
-		await view("%s cluster %d" % [tag, c], Vector3(0, 2, 0) + (at * Vector3(-1, 0, -1)).normalized() * 12.0, at)
-	await view("%s landmark" % tag, eye, landmark)
-	var roof: AABB = city.generator.get_towers()[0].aabb
-	await moving("%s rooftop pan" % tag, 8.0, func(s: float) -> Array:
-		var from := Vector3(roof.get_center().x, roof.end.y + 0.5, roof.get_center().z)
-		return [from, from + Vector3(cos(s * 0.8), -0.2, sin(s * 0.8))])
-	await moving("%s walk inside" % tag, 30.0, func(s: float) -> Array:
-		var u := pingpong(s * 5.0, roof.size.z - 5.0)
-		var y := 1.0 + 4.0 * floorf(s / 6.0)
-		return [Vector3(roof.end.x - 3.5, y, roof.position.z + 2.5 + u), Vector3(roof.position.x + 4.0, y + 1.5, roof.position.z + 2.5 + u + 4.0)])
+	var eye := Vector3(0, 4.0, 12.0) if tag == "load" else Vector3(0, 4.0, 0)
+	for kind: StringName in [&"island", &"ship", &"wall", &"floating_island", &"spire"]:
+		var p := _first_poi(kind)
+		if not p.is_empty():
+			var at: Vector3 = (p.aabb as AABB).get_center()
+			await view("%s %s" % [tag, kind], eye, at)
+	var isl := _first_poi(&"island")
+	if not isl.is_empty():
+		var ib: AABB = isl.aabb
+		await moving("%s island pan" % tag, 8.0, func(s: float) -> Array:
+			var from := Vector3(ib.get_center().x, ib.end.y + 4.0, ib.get_center().z)
+			return [from, from + Vector3(cos(s * 0.8), -0.25, sin(s * 0.8))])
+	var ship := _first_poi(&"ship")
+	if not ship.is_empty():
+		var sb: AABB = ship.aabb
+		await moving("%s ship flyby" % tag, 12.0, func(s: float) -> Array:
+			var a := s * 0.45
+			var c := sb.get_center()
+			return [c + Vector3(cos(a) * 32.0, 14.0, sin(a) * 32.0), c])
+	var fl := _first_poi(&"floating_island")
+	if not fl.is_empty():
+		var fb: AABB = fl.aabb
+		await moving("%s sky orbit" % tag, 12.0, func(s: float) -> Array:
+			var a := s * 0.4
+			var c := fb.get_center()
+			return [c + Vector3(cos(a) * 36.0, 10.0, sin(a) * 36.0), c])
+	var spire := _first_poi(&"spire")
+	var look_at: Vector3 = (spire.aabb as AABB).get_center() if not spire.is_empty() else Vector3(0, 25, 0)
 	await moving("%s flight" % tag, 30.0, func(s: float) -> Array:
-		var a := s * 12.0 / 70.0
-		return [Vector3(cos(a) * 70.0, 30.0, sin(a) * 70.0), Vector3(cos(a + 0.6) * 30.0, 15.0, sin(a + 0.6) * 30.0)])
+		var a := s * 12.0 / 95.0
+		return [Vector3(cos(a) * 95.0, 40.0, sin(a) * 95.0), look_at])
 
 
 func look(from: Vector3, at: Vector3) -> void:
