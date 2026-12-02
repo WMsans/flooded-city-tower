@@ -99,6 +99,7 @@ Array CityTerrainGenerator::get_pois() const {
 		d["kind"] = poi_kind_name(p.kind);
 		d["tier"] = p.tier;
 		d["center"] = Vector3(p.center.x, p.center.y, p.center.z);
+		d["prop_count"] = (int)p.props.size();
 		out.push_back(d);
 	}
 	return out;

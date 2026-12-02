@@ -15,8 +15,8 @@ constexpr float PI_F = 3.14159265f;
 constexpr float BED = -14.0f; // the sea bed
 constexpr float FOUNDATION_HALF = 8.0f, FOUNDATION_TOP = 2.0f;
 constexpr float FOUNDATION_CLEAR = 35.0f; // clear water radius around (0, 0) for sea-level POIs
-constexpr float SEA_GAP = 28.0f; // minimum 2D edge-to-edge water gap between sea-level POIs
-constexpr float FLOAT_GAP = 20.0f; // minimum 3D gap between a floating island and any other POI
+constexpr float SEA_GAP = 32.0f; // macro 2D water gap so post-scatter bounds stay >= 28 m apart
+constexpr float FLOAT_GAP = 24.0f; // macro 3D gap so post-scatter bounds stay >= 20 m apart
 constexpr float SKY_FROM = 220.0f, SKY_PITCH = 48.0f;
 constexpr int SKY_PERCENT = 30;
 constexpr int ATTEMPTS = 64;
@@ -323,6 +323,232 @@ void add_spire(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 	n.add(box(lp, -5.5f, poi.roof_y - 5.5f, -0.9f, 5.5f, poi.roof_y - 3.5f, 0.9f), CITY_STEEL);
 }
 
+// Rotate vector v by angle around unit axis k (Rodrigues' formula).
+Vec3 rotate_axis(const Vec3 &v, const Vec3 &k, float angle) {
+	const float c = std::cos(angle), s = std::sin(angle);
+	const float dot = k.x * v.x + k.y * v.y + k.z * v.z;
+	const Vec3 cross(k.y * v.z - k.z * v.y, k.z * v.x - k.x * v.z, k.x * v.y - k.y * v.x);
+	return Vec3(
+			v.x * c + cross.x * s + k.x * dot * (1.0f - c),
+			v.y * c + cross.y * s + k.y * dot * (1.0f - c),
+			v.z * c + cross.z * s + k.z * dot * (1.0f - c));
+}
+
+float eval_prop(const CityProp &pr, const Vec3 &p, float cell) {
+	const float margin = cell * 2.0f + pr.noise_amp;
+	if (p.x < pr.bmin.x - margin || p.x > pr.bmax.x + margin ||
+			p.y < pr.bmin.y - margin || p.y > pr.bmax.y + margin ||
+			p.z < pr.bmin.z - margin || p.z > pr.bmax.z + margin)
+		return 1e9f;
+	const Vec3 rel(p.x - pr.pos.x, p.y - pr.pos.y, p.z - pr.pos.z);
+	const Vec3 q = (std::fabs(pr.rot_angle) > 1e-4f) ? rotate_axis(rel, pr.rot_axis, -pr.rot_angle) : rel;
+	const Vec3 &he = pr.half_extents;
+	float d = 1e9f;
+	if (pr.shape == CityProp::OBB) {
+		d = box(q, -he.x, -he.y, -he.z, he.x, he.y, he.z);
+	} else if (pr.shape == CityProp::CYLINDER) {
+		const float r = std::sqrt(q.x * q.x + q.z * q.z) - he.x;
+		const float dy = std::fabs(q.y) - he.y;
+		d = std::sqrt(std::max(r, 0.0f) * std::max(r, 0.0f) + std::max(dy, 0.0f) * std::max(dy, 0.0f)) +
+				std::min(std::max(r, dy), 0.0f);
+	} else { // ROCK_BLOB
+		const float ex = q.x / std::max(0.5f, he.x);
+		const float ey = q.y / std::max(0.5f, he.y);
+		const float ez = q.z / std::max(0.5f, he.z);
+		const float rn = std::sqrt(ex * ex + ey * ey + ez * ez);
+		d = (rn - 1.0f) * std::min(he.x, std::min(he.y, he.z));
+	}
+	if (pr.noise_amp > 0.01f && d < cell * 2.0f) {
+		d += noise3(p.x * 0.28f, p.y * 0.28f, p.z * 0.28f, (uint32_t)(pr.material * 97u + 13u)) * pr.noise_amp;
+	}
+	return d;
+}
+
+void finalize_prop_bounds(CityProp &pr) {
+	const float r = std::sqrt(pr.half_extents.x * pr.half_extents.x + pr.half_extents.y * pr.half_extents.y +
+							  pr.half_extents.z * pr.half_extents.z) +
+			pr.noise_amp;
+	pr.bmin = Vec3(pr.pos.x - r, pr.pos.y - r, pr.pos.z - r);
+	pr.bmax = Vec3(pr.pos.x + r, pr.pos.y + r, pr.pos.z + r);
+	const float max_ext = std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z));
+	pr.far_visible = max_ext >= 3.0f;
+}
+
+// PEAK-style random exterior scatter: throw bold slabs, girders, containers, rubble, and craters onto each POI
+// with zero climb-path verification.
+void scatter_poi_props(CityPOI &poi, uint32_t seed) {
+	poi.props.clear();
+	if (poi.kind == CityPOI::SKYLINE) return;
+	const uint32_t base_s = poi.id ^ (seed * 1664525u + 1013904223u);
+	const float cy = std::cos(poi.yaw), sy = std::sin(poi.yaw);
+	auto to_world = [&](float lx, float ly, float lz) {
+		return Vec3(poi.center.x + cy * lx - sy * lz, ly, poi.center.z + sy * lx + cy * lz);
+	};
+	auto try_add = [&](CityProp pr) {
+		finalize_prop_bounds(pr);
+		// Reject any prop that would invade the starter foundation clear zone [-18, +18] XZ.
+		if (pr.bmin.x < 18.0f && pr.bmax.x > -18.0f && pr.bmin.z < 18.0f && pr.bmax.z > -18.0f) return;
+		// Keep props close to the POI so macro archipelago water clearances remain intact.
+		const float pad = 1.8f;
+		if (!pr.carve) {
+			if (pr.bmin.x < poi.bmin.x - pad || pr.bmax.x > poi.bmax.x + pad ||
+					pr.bmin.z < poi.bmin.z - pad || pr.bmax.z > poi.bmax.z + pad)
+				return;
+			poi.bmin.x = std::min(poi.bmin.x, pr.bmin.x);
+			poi.bmin.y = std::min(poi.bmin.y, pr.bmin.y);
+			poi.bmin.z = std::min(poi.bmin.z, pr.bmin.z);
+			poi.bmax.x = std::max(poi.bmax.x, pr.bmax.x);
+			poi.bmax.y = std::max(poi.bmax.y, pr.bmax.y);
+			poi.bmax.z = std::max(poi.bmax.z, pr.bmax.z);
+		}
+		poi.props.push_back(pr);
+	};
+
+	int count = 10;
+	if (poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER) count = 10 + (int)(base_s % 5);
+	else if (poi.kind == CityPOI::SHIP) count = 10 + (int)(base_s % 3);
+	else if (poi.kind == CityPOI::WALL || poi.kind == CityPOI::SPIRE) count = 12 + (int)(base_s % 5);
+	else if (poi.kind == CityPOI::FLOATING_ISLAND) count = 8 + (int)(base_s % 3);
+
+	const float hx = poi.size.x * 0.45f, hz = poi.size.z * 0.45f;
+	for (int i = 0; i < count; i++) {
+		const uint32_t h1 = hash3(i, 1, (int)poi.kind, base_s);
+		const uint32_t h2 = hash3(i, 2, (int)poi.kind, base_s);
+		const uint32_t h3 = hash3(i, 3, (int)poi.kind, base_s);
+		CityProp pr;
+		// Normalized random tilt axis.
+		const float ax = unit(h3) * 2.0f - 1.0f;
+		const float ay = unit(h3 >> 8) * 2.0f - 1.0f;
+		const float az = unit(h3 >> 16) * 2.0f - 1.0f;
+		const float alen = std::sqrt(ax * ax + ay * ay + az * az);
+		pr.rot_axis = alen > 1e-3f ? Vec3(ax / alen, ay / alen, az / alen) : Vec3(0, 1, 0);
+		pr.rot_angle = (unit(h2 >> 16) * 2.0f - 1.0f) * 0.65f;
+
+		if (poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER) {
+			const int kind_pick = (int)(h1 % 4);
+			const float lx = range(h1 >> 4, -hx * 0.7f, hx * 0.7f);
+			const float lz = range(h1 >> 16, -hz * 0.7f, hz * 0.7f);
+			const float ly = range(h2, 3.0f, std::max(6.0f, poi.roof_y - 3.0f));
+			pr.pos = to_world(lx, ly, lz);
+			if (kind_pick == 0) { // Tilted fallen concrete slab
+				pr.shape = CityProp::OBB;
+				pr.half_extents = Vec3(range(h2 >> 4, 1.5f, 3.0f), 0.7f, range(h2 >> 10, 1.2f, 2.2f));
+				pr.material = CITY_BROKEN_CONCRETE;
+			} else if (kind_pick == 1) { // Protruding steel girder
+				pr.shape = CityProp::OBB;
+				pr.half_extents = Vec3(range(h2 >> 4, 2.0f, 3.6f), 0.65f, 0.65f);
+				pr.material = (h1 & 8) ? CITY_RUSTED_STEEL : CITY_STEEL;
+			} else if (kind_pick == 2) { // Rubble / rock debris blob
+				pr.shape = CityProp::ROCK_BLOB;
+				pr.half_extents = Vec3(range(h2 >> 4, 1.5f, 2.8f), range(h2 >> 10, 1.0f, 2.0f), range(h2 >> 4, 1.5f, 2.6f));
+				pr.material = (h1 & 8) ? CITY_RUBBLE : CITY_ROCK;
+				pr.noise_amp = 0.45f;
+			} else { // Corner crater carve (kept away from center core)
+				pr.shape = CityProp::ROCK_BLOB;
+				pr.pos = to_world((h1 & 8 ? 1.0f : -1.0f) * hx * 0.75f, ly, (h1 & 16 ? 1.0f : -1.0f) * hz * 0.75f);
+				pr.half_extents = Vec3(2.2f, 2.0f, 2.2f);
+				pr.carve = true;
+				pr.noise_amp = 0.4f;
+			}
+		} else if (poi.kind == CityPOI::SHIP) {
+			const float lx = range(h1, -hx * 0.7f, hx * 0.6f);
+			const float lz = range(h1 >> 16, -hz * 0.55f, hz * 0.55f);
+			const float deck_y = 10.5f + (float)(poi.id % 3);
+			if (i % 4 == 3) { // Hull breach carve near waterline/side
+				pr.shape = CityProp::ROCK_BLOB;
+				pr.pos = to_world(lx, 5.5f, (h1 & 4 ? 1.0f : -1.0f) * hz * 0.85f);
+				pr.half_extents = Vec3(2.2f, 1.8f, 1.8f);
+				pr.carve = true;
+				pr.noise_amp = 0.35f;
+			} else if (i % 3 == 0) { // Shipping container on deck
+				pr.shape = CityProp::OBB;
+				pr.pos = to_world(lx, deck_y + 1.3f, lz);
+				pr.half_extents = Vec3(2.8f, 1.25f, 1.25f);
+				pr.rot_axis = Vec3(0, 1, 0);
+				pr.rot_angle = (unit(h3) * 2.0f - 1.0f) * 0.45f;
+				const uint8_t mats[3] = {CITY_RUSTED_STEEL, CITY_FOAM, CITY_RUBBER};
+				pr.material = mats[h2 % 3];
+			} else { // Leaning crane boom / steel ramp
+				pr.shape = CityProp::OBB;
+				pr.pos = to_world(lx, deck_y + range(h2, 1.0f, 4.0f), lz);
+				pr.half_extents = Vec3(range(h2 >> 4, 2.0f, 3.5f), 0.65f, 0.85f);
+				pr.material = (h1 & 8) ? CITY_TIMBER : CITY_STEEL;
+			}
+		} else if (poi.kind == CityPOI::WALL) {
+			const float lx = range(h1, -hx * 0.85f, hx * 0.85f);
+			const float side = (h1 & 4) ? 1.0f : -1.0f;
+			const float ly = range(h2, 8.0f, poi.roof_y - 3.0f);
+			if (i % 4 == 0) { // Protruding steel catwalk / girder stub
+				pr.shape = CityProp::OBB;
+				pr.pos = to_world(lx, ly, side * (hz + 0.8f));
+				pr.half_extents = Vec3(2.2f, 0.7f, 1.5f);
+				pr.material = CITY_STEEL;
+			} else if (i % 4 == 1) { // Upper slick ice / sludge patch
+				pr.shape = CityProp::OBB;
+				pr.pos = to_world(lx, range(h2, poi.roof_y * 0.55f, poi.roof_y - 4.0f), side * (hz * 0.85f));
+				pr.half_extents = Vec3(2.4f, 2.2f, 0.9f);
+				pr.material = (h1 & 8) ? CITY_ICE : CITY_SLUDGE;
+			} else if (i % 4 == 2) { // Fallen concrete block near waterline/foot
+				pr.shape = CityProp::ROCK_BLOB;
+				pr.pos = to_world(lx, range(h2, 0.5f, 6.0f), side * (hz + 0.6f));
+				pr.half_extents = Vec3(2.2f, 1.8f, 1.8f);
+				pr.material = CITY_BROKEN_CONCRETE;
+				pr.noise_amp = 0.45f;
+			} else { // Wall face scar carve (away from center)
+				const float clx = (lx >= 0.0f ? 1.0f : -1.0f) * std::max(10.0f, std::fabs(lx));
+				pr.shape = CityProp::ROCK_BLOB;
+				pr.pos = to_world(clx, ly, side * hz);
+				pr.half_extents = Vec3(2.4f, 2.2f, 1.8f);
+				pr.carve = true;
+				pr.noise_amp = 0.4f;
+			}
+		} else if (poi.kind == CityPOI::FLOATING_ISLAND) {
+			const float lx = range(h1, -hx * 0.65f, hx * 0.65f);
+			const float lz = range(h1 >> 16, -hz * 0.65f, hz * 0.65f);
+			const float top_y = poi.base_y + poi.size.y * 0.68f;
+			if (i % 3 == 0) { // Dangling steel girder underneath
+				pr.shape = CityProp::OBB;
+				pr.pos = to_world(lx, poi.base_y + 2.5f, lz);
+				pr.half_extents = Vec3(0.65f, range(h2, 1.8f, 3.0f), 0.65f);
+				pr.material = CITY_RUSTED_STEEL;
+			} else if (i % 3 == 1) { // Tilted concrete road slab on top rim
+				pr.shape = CityProp::OBB;
+				pr.pos = to_world(lx, top_y + 0.8f, lz);
+				pr.half_extents = Vec3(2.4f, 0.65f, 1.6f);
+				pr.material = CITY_BROKEN_CONCRETE;
+			} else { // Overturned rock chunk
+				pr.shape = CityProp::ROCK_BLOB;
+				pr.pos = to_world(lx, top_y + 0.6f, lz);
+				pr.half_extents = Vec3(1.8f, 1.3f, 1.8f);
+				pr.material = CITY_ROCK;
+				pr.noise_amp = 0.4f;
+			}
+		} else if (poi.kind == CityPOI::SPIRE) {
+			const float crown_y = poi.roof_y - 18.0f;
+			const float ly = range(h2, 14.0f, crown_y - 4.0f);
+			const float ang = unit(h1) * 2.0f * PI_F;
+			const float rad = range(h1 >> 16, 4.5f, 8.0f);
+			pr.pos = to_world(std::cos(ang) * rad, ly, std::sin(ang) * rad);
+			if (i % 3 == 0) { // Protruding steel antenna strut / platform
+				pr.shape = CityProp::OBB;
+				pr.half_extents = Vec3(2.8f, 0.7f, 1.4f);
+				pr.material = (h1 & 8) ? CITY_STEEL : CITY_RUSTED_STEEL;
+			} else if (i % 3 == 1) { // Upper slick ice clump
+				pr.shape = CityProp::ROCK_BLOB;
+				pr.pos = to_world(std::cos(ang) * 5.2f, range(h2, 55.0f, crown_y - 5.0f), std::sin(ang) * 5.2f);
+				pr.half_extents = Vec3(1.9f, 2.2f, 1.9f);
+				pr.material = CITY_ICE;
+				pr.noise_amp = 0.35f;
+			} else { // Cylindrical radar/drum canister on shaft
+				pr.shape = CityProp::CYLINDER;
+				pr.half_extents = Vec3(1.4f, 1.6f, 1.4f);
+				pr.material = CITY_CONCRETE;
+			}
+		}
+		try_add(pr);
+	}
+}
+
 void add_poi(Nearest &n, const CityPOI &poi, const Vec3 &p, float cell) {
 	if (p.x < poi.bmin.x - cell || p.x > poi.bmax.x + cell ||
 			p.y < poi.bmin.y - cell || p.y > poi.bmax.y + cell ||
@@ -331,18 +557,37 @@ void add_poi(Nearest &n, const CityPOI &poi, const Vec3 &p, float cell) {
 	const float dx = p.x - poi.center.x, dz = p.z - poi.center.z;
 	const float c = std::cos(-poi.yaw), s = std::sin(-poi.yaw);
 	const Vec3 lp(c * dx - s * dz, p.y, s * dx + c * dz);
+
+	Nearest local;
 	switch (poi.kind) {
-		case CityPOI::ISLAND: add_island(n, poi, lp, cell); break;
-		case CityPOI::SHIP: add_ship(n, poi, lp, cell); break;
-		case CityPOI::WALL: add_wall(n, poi, lp, cell); break;
-		case CityPOI::FLOATING_ISLAND: add_floating_island(n, poi, lp, cell); break;
-		case CityPOI::SPIRE: add_spire(n, poi, lp, cell); break;
-		case CityPOI::RUIN_CLUSTER: add_ruin_cluster(n, poi, lp, cell); break;
+		case CityPOI::ISLAND: add_island(local, poi, lp, cell); break;
+		case CityPOI::SHIP: add_ship(local, poi, lp, cell); break;
+		case CityPOI::WALL: add_wall(local, poi, lp, cell); break;
+		case CityPOI::FLOATING_ISLAND: add_floating_island(local, poi, lp, cell); break;
+		case CityPOI::SPIRE: add_spire(local, poi, lp, cell); break;
+		case CityPOI::RUIN_CLUSTER: add_ruin_cluster(local, poi, lp, cell); break;
 		case CityPOI::SKYLINE: {
 			const float hx = poi.size.x * 0.5f, hz = poi.size.z * 0.5f;
-			add_solid_building(n, lp, -hx, -hz, hx, hz, poi.base_y, poi.roof_y, poi.id, cell);
+			add_solid_building(local, lp, -hx, -hz, hx, hz, poi.base_y, poi.roof_y, poi.id, cell);
 			break;
 		}
+	}
+
+	// Apply subtractive PEAK carve props to the POI's macro monolith, then merge.
+	for (const CityProp &pr : poi.props) {
+		if (!pr.carve) continue;
+		if (cell > 1.5f && !pr.far_visible) continue;
+		const float cd = eval_prop(pr, p, cell);
+		if (cd < cell * 2.0f) local.sd = std::max(local.sd, -cd);
+	}
+	n.add(local.sd, local.m);
+
+	// Apply additive PEAK scattered props.
+	for (const CityProp &pr : poi.props) {
+		if (pr.carve) continue;
+		if (cell > 1.5f && !pr.far_visible) continue;
+		const float pd = eval_prop(pr, p, cell);
+		if (pd < cell * 1.5f) n.add(pd, pr.material);
 	}
 }
 
@@ -350,6 +595,7 @@ void add_poi(Nearest &n, const CityPOI &poi, const Vec3 &p, float cell) {
 
 CityTerrain::CityTerrain(uint32_t p_seed) : seed(p_seed) {
 	for (uint32_t a = 0; a < ATTEMPTS && !fair; a++) fair = lay_out(a);
+	for (CityPOI &poi : pois) scatter_poi_props(poi, seed);
 }
 
 bool CityTerrain::lay_out(uint32_t attempt) {

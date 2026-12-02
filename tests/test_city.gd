@@ -30,6 +30,7 @@ func _run() -> void:
 		_check_clearances(pois)
 		_check_sightlines(pois, islands, ships, walls, floats, spires[0])
 		_check_poi_geometry(islands, ships, walls, floats, spires[0], ruins)
+		_check_scatter(pois)
 
 	var a := CityTerrainGenerator.new()
 	var b := CityTerrainGenerator.new()
@@ -181,3 +182,23 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 		check(g.is_solid(Vector3(shc.x, 4.0, shc.z)), "ship hull solid near y=4")
 		check(not g.is_solid(Vector3(shc.x, shb.end.y - 1.0, shc.z)), "ship has open deck above midship")
 		check(g.is_solid_lod(Vector3(shc.x, 4.0, shc.z), 2.0), "ship visible in far LOD")
+
+
+func _check_scatter(pois: Array) -> void:
+	var missing_props := 0
+	for p: Dictionary in pois:
+		if int(p.get("prop_count", 0)) < 6:
+			missing_props += 1
+	check(missing_props == 0, "every POI has >= 6 PEAK scattered props (%d missing)" % missing_props)
+
+	var ring_blocked := 0
+	for i in 16:
+		var ang := i * TAU / 16.0
+		for r: float in [12.0, 16.0]:
+			if g.is_solid(Vector3(cos(ang) * r, 3.0, sin(ang) * r)):
+				ring_blocked += 1
+	check(ring_blocked == 0, "starter foundation water ring is clear of props (%d blocked)" % ring_blocked)
+
+	for kind: StringName in [&"player", &"core"]:
+		for pt in g.get_spawn_points(kind):
+			check(not g.is_solid(pt), "%s spawn clear of props" % kind)
