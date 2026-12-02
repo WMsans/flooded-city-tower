@@ -29,6 +29,7 @@ func _run() -> void:
 
 		_check_clearances(pois)
 		_check_sightlines(pois, islands, ships, walls, floats, spires[0])
+		_check_poi_geometry(islands, ships, walls, floats, spires[0], ruins)
 
 	var a := CityTerrainGenerator.new()
 	var b := CityTerrainGenerator.new()
@@ -124,3 +125,59 @@ func _check_sightlines(_pois: Array, islands: Array, ships: Array, walls: Array,
 		var eyes := _top_corners(p.aabb, 1.7)
 		check(eyes.any(func(e: Vector3) -> bool: return _clear(e, eye)), "%s sees foundation" % p.kind)
 		check(eyes.any(func(e: Vector3) -> bool: return _shows(e, spire.aabb)), "%s sees beacon spire" % p.kind)
+
+
+func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Array, spire: Dictionary, ruins: Array) -> void:
+	# Islands and ruin clusters have solid (non-hollow) interiors.
+	for r: Dictionary in ruins:
+		var c: Vector3 = r.center
+		check(g.is_solid(Vector3(c.x, 8.0, c.z)), "ruin cluster core is solid")
+	for isl: Dictionary in islands:
+		var c: Vector3 = isl.center
+		check(g.is_solid(Vector3(c.x, 2.0, c.z)), "island plinth is solid")
+
+	# Floating islands: solid core, tapered air corners at bottom, open air 12 m below, solid in far LOD.
+	for fl: Dictionary in floats:
+		var b: AABB = fl.aabb
+		var c: Vector3 = fl.center
+		var core := Vector3(c.x, b.position.y + b.size.y * 0.6, c.z)
+		check(g.is_solid(core), "floating island core is solid")
+		check(not g.is_solid(Vector3(c.x, b.position.y - 12.0, c.z)), "floating island has open air 12 m below")
+		check(not g.is_solid(Vector3(b.position.x + 1.0, b.position.y + 1.0, b.position.z + 1.0)), "floating island underside tapers")
+		check(g.is_solid_lod(core, 2.0) and g.is_solid_lod(core, 4.0), "floating island visible in far LOD")
+
+	# Beacon Spire: solid shaft at y=20, 60, crown, tapered air at top corners, solid in far LOD.
+	var sb: AABB = spire.aabb
+	var sc: Vector3 = spire.center
+	check(g.is_solid(Vector3(sc.x, 20.0, sc.z)), "spire solid at y=20")
+	check(g.is_solid(Vector3(sc.x, 60.0, sc.z)), "spire solid at y=60")
+	check(g.is_solid(Vector3(sc.x, sb.end.y - 20.0, sc.z)), "spire solid near crown")
+	check(not g.is_solid(Vector3(sb.position.x + 1.0, sb.end.y - 2.0, sb.position.z + 1.0)), "spire tapers above crown")
+	check(g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 2.0) and g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 4.0), "spire visible in far LOD")
+
+	# Huge Walls: solid across >= 36 m horizontal span at y=30 along their long axis, solid in far LOD.
+	for w: Dictionary in walls:
+		var wb: AABB = w.aabb
+		var wc: Vector3 = w.center
+		var half_len := maxf(wb.size.x, wb.size.z) * 0.5
+		var best_span := 0
+		for a_idx in 8:
+			var ang := a_idx * PI / 8.0
+			var dir := Vector3(cos(ang), 0.0, sin(ang))
+			var span := 0
+			var d := -half_len
+			while d <= half_len:
+				if g.is_solid(Vector3(wc.x + dir.x * d, 30.0, wc.z + dir.z * d)):
+					span += 2
+				d += 2.0
+			best_span = maxi(best_span, span)
+		check(best_span >= 40, "wall has wide solid span at y=30 (%d m)" % best_span)
+		check(g.is_solid_lod(Vector3(wc.x, 30.0, wc.z), 2.0) and g.is_solid_lod(Vector3(wc.x, 30.0, wc.z), 4.0), "wall visible in far LOD")
+
+	# Ships: solid hull near y=4, open air above midship deck at roof-1, solid in far LOD.
+	for sh: Dictionary in ships:
+		var shb: AABB = sh.aabb
+		var shc: Vector3 = sh.center
+		check(g.is_solid(Vector3(shc.x, 4.0, shc.z)), "ship hull solid near y=4")
+		check(not g.is_solid(Vector3(shc.x, shb.end.y - 1.0, shc.z)), "ship has open deck above midship")
+		check(g.is_solid_lod(Vector3(shc.x, 4.0, shc.z), 2.0), "ship visible in far LOD")
