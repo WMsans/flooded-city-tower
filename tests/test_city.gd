@@ -133,6 +133,23 @@ func _check_world_progression(pois: Array) -> void:
 	check(far_solid >= 6, "dense building-triangle ranges continue far from spawn (%d hits)" % far_solid)
 	check(open_water >= 30, "open-water channels remain navigable between building ranges (%d open)" % open_water)
 
+	# Guidance towers (Beacon Spires) remain clearly visible above surrounding ridges from spawn.
+	var eye := Vector3(0, 3.7, 0)
+	var spires := _by_kind(pois, &"spire")
+	var spires_seen := 0
+	for sp: Dictionary in spires:
+		var sb: AABB = sp.aabb
+		var top := Vector3(sp.center.x, sb.end.y + 1.0, sp.center.z)
+		var n := maxi(2, int(eye.distance_to(top)))
+		var blocked := false
+		for i in range(1, n):
+			if g.is_solid(eye.lerp(top, float(i) / n)):
+				blocked = true
+				break
+		if not blocked:
+			spires_seen += 1
+	check(spires_seen == spires.size(), "all beacon spires visible from spawn (%d/%d)" % [spires_seen, spires.size()])
+
 
 func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Array, spires: Array, ruins: Array) -> void:
 	# Islands and ruin clusters have solid (non-hollow) interiors.

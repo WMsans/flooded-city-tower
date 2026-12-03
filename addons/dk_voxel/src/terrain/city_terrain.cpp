@@ -18,7 +18,7 @@ constexpr float FOUNDATION_HALF = 8.0f, FOUNDATION_TOP = 2.0f;
 constexpr float FOUNDATION_CLEAR = 35.0f; // clear water radius around (0, 0) for sea-level POIs
 constexpr float SEA_GAP = 32.5f; // macro 2D water gap so worst-case diagonal post-scatter bounds stay >= 28 m apart
 constexpr float FLOAT_GAP = 25.0f; // macro 3D gap so post-scatter bounds stay >= 20 m apart
-constexpr float BLDG_FROM = 52.0f, BLDG_PITCH = 20.0f;
+constexpr float BLDG_FROM = 78.0f, BLDG_PITCH = 20.0f;
 constexpr int ATTEMPTS = 64;
 
 constexpr uint32_t SEED_LAYOUT = 101, SEED_SKY = 211, SEED_BED = 701;
@@ -1126,12 +1126,13 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 
 	// Distance-scaled world-wide POI progression (no forced visibility checks — dense building-triangle
 	// ranges organically shape sightlines everywhere):
-	// 1. Spires (2): 1 primary Beacon Spire at mid-far range (holds backpack) + 1 taller Deep Frontier Spire far out.
-	if (!try_place(CityPOI::SPIRE, 5, 0, turn, 0.45f, 240.0f, 340.0f, 16.0f, 18.0f, 16.0f, 18.0f,
-				BED, BED, 135.0f, 155.0f, false))
-		return false;
-	if (!try_place(CityPOI::SPIRE, 5, 1, turn + PI_F, 0.85f, 390.0f, 500.0f, 16.0f, 20.0f, 16.0f, 20.0f,
+	// 1. Spires (2): 1 primary Beacon Spire at mid-far range (holds backpack) + 1 taller Deep Frontier Spire far out,
+	// tall enough to tower above every building-mountain ridge as BotW-style guidance landmarks.
+	if (!try_place(CityPOI::SPIRE, 5, 0, turn, 0.45f, 235.0f, 325.0f, 16.0f, 18.0f, 16.0f, 18.0f,
 				BED, BED, 155.0f, 175.0f, false))
+		return false;
+	if (!try_place(CityPOI::SPIRE, 5, 1, turn + PI_F, 0.85f, 385.0f, 490.0f, 16.0f, 20.0f, 16.0f, 20.0f,
+				BED, BED, 180.0f, 205.0f, false))
 		return false;
 
 	// 2. Huge Walls (3-4): colossal outer-ring barriers in far high-stake territory (r = 260-460 m).
@@ -1213,13 +1214,18 @@ void CityTerrain::skyline(float x0, float z0, float x1, float z1, std::vector<Ci
 			const uint32_t h = hash3(gx, 0, gz, seed + SEED_SKY);
 			const float cx = (gx + 0.5f) * BLDG_PITCH + (unit(h >> 2) * 2.0f - 1.0f) * 4.5f;
 			const float cz = (gz + 0.5f) * BLDG_PITCH + (unit(h >> 10) * 2.0f - 1.0f) * 4.5f;
-			if (cx * cx + cz * cz < BLDG_FROM * BLDG_FROM) continue;
+			const float dist_sq = cx * cx + cz * cz;
+			if (dist_sq < BLDG_FROM * BLDG_FROM) continue;
+			const float dist = std::sqrt(dist_sq);
+			// Smooth spawn-basin ramp: keep inner foothills lower (r = 78-165 m) so no mountain spawns
+			// right in the player's face and hides the towering Beacon Spires from spawn.
+			const float spawn_ramp = std::clamp((dist - BLDG_FROM) / 90.0f, 0.0f, 1.0f);
 
 			const float ridge = triangle_ridge_field(cx, cz, seed);
 			if (ridge < 0.48f) continue;
 			const float t = std::clamp((ridge - 0.48f) / 0.36f, 0.0f, 1.0f);
 			// Density ramps sharply from 22% at triangle fringes to 96% at mountain peaks.
-			const float prob = 0.22f + 0.74f * std::pow(t, 0.7f);
+			const float prob = (0.22f + 0.74f * std::pow(t, 0.7f)) * (0.35f + 0.65f * spawn_ramp);
 			if (unit(h) > prob) continue;
 
 			// Keep a clean navigable water bay / airspace around every placed macro POI (including below Floating Islands).
@@ -1242,7 +1248,8 @@ void CityTerrain::skyline(float x0, float z0, float x1, float z1, std::vector<Ci
 			b.size = Vec3(w, 0.0f, d);
 			b.base_y = BED - 4.0f;
 			const float jitter_h = range(h >> 18, -5.0f, 11.0f);
-			b.roof_y = snap(std::max(12.0f, 14.0f + 56.0f * std::pow(t, 1.15f) + jitter_h));
+			const float peak_scale = 0.25f + 0.75f * spawn_ramp;
+			b.roof_y = snap(std::max(12.0f, 14.0f + 56.0f * std::pow(t, 1.15f) * peak_scale + jitter_h * peak_scale));
 			b.size.y = b.roof_y - b.base_y;
 			b.yaw = (unit(h >> 22) * 2.0f - 1.0f) * 0.45f;
 			b.id = h;
