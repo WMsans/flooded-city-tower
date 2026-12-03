@@ -79,18 +79,17 @@ Zero mode switching. Every primary action is always live when hands are free; ho
 | **LMB** (`primary`) | **Smash / Instant Dig** (hold to carve → drops pieces) | **Release** (places part, frees active Hand Slot) |
 | **RMB** (`secondary`) | **Spray-Build** (hold to spray pieces into terrain) | **Throw** (throws part, frees active Hand Slot) |
 | **MMB** / **G** (`grab_rip`) | **Grab** part/device/Core into active Hand Slot · **Rip Chunk** on terrain (hold/press to tear loose slab & grab it) | **Release** |
-| **E** (`interact`) | **Pick up** pieces (tap/hold, BotW-style) · **Interact** (open crate, toggle device) | **Glue / Anchor** (welds/anchors part, frees active Hand Slot) |
+| **E** (`interact`) | **Pick up** pieces (tap/hold, BotW-style) · **Interact** (open crate, toggle device) | **Glue / Anchor** (or **Fill / Splash** when holding `Bucket`) |
 | **F** (`detach`) | *(unused)* | **Detach** bond / unanchor held part |
 | **Scroll** (`scroll_up`/`down`) | **Cycle Spray Material** in Terrain Pouch | **Push / Pull** held part distance |
 | **R + WASD** (`rotate_hold`) | — | **Rotate** held part |
 | **1 / 2** (`slot_1`/`slot_2`) | Select **Hand Slot 1 / 2** (stows current pocketable held item & switches) | Stows pocketable held item in its slot & switches to the other Hand Slot |
-| **C** (`use_hand`) | **Use active Hand Slot** (e.g. Bucket fill/splash) | — |
 | **Q** (`drop_slot`) | **Drop** active Hand Slot item in front of player | **Release / Drop** held item |
 | **Tab** (`inventory_toggle`) | Open/close **Inventory** overlay (Hand ↔ Backpack + Pouch) | Open/close **Inventory** overlay |
 | **WASD / Space / Shift / Ctrl** | Move, **Auto-Latch Climb**, Jump / Wall-Jump, Sprint, Dive / Let go | Move / Jump (entering `CLIMB` releases held part) |
 
 **Actions while Climbing (`Player.state == CLIMB`):**
-- `LMB` Instant Dig, `RMB` Sprayer, `Scroll` material cycle, `E` debris pickup, and `C` hand-slot use are **allowed** while clinging to a wall (so players can carve footholds or spray ledges mid-climb).
+- `LMB` Instant Dig, `RMB` Sprayer, `Scroll` material cycle, and `E` debris pickup are **allowed** while clinging to a wall (so players can carve footholds or spray ledges mid-climb).
 - `MMB`/`G` Grab/Rip is **blocked** while climbing, and entering `CLIMB` releases any body currently held by `GameHand`.
 
 ---
@@ -156,7 +155,7 @@ Replaces `Backpack` (`game/player/backpack.gd`) with `Inventory` (`game/player/i
   - When the player grabs a **pocketable** item (`TkDevice`, `Bucket`, or small loose `VoxelFragment <= 1.25 m³`) with `MMB`/`G`:
     - If `hand_slots[active_hand]` is empty (or if the other hand slot is empty, auto-targeting the active slot first), the item occupies `hand_slots[active_hand]` and is held in `GameHand` (`UltraHand`) so the player can immediately position, rotate, glue, or throw it.
     - If the player switches to the other hand slot (`1`/`2`) or opens `Tab` Inventory and moves it to a `pack_slot`, the item stows cleanly out of the world into its slot, freeing the player's hands for `LMB` Dig / `RMB` Spray.
-    - Switching back to a hand slot holding a stowed **placeable part** (device/fragment) brings it back into `GameHand` ready to place/glue/throw (or drop with `Q`); switching to a hand slot holding a **`Bucket`** equips it ready for `C` (fill/splash) without blocking `LMB`/`RMB` Dig/Spray *(Proposed Call)*.
+    - Switching back to a hand slot holding a stowed item brings it back into `GameHand` ready to use/place/glue/throw (or drop with `Q`). `Bucket` works identically to other items and is activated (fill/splash) with `E` (`interact`) while held.
     - Releasing (`LMB`), throwing (`RMB`), gluing/anchoring (`E`), or dropping (`Q`) leaves the item in the world and clears `hand_slots[active_hand]`.
   - When grabbing an **unpocketable** body (`TowerCore`, welded multi-part assembly, or large slab `> 1.25 m³`): `GameHand` holds it directly without storing it in `hand_slots`; switching slots or opening `Tab` does not stow it into the backpack.
 
@@ -203,7 +202,7 @@ Upgrades [player.gd](file:///home/jeremy/Development/Godot/flooded-city-tower/ga
   - New `InventoryUI` overlay panel toggled by `Tab`.
 - **Files added / modified:**
   - New: `game/player/dig_tool.gd`, `game/player/sprayer.gd`, `game/player/inventory.gd`, `game/world/terrain_debris.gd`, `game/ui/inventory_ui.gd`.
-  - Updated: `game/player/interaction.gd`, `game/player/player.gd`, `game/player/player.tscn`, `game/physics/support.gd`, `game/world/city_world.gd`, `game/world/city_world.tscn`, `game/world/loot.gd`, `game/ui/hud.gd`, `game/ui/hud.tscn`, `project.godot` (input actions: `grab_rip`, `detach`, `use_hand`, `inventory_toggle`).
+  - Updated: `game/player/interaction.gd`, `game/player/player.gd`, `game/player/player.tscn`, `game/physics/support.gd`, `game/world/city_world.gd`, `game/world/city_world.tscn`, `game/world/loot.gd`, `game/ui/hud.gd`, `game/ui/hud.tscn`, `project.godot` (input actions: `grab_rip`, `detach`, `inventory_toggle`).
   - Removed: `game/player/backpack.gd` (replaced by `inventory.gd`).
 - **Tests (`tests/run.sh`):**
   - Update existing tests (`test_interaction.gd`, `test_items.gd`, `test_hud.gd`, `test_player.gd`, `test_support.gd`, `test_hand.gd`).
