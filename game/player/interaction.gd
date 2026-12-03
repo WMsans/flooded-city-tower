@@ -157,7 +157,11 @@ func _handle_holding(action: StringName, hand: GameHand, pack: Backpack) -> bool
 			hand.adjust_distance(-0.5)
 			return true
 		&"interact":
-			return hand.bond()
+			var cand := hand.get_bond_candidate()
+			var ok := hand.bond()
+			if ok and cand.get("anchor", false):
+				hand.release()
+			return ok
 		&"pocket_detach":
 			if player.city and is_instance_valid(hand.part) and (not player.city.bonds.get_bonds(hand.part).is_empty() or hand.part.freeze):
 				hand.unbond()
