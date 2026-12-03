@@ -1,14 +1,26 @@
 extends Node3D
-## The game: one city and whoever plays in it.
+## One run: the city, its Core, whoever plays, the clock and what decides the end.
 
 @onready var city: CityWorld = $City
 @onready var player: Player = $Player
+@onready var clock: RunClock = $RunClock
+@onready var state: RunState = $RunState
+
+var core: TowerCore
 
 
 func _ready() -> void:
-	var at := city.generator.get_spawn_points(&"player")
-	player.position = at[0]
+	clock.flood = city.flood
+	player.position = city.generator.get_spawn_points(&"player")[0]
 	player.city = city
+	core = load("res://game/core/tower_core.tscn").instantiate()
+	core.city = city
+	core.position = city.generator.get_spawn_points(&"core")[0]
+	city.parts.add_child(core)
+	state.watch_core(core)
+	state.watch_player(player)
+	state.won.connect(_end.bind(&"won"))
+	state.lost.connect(_end)
 	city.ready_to_play.connect(_start)
 
 
@@ -20,3 +32,31 @@ func _start() -> void:
 	var hud: Node = load("res://game/ui/hud.tscn").instantiate()
 	hud.player = player
 	add_child(hud)
+	clock.start()
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed(&"restart"):
+		restart(true)
+
+
+func _end(how: StringName) -> void:
+	var screen: Node = load("res://game/run/end_screen.tscn").instantiate()
+	add_child(screen)
+	screen.again.connect(restart)
+	screen.show_end(how, city.run_seed)
+
+
+## A new run in this one's place, on the same seed or a new one. The new run.
+func restart(same_seed: bool) -> Node:
+	var fresh: Node = load("res://game/main.tscn").instantiate()
+	(fresh.get_node("City") as CityWorld).run_seed = city.run_seed if same_seed else _new_seed(city.run_seed)
+	var parent := get_parent()
+	queue_free()
+	parent.add_child.call_deferred(fresh)
+	return fresh
+
+
+static func _new_seed(old: int) -> int:
+	var s := randi()
+	return s if s != old else s + 1

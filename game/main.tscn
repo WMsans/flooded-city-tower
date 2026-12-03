@@ -4,6 +4,9 @@
 [ext_resource type="PackedScene" path="res://game/world/city_world.tscn" id="city"]
 [ext_resource type="PackedScene" path="res://game/player/player.tscn" id="player"]
 [ext_resource type="Script" path="res://game/look/voxel_flames.gd" id="flames"]
+[ext_resource type="Script" path="res://game/run/run_clock.gd" id="clock"]
+[ext_resource type="Script" path="res://game/run/run_state.gd" id="state"]
+[ext_resource type="Script" path="res://game/look/sky.gd" id="sky"]
 [ext_resource type="PackedScene" path="res://game/debug/creative.tscn" id="creative"]
 
 [sub_resource type="Gradient" id="Gradient_flame"]
@@ -48,6 +51,7 @@ size = Vector2(0.35, 0.35)
 script = ExtResource("main")
 
 [node name="City" parent="." instance=ExtResource("city")]
+run_seed = -1
 
 [node name="Player" parent="." instance=ExtResource("player")]
 
@@ -62,3 +66,15 @@ world = NodePath("../City/World")
 camera = NodePath("../Player/Camera")
 
 [node name="Creative" parent="." instance=ExtResource("creative")]
+
+[node name="RunClock" type="Node" parent="."]
+script = ExtResource("clock")
+
+[node name="RunState" type="Node" parent="." node_paths=PackedStringArray("clock")]
+script = ExtResource("state")
+clock = NodePath("../RunClock")
+
+[node name="Sky" type="Node" parent="." node_paths=PackedStringArray("city", "clock")]
+script = ExtResource("sky")
+city = NodePath("../City")
+clock = NodePath("../RunClock")

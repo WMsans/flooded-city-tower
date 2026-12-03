@@ -4,7 +4,7 @@ extends Node3D
 
 signal ready_to_play ## the foundation is meshed and solid
 
-@export var run_seed := 0
+@export var run_seed := 0 ## -1: a new one, picked at random
 
 var generator := CityTerrainGenerator.new()
 
@@ -19,6 +19,8 @@ var generator := CityTerrainGenerator.new()
 
 
 func _ready() -> void:
+	if run_seed < 0:
+		run_seed = randi()
 	generator.seed = run_seed
 	world.generator = generator
 	world.set_meta(&"tk_anchor", true)
