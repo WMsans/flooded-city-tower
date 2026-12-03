@@ -354,7 +354,7 @@ int main() {
 	printf("city generator\n");
 	for (uint32_t seed : {0u, 1u, 0xFFFFFFFFu}) {
 		const CityTerrain g(seed);
-		int islands = 0, ships = 0, walls = 0, floats = 0, spires = 0, ruins = 0;
+		int islands = 0, ships = 0, walls = 0, floats = 0, spires = 0, ruins = 0, massifs = 0;
 		for (const CityPOI &p : g.pois) {
 			if (p.kind == CityPOI::ISLAND) islands++;
 			else if (p.kind == CityPOI::SHIP) ships++;
@@ -362,6 +362,7 @@ int main() {
 			else if (p.kind == CityPOI::FLOATING_ISLAND) floats++;
 			else if (p.kind == CityPOI::SPIRE) spires++;
 			else if (p.kind == CityPOI::RUIN_CLUSTER) ruins++;
+			else if (p.kind == CityPOI::RUIN_MASSIF) massifs++;
 		}
 		CHECK(islands >= 3 && islands <= 4, "seed %u: %d islands", seed, islands);
 		CHECK(ships >= 2 && ships <= 3, "seed %u: %d ships", seed, ships);
@@ -369,6 +370,7 @@ int main() {
 		CHECK(floats >= 3 && floats <= 4, "seed %u: %d floating islands", seed, floats);
 		CHECK(spires == 1, "seed %u: %d spires", seed, spires);
 		CHECK(ruins >= 2 && ruins <= 3, "seed %u: %d ruin clusters", seed, ruins);
+		CHECK(massifs >= 3 && massifs <= 4, "seed %u: %d ruin massifs", seed, massifs);
 
 		// The foundation.
 		CHECK(g.solid({0, 1.9f, 0}) && !g.solid({0, 2.1f, 0}) && g.solid({0, -13, 0}), "seed %u: foundation", seed);
@@ -402,6 +404,50 @@ int main() {
 		CHECK(pure, "seed %u: a block differs from its voxels", seed);
 		CHECK(known, "seed %u: unknown material", seed);
 		CHECK(solids > 500, "seed %u: archipelago is empty (%d)", seed, solids);
+
+		// Far-LOD (cell = 2.0f) block == voxel parity on RUIN_MASSIF blocks, plus unclipped AABB & anchored canopies.
+		bool far_pure = true;
+		int massif_clipped = 0, floating_canopies = 0;
+		for (const CityPOI &p : g.pois) {
+			if (p.kind != CityPOI::RUIN_MASSIF) continue;
+			const int ox = floordiv((int)std::floor(p.center.x * 0.5f), 8) * 8;
+			const int oy = floordiv((int)std::floor(16.0f * 0.5f), 8) * 8;
+			const int oz = floordiv((int)std::floor(p.center.z * 0.5f), 8) * 8;
+			const int orig[3] = {ox, oy, oz};
+			std::array<Voxel, 512> blk;
+			g.generate_block(orig, 2.0f, blk.data());
+			for (int k = 0; k < 512; k += 5) {
+				const Voxel v = g.voxel(ox + (k & 7), oy + ((k >> 3) & 7), oz + (k >> 6), 2.0f);
+				far_pure &= (v == blk[k]);
+			}
+			// No leaning massif tower may be sliced flat at its own world AABB boundary.
+			for (float y = 14.0f; y <= p.bmax.y - 2.0f; y += 6.0f) {
+				for (int s = 0; s <= 4; s++) {
+					const float t = s * 0.25f;
+					const float wx = p.bmin.x + t * (p.bmax.x - p.bmin.x);
+					const float wz = p.bmin.z + t * (p.bmax.z - p.bmin.z);
+					if (g.solid({p.bmin.x + 0.1f, y, wz}) || g.solid({p.bmax.x - 0.1f, y, wz}) ||
+							g.solid({wx, y, p.bmin.z + 0.1f}) || g.solid({wx, y, p.bmax.z - 0.1f})) {
+						massif_clipped++;
+					}
+				}
+			}
+			// Every high rooftop foliage prop must sit anchored to solid tower geometry below it (not floating in air).
+			for (const CityProp &pr : p.props) {
+				if (pr.carve || pr.pos.y < 14.0f) continue;
+				if (pr.material != CITY_FOLIAGE && pr.material != CITY_OVERGROWTH) continue;
+				bool anchored = false;
+				for (float dy = 2.0f; dy <= 7.0f && !anchored; dy += 1.5f) {
+					const Voxel below = g.voxel((int)std::round(pr.pos.x * 2.0f),
+							(int)std::round((pr.pos.y - dy) * 2.0f), (int)std::round(pr.pos.z * 2.0f), 0.5f);
+					if (below.d >= 128 && below.m != CITY_FOLIAGE && below.m != CITY_OVERGROWTH) anchored = true;
+				}
+				if (!anchored) floating_canopies++;
+			}
+		}
+		CHECK(far_pure, "seed %u: far-LOD massif block differs from its voxels", seed);
+		CHECK(massif_clipped == 0, "seed %u: %d massif tower samples clipped at AABB edge", seed, massif_clipped);
+		CHECK(floating_canopies == 0, "seed %u: %d rooftop massif foliage blobs floating in air", seed, floating_canopies);
 	}
 	{
 		int unfair = 0;

@@ -19,6 +19,7 @@ func _run() -> void:
 		var floats := _by_kind(pois, &"floating_island")
 		var spires := _by_kind(pois, &"spire")
 		var ruins := _by_kind(pois, &"ruin_cluster")
+		var massifs := _by_kind(pois, &"ruin_massif")
 
 		check(islands.size() >= 3 and islands.size() <= 4, "3-4 islands (%d)" % islands.size())
 		check(ships.size() >= 2 and ships.size() <= 3, "2-3 ships (%d)" % ships.size())
@@ -26,10 +27,11 @@ func _run() -> void:
 		check(floats.size() >= 3 and floats.size() <= 4, "3-4 floating islands (%d)" % floats.size())
 		check(spires.size() == 1, "1 beacon spire (%d)" % spires.size())
 		check(ruins.size() >= 2 and ruins.size() <= 3, "2-3 ruin clusters (%d)" % ruins.size())
+		check(massifs.size() >= 3 and massifs.size() <= 4, "3-4 ruin massifs (%d)" % massifs.size())
 
 		_check_clearances(pois)
-		_check_sightlines(pois, islands, ships, walls, floats, spires[0])
-		_check_poi_geometry(islands, ships, walls, floats, spires[0], ruins)
+		_check_sightlines(pois, islands, ships, walls, floats, spires[0], ruins, massifs)
+		_check_poi_geometry(islands, ships, walls, floats, spires[0], ruins, massifs)
 		_check_scatter(pois)
 		_check_spawns(spires[0])
 
@@ -111,29 +113,82 @@ func _shows(from: Vector3, box: AABB) -> bool:
 	return _top_corners(box, 1.0).any(func(c: Vector3) -> bool: return _clear(from, c))
 
 
-func _check_sightlines(_pois: Array, islands: Array, ships: Array, walls: Array, floats: Array, spire: Dictionary) -> void:
+func _check_sightlines(_pois: Array, islands: Array, ships: Array, walls: Array, floats: Array, spire: Dictionary, ruins: Array, massifs: Array) -> void:
 	var eye := Vector3(0, 3.7, 0)
-	var seen_islands := islands.filter(func(p: Dictionary) -> bool: return _shows(eye, p.aabb)).size()
-	var seen_ships := ships.filter(func(p: Dictionary) -> bool: return _shows(eye, p.aabb)).size()
-	var seen_walls := walls.filter(func(p: Dictionary) -> bool: return _shows(eye, p.aabb)).size()
-	var seen_floats := floats.filter(func(p: Dictionary) -> bool: return _shows(eye, p.aabb)).size()
-	check(seen_islands >= 2, "foundation sees >= 2 islands (%d)" % seen_islands)
-	check(seen_ships >= 1, "foundation sees >= 1 ship (%d)" % seen_ships)
-	check(seen_walls >= 1, "foundation sees >= 1 wall (%d)" % seen_walls)
-	check(seen_floats >= 1, "foundation sees >= 1 floating island (%d)" % seen_floats)
+	var non_massif: Array = islands + ships + walls + floats + ruins + [spire]
+	var seen_non_massif := 0
+	var occluded_non_massif: Array = []
+	var visible_islands: Array = []
+	var occluded_islands := 0
+	var occluded_ships := 0
+
+	for p: Dictionary in non_massif:
+		if _shows(eye, p.aabb):
+			seen_non_massif += 1
+			if p.kind == &"island":
+				visible_islands.append(p)
+		else:
+			occluded_non_massif.append(p)
+			if p.kind == &"island":
+				occluded_islands += 1
+			elif p.kind == &"ship":
+				occluded_ships += 1
+
 	check(_shows(eye, spire.aabb), "foundation sees beacon spire")
+	check(visible_islands.size() >= 1, "foundation sees >= 1 early island (%d)" % visible_islands.size())
+	check(seen_non_massif <= 5, "foundation sees <= 5 non-massif POIs (%d)" % seen_non_massif)
+	check(occluded_non_massif.size() * 2 >= non_massif.size(),
+		"foundation has >= 50%% non-massif POIs occluded (%d/%d)" % [occluded_non_massif.size(), non_massif.size()])
+	check(occluded_ships >= 1 and occluded_islands >= 1,
+		"at least 1 ship (%d) and 1 island (%d) occluded from foundation" % [occluded_ships, occluded_islands])
+
+	# Reveal check: each massif peak reveals >= 1 previously occluded POI, and >= 2 distinct in aggregate.
+	var revealed_ids := {}
+	for m: Dictionary in massifs:
+		var mb: AABB = m.aabb
+		var peak := Vector3(m.center.x, mb.end.y + 1.7, m.center.z)
+		var m_rev := 0
+		for idx in occluded_non_massif.size():
+			var occ: Dictionary = occluded_non_massif[idx]
+			if _shows(peak, occ.aabb):
+				m_rev += 1
+				revealed_ids[idx] = true
+		check(m_rev >= 1, "massif peak reveals >= 1 occluded POI (%d)" % m_rev)
+	for isl: Dictionary in visible_islands:
+		var ib: AABB = isl.aabb
+		var top := Vector3(isl.center.x, ib.end.y + 1.7, isl.center.z)
+		for idx in occluded_non_massif.size():
+			var occ: Dictionary = occluded_non_massif[idx]
+			if _shows(top, occ.aabb):
+				revealed_ids[idx] = true
+	check(revealed_ids.size() >= 2, "climbing/moving reveals >= 2 distinct occluded POIs (%d)" % revealed_ids.size())
 
 	for p: Dictionary in islands + ships:
 		var eyes := _top_corners(p.aabb, 1.7)
-		check(eyes.any(func(e: Vector3) -> bool: return _clear(e, eye)), "%s sees foundation" % p.kind)
 		check(eyes.any(func(e: Vector3) -> bool: return _shows(e, spire.aabb)), "%s sees beacon spire" % p.kind)
 
 
-func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Array, spire: Dictionary, ruins: Array) -> void:
-	# Islands and ruin clusters have solid (non-hollow) interiors.
+func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Array, spire: Dictionary, ruins: Array, massifs: Array) -> void:
+	# Islands, ruin clusters, and ruin massifs have solid (non-hollow) interiors; massifs have a stepped triangular profile.
 	for r: Dictionary in ruins:
 		var c: Vector3 = r.center
 		check(g.is_solid(Vector3(c.x, 8.0, c.z)), "ruin cluster core is solid")
+	for m: Dictionary in massifs:
+		var mb: AABB = m.aabb
+		var mc: Vector3 = m.center
+		check(g.is_solid(Vector3(mc.x, 16.0, mc.z)), "ruin massif central core is solid")
+		check(g.is_solid_lod(Vector3(mc.x, 16.0, mc.z), 2.0) and g.is_solid_lod(Vector3(mc.x, 16.0, mc.z), 4.0),
+			"ruin massif visible in far LOD")
+		var air_corners := 0
+		for pt: Vector3 in [
+			Vector3(mb.position.x + 1.0, mb.end.y - 2.0, mb.position.z + 1.0),
+			Vector3(mb.end.x - 1.0, mb.end.y - 2.0, mb.position.z + 1.0),
+			Vector3(mb.position.x + 1.0, mb.end.y - 2.0, mb.end.z - 1.0),
+			Vector3(mb.end.x - 1.0, mb.end.y - 2.0, mb.end.z - 1.0),
+		]:
+			if not g.is_solid(pt):
+				air_corners += 1
+		check(air_corners >= 2, "ruin massif has stepped triangular upper profile (%d/4 air corners)" % air_corners)
 	for isl: Dictionary in islands:
 		var c: Vector3 = isl.center
 		check(g.is_solid(Vector3(c.x, 2.0, c.z)), "island plinth is solid")

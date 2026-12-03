@@ -108,9 +108,11 @@ A run plays out over escalating **Day / Dusk / Night / Dawn** cycles against a p
 
 ## 5. World & Procedural City Design
 
-* **Flooded Archipelago (*Wind Waker* Pacing):** A procedurally generated flooded metropolis arranged as an open-water archipelago—distinct points of interest and small ruined-building clusters separated by wide flooded channels (30–60 m of water) so custom daytime transport rigs (fan-rafts, rocket-skiffs, flyers, bridge-layers) genuinely matter for crossing and hauling voxel loads.
+* **Flooded Archipelago (*Wind Waker* Pacing):** A procedurally generated flooded metropolis arranged across an expanded ~280 m open-water archipelago—distinct points of interest and ruined-building clusters separated by wide flooded channels (≥ 28 m of water) and carved into hidden bays by broad multi-building mountain ridges so custom daytime transport rigs (fan-rafts, rocket-skiffs, flyers, bridge-layers) genuinely matter for crossing and hauling voxel loads.
 
-* **Ruined Buildings as BotW "Hills" (No Enterable Interiors):** Players do **not** enter city buildings. Ruined skyscrapers are solid, unenterable, tearable monoliths that serve as the medium and small "hills" in *Breath of the Wild*'s triangle rule—shaping silhouettes, hiding and revealing distant landmarks, and acting as vertical urban cliffs to climb, vault, or harvest voxel materials from.
+* **Ruined Buildings as BotW "Triangles" (No Enterable Interiors):** Players do **not** enter city buildings. Ruined skyscrapers are solid, unenterable, tearable monoliths operating at two scales in *Breath of the Wild*'s triangle rule:
+  * **Building-Triangle Massifs (`RUIN_MASSIF`):** 3–4 broad mountain-like ridges (60–86 m wide, 48–68 m tall) formed by 5–7 closely clustered leaning waffle-grid towers stepping down from a tall central apex over a shared craggy rubble skirt—actively occluding outer POIs from the starter foundation and revealing hidden bays as you sail around or climb over them.
+  * **Standalone Ruined Clusters (`RUIN_CLUSTER`):** 2–3 medium-scale 3-tower leaning clusters acting as secondary local hills, sightline framers, and climbable urban cliffs.
 
 * **PEAK-Style Random Exterior Generation:** Rather than authoring guaranteed climbable stairways or designer-verified routes, the generator follows *PEAK*'s philosophy—throwing bold exterior voxel shapes (tilted concrete slabs, protruding steel girders, askew shipping containers, rubble mounds, broken skybridge stubs, breach craters, and upper-altitude slick ice/sludge patches) randomly onto and around every POI. Exploring feels like scaling an unpredictable ruined mountain where players improvise with climbing and sketchy contraptions.
 
@@ -127,7 +129,7 @@ A run plays out over escalating **Day / Dusk / Night / Dawn** cycles against a p
 
   * **Beacon Spire ("Sheikah Tower" — Anytime Magnet, Extra High Stake / Extra High Reward):** One unmistakable 100–120 m salvaged broadcast/beacon monolith visible from anywhere in the archipelago, ringed by irregular cantilevered decks, slick upper-altitude ice hazards, and twin antenna masts—holding the Backpack and top-tier rewards.
 
-* **BotW Triangle Rule Sightlines:** Layout validation enforces three-scale sightlines without minimap clutter—from the starter foundation, players immediately spot early Islands, mid-ring Ships, Huge Walls, Floating Islands, and the towering Beacon Spire, with a distant ruined skyline continuing to the horizon.
+* **BotW Triangle Rule Hide-and-Reveal Sightlines:** Layout validation enforces strict hide-and-reveal pacing without minimap clutter—from the starter foundation, players see the towering Beacon Spire peeking above the skyline plus 1–2 immediate early targets and inviting open-water channels (at most 5 non-massif POIs total), while at least half the archipelago (Ships, Huge Walls, outer Islands, Floating Islands) stays hidden behind the `RUIN_MASSIF` building-triangles until you sail around or climb a ridge. A distant ruined skyline continues beyond 360 m to the horizon.
 
 ## 6. Building, Voxel Materials & Multiplicative Chemistry
 

@@ -53,7 +53,7 @@ struct CityProp {
 };
 
 struct CityPOI {
-	enum Kind : uint8_t { ISLAND, SHIP, WALL, FLOATING_ISLAND, SPIRE, RUIN_CLUSTER, SKYLINE };
+	enum Kind : uint8_t { ISLAND, SHIP, WALL, FLOATING_ISLAND, SPIRE, RUIN_CLUSTER, RUIN_MASSIF, SKYLINE };
 	Kind kind = ISLAND;
 	Vec3 center{0, 0, 0};
 	Vec3 size{16, 16, 16}; // local extents (x, y, z) before yaw rotation

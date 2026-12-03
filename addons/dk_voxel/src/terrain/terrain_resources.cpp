@@ -86,6 +86,7 @@ static StringName poi_kind_name(dkv::CityPOI::Kind k) {
 		case dkv::CityPOI::FLOATING_ISLAND: return StringName("floating_island");
 		case dkv::CityPOI::SPIRE: return StringName("spire");
 		case dkv::CityPOI::RUIN_CLUSTER: return StringName("ruin_cluster");
+		case dkv::CityPOI::RUIN_MASSIF: return StringName("ruin_massif");
 		default: return StringName("skyline");
 	}
 }
