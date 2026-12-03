@@ -1,8 +1,8 @@
-# Design: DK-Style Digging, Climbing, Unified Inventory & Sprayer Building
+# Design: DK Bananza-Style Digging, Climbing, Unified Inventory & Sprayer Building
 
 **Date:** 2026-12-03  
 **Status:** Draft (Pending Approval)  
-**Scope:** Project — 4 interconnected gameplay systems (`ModeManager` + `PlayerMode`s, `DigMode` + `TerrainDebris`, `SprayerMode`, Unified `Inventory` + UI, and DK Bananza-style Climbing).
+**Scope:** Project — 4 interconnected gameplay systems: Direct DK Bananza Input & Instant Digging (`DigTool` + `TerrainDebris`), Sprayer Building (`Sprayer`), Unified `Inventory` + UI (2 Hand Slots + 4 Backpack Slots + 120-Piece Terrain Pouch), and Fluid Climbing (`Player`).
 
 ---
 
@@ -10,34 +10,35 @@
 
 Currently, building in Flooded City Tower feels slow and unsatisfying: players hold a button for 0.3–2.0 s to tear one chunk at a time, carry only 1–2 items, and haul blocks back one by one to weld them.
 
-This overhaul replaces that loop with a fast, tactile **harvest → collect → spray-build** loop paired with effortless traversal:
+This overhaul replaces that with a fast, tactile, **zero-mode-switching DK Bananza-style** loop:
 
-1. **Instant DK Bananza-style voxel destruction** — carving terrain feels immediate and punchy, bursting into small physical terrain pieces.
-2. **Fluid DK Bananza-style climbing** — scaling ruined skyscrapers and player-built towers is fast, responsive, and works on irregular voxel surfaces.
-3. **Collectible physical terrain pieces + unified inventory** — destroyed voxels drop real material-textured pieces you manually pick up (BotW-style) into a 120-piece backpack alongside 2 quick hand slots (with hand items stowable into the backpack).
-4. **Extensible mode system + Sprayer building** — switch cleanly between `UltraHand`, `Dig`, and `Sprayer` (with an architecture ready for future modes), where `Sprayer` shoots stored pieces that fly out and fuse directly into `VoxelWorld` terrain on contact.
+1. **Instant voxel destruction (`LMB`)** — carving terrain feels immediate and punchy, bursting into small physical terrain pieces.
+2. **Fluid DK Bananza-style climbing** — scaling ruined skyscrapers and player-built towers is fast, auto-latching, all-directional, and works on irregular voxel surfaces.
+3. **Collectible physical terrain pieces + unified inventory** — destroyed voxels drop real material-textured pieces you manually pick up (`E`, BotW-style) into a **120-piece Terrain Pouch** alongside **2 Hand Slots** and **4 Backpack Item Slots** (with items freely movable between Hands and Backpack).
+4. **Always-live Sprayer building (`RMB`) + Grab/Rip (`MMB`/`G`)** — no TotK ability wheel or mode toggling. `LMB` smashes, `RMB` sprays stored pieces that fuse directly into `VoxelWorld` terrain on contact, `MMB`/`G` grabs parts/devices into your active Hand Slot (or rips a loose chunk straight out of terrain), and `E` picks up pieces / interacts / glues.
 
 ---
 
 ## 2. Goals, Non-Goals & Anti-Goals
 
 ### Goals
-- Make terrain destruction feel instantaneous and physical, matching `dk-voxel-engine`'s `VoxelTools` + `VoxelDebris` responsiveness.
+- Make terrain destruction instantaneous and physical, matching `dk-voxel-engine`'s `VoxelTools` + `VoxelDebris` responsiveness.
 - Make tower building rapid, expressive, and satisfying by spraying collected terrain pieces directly into continuous sculpted voxel geometry.
+- Keep controls direct and cohesive — zero mode switching; every primary action lives on its own unambiguous input.
 - Make climbing ruined exteriors and player-built towers effortless while preserving material chemistry (slick/frosted surfaces still cause slipping).
-- Unify hand slots, stowable items, and the 120-piece terrain pouch into one coherent `Inventory` system.
-- Establish a modular `PlayerMode` architecture so future tools/abilities plug in cleanly without bloating a central input router.
+- Unify the 2 Hand Slots, 4 Backpack Item Slots, and 120-piece Terrain Pouch into one coherent `Inventory` system where grabbing a pocketable item *is* holding it in the active Hand Slot.
 
 ### Non-Goals
+- TotK-style modal ability wheel or mode switching.
 - Network replication / multiplayer sync for these systems (design keeps world-owned `TerrainDebris` co-op friendly, but netcode is out of scope here).
 - Auto-magnet / Minecraft-style vacuum pickup (pickup is deliberately manual, BotW-style).
 - Spraying terrain pieces onto moving `tk_build` vehicles/rafts as rigid-body welds (sprayed pieces fuse into `VoxelWorld` terrain only).
 - Redesigning `tk_build` devices, mutant AI, or procedural city generation.
 
 ### Anti-Goals
-- **Accidental tower destruction while grabbing:** Trying to grab a small device on your tower floor must never accidentally blow a hole under it (solved by separating `UltraHand` and `Dig` into distinct modes).
+- **Accidental tower destruction while grabbing:** Grabbing/ripping lives on `MMB`/`G` rather than `LMB`, so aiming at a small device on your tower floor never accidentally blows a hole under it.
 - **Physics/FPS collapse from 120+ pieces:** Dropped debris and sprayed building must hold 60 fps without piling hundreds of permanent `RigidBody3D`s into `BondServer`.
-- **Breaking existing contraption building:** Players must still be able to use `UltraHand` on devices/chunks and obtain loose chunks if needed.
+- **Breaking contraption building:** Players can still rip loose `VoxelFragment` chunks (`MMB`/`G` on terrain), weld devices with `UltraHand`, and carry the `TowerCore` onto sprayed voxel towers.
 
 ---
 
@@ -53,188 +54,165 @@ This overhaul replaces that loop with a fast, tactile **harvest → collect → 
 
 ---
 
-## 4. Approaches Considered
+## 4. Architecture & Approaches Considered
 
-### Approach 1 — Modular `PlayerMode` Nodes + Dedicated `Inventory` & World `TerrainDebris` *(Selected)*
-- Refactor `Interaction` into a thin `ModeManager` delegating to child `PlayerMode` nodes (`UltraHandMode`, `DigMode`, `SprayerMode`).
-- Replace `Backpack` with a unified `Inventory` (`hand_slots[2]`, `pack_slots[4]`, `pouch` up to 120 pieces) + lightweight `Tab` inventory overlay.
-- Place `TerrainDebris` under `CityWorld` so dropped terrain pieces are shared world entities.
-- *Trade-off:* Cleanest extensibility for future modes and co-op; requires updating existing `Interaction`/`Backpack` tests.
+### Approach 1 — Direct `Interaction` Router + Modular Tool/Inventory Nodes + World `TerrainDebris` *(Selected)*
+- Keep [interaction.gd](file:///home/jeremy/Development/Godot/flooded-city-tower/game/player/interaction.gd) as a lean, zero-mode-switching router that owns the shared crosshair raycast, selection highlight, and reticle prompts, delegating directly to sibling nodes on `Player`:
+  - `DigTool` (`game/player/dig_tool.gd`) — instant `LMB` voxel carving.
+  - `Sprayer` (`game/player/sprayer.gd`) — `RMB` flying-piece terrain spraying.
+  - `GameHand` (`game/player/game_hand.gd`) — `MMB`/`G` grab, terrain chunk-rip (via `TearTool`), rotate, glue/anchor, detach, throw.
+  - `Inventory` (`game/player/inventory.gd`) — unified 2 Hand Slots + 4 Backpack Item Slots + 120-piece Terrain Pouch.
+- Place `TerrainDebris` (`game/world/terrain_debris.gd`) under `CityWorld` (`city.debris`) so dropped pieces are shared world entities.
+- *Trade-off:* Clean, small, testable scripts with zero mode-switching overhead and direct DK Bananza ergonomics.
 
-### Approach 2 — Extend `Interaction` & `Backpack` In Place
-- Keep `Interaction` as a single router with a mode dictionary and bolt `pack_slots`/`pouch` onto `Backpack`.
-- *Trade-off:* Smaller initial diff and less test churn, but turns `Interaction` and `Backpack` into coupled god-objects as soon as more modes are added.
-
-**Why Approach 1:** The mode system is explicitly intended to host more modes in the future. Isolating each mode as a self-contained `PlayerMode` node keeps every script small, focused, and easy to test.
+### Approach 2 — TotK-Style Modal System (`ModeManager` + `PlayerMode` Switching) *(Rejected)*
+- Separating `UltraHand`, `Dig`, and `Sprayer` behind a mode toggle adds unnecessary friction and breaks the immediate, physical DK Bananza feel.
 
 ---
 
-## 5. System Design
+## 5. Cohesive DK Bananza Input Map
 
-### 5.1 Extensible Player Mode System (`ModeManager` + `PlayerMode`)
+Zero mode switching. Every primary action is always live when hands are free; holding a part in `UltraHand` cleanly shifts mouse/rotate/glue controls to that held part:
 
-Replaces the monolithic `Interaction` router (`game/player/interaction.gd`) with a thin `ModeManager` node on `Player` plus pluggable `PlayerMode` child nodes under `Player/Modes/`:
-
-- **`PlayerMode` (base class, `game/player/modes/player_mode.gd`):**
-  - `mode_id: StringName`, `display_name: String`.
-  - Lifecycle & hooks: `enter()`, `exit()`, `handle_action(action: StringName, pressed: bool) -> bool`, `physics_step(dt: float, aim: Dictionary)`, `prompts(aim: Dictionary) -> Array[Dictionary]`, `highlight_target(aim: Dictionary) -> Node`.
-  - `can_switch_out() -> bool` (default `true`; e.g., `UltraHandMode` releases a held item cleanly on `exit()`).
-- **`ModeManager` (`game/player/mode_manager.gd`):**
-  - Discovers child `PlayerMode` nodes in scene order (starting with `UltraHandMode`, `DigMode`, `SprayerMode`).
-  - Owns the single shared crosshair raycast (`refresh_aim()`, layer mask `1 | 8` or separate terrain/part ray + debris pickup query) and selection highlight (`SELECTED` overlay).
-  - Handles **global actions** regardless of active mode:
-    - Mode switching: cycle modes (`mode_next` / `mode_prev` or `mode_cycle`, e.g. `V` or `Tab`-free key — see Section 6) and direct mode hotkeys if desired.
-    - BotW-style pickup of `TerrainPiece`s (`interact` / `E` when aiming at or near a piece).
-    - Inventory screen toggle (`inventory_toggle`, e.g. `Tab` or `I`).
-    - Quick hand-slot selection (`slot_1`, `slot_2`), drop active hand item (`drop_slot` / `Q`), and world interactions (opening crates, toggling devices).
-  - Delegates mode-specific actions (`primary`, `secondary`, `scroll_up`, `scroll_down`, `rotate_hold`, `pocket_detach`) to the active `PlayerMode`.
-  - Exposes `active_mode: PlayerMode`, `switch_mode(id: StringName)`, `cycle_mode(delta: int)`, and `prompts()` for `HUD`.
-
-**Registered Modes (initial set):**
-1. **`UltraHandMode` (`&"ultrahand"`):** Wraps existing `GameHand` grab/release/throw/rotate/bond/unbond/distance-adjust logic and bucket use (`RMB` when active hand slot holds a `Bucket`). Never digs terrain on `LMB`. Grabbing is blocked while `Player.state == CLIMB`.
-2. **`DigMode` (`&"dig"`):** Instant DK Bananza voxel destruction on `LMB` (hold to carve continuously). `RMB` retains `TearTool` hold-to-tear for pulling loose rigid-body `VoxelFragment` slabs and cutting loose fragments (for crafting rafts/vehicles with `UltraHand`), driving `TearRing` progress on `HUD`.
-3. **`SprayerMode` (`&"sprayer"`):** Sprays collected terrain pieces from the Inventory's Terrain Pouch on `LMB` (hold for rapid stream); `Scroll` cycles which stored material is active.
+| Input | Free Hands (Running / Climbing) | Holding a Part (`UltraHand`) |
+|---|---|---|
+| **LMB** (`primary`) | **Smash / Instant Dig** (hold to carve → drops pieces) | **Release** (places part, frees active Hand Slot) |
+| **RMB** (`secondary`) | **Spray-Build** (hold to spray pieces into terrain) | **Throw** (throws part, frees active Hand Slot) |
+| **MMB** / **G** (`grab_rip`) | **Grab** part/device/Core into active Hand Slot · **Rip Chunk** on terrain (hold/press to tear loose slab & grab it) | **Release** |
+| **E** (`interact`) | **Pick up** pieces (tap/hold, BotW-style) · **Interact** (open crate, toggle device) | **Glue / Anchor** (welds/anchors part, frees active Hand Slot) |
+| **F** (`detach`) | *(unused)* | **Detach** bond / unanchor held part |
+| **Scroll** (`scroll_up`/`down`) | **Cycle Spray Material** in Terrain Pouch | **Push / Pull** held part distance |
+| **R + WASD** (`rotate_hold`) | — | **Rotate** held part |
+| **1 / 2** (`slot_1`/`slot_2`) | Select **Hand Slot 1 / 2** (stows current pocketable held item & switches) | Stows pocketable held item in its slot & switches to the other Hand Slot |
+| **C** (`use_hand`) | **Use active Hand Slot** (e.g. Bucket fill/splash) | — |
+| **Q** (`drop_slot`) | **Drop** active Hand Slot item in front of player | **Release / Drop** held item |
+| **Tab** (`inventory_toggle`) | Open/close **Inventory** overlay (Hand ↔ Backpack + Pouch) | Open/close **Inventory** overlay |
+| **WASD / Space / Shift / Ctrl** | Move, **Auto-Latch Climb**, Jump / Wall-Jump, Sprint, Dive / Let go | Move / Jump (entering `CLIMB` releases held part) |
 
 **Actions while Climbing (`Player.state == CLIMB`):**
-- `DigMode` (`LMB`/`RMB`), `SprayerMode` (`LMB`/`Scroll`), and global `E` debris pickup are **allowed** while clinging to a wall (so players can carve footholds or spray ledges mid-climb).
-- `UltraHandMode` grabbing is **blocked** while climbing, and entering `CLIMB` releases any body currently held by `GameHand`.
+- `LMB` Instant Dig, `RMB` Sprayer, `Scroll` material cycle, `E` debris pickup, and `C` hand-slot use are **allowed** while clinging to a wall (so players can carve footholds or spray ledges mid-climb).
+- `MMB`/`G` Grab/Rip is **blocked** while climbing, and entering `CLIMB` releases any body currently held by `GameHand`.
 
 ---
 
-### 5.2 Instant Voxel Destruction (`DigMode`) & World `TerrainDebris`
+## 6. System Design
 
-- **Instant Carving (`DigMode`):**
-  - Holding `LMB` fires on a short repeat cooldown (`0.07 s`, matching `dk-voxel-engine`'s `VoxelTools`) within dig reach (`~6.0 m`, configurable; shorter than demo's 14 m to stay grounded in first-person gameplay — *Proposed Call*).
+### 6.1 Instant Voxel Destruction (`DigTool`) & World `TerrainDebris`
+
+- **Instant Carving (`DigTool`, `game/player/dig_tool.gd`):**
+  - Holding `LMB` (when not holding a part in `UltraHand`) fires on a `0.07 s` repeat cooldown within dig reach (`6.0 m` — *Proposed Call*).
   - Targets the nearer of `VoxelWorld` terrain (`city.world.raycast`) or a loose `VoxelFragment` (`RigidBody3D`).
-  - Calls `world.dig_sphere(hit.position - hit.normal * brush * 0.3, brush, DIG_POWER)` (default `brush := 1.2 m`, `DIG_POWER := 5` so concrete/timber/brick/rock/steel break cleanly while hardness-255 foundation stays indestructible). On a loose `VoxelFragment`, calls `fragment.dig_sphere(...)`.
-  - Emits the edit `result` (`{removed: {material_id: volume_m3}}`) to `city.debris.burst(result, hit.position, force, brush)`.
-  - No hold-to-tear progress ring on `LMB` (`TearRing` is hidden during instant dig).
+  - Calls `world.dig_sphere(hit.position - hit.normal * brush * 0.3, brush, DIG_POWER)` (`brush := 1.2 m`, `DIG_POWER := 5` — breaks concrete/timber/brick/rock/steel while hardness-255 foundation stays indestructible). On a loose `VoxelFragment`, calls `fragment.dig_sphere(...)`.
+  - Passes the edit `result` (`{removed: {material_id: volume_m3}}`) to `city.debris.burst(result, hit.position, force, brush)`.
+
+- **Loose Chunk Rip (`TearTool` via `MMB`/`G` on terrain):**
+  - Holding `MMB`/`G` while aiming at terrain (within `TearTool.REACH`, not climbing) runs `TearTool` hold-to-tear (driving `TearRing` on `HUD`) to tear a loose rigid-body `VoxelFragment` slab and immediately hand it to `GameHand` (so players can still build rafts/contraptions with `UltraHand`).
+  - Aiming at an existing loose `RigidBody3D` part/device/Core with `MMB`/`G` grabs it immediately into `GameHand` (no hold timer).
 
 - **Collectible World Pieces (`TerrainDebris`, `game/world/terrain_debris.gd`):**
   - Lives as a child of `CityWorld` (`city.debris`) so all dropped pieces exist in shared world space.
-  - Uses pre-baked/generated irregular shard meshes (3–5 low-poly rocky/chunky shard variants with matching convex collision shapes) and caches one `StandardMaterial3D` per material id from `city.world.material_set` (using `inner_material` when defined, triplanar object-space UVs so textures tumble with the chunk, matching `dk-voxel-engine`'s `VoxelDebris`).
-  - **Spawn count:** Converts removed volume per material into physical `TerrainPiece` (`RigidBody3D`) instances (e.g. `clampi(int(round(vol * 2.0)), 1, 8)` per material per dig pulse — *Proposed Call*), flung outward with gentle tumble velocity so they settle in and around the crater rather than flying off cliffs.
-  - **Each `TerrainPiece` carries:** `material_id: int` (and `value: int = 1` piece). Collision layer `8`, mask `1 | 8`.
-  - **Lifecycle & Pool Cap:** Global cap of `240` active pieces (oldest freed when exceeded) and a generous despawn timer (`45 s` — *Proposed Call*, much longer than the demo's 4–7 s so players have plenty of time to finish digging and scoop pieces up).
-  - **BotW-Style Manual Pickup:**
+  - Uses 3–5 irregular low-poly shard meshes with matching convex collision shapes and caches one `StandardMaterial3D` per material id from `city.world.material_set` (using `inner_material` when defined, triplanar object-space UVs so textures tumble with the chunk, matching `dk-voxel-engine`'s `VoxelDebris`).
+  - **Spawn count:** Converts removed volume per material into physical `TerrainPiece` (`RigidBody3D`) instances (`clampi(int(round(vol * 2.0)), 1, 8)` per material per dig pulse — *Proposed Call*), flung outward with gentle tumble velocity so they settle in and around the crater.
+  - **Each `TerrainPiece` carries:** `material_id: int` and `value: int = 1`. Collision layer `8`, mask `1 | 8`.
+  - **Lifecycle & Pool Cap:** Global cap of `240` active pieces (oldest freed when exceeded) and `45 s` despawn timer (*Proposed Call*).
+  - **BotW-Style Manual Pickup (`E`):**
     - No auto-pickup on walk-over.
-    - When aiming at a `TerrainPiece` (or within a forgiving pickup cone/sphere around the crosshair within `3.5 m` reach — *Proposed Call* so picking up small chunks off uneven craters feels snappy like BotW), the reticle shows `[E] Pick up <Material>`.
-    - Pressing `E` picks up the targeted piece into `Inventory` (freeing the body). Holding `E` repeats pickup rapidly (every `0.08 s`) on pieces in the crosshair cone so collecting a pile of 20 chunks feels effortless without being automatic.
+    - When aiming at a `TerrainPiece` (or within a forgiving pickup cone around the crosshair within `3.5 m` reach — *Proposed Call*), the reticle shows `[E] Pick up <Material>`.
+    - Tapping `E` picks up the targeted piece into `Inventory.pouch` (freeing the body). Holding `E` repeats pickup every `0.08 s` on pieces in the crosshair cone so scooping a crater pile feels snappy without being automatic.
 
 ---
 
-### 5.3 Sprayer Building (`SprayerMode`)
+### 6.2 Sprayer Building (`Sprayer`)
 
-- **Firing:**
-  - While in `SprayerMode`, holding `LMB` fires one piece from the active material in `Inventory.pouch` every `0.08 s` (~12.5 pieces/sec — *Proposed Call*).
-  - If the active material hits 0, automatically selects the next non-empty material in the pouch (or shows an empty click/prompt if pouch is empty).
-  - `Scroll Up / Down` cycles through available materials in the pouch (only materials with count > 0).
+- **Firing (`Sprayer`, `game/player/sprayer.gd`):**
+  - Holding `RMB` (when not holding a part in `UltraHand`) fires one piece from `Inventory.selected_material` every `0.08 s` (~12.5 pieces/sec — *Proposed Call*).
+  - If the active material hits 0, automatically selects the next non-empty material in `Inventory.pouch`.
+  - `Scroll Up / Down` (when not holding a part) cycles through available non-empty materials in `Inventory.pouch`.
 - **Flying Piece Projectile:**
-  - Spawns a lightweight visual/kinematic projectile using the same shard mesh + material from `city.debris` (not a heavy `RigidBody3D` to avoid tunneling and Jolt overhead).
-  - Travels forward along the camera aim with slight spread (`~2°`) and light gravity arc (`speed := 26 m/s`, `gravity := 14 m/s²`, max lifetime `2.5 s` — *Proposed Call*).
-  - Each physics step performs a swept raycast (`collision_mask = 1`) from previous position to next position.
-  - **Auto-Anchor / Fuse on Terrain Impact (User Decision — Option A):**
-  - When the projectile hits `VoxelWorld` terrain (non-`RigidBody3D` static voxel collider):
-    - Calls `city.world.build_sphere(hit.position + hit.normal * 0.25, SPRAY_RADIUS, material_id)` (`SPRAY_RADIUS := 0.75 m` — *Proposed Call*, sized so 120 pieces build substantial walls/ramps/platforms without feeling tiny or wildly overpowered).
-    - Safety check: skips building if the sphere would overlap the player's own capsule (`distance > 1.3 m` from player center) so you don't entomb yourself, refunding the piece if blocked.
+  - Spawns a lightweight kinematic projectile reusing the shard mesh + material from `city.debris` (no heavy `RigidBody3D`, avoiding tunneling and Jolt overhead).
+  - Travels along camera aim with slight spread (`~2°`) and light gravity arc (`speed := 26 m/s`, `gravity := 14 m/s²`, max lifetime `2.5 s` — *Proposed Call*).
+  - Swept raycast (`collision_mask = 1`) each physics step from previous to next position.
+- **Auto-Anchor / Fuse on Terrain Impact:**
+  - On hitting `VoxelWorld` terrain (non-`RigidBody3D` static voxel collider):
+    - Calls `city.world.build_sphere(hit.position + hit.normal * 0.25, SPRAY_RADIUS, material_id)` (`SPRAY_RADIUS := 0.75 m` — *Proposed Call*).
+    - Self-entombment guard: skips building if within `1.3 m` of the player's capsule center and refunds the piece to `Inventory.pouch`.
     - Frees the projectile.
-  - If the projectile hits a `RigidBody3D` (device, crate, vehicle) or expires in midair/water: frees without building (*Proposed Call*).
-- **Core Footing on Voxel Terrain (`Support.anchored_footing` — User Decision):**
-  - Update `Support.anchored_footing(player, city)` in `game/physics/support.gd` so standing on **any** `VoxelWorld` terrain (not just inside `foundation_aabb()`) counts as anchored footing, allowing players to carry the `TowerCore` onto Sprayer-built voxel towers or any terrain freely (anchored `RigidBody3D` builds also continue to count).
+  - On hitting a `RigidBody3D`, water, or timing out: frees without building (*Proposed Call*).
+- **Core Footing on Voxel Terrain (`Support.anchored_footing`):**
+  - Update `Support.anchored_footing(player, city)` in [support.gd](file:///home/jeremy/Development/Godot/flooded-city-tower/game/physics/support.gd) so standing on **any** `VoxelWorld` terrain (not just inside `foundation_aabb()`) counts as anchored footing, allowing players to carry the `TowerCore` onto Sprayer-built voxel towers or any terrain freely (anchored `RigidBody3D` builds continue to count).
 
 ---
 
-### 5.4 Unified Inventory (`Inventory`) & Lightweight UI
+### 6.3 Unified Inventory (`Inventory`) & Lightweight UI
 
 Replaces `Backpack` (`game/player/backpack.gd`) with `Inventory` (`game/player/inventory.gd`):
 
-- **Data Model (User Decision — Option A):**
-  1. **`hand_slots: Array` (size `2`):** Quick-access slots for usable/holdable items (`TkDevice` parts, `Bucket`, or small `VoxelFragment`s). One is `active_hand` (`0` or `1`), selected via `1` / `2`.
-  2. **`pack_slots: Array` (size `4`):** General backpack item slots for stowing devices/bucket out of hand slots. Items can be freely moved/swapped between `hand_slots` and `pack_slots`.
-  3. **`pouch: Dictionary` (`material_id: int -> count: int`) + `pouch_capacity := 120`:** Stores collected terrain pieces grouped by material id. `pouch_total()` is the sum of all counts (`<= 120`). Tracks `selected_material: int` for `SprayerMode`.
-- **Operations:**
-  - `add_piece(material_id: int, amount := 1) -> int` (returns amount added; respects `pouch_capacity = 120`).
-  - `consume_piece(material_id: int) -> bool` (decrements material, removes key at 0, auto-advances `selected_material`).
-  - `add_item(item: Node3D) -> bool` (places into first free `hand_slot`, overflowing into first free `pack_slot`).
-  - `move_item(from_section, from_idx, to_section, to_idx)` (swaps/moves between `hand_slots` and `pack_slots`).
-  - `stow_active_hand() -> bool` (quick-stows `hand_slots[active_hand]` into first free `pack_slot`).
-  - `take_hand(idx: int) -> Node3D` (spawns item in front of player, like old `Backpack.take`).
-  - `drop_all(at: Vector3)` (on player downed: drops hand/pack items as before, and bursts stored pouch pieces back into `city.debris` around `at` up to a sensible cap so going down still has stakes without tanking FPS).
+- **Data Model:**
+  1. **`hand_slots: Array` (size `2`):** The player's 2 active item-holding slots (`active_hand` is `0` or `1`, switched with `1`/`2`).
+  2. **`pack_slots: Array` (size `4`):** General backpack item slots for stowing devices/bucket out of hand slots. Items move/swap freely between `hand_slots` and `pack_slots`.
+  3. **`pouch: Dictionary` (`material_id: int -> count: int`) + `pouch_capacity := 120`:** Stores collected terrain pieces grouped by material id (`pouch_total() <= 120`), plus `selected_material: int` for `Sprayer`.
+
+- **Grabbing IS Pocketing at the Active Hand Slot (No Separate `F` to Pocket):**
+  - When the player grabs a **pocketable** item (`TkDevice`, `Bucket`, or small loose `VoxelFragment <= 1.25 m³`) with `MMB`/`G`:
+    - If `hand_slots[active_hand]` is empty (or if the other hand slot is empty, auto-targeting the active slot first), the item occupies `hand_slots[active_hand]` and is held in `GameHand` (`UltraHand`) so the player can immediately position, rotate, glue, or throw it.
+    - If the player switches to the other hand slot (`1`/`2`) or opens `Tab` Inventory and moves it to a `pack_slot`, the item stows cleanly out of the world into its slot, freeing the player's hands for `LMB` Dig / `RMB` Spray.
+    - Switching back to a hand slot holding a stowed **placeable part** (device/fragment) brings it back into `GameHand` ready to place/glue/throw (or drop with `Q`); switching to a hand slot holding a **`Bucket`** equips it ready for `C` (fill/splash) without blocking `LMB`/`RMB` Dig/Spray *(Proposed Call)*.
+    - Releasing (`LMB`), throwing (`RMB`), gluing/anchoring (`E`), or dropping (`Q`) leaves the item in the world and clears `hand_slots[active_hand]`.
+  - When grabbing an **unpocketable** body (`TowerCore`, welded multi-part assembly, or large slab `> 1.25 m³`): `GameHand` holds it directly without storing it in `hand_slots`; switching slots or opening `Tab` does not stow it into the backpack.
+
+- **Downed Behavior (`drop_all`):**
+  - Drops all `hand_slots` and `pack_slots` items around the player as before, and bursts stored `pouch` pieces back into `city.debris` around the drop point (capped to avoid FPS spikes).
+
 - **World `backpack_item` Pickup:**
-  - *(Proposed Call)* Since every player now starts with the unified 120-piece backpack + 4 pack slots, remove the old `backpack_item` spawn from `Loot.deal()` (and keep a no-op or capacity-upgrade hook only if desired later).
-- **Lightweight Inventory UI (`Tab` / `I`):**
-  - Toggling `inventory_toggle` opens a clean, minimal overlay on `HUD` (releases mouse cursor while open, pauses player look/attack input; pressing `Tab`/`Esc` closes and recaptures mouse).
-  - Displays:
-    - **Hand Slots (2)** and **Backpack Item Slots (4)**: click an item then click another slot to move/swap between Hand and Backpack (or right-click to quick-move between Hand ↔ Backpack, or drop).
-    - **Terrain Pouch (`X / 120`)**: read-only material chips with counts (clicking a material selects it as active for the Sprayer).
+  - *(Proposed Call)* Since every player starts with the unified 120-piece Terrain Pouch + 4 Backpack Item Slots, remove the old `backpack_item` spawn from `Loot.deal()`.
+
+- **Lightweight Inventory UI (`Tab`):**
+  - Toggling `inventory_toggle` (`Tab`) opens a minimal overlay on `HUD` (releases mouse cursor while open; `Tab` or `Esc` closes and recaptures mouse).
+  - Shows **Hand Slots (2)** and **Backpack Item Slots (4)** (click-to-swap or right-click to quick-move between Hand ↔ Backpack), plus the **Terrain Pouch (`X / 120`)** material list (clicking a material selects it as active for `Sprayer`).
 
 ---
 
-### 5.5 DK Bananza-Style Climbing (`Player`)
+### 6.4 DK Bananza-Style Climbing (`Player`)
 
-Upgrades `Player` (`game/player/player.gd`) from the current strict 1.8 m/s Space+W climb to fluid, forgiving all-directional voxel climbing:
+Upgrades [player.gd](file:///home/jeremy/Development/Godot/flooded-city-tower/game/player/player.gd) from strict 1.8 m/s Space+W climbing to fluid, forgiving all-directional voxel climbing:
 
 - **Entry (Auto-Latch):**
-  - While walking, jumping, or swimming: if the player is pushing forward into a climbable wall (or presses Jump while facing a wall within `REACH`), `Player` latches into `CLIMB` automatically — no need to hold Space the entire time.
-  - Accepts steeper and irregular voxel surfaces (surface normal `absf(normal.y) <= 0.75`, handling both vertical walls and moderate overhangs/slopes common in dual-contouring craters).
+  - While walking, jumping, or swimming: pushing forward into a climbable wall (or pressing Jump while facing a wall within `REACH`) automatically latches into `CLIMB` — no need to hold Space constantly.
+  - Accepts steep and irregular voxel surfaces (`absf(normal.y) <= 0.75`, handling vertical walls and moderate overhangs/craters).
   - Still rejects slick surfaces (`Surface.is_slick(...)` — wet/ice/sludge), preserving city chemistry gameplay.
-  - Does **not** forcibly break the active mode (if `UltraHand` is holding a rigid body, releasing the held body on climb start still applies so you aren't flying on your own held plank).
+  - Releases any body currently held by `GameHand` on climb start.
 - **Movement while Climbing:**
-  - **Speed:** `CLIMB_SPEED := 5.5 m/s` (sprintable to `7.5 m/s` — *Proposed Call*, up from `1.8 m/s`).
-  - **All-directional:** `W/S` moves up/down along the wall's local tangent-up vector (`wall_normal.cross(right)` or projected world-up); `A/D` strafes left/right along the wall.
-  - **Wall-following:** Multi-ray / sphere surface probe tracks curved and irregular voxel walls smoothly (re-projecting `_wall_normal` each frame so you climb seamlessly around craters and pillars).
-  - **Carrying moving walls:** Retains `_carry(wall)` so climbing moving `RigidBody3D` builds still works.
+  - **Speed:** `CLIMB_SPEED := 5.5 m/s` (`7.5 m/s` while sprinting — *Proposed Call*, up from `1.8 m/s`).
+  - **All-directional:** `W/S` climbs up/down along the wall's local tangent-up vector; `A/D` strafes left/right along the wall.
+  - **Wall-following:** Re-probes surface normal each frame so climbing smoothly wraps around curved/irregular voxel craters and pillars.
+  - **Moving walls:** Retains `_carry(wall)` so climbing moving `RigidBody3D` builds continues to work.
 - **Exit:**
-  - **Auto-mantle:** Reaching the top edge of a wall while pushing up smoothly mantles onto the ledge (`_try_mantle`).
-  - **Climb down to floor:** Moving downward onto solid ground (`is_on_floor()` while pressing back/down) cleanly transitions back to `WALK`.
-  - **Wall-jump:** Pressing `Jump` (fresh press, not held from latch) while climbing launches the player upward + away from `_wall_normal` (`Vector3.UP * 8.5 + _wall_normal * 6.0` — *Proposed Call*) and transitions to `WALK`, with a brief `0.2 s` re-latch cooldown so you don't immediately stick back to the same wall.
-  - **Drop off:** Pressing `Dive` (`Ctrl`) or `Crouch` while climbing lets go cleanly.
-  - **Slip:** If the surface becomes slick (`Surface.is_slick`), slips off into `WALK`.
+  - **Auto-mantle:** Reaching the top edge while pushing up smoothly mantles onto the ledge (`_try_mantle`).
+  - **Climb down to floor:** Moving downward onto solid ground (`is_on_floor()` while pressing down/back) transitions cleanly back to `WALK`.
+  - **Wall-jump:** Fresh `Jump` press while climbing launches upward + away from `_wall_normal` (`Vector3.UP * 8.5 + _wall_normal * 6.0` — *Proposed Call*) into `WALK` with a `0.2 s` re-latch cooldown.
+  - **Drop off:** Pressing `Dive` (`Ctrl`) lets go cleanly.
+  - **Slip:** Becoming slick (`Surface.is_slick`) slips off into `WALK`.
 
 ---
 
-## 6. Controls & HUD Summary *(Proposed Defaults)*
+## 7. HUD, Migration & Test Impact
 
-| Action | Input | Behavior |
-|---|---|---|
-| Switch Mode | `V` (or `Middle Click` / `3`-way cycle) | Cycles `UltraHand` → `Dig` → `Sprayer` |
-| Direct Mode Keys | `Z` / `X` / `C` *(optional, or `Tab` wheel later)* | Optional direct jump; `V` cycle is primary |
-| Hand Slots | `1`, `2` | Select active hand slot (bucket/device) |
-| Primary (`LMB`) | Left Mouse | **UltraHand:** Grab/Release · **Dig:** Instant Carve (hold) · **Sprayer:** Spray Pieces (hold) |
-| Secondary (`RMB`) | Right Mouse | **UltraHand:** Throw / Bucket · **Dig:** Tear Loose Slab *(Proposed)* · **Sprayer:** *(unused / future)* |
-| Scroll Wheel | Mouse Wheel | **UltraHand (holding):** Push/Pull · **Sprayer:** Cycle Pouch Material |
-| Interact / Pickup (`E`) | `E` (tap or hold) | Pick up `TerrainPiece` (BotW-style), open crate, toggle device, glue/anchor in UltraHand |
-| Pocket / Detach (`F`) | `F` | Stow aimed/held item into Inventory, or detach bond in UltraHand |
-| Drop Hand Item (`Q`) | `Q` | Drop active hand slot item in front of player |
-| Inventory Overlay | `Tab` | Open/close Hand ↔ Backpack item transfer & Pouch view |
-| Climb | Move into wall (`W`) | Auto-latch, `WASD` climb all directions, `Space` wall-jump, `Ctrl` let go |
-
-**HUD updates ([hud.gd](file:///home/jeremy/Development/Godot/flooded-city-tower/game/ui/hud.gd)):**
-- Mode indicator badge (shows active mode: `UltraHand` / `Dig` / `Sprayer` + switch hint).
-- Bottom bar shows the **2 Hand Slots** + **Terrain Pouch** summary (`<Active Material> ×N  (Total / 120)`), highlighting the active Sprayer material when in `Sprayer` mode.
-- Existing `ReticlePrompts` (max 2 contextual prompts) continues working seamlessly via `ModeManager.prompts()`.
-
----
-
-## 7. Migration & Test Impact
-
-- `game/player/interaction.gd` → replaced by `game/player/mode_manager.gd` + `game/player/modes/` (`player_mode.gd`, `ultrahand_mode.gd`, `dig_mode.gd`, `sprayer_mode.gd`).
-- `game/player/backpack.gd` → replaced by `game/player/inventory.gd` (update `player.tscn`, `player.gd`, `hud.gd`, `main.gd`, and tests `test_interaction.gd`, `test_items.gd`, `test_hud.gd`, `test_player.gd`).
-- `game/world/city_world.tscn` / `city_world.gd` → add `TerrainDebris` child node (`city.debris`).
-- `game/physics/support.gd` → update `Support.anchored_footing()` to accept any `VoxelWorld` terrain contact (update `test_support.gd` / `test_hand.gd` expectations accordingly).
-- `game/world/loot.gd` → remove `backpack_item` spawn (players start with the full inventory).
-- `tests/run.sh` → all existing tests updated for the new interfaces plus new unit/integration tests for:
-  - Mode switching & extensibility (`ModeManager`)
-  - Instant dig → `TerrainDebris` spawn → BotW pickup → `Inventory` pouch cap (120)
-  - `SprayerMode` firing → `VoxelWorld` terrain fusion & pouch consumption
-  - Hand ↔ Backpack item movement
-  - DK Bananza climbing (auto-latch, all-directional move, wall-jump, auto-mantle, slick slip)
+- **HUD ([hud.gd](file:///home/jeremy/Development/Godot/flooded-city-tower/game/ui/hud.gd)):**
+  - Bottom bar shows the **2 Hand Slots** (highlighting `active_hand`) + **Terrain Pouch** badge (`<Active Material> ×N  (Total / 120)`).
+  - Existing `ReticlePrompts` (max 2 contextual prompts) and `TearRing` (used for `MMB`/`G` chunk rip) continue working via `Interaction`.
+  - New `InventoryUI` overlay panel toggled by `Tab`.
+- **Files added / modified:**
+  - New: `game/player/dig_tool.gd`, `game/player/sprayer.gd`, `game/player/inventory.gd`, `game/world/terrain_debris.gd`, `game/ui/inventory_ui.gd`.
+  - Updated: `game/player/interaction.gd`, `game/player/player.gd`, `game/player/player.tscn`, `game/physics/support.gd`, `game/world/city_world.gd`, `game/world/city_world.tscn`, `game/world/loot.gd`, `game/ui/hud.gd`, `game/ui/hud.tscn`, `project.godot` (input actions: `grab_rip`, `detach`, `use_hand`, `inventory_toggle`).
+  - Removed: `game/player/backpack.gd` (replaced by `inventory.gd`).
+- **Tests (`tests/run.sh`):**
+  - Update existing tests (`test_interaction.gd`, `test_items.gd`, `test_hud.gd`, `test_player.gd`, `test_support.gd`, `test_hand.gd`).
+  - Add tests covering: instant `DigTool` → `TerrainDebris` spawn → BotW `E` pickup → 120-piece pouch cap; `Sprayer` → `VoxelWorld` terrain fusion & self-entombment guard; `MMB`/`G` grab-as-hand-slot & Hand ↔ Backpack transfer; `Support.anchored_footing` on sprayed voxel terrain; DK Bananza climbing (auto-latch, all-directional move, wall-jump, auto-mantle, slick slip, dig/spray while climbing).
 
 ---
 
 ## 8. What's Left to the Builder
 
 - Exact shard mesh generation/baking (3–5 irregular low-poly meshes via a small script or procedural `ArrayMesh`, matching `dk-voxel-engine`'s shard style).
-- Exact visual polish of the `InventoryUI` panel styling, mode badge layout, and subtle audio/particle feedback on dig/pickup/spray.
+- Exact visual polish of the `InventoryUI` panel styling, pouch HUD badge, and subtle audio/particle feedback on dig/pickup/spray.
 - Exact tuning constants (dig brush radius, spray sphere radius, projectile speed/arc, climb wall-probe offsets, debris despawn timer) within the targets specified above.
-- Whether `player.backpack` keeps a thin compatibility alias or all callers are cleanly migrated to `player.inventory` (clean migration preferred).
