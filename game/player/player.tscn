@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" path="res://game/player/player.gd" id="player"]
 [ext_resource type="Script" path="res://game/player/game_hand.gd" id="hand"]
+[ext_resource type="Script" path="res://game/player/tear_tool.gd" id="tear"]
+[ext_resource type="Script" path="res://game/player/backpack.gd" id="pack"]
 
 [sub_resource type="CapsuleShape3D" id="shape"]
 radius = 0.35
@@ -32,3 +34,9 @@ chemistry_distance = 30.0
 
 [node name="Hand" type="Node3D" parent="."]
 script = ExtResource("hand")
+
+[node name="TearTool" type="Node" parent="."]
+script = ExtResource("tear")
+
+[node name="Backpack" type="Node" parent="."]
+script = ExtResource("pack")

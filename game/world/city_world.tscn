@@ -7,6 +7,7 @@
 [ext_resource type="Script" uid="uid://df3sj4txwnqqu" path="res://addons/dk_voxel/water/scene_color_effect.gd" id="copy_fx"]
 [ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
 [ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
+[ext_resource type="Script" path="res://game/world/keeper.gd" id="keeper"]
 [ext_resource type="VoxelMaterialSet" uid="uid://hc3qrqu3g7s0" path="res://game/materials/city_materials.tres" id="mats"]
 [ext_resource type="Shader" uid="uid://btm5lbw3oouf8" path="res://addons/dk_voxel/voxel_terrain.gdshader" id="shader"]
 [ext_resource type="Script" uid="uid://brrcqw2huongj" path="res://game/look/underwater.gd" id="under"]
@@ -122,6 +123,10 @@ script = ExtResource("bridge")
 world = NodePath("../World")
 bonds = NodePath("../Bonds")
 parts_parent = NodePath("../Parts")
+
+[node name="Keeper" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("keeper")
+city = NodePath("..")
 
 [node name="Flood" type="Node3D" parent="." unique_id=1275197010 node_paths=PackedStringArray("world")]
 script = ExtResource("flood")

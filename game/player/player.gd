@@ -47,6 +47,8 @@ var _probe := PhysicsTestMotionParameters3D.new()
 var _probe_result := PhysicsTestMotionResult3D.new()
 
 @onready var camera: Camera3D = $Camera
+@onready var tear_tool: TearTool = $TearTool
+@onready var backpack: Backpack = $Backpack
 
 
 func _ready() -> void:

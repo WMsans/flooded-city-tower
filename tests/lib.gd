@@ -55,6 +55,13 @@ func until(s: float, c: Callable) -> bool:
 	return c.call()
 
 
+## Waits until every body has come to rest (asleep), at most `s` seconds: wall-clock waits give fewer physics frames
+## when the machine is busy, so a test that needs things settled waits for that, not for time.
+func rest(bodies: Array, s := 4.0) -> bool:
+	return await until(s, func() -> bool: return bodies.all(func(b: Variant) -> bool:
+		return not is_instance_valid(b) or b.sleeping or b.freeze))
+
+
 ## A loose body outside the voxel world.
 func box(pos: Vector3, mass := 1.0, size := Vector3.ONE) -> RigidBody3D:
 	var b := RigidBody3D.new()

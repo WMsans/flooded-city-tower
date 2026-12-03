@@ -1,0 +1,34 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/world/crate.gd" id="crate"]
+
+[sub_resource type="BoxShape3D" id="shape"]
+size = Vector3(0.9, 0.9, 0.9)
+
+[sub_resource type="StandardMaterial3D" id="mat"]
+albedo_color = Color(0.55, 0.38, 0.2, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="mesh"]
+material = SubResource("mat")
+size = Vector3(0.9, 0.9, 0.9)
+
+[sub_resource type="StandardMaterial3D" id="band_mat"]
+albedo_color = Color(0.86, 0.62, 0.18, 1)
+
+[sub_resource type="BoxMesh" id="band"]
+material = SubResource("band_mat")
+size = Vector3(0.94, 0.12, 0.94)
+
+[node name="Crate" type="RigidBody3D"]
+mass = 60.0
+script = ExtResource("crate")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("shape")
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("mesh")
+
+[node name="Band" type="MeshInstance3D" parent="."]
+mesh = SubResource("band")
