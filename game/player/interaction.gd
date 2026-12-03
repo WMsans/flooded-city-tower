@@ -152,7 +152,7 @@ func _handle_holding(action: StringName, hand: GameHand, pack: Backpack) -> bool
 		&"interact":
 			return hand.bond()
 		&"pocket_detach":
-			if player.city and not player.city.bonds.get_bonds(hand.part).is_empty():
+			if player.city and is_instance_valid(hand.part) and (not player.city.bonds.get_bonds(hand.part).is_empty() or hand.part.freeze):
 				hand.unbond()
 				return true
 			return pack.add(hand.get_held())
@@ -171,7 +171,11 @@ func _handle_empty(action: StringName, hand: GameHand, pack: Backpack) -> bool:
 		&"secondary":
 			if pack.active_is(&"bucket"):
 				return pack.use_bucket()
-			if not _aim.is_empty():
+			if not _aim.is_empty() and is_instance_valid(_aim.collider):
+				if _aim.collider is RigidBody3D:
+					var part := player.city.bonds.part_from_hit(_aim.collider, _aim.shape) if player.city else null
+					if part == null or player.city.bridge.fragment_of(part) == null:
+						return false
 				_secondary_tearing = true
 				return true
 			return false
@@ -197,10 +201,11 @@ func _handle_empty(action: StringName, hand: GameHand, pack: Backpack) -> bool:
 
 
 func _physics_process(dt: float) -> void:
-	if not player.active or player.state == Player.DOWN:
+	if not player.active or player.state == Player.DOWN or (player.is_local and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
 		_primary_tearing = false
 		_secondary_tearing = false
 		_rotating = false
+		player.tear_tool.reset_hold()
 		tear_progress = 0.0
 		return
 	refresh_aim()
@@ -241,7 +246,7 @@ func _holding_prompts(hand: GameHand, pack: Backpack) -> Array[Dictionary]:
 		if not cand.is_empty():
 			out.append(_p("E", "Anchor" if cand.get("anchor", false) else "Glue", &"glue"))
 	if is_instance_valid(hand.part):
-		if not player.city.bonds.get_bonds(hand.part).is_empty():
+		if not player.city.bonds.get_bonds(hand.part).is_empty() or hand.part.freeze:
 			out.append(_p("F", "Detach"))
 		elif Backpack.pocketable(player.city, hand.part) and pack.slots.has(null):
 			out.append(_p("F", "Pocket"))

@@ -66,8 +66,12 @@ func step_hold(dt: float, holding: bool, slab: bool, hit: Dictionary) -> float:
 	if player.camera.global_position.distance_to(hit.position) > REACH:
 		_held = 0.0
 		return 0.0
-	var need := 0.3
-	if not (hit.collider is RigidBody3D):
+	var need := -1.0
+	if hit.collider is RigidBody3D:
+		var part := player.city.bonds.part_from_hit(hit.collider, hit.shape)
+		if part != null and player.city.bridge.fragment_of(part) != null:
+			need = 0.3
+	else:
 		var vox := player.city.world.raycast(hit.position + hit.normal * 0.3, -hit.normal, 0.6)
 		need = pull_seconds(vox.material) if not vox.is_empty() else -1.0
 	if need < 0.0:

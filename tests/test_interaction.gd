@@ -370,3 +370,67 @@ func _run() -> void:
 	a1.queue_free()
 	anc.queue_free()
 	await step(2)
+
+	print("review fixes: anchored detach, non-fragment RMB, uncaptured mouse")
+	# 1. Standalone anchored part shows F Detach and un-anchors on F
+	var anc2 := StaticBody3D.new()
+	var acs2 := CollisionShape3D.new()
+	var ash2 := BoxShape3D.new()
+	ash2.size = Vector3.ONE
+	acs2.shape = ash2
+	anc2.add_child(acs2)
+	anc2.set_meta(&"tk_anchor", true)
+	anc2.position = Vector3(0.6, 7.0, 0.5)
+	_root.add_child(anc2)
+	var a2 := box(Vector3(-0.6, 7.0, 0.5), 10.0, Vector3.ONE)
+	a2.gravity_scale = 0.0
+	p.look_at_point(a2.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"primary", true)
+	await step(2)
+	inter.handle_action(&"interact", true)
+	await step(2)
+	check(a2.freeze, "standalone part is anchored (freeze=true)")
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "F" and pr[0].label == "Detach", "standalone anchored part prompts F Detach (%s)" % [pr])
+	inter.handle_action(&"pocket_detach", true)
+	await step(2)
+	check(not a2.freeze, "pressing F detaches standalone anchored part")
+	hand.release()
+	a2.queue_free()
+	anc2.queue_free()
+	await step(2)
+
+	# 2. Holding RMB on non-fragment RigidBody3D (crate) does not ramp tear_progress
+	var nf_crate: RigidBody3D = load("res://game/world/crate.tscn").instantiate()
+	nf_crate.freeze = true
+	_root.add_child(nf_crate)
+	nf_crate.global_position = p.camera.global_position + Vector3(0, 0, -2.0)
+	p.look_at_point(nf_crate.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"secondary", true)
+	await step(6)
+	check(inter.tear_progress == 0.0, "holding secondary on non-fragment crate does not ramp tear_progress (%.2f)" % inter.tear_progress)
+	inter.handle_action(&"secondary", false)
+	nf_crate.queue_free()
+	await step(2)
+
+	# 3. Uncaptured mouse while local clears held rotate_hold and tear holds
+	var rbox := box(Vector3(0, 7.0, 0.5), 10.0, Vector3.ONE)
+	rbox.gravity_scale = 0.0
+	p.look_at_point(rbox.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"primary", true)
+	inter.handle_action(&"rotate_hold", true)
+	check(inter.is_rotating(), "rotate_hold active before mouse uncapture")
+	p.is_local = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await step(2)
+	check(not inter.is_rotating(), "uncaptured mouse clears stuck rotate_hold")
+	p.is_local = false
+	hand.release()
+	rbox.queue_free()
+	await step(2)
