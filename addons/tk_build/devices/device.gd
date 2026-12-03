@@ -151,12 +151,32 @@ func bodies_within(center: Vector3, radius: float) -> Array:
 	_query.collide_with_areas = false
 	var out := []
 	var seen := {}
-	for hit in part.get_world_3d().direct_space_state.intersect_shape(_query, 64):
+	for hit in rigid_hits(part.get_world_3d().direct_space_state, _query):
 		var b := hit.collider as RigidBody3D
-		if b == null or b == island or seen.has(b):
+		if b == island or seen.has(b):
 			continue
 		seen[b] = true
 		out.append({body = b, part = bonds.part_from_hit(b, hit.shape)})
+	return out
+
+
+## The rigid bodies a shape query touches. A query returns 64 hits at most, and dense terrain alone can fill them,
+## so what answers without being a rigid body is excluded and the query asked again.
+static func rigid_hits(space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D, characters := false) -> Array:
+	var out := []
+	var skip: Array[RID] = query.exclude.duplicate()
+	for attempt in 8:
+		query.exclude = skip
+		var hits := space.intersect_shape(query, 64)
+		var again := false
+		for hit in hits:
+			if hit.collider is RigidBody3D or (characters and hit.collider is CharacterBody3D):
+				out.append(hit)
+			elif not skip.has(hit.rid):
+				skip.append(hit.rid)
+				again = true
+		if hits.size() < 64 or not again:
+			break
 	return out
 
 

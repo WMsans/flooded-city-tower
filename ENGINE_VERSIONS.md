@@ -9,7 +9,15 @@ This project carries its own copies, so neither engine repo is touched and both 
 
 ## Local changes
 
-None to `addons/tk_build` or `native`. To update a copy, re-export it and re-apply what is listed here for dk_voxel:
+To update a copy, re-export it and re-apply what is listed here.
+
+tk_build:
+
+- `devices/device.gd`: `TkDevice.rigid_hits()`, used by `bodies_within()`; `voxel/voxel_bridge.gd`: blasts use it too; `devices/trigger.gd`: so does the plate. A shape
+  query returns 64 hits at most and a dense voxel city's terrain fills them, so blasts and every device that acts on
+  bodies near it found nothing; non-rigid hits are now excluded and the query asked again. A bug upstream as well.
+
+dk_voxel:
 
 - `src/terrain/city_terrain.{h,cpp}`: new, the city generator.
 - `src/terrain/terrain_resources.{h,cpp}`: `CityTerrainGenerator`, and its registration.

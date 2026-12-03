@@ -62,7 +62,7 @@ func _sensed() -> Node3D:
 		_box.size = plate
 		_query.shape = _box
 		_query.transform = part.global_transform.orthonormalized() * Transform3D(Basis(), plate_at + Vector3.UP * plate.y * 0.5)
-	for hit in part.get_world_3d().direct_space_state.intersect_shape(_query, 32):
+	for hit in TkDevice.rigid_hits(part.get_world_3d().direct_space_state, _query, true): # terrain can fill the hits
 		var b := hit.collider as Node3D
 		if not (b is RigidBody3D or b is CharacterBody3D) or (group and not b.is_in_group(group)):
 			continue

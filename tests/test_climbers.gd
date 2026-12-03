@@ -1,0 +1,172 @@
+# tests/run.sh climbers
+# Climbers: up any wall that is not slick, round overhangs, chewing through what stops them (never the drowned foot
+# of a tower), moved by everything that moves things, thrown by the hand, and never left inside a wall.
+extends TestLib
+
+var c: CityWorld
+var core: TowerCore
+
+
+func climber(at: Vector3, idle := false) -> Climber:
+	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
+	k.city = c
+	k.idle = idle
+	_root.add_child(k)
+	k.global_position = at
+	return k
+
+
+func pillar(at: Vector3, half: Vector3, material := Mat.CONCRETE) -> void:
+	c.world.build_box(Transform3D(Basis(), at), half, material, true)
+
+
+func near(k: Climber, to: Vector3, d: float) -> bool:
+	return is_instance_valid(k) and k.global_position.distance_to(to) < d
+
+
+func _run() -> void:
+	c = await city()
+	core = load("res://game/core/tower_core.tscn").instantiate()
+	core.city = c
+	c.parts.add_child(core)
+
+	print("up a tower")
+	pillar(Vector3(-4, 8, 0), Vector3(1.5, 6, 1.5)) # 12 m from the foundation's top, 14 m from the water
+	await settle(c.world)
+	core.global_position = Vector3(-4, 14.7, 0)
+	core.freeze = true
+	var k := climber(Vector3(18, -0.5, 0))
+	check(await until(25.0, func() -> bool: return near(k, core.global_position, 2.0)),
+		"from the water to a Core on a 12 m tower in 25 s (%s, %s)" % [k.global_position.snappedf(0.1), k.mode])
+	check(k.mode == Climber.CRAWL, "crawling")
+	k.queue_free()
+
+	print("an overhang")
+	pillar(Vector3(4, 6, 0), Vector3(1, 4, 1))
+	pillar(Vector3(4, 10.5, 0), Vector3(2.5, 0.5, 2.5)) # a cap 1.5 m wider all round
+	await settle(c.world)
+	core.global_position = Vector3(4, 11.7, 0)
+	k = climber(Vector3(7, 2.6, 4))
+	check(await until(25.0, func() -> bool: return near(k, core.global_position, 2.0)), "round an overhang (%s)" % k.global_position.snappedf(0.1))
+	k.queue_free()
+
+	print("a glass skirt")
+	pillar(Vector3(0, 6, -6), Vector3(1.5, 4, 1.5))
+	pillar(Vector3(0, 5, -6), Vector3(1.6, 0.6, 1.6), Mat.GLASS)
+	await settle(c.world)
+	core.global_position = Vector3(0, 10.7, -6)
+	k = climber(Vector3(0, 2.6, -2.5))
+	var fell := [false]
+	check(await until(25.0, func() -> bool:
+		fell[0] = fell[0] or k.mode == Climber.LOOSE
+		return near(k, core.global_position, 2.0)), "it falls off the glass, then chews through (%s)" % k.global_position.snappedf(0.1))
+	check(fell[0], "it did fall off")
+	k.queue_free()
+
+	print("another climber")
+	var dummy := climber(Vector3(-3, 2.7, 5))
+	dummy.freeze = true
+	dummy.set_physics_process(false)
+	core.global_position = Vector3(-7, 2.7, 5)
+	core.freeze = true
+	pillar(Vector3(-5, 4.0, 5), Vector3(0.5, 2.0, 2.5)) # a wall between, so the way is over the other climber
+	pillar(Vector3(-5, 2.5, 5), Vector3(0.5, 0.5, 2.5))
+	await settle(c.world)
+	k = climber(Vector3(-1, 2.7, 5))
+	check(await until(20.0, func() -> bool: return near(k, core.global_position, 2.0) or k.global_position.y > 4.5), "over another climber and the wall")
+	k.queue_free()
+	dummy.queue_free()
+
+	print("the drowned foot")
+	core.global_position = Vector3(30, 6, 30)
+	var foot := box(Vector3(14, 0.0, 6), 500.0, Vector3(4, 2, 4))
+	foot.reparent(c.parts)
+	c.bonds.set_anchored(foot, true)
+	var gnaw: Array[Climber] = []
+	for i in 4:
+		gnaw.append(climber(Vector3(14 + i, -0.3, 9)))
+	var chewed := [0]
+	c.world.terrain_edited.connect(func(aabb: AABB, _r: Dictionary) -> void:
+		if aabb.position.y < 0.5: chewed[0] += 1)
+	await wait(20.0)
+	check(chewed[0] == 0, "nothing at or under the waterline is chewed in 20 s (%d)" % chewed[0])
+	for g in gnaw:
+		if is_instance_valid(g):
+			g.queue_free()
+	foot.queue_free()
+
+	print("moved")
+	core.global_position = Vector3(30, 6, 30)
+	k = climber(Vector3(-3, 2.6, -3), true)
+	await wait(1.0)
+	var at := k.global_position
+	c.world.explode(at + Vector3(2, 0, 0), 2.0, 1)
+	await wait(0.3)
+	check(k.global_position.distance_to(at) > 1.0 or k.mode == Climber.DEAD, "a blast throws it (%.1f m, %s, health %.0f)" % [k.global_position.distance_to(at), k.mode, k.health])
+	k.queue_free()
+	k = climber(Vector3(3, 2.6, -3), true)
+	await wait(1.0)
+	var slab := box(Vector3(3, 6, -3), 1000.0, Vector3(1.5, 0.5, 1.5))
+	await wait(1.5)
+	check(k.health < Climber.HEALTH or k.mode == Climber.DEAD, "a falling tonne hurts it (%.0f)" % k.health)
+	slab.queue_free()
+	if is_instance_valid(k):
+		k.queue_free()
+
+	print("the hand")
+	var p := player(c, Vector3(0, 2.1, 6))
+	k = climber(Vector3(0, 2.7, 3.5), true)
+	await wait(0.5)
+	p.look_at_point(k.global_position)
+	await step(2)
+	var took: bool = p.hand.grab()
+	await step(2)
+	check(took and k.mode == Climber.HELD, "a climber taken by the hand")
+	check(await until(2.5, func() -> bool: return not p.hand.is_holding()), "struggles free")
+	var k2 := climber(Vector3(1.5, 2.7, 3.5), true)
+	await wait(0.5)
+	p.look_at_point(k.global_position)
+	await step(2)
+	p.hand.grab()
+	p.look_at_point(k2.global_position)
+	await step(2)
+	p.hand.grab()
+	await step(2)
+	check(p.hand.get_held() == k2 and k.mode != Climber.HELD, "one at a time")
+	p.global_position = Vector3(5, 2.1, 0)
+	p.look_at_point(Vector3(20, 9, 0))
+	await step(3)
+	p.hand.throw()
+	check(await until(4.0, func() -> bool: return k2.mode == Climber.SWIM), "thrown out to sea, it swims (%s, %s)" % [k2.global_position.snappedf(0.1), k2.mode])
+	check(is_equal_approx(k2.health, Climber.HEALTH), "unhurt")
+	p.queue_free()
+	k.queue_free()
+	k2.queue_free()
+
+	print("cut loose")
+	var parts: Array[RigidBody3D] = []
+	for i in 3:
+		var b := box(Vector3(8, 3 + i * 3.0, -8), 2000.0, Vector3(3, 3, 3))
+		b.reparent(c.parts)
+		parts.append(b)
+	await step(2)
+	c.bonds.bond_all([[parts[0], parts[1]], [parts[1], parts[2]]])
+	c.bonds.set_anchored(parts[0], true)
+	core.global_position = Vector3(8, 11.2, -8)
+	var many: Array[Climber] = []
+	for i in 30:
+		var a := TAU * i / 30.0
+		many.append(climber(Vector3(8 + cos(a) * 3.5, 2.6, -8 + sin(a) * 3.5)))
+	await wait(6.0)
+	c.bonds.unbond_pair(parts[0], parts[1])
+	c.bonds.body_of(parts[1]).linear_velocity = Vector3(3, 0, 0)
+	await wait(1.0)
+	var bad := 0
+	for m in many:
+		if not is_instance_valid(m):
+			continue
+		if m.mode != Climber.LOOSE and m.mode != Climber.CRAWL and m.mode != Climber.SWIM and m.mode != Climber.DEAD:
+			bad += 1
+		if m.inside_geometry():
+			bad += 1
+	check(bad == 0, "30 clinging when it fell: all falling, crawling or swimming, none in a wall (%d bad)" % bad)
