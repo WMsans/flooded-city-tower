@@ -53,7 +53,7 @@ struct CityProp {
 };
 
 struct CityPOI {
-	enum Kind : uint8_t { ISLAND, SHIP, WALL, FLOATING_ISLAND, SPIRE, RUIN_CLUSTER, RUIN_MASSIF, SKYLINE };
+	enum Kind : uint8_t { ISLAND, SHIP, WALL, FLOATING_ISLAND, SPIRE, RUIN_CLUSTER, SKYLINE };
 	Kind kind = ISLAND;
 	Vec3 center{0, 0, 0};
 	Vec3 size{16, 16, 16}; // local extents (x, y, z) before yaw rotation
@@ -69,9 +69,9 @@ struct CityPOI {
 struct CityTerrain : Generator {
 	uint32_t seed = 0;
 	uint64_t instance_id = 0;
-	std::vector<CityPOI> pois; // non-skyline POIs; the skyline is hashed on demand
+	std::vector<CityPOI> pois; // non-skyline POIs; dense building-triangle ranges are hashed on demand
 
-	bool fair = false; // the layout passed its own rules (clearances and sightlines)
+	bool fair = false; // the layout passed its clearance rules
 
 	explicit CityTerrain(uint32_t seed);
 	void generate_block(const int origin[3], float cell, Voxel out[512]) const override;
@@ -83,7 +83,6 @@ struct CityTerrain : Generator {
 
 private:
 	bool lay_out(uint32_t attempt);
-	bool sightlines() const;
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;
 	void near_pois_ptrs(const float lo[2], const float hi[2], std::vector<const CityPOI *> &out,
 			std::vector<CityPOI> &sky_buf) const;

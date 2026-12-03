@@ -19,21 +19,19 @@ func _run() -> void:
 		var floats := _by_kind(pois, &"floating_island")
 		var spires := _by_kind(pois, &"spire")
 		var ruins := _by_kind(pois, &"ruin_cluster")
-		var massifs := _by_kind(pois, &"ruin_massif")
 
-		check(islands.size() >= 3 and islands.size() <= 4, "3-4 islands (%d)" % islands.size())
-		check(ships.size() >= 2 and ships.size() <= 3, "2-3 ships (%d)" % ships.size())
-		check(walls.size() == 2, "2 huge walls (%d)" % walls.size())
-		check(floats.size() >= 3 and floats.size() <= 4, "3-4 floating islands (%d)" % floats.size())
-		check(spires.size() == 1, "1 beacon spire (%d)" % spires.size())
-		check(ruins.size() >= 2 and ruins.size() <= 3, "2-3 ruin clusters (%d)" % ruins.size())
-		check(massifs.size() >= 3 and massifs.size() <= 4, "3-4 ruin massifs (%d)" % massifs.size())
+		check(islands.size() >= 5 and islands.size() <= 6, "5-6 islands (%d)" % islands.size())
+		check(ships.size() >= 4 and ships.size() <= 5, "4-5 ships (%d)" % ships.size())
+		check(walls.size() >= 3 and walls.size() <= 4, "3-4 huge walls (%d)" % walls.size())
+		check(floats.size() >= 5 and floats.size() <= 6, "5-6 floating islands (%d)" % floats.size())
+		check(spires.size() == 2, "2 beacon spires (%d)" % spires.size())
+		check(ruins.size() >= 4 and ruins.size() <= 5, "4-5 ruin clusters (%d)" % ruins.size())
 
 		_check_clearances(pois)
-		_check_sightlines(pois, islands, ships, walls, floats, spires[0], ruins, massifs)
-		_check_poi_geometry(islands, ships, walls, floats, spires[0], ruins, massifs)
+		_check_world_progression(pois)
+		_check_poi_geometry(islands, ships, walls, floats, spires, ruins)
 		_check_scatter(pois)
-		_check_spawns(spires[0])
+		_check_spawns(spires)
 
 	var a := CityTerrainGenerator.new()
 	var b := CityTerrainGenerator.new()
@@ -89,106 +87,58 @@ func _check_clearances(pois: Array) -> void:
 	check(bad_float_gap == 0, "floating islands have >= 20 m 3D clearance (%d bad)" % bad_float_gap)
 
 
-func _clear(a: Vector3, b: Vector3) -> bool:
-	var n := maxi(2, int(a.distance_to(b)))
-	for i in range(1, n):
-		if g.is_solid(a.lerp(b, float(i) / n)):
-			return false
-	return true
+func _avg_dist(pts: PackedVector3Array) -> float:
+	if pts.is_empty():
+		return 0.0
+	var s := 0.0
+	for p: Vector3 in pts:
+		s += Vector2(p.x, p.z).length()
+	return s / pts.size()
 
 
-func _top_corners(box: AABB, up: float) -> Array[Vector3]:
-	var y := box.end.y + up
-	var mid := box.get_center()
-	return [
-		Vector3(mid.x, y, mid.z),
-		Vector3(box.position.x, y, box.position.z),
-		Vector3(box.end.x, y, box.position.z),
-		Vector3(box.position.x, y, box.end.z),
-		Vector3(box.end.x, y, box.end.z),
-	]
+func _check_world_progression(pois: Array) -> void:
+	# POIs spread far beyond the starter spawn ring (not clustered only around (0, 0)).
+	var max_dist := 0.0
+	var far_pois := 0
+	for p: Dictionary in pois:
+		var c: Vector3 = p.center
+		var d := Vector2(c.x, c.z).length()
+		max_dist = maxf(max_dist, d)
+		if d >= 280.0:
+			far_pois += 1
+	check(max_dist >= 380.0, "POIs extend far beyond spawn (max %.0f m)" % max_dist)
+	check(far_pois >= 6, "at least 6 high-stake POIs sit >= 280 m from spawn (%d)" % far_pois)
+
+	# Distance-scaled rewards: high-tier crates sit farther from spawn on average than low-tier crates.
+	var low_d := _avg_dist(g.get_spawn_points(&"crate_low"))
+	var high_d := _avg_dist(g.get_spawn_points(&"crate_high"))
+	check(high_d > low_d + 60.0, "crate_high avg dist (%.0f m) > crate_low avg dist (%.0f m) + 60 m" % [high_d, low_d])
+
+	# World-wide dense building-triangle field: solid buildings exist both near/mid (80-240 m) and far (280-600 m),
+	# with open water channels remaining navigable between ridges.
+	var mid_solid := 0
+	var far_solid := 0
+	var open_water := 0
+	for i in 36:
+		var ang := i * TAU / 36.0
+		for r: float in [110.0, 170.0, 220.0]:
+			if g.is_solid(Vector3(cos(ang) * r, 12.0, sin(ang) * r)):
+				mid_solid += 1
+			else:
+				open_water += 1
+		for r: float in [320.0, 440.0, 560.0]:
+			if g.is_solid(Vector3(cos(ang) * r, 12.0, sin(ang) * r)):
+				far_solid += 1
+	check(mid_solid >= 6, "dense building-triangle ranges exist in mid-field (%d hits)" % mid_solid)
+	check(far_solid >= 6, "dense building-triangle ranges continue far from spawn (%d hits)" % far_solid)
+	check(open_water >= 30, "open-water channels remain navigable between building ranges (%d open)" % open_water)
 
 
-func _shows(from: Vector3, box: AABB) -> bool:
-	return _top_corners(box, 1.0).any(func(c: Vector3) -> bool: return _clear(from, c))
-
-
-func _check_sightlines(_pois: Array, islands: Array, ships: Array, walls: Array, floats: Array, spire: Dictionary, ruins: Array, massifs: Array) -> void:
-	var eye := Vector3(0, 3.7, 0)
-	var non_massif: Array = islands + ships + walls + floats + ruins + [spire]
-	var seen_non_massif := 0
-	var occluded_non_massif: Array = []
-	var visible_islands: Array = []
-	var occluded_islands := 0
-	var occluded_ships := 0
-
-	for p: Dictionary in non_massif:
-		if _shows(eye, p.aabb):
-			seen_non_massif += 1
-			if p.kind == &"island":
-				visible_islands.append(p)
-		else:
-			occluded_non_massif.append(p)
-			if p.kind == &"island":
-				occluded_islands += 1
-			elif p.kind == &"ship":
-				occluded_ships += 1
-
-	check(_shows(eye, spire.aabb), "foundation sees beacon spire")
-	check(visible_islands.size() >= 1, "foundation sees >= 1 early island (%d)" % visible_islands.size())
-	check(seen_non_massif <= 5, "foundation sees <= 5 non-massif POIs (%d)" % seen_non_massif)
-	check(occluded_non_massif.size() * 2 >= non_massif.size(),
-		"foundation has >= 50%% non-massif POIs occluded (%d/%d)" % [occluded_non_massif.size(), non_massif.size()])
-	check(occluded_ships >= 1 and occluded_islands >= 1,
-		"at least 1 ship (%d) and 1 island (%d) occluded from foundation" % [occluded_ships, occluded_islands])
-
-	# Reveal check: each massif peak reveals >= 1 previously occluded POI, and >= 2 distinct in aggregate.
-	var revealed_ids := {}
-	for m: Dictionary in massifs:
-		var mb: AABB = m.aabb
-		var peak := Vector3(m.center.x, mb.end.y + 1.7, m.center.z)
-		var m_rev := 0
-		for idx in occluded_non_massif.size():
-			var occ: Dictionary = occluded_non_massif[idx]
-			if _shows(peak, occ.aabb):
-				m_rev += 1
-				revealed_ids[idx] = true
-		check(m_rev >= 1, "massif peak reveals >= 1 occluded POI (%d)" % m_rev)
-	for isl: Dictionary in visible_islands:
-		var ib: AABB = isl.aabb
-		var top := Vector3(isl.center.x, ib.end.y + 1.7, isl.center.z)
-		for idx in occluded_non_massif.size():
-			var occ: Dictionary = occluded_non_massif[idx]
-			if _shows(top, occ.aabb):
-				revealed_ids[idx] = true
-	check(revealed_ids.size() >= 2, "climbing/moving reveals >= 2 distinct occluded POIs (%d)" % revealed_ids.size())
-
-	for p: Dictionary in islands + ships:
-		var eyes := _top_corners(p.aabb, 1.7)
-		check(eyes.any(func(e: Vector3) -> bool: return _shows(e, spire.aabb)), "%s sees beacon spire" % p.kind)
-
-
-func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Array, spire: Dictionary, ruins: Array, massifs: Array) -> void:
-	# Islands, ruin clusters, and ruin massifs have solid (non-hollow) interiors; massifs have a stepped triangular profile.
+func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Array, spires: Array, ruins: Array) -> void:
+	# Islands and ruin clusters have solid (non-hollow) interiors.
 	for r: Dictionary in ruins:
 		var c: Vector3 = r.center
 		check(g.is_solid(Vector3(c.x, 8.0, c.z)), "ruin cluster core is solid")
-	for m: Dictionary in massifs:
-		var mb: AABB = m.aabb
-		var mc: Vector3 = m.center
-		check(g.is_solid(Vector3(mc.x, 16.0, mc.z)), "ruin massif central core is solid")
-		check(g.is_solid_lod(Vector3(mc.x, 16.0, mc.z), 2.0) and g.is_solid_lod(Vector3(mc.x, 16.0, mc.z), 4.0),
-			"ruin massif visible in far LOD")
-		var air_corners := 0
-		for pt: Vector3 in [
-			Vector3(mb.position.x + 1.0, mb.end.y - 2.0, mb.position.z + 1.0),
-			Vector3(mb.end.x - 1.0, mb.end.y - 2.0, mb.position.z + 1.0),
-			Vector3(mb.position.x + 1.0, mb.end.y - 2.0, mb.end.z - 1.0),
-			Vector3(mb.end.x - 1.0, mb.end.y - 2.0, mb.end.z - 1.0),
-		]:
-			if not g.is_solid(pt):
-				air_corners += 1
-		check(air_corners >= 2, "ruin massif has stepped triangular upper profile (%d/4 air corners)" % air_corners)
 	for isl: Dictionary in islands:
 		var c: Vector3 = isl.center
 		check(g.is_solid(Vector3(c.x, 2.0, c.z)), "island plinth is solid")
@@ -209,14 +159,15 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 		check(not rim_clipped, "floating island rim is not clipped at AABB edge")
 		check(g.is_solid_lod(core, 2.0) and g.is_solid_lod(core, 4.0), "floating island visible in far LOD")
 
-	# Beacon Spire: solid shaft at y=20, 60, crown, tapered air at top corners, solid in far LOD.
-	var sb: AABB = spire.aabb
-	var sc: Vector3 = spire.center
-	check(g.is_solid(Vector3(sc.x, 20.0, sc.z)), "spire solid at y=20")
-	check(g.is_solid(Vector3(sc.x, 60.0, sc.z)), "spire solid at y=60")
-	check(g.is_solid(Vector3(sc.x, sb.end.y - 20.0, sc.z)), "spire solid near crown")
-	check(not g.is_solid(Vector3(sb.position.x + 1.0, sb.end.y - 2.0, sb.position.z + 1.0)), "spire tapers above crown")
-	check(g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 2.0) and g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 4.0), "spire visible in far LOD")
+	# Beacon Spires: solid shaft at y=20, 60, crown, tapered air at top corners, solid in far LOD.
+	for spire: Dictionary in spires:
+		var sb: AABB = spire.aabb
+		var sc: Vector3 = spire.center
+		check(g.is_solid(Vector3(sc.x, 20.0, sc.z)), "spire solid at y=20")
+		check(g.is_solid(Vector3(sc.x, 60.0, sc.z)), "spire solid at y=60")
+		check(g.is_solid(Vector3(sc.x, sb.end.y - 20.0, sc.z)), "spire solid near crown")
+		check(not g.is_solid(Vector3(sb.position.x + 1.0, sb.end.y - 2.0, sb.position.z + 1.0)), "spire tapers above crown")
+		check(g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 2.0) and g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 4.0), "spire visible in far LOD")
 
 	# Huge Walls: solid across >= 36 m horizontal span at y=30 along their long axis, solid in far LOD.
 	for w: Dictionary in walls:
@@ -266,7 +217,7 @@ func _check_scatter(pois: Array) -> void:
 			check(not g.is_solid(pt), "%s spawn clear of props" % kind)
 
 
-func _check_spawns(spire: Dictionary) -> void:
+func _check_spawns(spires: Array) -> void:
 	check(g.get_spawn_points(&"crate_low").size() >= 6, "crate_low >= 6 (%d)" % g.get_spawn_points(&"crate_low").size())
 	check(g.get_spawn_points(&"crate_mid").size() >= 8, "crate_mid >= 8 (%d)" % g.get_spawn_points(&"crate_mid").size())
 	check(g.get_spawn_points(&"crate_high").size() >= 6, "crate_high >= 6 (%d)" % g.get_spawn_points(&"crate_high").size())
@@ -279,12 +230,15 @@ func _check_spawns(spire: Dictionary) -> void:
 	check(g.get_spawn_points(&"nonsense").is_empty(), "unknown spawn kind is empty")
 
 	if bp.size() == 1:
-		var sb: AABB = spire.aabb
 		var p: Vector3 = bp[0]
-		var on_spire := p.x >= sb.position.x - 1.0 and p.x <= sb.end.x + 1.0 \
-			and p.z >= sb.position.z - 1.0 and p.z <= sb.end.z + 1.0 \
-			and p.y >= sb.end.y - 30.0
-		check(on_spire, "backpack spawns high on beacon spire (%s)" % str(p))
+		var on_any_spire := false
+		for spire: Dictionary in spires:
+			var sb: AABB = spire.aabb
+			if p.x >= sb.position.x - 1.0 and p.x <= sb.end.x + 1.0 \
+				and p.z >= sb.position.z - 1.0 and p.z <= sb.end.z + 1.0 \
+				and p.y >= sb.end.y - 30.0:
+				on_any_spire = true
+		check(on_any_spire, "backpack spawns high on beacon spire (%s)" % str(p))
 
 	var bad := 0
 	for kind: StringName in [&"crate_low", &"crate_mid", &"crate_high", &"crate", &"drum", &"tank", &"slab", &"backpack", &"core", &"player"]:
