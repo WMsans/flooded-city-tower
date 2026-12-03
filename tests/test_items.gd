@@ -22,6 +22,13 @@ func _run() -> void:
 	check(slab != null and slab.mass > 500.0, "a timber slab comes away as a part (%.0f kg)" % (slab.mass if slab else 0.0))
 	var ball := p.tear_tool.pull(Vector3(-4, 4, -4), Vector3.UP, false)
 	check(ball != null and c.bridge.fragment_of(ball).get_materials().has(Mat.STEEL), "a ball of steel too")
+	if ball:
+		var was := ball.global_position
+		ball.gravity_scale = 0.0
+		for i in 60:
+			ball.linear_velocity = Vector3.UP * 0.5
+			await physics_frame
+		check(ball.global_position.y > was.y + 0.3, "the ball lifts out of its hole (%.2f m)" % (ball.global_position.y - was.y))
 	check(p.tear_tool.pull(Vector3(0, 2, -6), Vector3.UP, true) == null, "the foundation gives nothing")
 	await wait(0.5)
 	var before: float = c.bridge.fragment_of(slab).get_volume()

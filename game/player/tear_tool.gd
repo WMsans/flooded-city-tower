@@ -41,7 +41,11 @@ func pull(at: Vector3, normal: Vector3, slab: bool) -> RigidBody3D:
 		return null
 	if slab:
 		return city.bridge.tear_box(_slab_xf(vox.position, normal), SLAB, POWER)
-	return city.bridge.tear_sphere(vox.position - normal * 0.8, 1.0, POWER)
+	var center: Vector3 = vox.position - normal * 0.3
+	var ball := city.bridge.tear_sphere(center, 1.0, POWER)
+	if ball:
+		city.world.dig_sphere(center, 1.25, POWER) # a wider hole: a ball seated flush in its own socket cannot be pulled out
+	return ball
 
 
 func _slab_xf(at: Vector3, normal: Vector3) -> Transform3D:
