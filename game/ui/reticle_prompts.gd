@@ -14,23 +14,38 @@ var _pills: Array[PanelContainer] = []
 
 
 class MouseGlyph extends Control:
+	var button: StringName = &"RMB"
+	var _body: StyleBoxFlat
+	var _lmb: StyleBoxFlat
+	var _rmb: StyleBoxFlat
+
 	func _init() -> void:
 		custom_minimum_size = Vector2(16, 20)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_body = StyleBoxFlat.new()
+		_body.bg_color = Color(0.17, 0.23, 0.28, 1.0)
+		_body.border_color = Color(0.89, 0.93, 0.95, 1.0)
+		_body.set_border_width_all(1)
+		_body.set_corner_radius_all(6)
+		_lmb = StyleBoxFlat.new()
+		_lmb.bg_color = Color(0.96, 0.98, 0.99, 1.0)
+		_lmb.corner_radius_top_left = 5
+		_rmb = StyleBoxFlat.new()
+		_rmb.bg_color = Color(0.96, 0.98, 0.99, 1.0)
+		_rmb.corner_radius_top_right = 5
+
+	func set_button(b: StringName) -> void:
+		if button == b:
+			return
+		button = b
+		queue_redraw()
 
 	func _draw() -> void:
-		var r := Rect2(Vector2(1.5, 1.5), Vector2(13.0, 17.0))
-		var body := StyleBoxFlat.new()
-		body.bg_color = Color(0.17, 0.23, 0.28, 1.0)
-		body.border_color = Color(0.89, 0.93, 0.95, 1.0)
-		body.set_border_width_all(1)
-		body.set_corner_radius_all(6)
-		draw_style_box(body, r)
-		# Highlight right mouse button quadrant
-		var rmb := StyleBoxFlat.new()
-		rmb.bg_color = Color(0.96, 0.98, 0.99, 1.0)
-		rmb.corner_radius_top_right = 5
-		draw_style_box(rmb, Rect2(Vector2(8.0, 2.5), Vector2(5.5, 6.5)))
+		draw_style_box(_body, Rect2(Vector2(1.5, 1.5), Vector2(13.0, 17.0)))
+		if button == &"LMB":
+			draw_style_box(_lmb, Rect2(Vector2(2.5, 2.5), Vector2(5.5, 6.5)))
+		else:
+			draw_style_box(_rmb, Rect2(Vector2(8.0, 2.5), Vector2(5.5, 6.5)))
 		draw_line(Vector2(8.0, 2.0), Vector2(8.0, 9.0), Color(0.17, 0.23, 0.28, 1.0), 1.2)
 		draw_line(Vector2(2.0, 9.0), Vector2(14.0, 9.0), Color(0.89, 0.93, 0.95, 0.6), 1.0)
 
@@ -134,11 +149,13 @@ func set_prompts(items: Array[Dictionary], holding: bool) -> void:
 		var accent: StringName = item.get("accent", &"")
 		pill.add_theme_stylebox_override(&"panel", _pill_glue if accent == &"glue" else _pill_default)
 		var keycap: Control = pill.get_node(^"Row/Keycap")
-		var mouse: Control = pill.get_node(^"Row/Mouse")
-		var is_rmb := key_str == "RMB"
-		keycap.visible = not is_rmb
-		mouse.visible = is_rmb
-		if not is_rmb:
+		var mouse := pill.get_node(^"Row/Mouse") as MouseGlyph
+		var is_mouse := key_str == "LMB" or key_str == "RMB"
+		keycap.visible = not is_mouse
+		mouse.visible = is_mouse
+		if is_mouse:
+			mouse.set_button(StringName(key_str))
+		else:
 			(pill.get_node(^"Row/Keycap/Key") as Label).text = key_str
 		(pill.get_node(^"Row/Text") as Label).text = label_str
 		pill.visible = true

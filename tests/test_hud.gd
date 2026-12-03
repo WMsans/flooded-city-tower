@@ -49,6 +49,10 @@ func _run() -> void:
 
 	prompts.set_prompts([{"key": "RMB", "label": "Splash", "accent": &""}], false)
 	check(p0.get_node(^"Row/Mouse").visible and not p0.get_node(^"Row/Keycap").visible, "RMB uses mouse icon instead of keycap label")
+	check(p0.get_node(^"Row/Mouse").button == &"RMB", "RMB mouse icon highlights right button")
+	prompts.set_prompts([{"key": "LMB", "label": "Grab", "accent": &""}], false)
+	check(p0.get_node(^"Row/Mouse").visible and not p0.get_node(^"Row/Keycap").visible, "LMB uses mouse icon instead of keycap label")
+	check(p0.get_node(^"Row/Mouse").button == &"LMB", "LMB mouse icon highlights left button")
 
 	print("tear ring")
 	ring.set_progress(0.0)
@@ -66,7 +70,7 @@ func _run() -> void:
 	p.look_at_point(crate.global_position)
 	await step(3)
 	await process_frame
-	check(prompts.visible_pill_count() == 1 and prompts.pill_labels() == ["Open"], "HUD _process reflects aimed crate prompt (%s)" % [prompts.pill_labels()])
+	check(prompts.visible_pill_count() == 2 and prompts.pill_labels() == ["Open", "Grab"], "HUD _process reflects aimed crate prompts (%s)" % [prompts.pill_labels()])
 	crate.queue_free()
 	await step(3)
 	await process_frame

@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://addons/tk_build/fx/ultra_hand_glow.gdshader" id="1"]
+
+[resource]
+render_priority = 1
+shader = ExtResource("1")
+shader_parameter/color = Vector4(3.8, 4.0, 4.2, 1)
+shader_parameter/lower_edge = 0.25
+shader_parameter/upper_edge = 0.65
+shader_parameter/threshold = 0.04

@@ -225,7 +225,7 @@ func _run() -> void:
 	await step(2)
 	inter.refresh_aim()
 	var pr: Array[Dictionary] = inter.prompts()
-	check(pr.size() == 1 and pr[0].key == "E" and pr[0].label == "Open", "crate prompt is E Open (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].key == "E" and pr[0].label == "Open" and pr[1].key == "LMB" and pr[1].label == "Grab", "crate prompt is E Open + LMB Grab (%s)" % [pr])
 	pcrate.queue_free()
 	await step(2)
 
@@ -237,7 +237,7 @@ func _run() -> void:
 	await step(2)
 	inter.refresh_aim()
 	pr = inter.prompts()
-	check(pr.size() == 1 and pr[0].key == "E" and pr[0].label == "Equip", "backpack prompt is E Equip (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].key == "E" and pr[0].label == "Equip" and pr[1].key == "LMB" and pr[1].label == "Grab", "backpack prompt is E Equip + LMB Grab (%s)" % [pr])
 	bp_item.queue_free()
 	await step(2)
 
@@ -258,11 +258,11 @@ func _run() -> void:
 	fdev.durability = 10.0
 	fdev.wear = 10.0
 	pr = inter.prompts()
-	check(pr.size() == 1 and pr[0].label == "Pocket", "burned-out fan hides Turn On (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].label == "Pocket" and pr[1].key == "LMB" and pr[1].label == "Grab", "burned-out fan hides Turn On, shows Pocket + Grab (%s)" % [pr])
 	fdev.wear = 0.0
 	fdev.active = false
 
-	# Full slots hides Pocket
+	# Full slots hides Pocket, falls back to LMB Grab
 	var fill1: Bucket = load("res://game/items/bucket.tscn").instantiate()
 	var fill2: Bucket = load("res://game/items/bucket.tscn").instantiate()
 	_root.add_child(fill1)
@@ -270,13 +270,13 @@ func _run() -> void:
 	pack.add(fill1)
 	pack.add(fill2)
 	pr = inter.prompts()
-	check(pr.size() == 1 and pr[0].label == "Turn On", "full slots hides Pocket (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].key == "LMB" and pr[1].label == "Grab", "full slots hides Pocket, shows Turn On + Grab (%s)" % [pr])
 
 	# Bucket Fill / Splash + max-2 cap
 	pack.select_slot(0)
 	fill1.full = true
 	pr = inter.prompts()
-	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].key == "RMB" and pr[1].label == "Splash", "full bucket adds Splash as 2nd pill (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].key == "LMB" and pr[1].label == "Grab", "aimed grabbable takes 2nd slot before bucket Splash (%s)" % [pr])
 	pack.take(1).queue_free()
 	await step(2)
 	pr = inter.prompts()
@@ -433,4 +433,21 @@ func _run() -> void:
 	p.is_local = false
 	hand.release()
 	rbox.queue_free()
+	await step(2)
+
+	print("selection outline highlight")
+	var hcrate: RigidBody3D = load("res://game/world/crate.tscn").instantiate()
+	hcrate.freeze = true
+	_root.add_child(hcrate)
+	hcrate.global_position = p.camera.global_position + Vector3(0, 0, -5.0)
+	var hmesh := hcrate.find_children("*", "GeometryInstance3D", true, false)[0] as GeometryInstance3D
+	p.look_at_point(hcrate.global_position)
+	await step(3)
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "LMB" and pr[0].label == "Grab", "distant grabbable crate shows LMB Grab (%s)" % [pr])
+	check(hmesh.material_overlay == Interaction.SELECTED, "aimed selectable item gets bright outline overlay")
+	p.look_at_point(Vector3(0, 20.0, 3.0))
+	await step(3)
+	check(hmesh.material_overlay == null, "looking away clears outline overlay")
+	hcrate.queue_free()
 	await step(2)

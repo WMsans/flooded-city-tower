@@ -4,6 +4,7 @@ extends Node
 ## GameHand, Backpack, TearTool, and Player based on whether the hand is empty, holding, or rotating.
 
 const SLOT_ACTIONS: Array[StringName] = [&"slot_1", &"slot_2", &"slot_3", &"slot_4", &"slot_5"]
+const SELECTED := preload("res://game/player/selected.tres")
 
 var player: Player
 var tear_progress := 0.0
@@ -12,7 +13,13 @@ var _aim := {}
 var _rotating := false
 var _primary_tearing := false
 var _secondary_tearing := false
+var _highlight_target: Node
+var _highlighted: Array[GeometryInstance3D] = []
 var _ray := PhysicsRayQueryParameters3D.new()
+
+
+func _exit_tree() -> void:
+	_clear_highlight()
 
 
 func _ready() -> void:
@@ -207,6 +214,7 @@ func _physics_process(dt: float) -> void:
 		_rotating = false
 		player.tear_tool.reset_hold()
 		tear_progress = 0.0
+		_clear_highlight()
 		return
 	refresh_aim()
 	var hand := _hand()
@@ -215,15 +223,61 @@ func _physics_process(dt: float) -> void:
 		_secondary_tearing = false
 		player.tear_tool.reset_hold()
 		tear_progress = 0.0
+		_clear_highlight()
 		return
 	_rotating = false
+	_update_highlight(_selected_target())
 	if _primary_tearing:
-		var terrain_hit := _aim if not _aim.is_empty() and not (_aim.collider is RigidBody3D) else {}
+		var terrain_hit := _aim if not _aim.is_empty() and is_instance_valid(_aim.collider) and not (_aim.collider is RigidBody3D) else {}
 		tear_progress = player.tear_tool.step_hold(dt, true, true, terrain_hit)
 	elif _secondary_tearing:
 		tear_progress = player.tear_tool.step_hold(dt, true, false, _aim)
 	else:
 		tear_progress = 0.0
+
+
+func _selected_target() -> Node:
+	if player == null or player.city == null:
+		return null
+	var n := _aimed_part_within(Backpack.REACH)
+	if n != null:
+		if not _interact_label(n).is_empty():
+			return n
+		if Backpack.pocketable(player.city, n) and player.backpack.slots.has(null):
+			return n
+	return _aimed_grabbable()
+
+
+func _update_highlight(target: Node) -> void:
+	if target == _highlight_target:
+		return
+	_clear_highlight()
+	if target == null or not is_instance_valid(target):
+		return
+	_highlight_target = target
+	var nodes: Array[Node] = []
+	if target is RigidBody3D and player.city != null:
+		var parts := player.city.bonds.get_parts(target)
+		if not parts.is_empty():
+			for part_node in parts:
+				nodes.append(part_node)
+		else:
+			nodes.append(target)
+	else:
+		nodes.append(target)
+	for node in nodes:
+		for g: GeometryInstance3D in node.find_children("*", "GeometryInstance3D", true, false):
+			if g.material_overlay == null:
+				g.material_overlay = SELECTED
+				_highlighted.append(g)
+
+
+func _clear_highlight() -> void:
+	for g in _highlighted:
+		if is_instance_valid(g) and g.material_overlay == SELECTED:
+			g.material_overlay = null
+	_highlighted.clear()
+	_highlight_target = null
 
 
 ## Returns at most 2 contextual reticle prompts: {key: String, label: String, accent: StringName}.
@@ -264,6 +318,8 @@ func _empty_prompts(pack: Backpack) -> Array[Dictionary]:
 			out.append(_p("E", interact_label))
 		if out.size() < 2 and Backpack.pocketable(player.city, n) and pack.slots.has(null):
 			out.append(_p("F", "Pocket"))
+	if out.size() < 2 and _aimed_grabbable() != null:
+		out.append(_p("LMB", "Grab"))
 	if out.size() < 2 and pack.active_is(&"bucket"):
 		var b: Bucket = pack.slots[pack.active]
 		if b.full:
