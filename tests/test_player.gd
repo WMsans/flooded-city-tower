@@ -66,6 +66,23 @@ func _run() -> void:
 	check(p.floor_collider() != null, "and hanging from the wall")
 	check(await until(4.0, func() -> bool: return p.global_position.y > 7.9 and p.state == Player.WALK), "over the top")
 	p.queue_free()
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	await wait(0.5)
+	var x1 := p.global_position.x
+	p.intent = {"move": Vector2(1, -1), "jump": true}
+	await wait(0.4)
+	check(p.global_position.x - x1 > 0.3, "right on a wall moves right (%.2f)" % (p.global_position.x - x1))
+	p.queue_free()
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	await wait(0.5)
+	p.rotate_y(PI) # back turned to the wall: right must still be right
+	x1 = p.global_position.x
+	p.intent = {"move": Vector2(1, -1), "jump": true}
+	await wait(0.4)
+	check(x1 - p.global_position.x > 0.3, "with the back to the wall, right is still right (%.2f)" % (x1 - p.global_position.x))
+	p.queue_free()
 	p = await fresh(Vector3(6, 2.1, 1.0))
 	p.intent = {"move": Vector2(0, -1), "jump": true}
 	var top := await highest(p, 3.0)

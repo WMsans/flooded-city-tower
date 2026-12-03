@@ -321,8 +321,8 @@ func _climb(_dt: float) -> void:
 		state = WALK # it got wet, or frosted: slip off
 		return
 	var m: Vector2 = intent.get("move", Vector2.ZERO)
-	var right := Vector3.UP.cross(_wall_normal).normalized()
-	velocity = Vector3.UP * CLIMB_SPEED * clampf(-m.y, 0.0, 1.0) + right * -m.x * CLIMB_SPEED - _wall_normal * 0.5
+	var right := global_basis.x # the body's right, as in walking: it stays right whichever way the head is turned
+	velocity = Vector3.UP * CLIMB_SPEED * clampf(-m.y, 0.0, 1.0) + right * m.x * CLIMB_SPEED - _wall_normal * 0.5
 	velocity += _carry(wall)
 	move_and_slide()
 
