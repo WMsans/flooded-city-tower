@@ -26,6 +26,8 @@ const DROWN := 10.0 ## health a second, drowning
 const SAFE_FALL := 14.0 ## m/s a landing may have and not hurt
 const FALL_HURT := 8.0 ## health per m/s beyond it
 const DEEP := 1.5 ## water this deep breaks a fall
+const WAKE := 3.0 ## seconds down before waking by the Core
+const WAKE_REACH := 4.0 ## how far from the Core a free spot to wake on is looked for
 
 @export var is_local := true ## driven by this machine's input
 
@@ -120,9 +122,60 @@ func hurt(amount: float) -> void:
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health)
 	if health == 0.0:
-		state = DOWN
-		velocity = Vector3.ZERO
-		went_down.emit(self)
+		_go_down()
+
+
+## Down: what is carried drops where the body fell, what is held is let go, nothing is ridden. Up again by the Core.
+func _go_down() -> void:
+	state = DOWN
+	velocity = Vector3.ZERO
+	if hand and hand.is_holding():
+		if hand is GameHand:
+			hand.let_go(&"down")
+		else:
+			hand.release()
+	remove_from_group(&"tk_rider") # a stick reads its pilot from this group
+	if backpack:
+		backpack.drop_all(global_position + Vector3.UP * 0.5)
+	went_down.emit(self)
+	await get_tree().create_timer(WAKE).timeout
+	if is_inside_tree() and state == DOWN:
+		_wake()
+
+
+func _wake() -> void:
+	var at := global_position
+	var cores := get_tree().get_nodes_in_group(&"core")
+	if not cores.is_empty():
+		var spot: Variant = _free_spot((cores[0] as Node3D).global_position)
+		if spot != null:
+			at = spot
+	global_position = at
+	velocity = Vector3.ZERO
+	health = 100.0
+	health_changed.emit(health)
+	_under = 0.0
+	state = WALK
+	add_to_group(&"tk_rider")
+
+
+## The nearest place round `centre`, within WAKE_REACH, where the body stands on something and fits.
+func _free_spot(centre: Vector3) -> Variant:
+	var r := 1.5
+	while r <= WAKE_REACH:
+		for i in 12:
+			var a := TAU * i / 12.0
+			var top := centre + Vector3(cos(a) * r, 2.5, sin(a) * r)
+			_ray.from = top
+			_ray.to = top + Vector3.DOWN * 5.0
+			var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+			if hit.is_empty() or hit.normal.y < 0.7:
+				continue
+			var stand := Transform3D(global_basis, hit.position + Vector3.UP * 0.05)
+			if not test_move(stand, Vector3.UP * 0.1):
+				return stand.origin
+		r += 0.5
+	return null
 
 
 func _physics_process(dt: float) -> void:
