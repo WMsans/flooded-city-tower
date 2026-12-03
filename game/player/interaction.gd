@@ -219,3 +219,74 @@ func _physics_process(dt: float) -> void:
 		tear_progress = player.tear_tool.step_hold(dt, true, false, _aim)
 	else:
 		tear_progress = 0.0
+
+
+## Returns at most 2 contextual reticle prompts: {key: String, label: String, accent: StringName}.
+func prompts() -> Array[Dictionary]:
+	if player == null or not player.active or player.state == Player.DOWN or player.city == null:
+		return []
+	var hand := _hand()
+	var pack := player.backpack
+	if hand != null and hand.is_holding():
+		return _holding_prompts(hand, pack)
+	return _empty_prompts(pack)
+
+
+func _holding_prompts(hand: GameHand, pack: Backpack) -> Array[Dictionary]:
+	if is_rotating():
+		return [_p("WASD", "Rotate")]
+	var out: Array[Dictionary] = []
+	if not hand.immovable:
+		var cand := hand.get_bond_candidate()
+		if not cand.is_empty():
+			out.append(_p("E", "Anchor" if cand.get("anchor", false) else "Glue", &"glue"))
+	if is_instance_valid(hand.part):
+		if not player.city.bonds.get_bonds(hand.part).is_empty():
+			out.append(_p("F", "Detach"))
+		elif Backpack.pocketable(player.city, hand.part) and pack.slots.has(null):
+			out.append(_p("F", "Pocket"))
+	if out.size() < 2 and not hand.immovable:
+		out.append(_p("R", "Rotate"))
+	return out.slice(0, 2)
+
+
+func _empty_prompts(pack: Backpack) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var n := _aimed_part_within(Backpack.REACH)
+	if n != null:
+		var interact_label := _interact_label(n)
+		if not interact_label.is_empty():
+			out.append(_p("E", interact_label))
+		if out.size() < 2 and Backpack.pocketable(player.city, n) and pack.slots.has(null):
+			out.append(_p("F", "Pocket"))
+	if out.size() < 2 and pack.active_is(&"bucket"):
+		var b: Bucket = pack.slots[pack.active]
+		if b.full:
+			out.append(_p("RMB", "Splash"))
+		else:
+			var cam := player.camera
+			var ahead := cam.global_position - cam.global_basis.z * Backpack.REACH
+			if player.city.flood.depth_at(ahead + Vector3.DOWN) > 0.0:
+				out.append(_p("RMB", "Fill"))
+	return out.slice(0, 2)
+
+
+static func _interact_label(n: Node) -> String:
+	if n.has_method(&"open"):
+		return "Open"
+	if n.is_in_group(&"backpack_item"):
+		return "Equip"
+	var has_usable := false
+	var any_active := false
+	for c in n.get_children():
+		if c is TkDevice and not c.is_burned_out():
+			has_usable = true
+			if c.active:
+				any_active = true
+	if has_usable:
+		return "Turn Off" if any_active else "Turn On"
+	return ""
+
+
+static func _p(key: String, label: String, accent: StringName = &"") -> Dictionary:
+	return {"key": key, "label": label, "accent": accent}

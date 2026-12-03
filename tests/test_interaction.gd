@@ -203,3 +203,170 @@ func _run() -> void:
 	check(not hand.is_holding() and pack.count() == 1, "pocket_detach while holding unbonded pocketable pockets it")
 	pack.take(0).queue_free()
 	await step(2)
+
+	print("prompts")
+	p.active = false
+	check(inter.prompts().is_empty(), "inactive player has no prompts")
+	p.active = true
+	p.state = Player.DOWN
+	check(inter.prompts().is_empty(), "DOWN player has no prompts")
+	p.state = Player.WALK
+
+	p.look_at_point(Vector3(0, 20.0, 3.0))
+	await step(2)
+	inter.refresh_aim()
+	check(inter.prompts().is_empty(), "aiming at open sky shows no prompts")
+
+	var pcrate: RigidBody3D = load("res://game/world/crate.tscn").instantiate()
+	pcrate.freeze = true
+	_root.add_child(pcrate)
+	pcrate.global_position = p.camera.global_position + Vector3(0, 0, -2.0)
+	p.look_at_point(pcrate.global_position)
+	await step(2)
+	inter.refresh_aim()
+	var pr: Array[Dictionary] = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "E" and pr[0].label == "Open", "crate prompt is E Open (%s)" % [pr])
+	pcrate.queue_free()
+	await step(2)
+
+	var bp_item: RigidBody3D = load("res://game/items/backpack_item.tscn").instantiate()
+	bp_item.freeze = true
+	_root.add_child(bp_item)
+	bp_item.global_position = p.camera.global_position + Vector3(0, 0, -2.0)
+	p.look_at_point(bp_item.global_position)
+	await step(2)
+	inter.refresh_aim()
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "E" and pr[0].label == "Equip", "backpack prompt is E Equip (%s)" % [pr])
+	bp_item.queue_free()
+	await step(2)
+
+	var pfan: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
+	pfan.freeze = true
+	_root.add_child(pfan)
+	pfan.global_position = p.camera.global_position + Vector3(0, 0, -2.0)
+	var fdev: TkDevice = DeviceTable.device(pfan)
+	fdev.active = false
+	p.look_at_point(pfan.global_position)
+	await step(2)
+	inter.refresh_aim()
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].key == "F" and pr[1].label == "Pocket", "inactive fan prompts: Turn On + Pocket (%s)" % [pr])
+	fdev.active = true
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].label == "Turn Off" and pr[1].label == "Pocket", "active fan prompts: Turn Off + Pocket (%s)" % [pr])
+	fdev.durability = 10.0
+	fdev.wear = 10.0
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].label == "Pocket", "burned-out fan hides Turn On (%s)" % [pr])
+	fdev.wear = 0.0
+	fdev.active = false
+
+	# Full slots hides Pocket
+	var fill1: Bucket = load("res://game/items/bucket.tscn").instantiate()
+	var fill2: Bucket = load("res://game/items/bucket.tscn").instantiate()
+	_root.add_child(fill1)
+	_root.add_child(fill2)
+	pack.add(fill1)
+	pack.add(fill2)
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].label == "Turn On", "full slots hides Pocket (%s)" % [pr])
+
+	# Bucket Fill / Splash + max-2 cap
+	pack.select_slot(0)
+	fill1.full = true
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].key == "RMB" and pr[1].label == "Splash", "full bucket adds Splash as 2nd pill (%s)" % [pr])
+	pack.take(1).queue_free()
+	await step(2)
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].label == "Pocket", "fan + pocket + full bucket strictly caps at 2 pills (%s)" % [pr])
+	pfan.queue_free()
+	await step(2)
+
+	p.global_position = Vector3(10.0, 0.5, 0.0)
+	p.look_at_point(Vector3(12.5, -1.5, 0.0))
+	fill1.full = false
+	await step(2)
+	inter.refresh_aim()
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "RMB" and pr[0].label == "Fill", "empty bucket over flood prompts RMB Fill (%s)" % [pr])
+	fill1.full = true
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "RMB" and pr[0].label == "Splash", "full bucket prompts RMB Splash (%s)" % [pr])
+	pack.take(0).queue_free()
+	p.global_position = Vector3(0, 2.1, 3)
+	p.velocity = Vector3.ZERO
+	await step(4)
+
+	# Holding prompts: unbonded pocketable, bonded small, glue, anchor, rotate mode, immovable
+	var pbuck: Bucket = load("res://game/items/bucket.tscn").instantiate()
+	_root.add_child(pbuck)
+	pbuck.gravity_scale = 0.0
+	pbuck.global_position = Vector3(0, 7.0, 0.5)
+	p.look_at_point(pbuck.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"primary", true)
+	await step(2)
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].label == "Pocket" and pr[1].label == "Rotate", "holding unbonded pocketable: Pocket + Rotate (%s)" % [pr])
+
+	inter.set_rotating(true)
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "WASD" and pr[0].label == "Rotate", "rotate mode shows single WASD Rotate pill (%s)" % [pr])
+	inter.set_rotating(false)
+	hand.release()
+	pbuck.queue_free()
+	await step(2)
+
+	var b1 := box(Vector3(-0.6, 9.0, 0.5), 10.0, Vector3.ONE)
+	var b2 := box(Vector3(0.6, 9.0, 0.5), 10.0, Vector3.ONE)
+	var b3 := box(Vector3(-1.8, 9.0, 0.5), 10.0, Vector3.ONE)
+	b1.gravity_scale = 0.0
+	b2.gravity_scale = 0.0
+	b3.gravity_scale = 0.0
+	c.bonds.bond(b1, b3)
+	await step(2)
+	p.look_at_point(b1.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"primary", true)
+	await step(2)
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].key == "E" and pr[0].label == "Glue" and pr[0].accent == &"glue" and pr[1].key == "F" and pr[1].label == "Detach", "holding bonded near glue: E Glue (green) + F Detach (%s)" % [pr])
+	hand.immovable = true
+	pr = inter.prompts()
+	check(pr.size() == 1 and pr[0].key == "F" and pr[0].label == "Detach", "immovable bonded build hides Glue and Rotate, keeps Detach (%s)" % [pr])
+	hand.immovable = false
+	b2.queue_free()
+	await step(2)
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].label == "Detach" and pr[1].label == "Rotate", "holding bonded without glue candidate: Detach + Rotate (%s)" % [pr])
+	hand.release()
+	b1.queue_free()
+	b3.queue_free()
+	await step(2)
+
+	var anc := StaticBody3D.new()
+	var acs := CollisionShape3D.new()
+	var ash := BoxShape3D.new()
+	ash.size = Vector3.ONE
+	acs.shape = ash
+	anc.add_child(acs)
+	anc.set_meta(&"tk_anchor", true)
+	anc.position = Vector3(0.6, 7.0, 0.5)
+	_root.add_child(anc)
+	var a1 := box(Vector3(-0.6, 7.0, 0.5), 10.0, Vector3.ONE)
+	a1.gravity_scale = 0.0
+	p.look_at_point(a1.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"primary", true)
+	await step(2)
+	pr = inter.prompts()
+	check(pr.size() == 2 and pr[0].key == "E" and pr[0].label == "Anchor" and pr[0].accent == &"glue" and pr[1].label == "Rotate", "holding near tk_anchor: E Anchor (green) + R Rotate (%s)" % [pr])
+	hand.release()
+	a1.queue_free()
+	anc.queue_free()
+	await step(2)
