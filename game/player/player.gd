@@ -76,13 +76,20 @@ func hands_free() -> bool:
 
 ## What the body stands on, hangs from or sits on; null in the air or in water.
 func floor_collider() -> Object:
+	return floor_contact().get("collider")
+
+
+## {collider, position} of what the body stands on or hangs from; empty in the air or in water.
+func floor_contact() -> Dictionary:
 	if state == CLIMB:
-		return _wall
+		return {"collider": _wall, "position": _wall_point} if is_instance_valid(_wall) else {}
+	if state == SWIM:
+		return {}
 	for i in get_slide_collision_count():
 		var k := get_slide_collision(i)
 		if k.get_normal().y > 0.7:
-			return k.get_collider()
-	return null
+			return {"collider": k.get_collider(), "position": k.get_position()}
+	return {}
 
 
 func hurt(amount: float) -> void:
