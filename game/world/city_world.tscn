@@ -8,6 +8,8 @@
 [ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
 [ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
 [ext_resource type="Script" path="res://game/world/keeper.gd" id="keeper"]
+[ext_resource type="Script" path="res://game/physics/buoyancy.gd" id="buoy"]
+[ext_resource type="Script" path="res://game/physics/cull.gd" id="cull"]
 [ext_resource type="VoxelMaterialSet" uid="uid://hc3qrqu3g7s0" path="res://game/materials/city_materials.tres" id="mats"]
 [ext_resource type="Shader" uid="uid://btm5lbw3oouf8" path="res://addons/dk_voxel/voxel_terrain.gdshader" id="shader"]
 [ext_resource type="Script" uid="uid://brrcqw2huongj" path="res://game/look/underwater.gd" id="under"]
@@ -123,6 +125,14 @@ script = ExtResource("bridge")
 world = NodePath("../World")
 bonds = NodePath("../Bonds")
 parts_parent = NodePath("../Parts")
+
+[node name="Buoyancy" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("buoy")
+city = NodePath("..")
+
+[node name="TowerCull" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("cull")
+city = NodePath("..")
 
 [node name="Keeper" type="Node" parent="." node_paths=PackedStringArray("city")]
 script = ExtResource("keeper")
