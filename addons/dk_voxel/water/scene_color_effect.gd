@@ -49,6 +49,8 @@ func _init() -> void:
 
 func _init_rd() -> void:
 	_rd = RenderingServer.get_rendering_device()
+	if not _rd:
+		return # headless: nothing to copy; _target() checks _rd
 	_shader = _rd.shader_create_from_spirv(load("res://addons/dk_voxel/water/scene_color.glsl").get_spirv())
 	_pipeline = _rd.compute_pipeline_create(_shader)
 
