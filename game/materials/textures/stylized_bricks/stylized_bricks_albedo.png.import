@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://x2owo0sf5fye"
-path="res://.godot/imported/bricks_wall_02_height.png-4cedfd3d037e4bfe6dd2cf722f4824ed.ctex"
+uid="uid://dn2f4kkf1cgrl"
+path="res://.godot/imported/stylized_bricks_albedo.png-86d1e12102ebb83549d80af00f7f4ad0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://game/materials/textures/bricks_wall_02/bricks_wall_02_height.png"
-dest_files=["res://.godot/imported/bricks_wall_02_height.png-4cedfd3d037e4bfe6dd2cf722f4824ed.ctex"]
+source_file="res://game/materials/textures/stylized_bricks/stylized_bricks_albedo.png"
+dest_files=["res://.godot/imported/stylized_bricks_albedo.png-86d1e12102ebb83549d80af00f7f4ad0.ctex"]
 
 [params]
 

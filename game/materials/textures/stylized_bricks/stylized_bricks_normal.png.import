@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bauxusef3e5ar"
-path="res://.godot/imported/bricks_wall_04_ao.png-b07aab2d4d7d76c04d668cc44ffe665d.ctex"
+uid="uid://daka1bi4hwy3w"
+path="res://.godot/imported/stylized_bricks_normal.png-8fa7904a71c60061bd9c94531239b05a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://game/materials/textures/bricks_wall_04/bricks_wall_04_ao.png"
-dest_files=["res://.godot/imported/bricks_wall_04_ao.png-b07aab2d4d7d76c04d668cc44ffe665d.ctex"]
+source_file="res://game/materials/textures/stylized_bricks/stylized_bricks_normal.png"
+dest_files=["res://.godot/imported/stylized_bricks_normal.png-8fa7904a71c60061bd9c94531239b05a.ctex"]
 
 [params]
 

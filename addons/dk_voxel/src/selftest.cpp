@@ -405,8 +405,46 @@ int main() {
 	}
 	{
 		int unfair = 0;
-		for (uint32_t seed = 0; seed < 3000; seed++) unfair += !CityTerrain(seed * 7919u).fair;
+		int bad_post_gap = 0;
+		for (uint32_t seed = 0; seed < 3000; seed++) {
+			const CityTerrain c(seed * 7919u);
+			unfair += !c.fair;
+			if (seed < 200) {
+				for (size_t i = 0; i < c.pois.size(); i++) {
+					for (size_t j = i + 1; j < c.pois.size(); j++) {
+						const CityPOI &a = c.pois[i], &b = c.pois[j];
+						const float dx = std::max(0.0f, std::max(a.bmin.x - b.bmax.x, b.bmin.x - a.bmax.x));
+						const float dz = std::max(0.0f, std::max(a.bmin.z - b.bmax.z, b.bmin.z - a.bmax.z));
+						if (a.kind == CityPOI::FLOATING_ISLAND || b.kind == CityPOI::FLOATING_ISLAND) {
+							const float dy = std::max(0.0f, std::max(a.bmin.y - b.bmax.y, b.bmin.y - a.bmax.y));
+							if (std::sqrt(dx * dx + dy * dy + dz * dz) < 19.5f) bad_post_gap++;
+						} else {
+							if (std::sqrt(dx * dx + dz * dz) < 27.5f) bad_post_gap++;
+						}
+					}
+				}
+			}
+		}
 		CHECK(unfair == 0, "%d of 3000 seeds ran out of tries for a fair city", unfair);
+		CHECK(bad_post_gap == 0, "%d post-scatter POI pairs violated archipelago clearance across 200 seeds", bad_post_gap);
+	}
+	{
+		// Same-thread destroy + reconstruct with identical seed must not reuse stale thread_local CityPOI pointers.
+		std::array<int, 3> blk = {0, 0, 0};
+		Voxel first[512], second[512];
+		{
+			const CityTerrain a(7);
+			const CityPOI &p = a.pois[0];
+			blk = {floordiv((int)std::floor(p.center.x * 2), 8) * 8, 8, floordiv((int)std::floor(p.center.z * 2), 8) * 8};
+			a.generate_block(blk.data(), 0.5f, first);
+		}
+		{
+			const CityTerrain b(7);
+			b.generate_block(blk.data(), 0.5f, second);
+			bool eq = true;
+			for (int k = 0; k < 512; k++) eq &= (first[k] == second[k]);
+			CHECK(eq, "same-thread destroy+reconstruct city block matches");
+		}
 	}
 	{
 		// Ruined buildings are solid BotW-hill monoliths (no hollow interiors), and block generation is fast.

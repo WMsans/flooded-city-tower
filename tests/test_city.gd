@@ -194,9 +194,9 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 func _check_scatter(pois: Array) -> void:
 	var missing_props := 0
 	for p: Dictionary in pois:
-		if int(p.get("prop_count", 0)) < 6:
+		if int(p.get("prop_count", 0)) < 40:
 			missing_props += 1
-	check(missing_props == 0, "every POI has >= 6 PEAK scattered props (%d missing)" % missing_props)
+	check(missing_props == 0, "every POI has >= 40 PEAK scattered props (%d missing)" % missing_props)
 
 	var ring_blocked := 0
 	for i in 16:

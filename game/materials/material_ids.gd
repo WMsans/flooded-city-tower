@@ -20,6 +20,11 @@ const OVERGROWTH := 15
 const ROCK := 16
 const SAND := 17
 const RUSTED_STEEL := 18
+const MOSS_STONE := 19
+const CLIFF_ROCK := 20
+const FOLIAGE := 21
+const SNOW := 22
+const WEATHERED_STONE := 23
 
 
 static func set_() -> VoxelMaterialSet:

@@ -30,6 +30,11 @@ enum CityMaterial : uint8_t {
 	CITY_ROCK,
 	CITY_SAND,
 	CITY_RUSTED_STEEL,
+	CITY_MOSS_STONE,
+	CITY_CLIFF_ROCK,
+	CITY_FOLIAGE,
+	CITY_SNOW,
+	CITY_WEATHERED_STONE,
 	CITY_MATERIALS,
 };
 
@@ -63,6 +68,7 @@ struct CityPOI {
 
 struct CityTerrain : Generator {
 	uint32_t seed = 0;
+	uint64_t instance_id = 0;
 	std::vector<CityPOI> pois; // non-skyline POIs; the skyline is hashed on demand
 
 	bool fair = false; // the layout passed its own rules (clearances and sightlines)
@@ -79,8 +85,9 @@ private:
 	bool lay_out(uint32_t attempt);
 	bool sightlines() const;
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;
-	void near_pois(const float lo[2], const float hi[2], std::vector<CityPOI> &out) const;
-	Voxel voxel_at(const Vec3 &p, float cell, const std::vector<CityPOI> &near) const;
+	void near_pois_ptrs(const float lo[2], const float hi[2], std::vector<const CityPOI *> &out,
+			std::vector<CityPOI> &sky_buf) const;
+	Voxel voxel_at(const Vec3 &p, float cell, const std::vector<const CityPOI *> &near) const;
 };
 
 } // namespace dkv
