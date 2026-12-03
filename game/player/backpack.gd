@@ -139,29 +139,29 @@ func interact() -> void:
 		TkDevice.toggle_part(n)
 
 
-func _unhandled_input(e: InputEvent) -> void:
-	if not player.is_local or not player.active or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+func select_slot(i: int) -> void:
+	if i >= 0 and i < slots.size() and i != active:
+		active = i
+		changed.emit()
+
+
+func cycle_slot(delta: int) -> void:
+	if slots.is_empty():
 		return
-	if e.is_action_pressed(&"pocket"):
-		var held: Node3D = player.hand.get_held() if player.hand.is_holding() else null
-		add(held if held else _aimed())
-	elif e.is_action_pressed(&"drop"):
-		take(active)
-	elif e.is_action_pressed(&"slot_next"):
-		active = (active + 1) % slots.size()
-		changed.emit()
-	elif e.is_action_pressed(&"slot_prev"):
-		active = (active + slots.size() - 1) % slots.size()
-		changed.emit()
-	elif e.is_action_pressed(&"interact"):
-		interact()
-	elif e.is_action_pressed(&"use_tool") and active_is(&"bucket"):
-		var b: Bucket = slots[active]
-		var cam := player.camera
-		var ahead := cam.global_position - cam.global_basis.z * REACH
-		if not b.full:
-			b.fill(player.city, ahead + Vector3.DOWN)
-		else:
-			var hit := player.city.world.raycast(cam.global_position, -cam.global_basis.z, REACH * 2.0)
-			b.splash(player.city, hit.get("position", ahead))
-		changed.emit()
+	active = posmod(active + delta, slots.size())
+	changed.emit()
+
+
+func use_bucket() -> bool:
+	if not active_is(&"bucket"):
+		return false
+	var b: Bucket = slots[active]
+	var cam := player.camera
+	var ahead := cam.global_position - cam.global_basis.z * REACH
+	if not b.full:
+		b.fill(player.city, ahead + Vector3.DOWN)
+	else:
+		var hit := player.city.world.raycast(cam.global_position, -cam.global_basis.z, REACH * 2.0)
+		b.splash(player.city, hit.get("position", ahead))
+	changed.emit()
+	return true

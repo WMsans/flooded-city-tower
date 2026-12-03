@@ -51,6 +51,7 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 @onready var camera: Camera3D = $Camera
 @onready var tear_tool: TearTool = $TearTool
 @onready var backpack: Backpack = $Backpack
+@onready var interaction: Interaction = $Interaction
 
 
 func _ready() -> void:
@@ -182,7 +183,7 @@ func _physics_process(dt: float) -> void:
 	if not active or state == DOWN:
 		return
 	if is_local:
-		intent = {"move": Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
+		intent = {"move": Vector2.ZERO if interaction and interaction.is_rotating() else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
 			"jump": Input.is_action_pressed(&"jump"), "sprint": Input.is_action_pressed(&"sprint"),
 			"dive": Input.is_action_pressed(&"dive")}
 	_breathe(dt)

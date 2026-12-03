@@ -54,23 +54,28 @@ func _slab_xf(at: Vector3, normal: Vector3) -> Transform3D:
 	return Transform3D(Basis.looking_at(-n, up), at - n * SLAB.z)
 
 
-## Held use_tool pulls at the crosshair once the material's time has passed; sprint held asks for a ball.
-func _physics_process(dt: float) -> void:
-	if not player.is_local or not player.active or player.backpack.active_is(&"bucket"):
-		return
-	if not Input.is_action_pressed(&"use_tool"):
+func reset_hold() -> void:
+	_held = 0.0
+
+
+## Advances a held tear against `hit` (from Interaction's crosshair ray). Returns progress in 0..1.
+func step_hold(dt: float, holding: bool, slab: bool, hit: Dictionary) -> float:
+	if not holding or hit.is_empty() or player.city == null:
 		_held = 0.0
-		return
-	var cam := player.camera
-	var ray := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_basis.z * REACH)
-	ray.exclude = [player.get_rid()]
-	var hit := player.get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit.is_empty():
+		return 0.0
+	if player.camera.global_position.distance_to(hit.position) > REACH:
 		_held = 0.0
-		return
-	var vox := player.city.world.raycast(hit.position + hit.normal * 0.3, -hit.normal, 0.6)
-	var need := pull_seconds(vox.material) if not vox.is_empty() else 0.3
+		return 0.0
+	var need := 0.3
+	if not (hit.collider is RigidBody3D):
+		var vox := player.city.world.raycast(hit.position + hit.normal * 0.3, -hit.normal, 0.6)
+		need = pull_seconds(vox.material) if not vox.is_empty() else -1.0
+	if need < 0.0:
+		_held = 0.0
+		return 0.0
 	_held += dt
-	if need >= 0.0 and _held >= need:
+	if _held >= need:
 		_held = -10.0 # once per press
-		pull(hit.position, hit.normal, not Input.is_action_pressed(&"sprint"))
+		pull(hit.position, hit.normal, slab)
+		return 0.0
+	return clampf(_held / need, 0.0, 1.0) if _held > 0.0 else 0.0

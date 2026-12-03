@@ -41,25 +41,6 @@ func _bind() -> bool:
 	return bonds != null
 
 
-func _unhandled_input(e: InputEvent) -> void:
-	if not player.is_local or not player.active or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		return
-	if e.is_action_pressed(&"hand_grab"):
-		if is_holding():
-			release()
-		else:
-			grab()
-	elif e.is_action_pressed(&"hand_throw"): throw()
-	elif e.is_action_pressed(&"hand_push"): adjust_distance(0.5)
-	elif e.is_action_pressed(&"hand_pull"): adjust_distance(-0.5)
-	elif e.is_action_pressed(&"hand_yaw_left"): rotate_held(Vector3.UP, 1)
-	elif e.is_action_pressed(&"hand_yaw_right"): rotate_held(Vector3.UP, -1)
-	elif e.is_action_pressed(&"hand_pitch_up"): rotate_held(Vector3.RIGHT, 1)
-	elif e.is_action_pressed(&"hand_pitch_down"): rotate_held(Vector3.RIGHT, -1)
-	elif e.is_action_pressed(&"hand_bond"): bond()
-	elif e.is_action_pressed(&"hand_unbond"): unbond()
-
-
 func grab() -> bool:
 	if not _bind():
 		return false
