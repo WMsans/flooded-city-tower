@@ -127,6 +127,18 @@ func _aimed() -> Node:
 	return player.city.bonds.part_from_hit(hit.collider, hit.shape) if hit.collider is RigidBody3D else hit.collider
 
 
+## X: what is under the crosshair — open a crate, pick up the backpack, or switch the device on the part.
+func interact() -> void:
+	var n := _aimed()
+	if n and n.has_method(&"open"):
+		n.open()
+	elif n and n.is_in_group(&"backpack_item"):
+		n.queue_free()
+		set_pack(true)
+	elif n:
+		TkDevice.toggle_part(n)
+
+
 func _unhandled_input(e: InputEvent) -> void:
 	if not player.is_local or not player.active or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
@@ -142,12 +154,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		active = (active + slots.size() - 1) % slots.size()
 		changed.emit()
 	elif e.is_action_pressed(&"interact"):
-		var n := _aimed()
-		if n and n.has_method(&"open"):
-			n.open()
-		elif n and n.is_in_group(&"backpack_item"):
-			n.queue_free()
-			set_pack(true)
+		interact()
 	elif e.is_action_pressed(&"use_tool") and active_is(&"bucket"):
 		var b: Bucket = slots[active]
 		var cam := player.camera

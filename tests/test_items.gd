@@ -85,6 +85,20 @@ func _run() -> void:
 	check(not bucket.full, "the splash empties it")
 	check(await until(3.0, func() -> bool: return not f.is_burning()), "and puts it out")
 
+	print("interact")
+	var balloon: RigidBody3D = DeviceTable.scene(&"balloon").instantiate()
+	balloon.freeze = true # where it is put is where it stays while it is switched
+	c.parts.add_child(balloon)
+	var cam := p.camera
+	balloon.global_position = cam.global_position - cam.global_basis.z * 2.0
+	await wait(0.2)
+	var balloon_dev: TkDevice = DeviceTable.device(balloon)
+	check(not balloon_dev.active, "a device found in a crate waits for a switch")
+	p.backpack.interact()
+	check(balloon_dev.active, "X switches on what is under the crosshair")
+	p.backpack.interact()
+	check(not balloon_dev.active, "and X again switches it off")
+
 	print("loot")
 	for s in [1, 2, 3, 4, 5]:
 		var g := CityTerrainGenerator.new()
