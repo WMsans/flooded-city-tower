@@ -1,0 +1,49 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/core/tower_core.gd" id="core"]
+
+[sub_resource type="BoxShape3D" id="shape"]
+size = Vector3(1.2, 1.2, 1.2)
+
+[sub_resource type="StandardMaterial3D" id="frame_mat"]
+albedo_color = Color(0.2, 0.21, 0.24, 1)
+metallic = 0.8
+roughness = 0.4
+
+[sub_resource type="BoxMesh" id="frame"]
+material = SubResource("frame_mat")
+size = Vector3(1.2, 1.2, 1.2)
+
+[sub_resource type="StandardMaterial3D" id="heart_mat"]
+resource_local_to_scene = true
+albedo_color = Color(1, 0.98, 0.92, 1)
+emission_enabled = true
+emission = Color(1, 0.98, 0.92, 1)
+emission_energy_multiplier = 3.0
+
+[sub_resource type="SphereMesh" id="heart"]
+material = SubResource("heart_mat")
+radius = 0.42
+height = 0.84
+
+[node name="Core" type="RigidBody3D"]
+mass = 1000000.0
+script = ExtResource("core")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("shape")
+
+[node name="Frame" type="MeshInstance3D" parent="."]
+transform = Transform3D(1.01, 0, 0, 0, 1.01, 0, 0, 0, 1.01, 0, 0, 0)
+mesh = SubResource("frame")
+skeleton = NodePath("")
+
+[node name="Heart" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0.62)
+mesh = SubResource("heart")
+material_override = SubResource("heart_mat")
+
+[node name="Light" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+light_energy = 1.6
+omni_range = 9.0
