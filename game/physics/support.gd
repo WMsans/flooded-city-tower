@@ -13,16 +13,31 @@ static var _result := PhysicsTestMotionResult3D.new()
 ## The loose bodies `body` rests on now: dynamic, not anchored. Each once.
 static func below(body: PhysicsBody3D, bonds: BondServer) -> Array[RigidBody3D]:
 	var out: Array[RigidBody3D] = []
+	if body is RigidBody3D and bonds.body_of(body):
+		body = bonds.body_of(body) # a welded part has left the space: its island is what rests on things
 	_params.from = body.global_transform
 	_params.motion = Vector3.DOWN * PROBE
 	_params.max_collisions = 32
-	_params.margin = 0.01
-	if not PhysicsServer3D.body_test_motion(body.get_rid(), _params, _result):
-		return out
-	for i in _result.get_collision_count():
-		var other := _result.get_collider(i) as RigidBody3D
-		if other and _result.get_collision_normal(i).y >= UP and _loose(other, bonds) and not out.has(other):
-			out.append(other)
+	_params.margin = 0.04
+	_params.recovery_as_collision = true
+	# A test reports 16 contacts at most, and terrain's triangles alone can fill them: probe again with what has
+	# answered and holds nothing up excluded, until only loose bodies answer or nothing does.
+	var skip: Array[RID] = []
+	for attempt in 6:
+		_params.exclude_bodies = skip
+		if not PhysicsServer3D.body_test_motion(body.get_rid(), _params, _result):
+			break
+		var again := false
+		for i in _result.get_collision_count():
+			var other := _result.get_collider(i) as RigidBody3D
+			if other == null or other.freeze or bonds.is_anchored(other):
+				if not skip.has(_result.get_collider_rid(i)):
+					skip.append(_result.get_collider_rid(i))
+					again = true
+			elif other != body and _result.get_collision_normal(i).y >= UP and not out.has(other):
+				out.append(other)
+		if not again:
+			break
 	return out
 
 
@@ -55,7 +70,7 @@ static func anchored_footing(player: Player, city: CityWorld) -> bool:
 		return false
 	if at.collider is RigidBody3D:
 		return city.bonds.is_anchored(at.collider)
-	return city.foundation_aabb().grow(0.6).has_point(at.position)
+	return city.foundation_aabb().grow(1.0).has_point(at.position) # its voxel edge is rounded: allow the metre round it
 
 
 static func _loose(b: RigidBody3D, bonds: BondServer) -> bool:

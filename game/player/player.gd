@@ -43,6 +43,8 @@ var _wall_point := Vector3.ZERO
 var _wall_normal := Vector3.ZERO
 var _mantle: Tween
 var _ray := PhysicsRayQueryParameters3D.new()
+var _probe := PhysicsTestMotionParameters3D.new()
+var _probe_result := PhysicsTestMotionResult3D.new()
 
 @onready var camera: Camera3D = $Camera
 
@@ -70,6 +72,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Turns body and head to look at a point.
+func look_at_point(p: Vector3) -> void:
+	var d := p - camera.global_position
+	rotation.y = atan2(-d.x, -d.z)
+	camera.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+
+
 func hands_free() -> bool:
 	return hand == null or not hand.is_holding()
 
@@ -85,11 +94,22 @@ func floor_contact() -> Dictionary:
 		return {"collider": _wall, "position": _wall_point} if is_instance_valid(_wall) else {}
 	if state == SWIM:
 		return {}
+	var best := {}
+	var flattest := cos(floor_max_angle) - 0.01 # what move_and_slide itself counts as floor
 	for i in get_slide_collision_count():
 		var k := get_slide_collision(i)
-		if k.get_normal().y > 0.7:
-			return {"collider": k.get_collider(), "position": k.get_position()}
-	return {}
+		if k.get_normal().y > flattest:
+			flattest = k.get_normal().y
+			best = {"collider": k.get_collider(), "position": k.get_position()}
+	if best.is_empty() and is_on_floor(): # standing still, a frame can report the floor with no collision: probe it
+		_probe.from = global_transform
+		_probe.motion = Vector3.DOWN * 0.1
+		_probe.max_collisions = 4
+		if PhysicsServer3D.body_test_motion(get_rid(), _probe, _probe_result):
+			for i in _probe_result.get_collision_count():
+				if _probe_result.get_collision_normal(i).y > cos(floor_max_angle) - 0.01:
+					return {"collider": _probe_result.get_collider(i), "position": _probe_result.get_collision_point(i)}
+	return best
 
 
 func hurt(amount: float) -> void:

@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/player/player.gd" id="player"]
+[ext_resource type="Script" path="res://game/player/game_hand.gd" id="hand"]
 
 [sub_resource type="CapsuleShape3D" id="shape"]
 radius = 0.35
@@ -28,3 +29,6 @@ view_distance = 128.0
 vertical_view_distance = 96.0
 collision_distance = 40.0
 chemistry_distance = 30.0
+
+[node name="Hand" type="Node3D" parent="."]
+script = ExtResource("hand")
