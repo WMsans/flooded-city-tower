@@ -1,10 +1,11 @@
 extends CanvasLayer
-## The local player's few things on screen: the crosshair, the slots, and a hint when a glue is in reach.
+## The local player's HUD: crosshair, radial tear ring, Nintendo-style reticle prompts (max 2), and slots.
 
 @export var player: Player
 
 @onready var _slots: HBoxContainer = $Slots
-@onready var _hint: Label = $Hint
+@onready var _prompts: ReticlePrompts = $ReticlePrompts
+@onready var _tear_ring: TearRing = $TearRing
 
 
 func _ready() -> void:
@@ -13,8 +14,11 @@ func _ready() -> void:
 
 
 func _process(_dt: float) -> void:
-	var hand := player.hand as GameHand
-	_hint.visible = hand != null and hand.is_holding() and not hand.get_bond_candidate().is_empty()
+	if player == null or player.interaction == null:
+		return
+	var holding: bool = player.hand != null and is_instance_valid(player.hand) and player.hand.is_holding()
+	_prompts.set_prompts(player.interaction.prompts(), holding)
+	_tear_ring.set_progress(player.interaction.tear_progress)
 
 
 func _draw() -> void:

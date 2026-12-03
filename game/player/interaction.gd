@@ -46,7 +46,7 @@ func refresh_aim() -> void:
 
 
 func _aimed_part_within(max_dist: float) -> Node:
-	if _aim.is_empty() or player.city == null:
+	if _aim.is_empty() or player.city == null or not is_instance_valid(_aim.collider):
 		return null
 	if player.camera.global_position.distance_to(_aim.position) > max_dist:
 		return null
@@ -56,7 +56,7 @@ func _aimed_part_within(max_dist: float) -> Node:
 
 
 func _aimed_grabbable() -> RigidBody3D:
-	if _aim.is_empty() or player.city == null or not (_aim.collider is RigidBody3D):
+	if _aim.is_empty() or player.city == null or not is_instance_valid(_aim.collider) or not (_aim.collider is RigidBody3D):
 		return null
 	var p := player.city.bonds.part_from_hit(_aim.collider, _aim.shape)
 	if p == null or p.has_meta("tk_no_grab"):
