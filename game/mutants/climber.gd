@@ -13,11 +13,12 @@ const SPEED := 3.0 ## m/s crawling
 const SWIM_SPEED := 2.5
 const STAND := 0.45 ## metres from the body's middle to the surface it clings to
 const FEEL := 1.1 ## how far it feels for that surface
-const CHEW_AFTER := 4.0 ## seconds without getting 0.5 m closer before it chews what is in its way
-const CHEW_EVERY := 1.0
-const CHEW_RADIUS := 0.8
+const CHEW_AFTER := 10.0 ## seconds without getting 0.5 m closer before it chews what is in its way
+const CHEW_EVERY := 2.0
+const CHEW_RADIUS := 0.6
 const CHEW_POWER := 3
-const BITE := 10.0 ## damage a second, within BITE_REACH
+const BITE := 10.0 ## damage a second to a player, within BITE_REACH
+const GNAW_CORE := 4.0 ## the same, to the Core
 const BITE_REACH := 1.3
 const SLAM := 12.0 ## m/s of landing that hurts
 const BLOW := 5.0 ## m/s of a heavy body striking it that hurts
@@ -25,6 +26,10 @@ const HEAVY := 80.0 ## kg a body must weigh to hurt by striking
 const STRUGGLE := 1.5 ## seconds in a hand before it wriggles free
 const STUN := 3.0
 const SINK_FOR := 5.0 ## seconds a dead one takes to go
+const BURN := 12.0 ## damage a second on fire, once dry
+const DRY_AFTER := 20.0 ## seconds out of the water before it is dry
+const SENSE_EVERY := 0.25 ## seconds between looks at what is burning or charged round it
+const FLEE_FOR := 15.0 ## seconds a retreating one has to reach the water before it simply goes
 const KNOCKED := 0.4 ## seconds a blow, a blast or a throw keeps it loose: the impulse lands on the next physics step
 
 @export var city: CityWorld
@@ -42,10 +47,21 @@ var _stalled := 0.0
 var _chew := 0.0
 var _timer := 0.0
 var _retarget := 0.0
-var _slick_at := 0.0
-var _slick := false
+var _seen := {} ## a surface's reading by where it is (0.5 m cells of the touched point), for SENSE_EVERY seconds
+var _seen_at := 0.0
 var _last_v := Vector3.ZERO
 var _loose := 0.0 ## seconds it must stay loose
+var wet := true: ## they come out of the flood wet: charge runs through them, fire must dry them first
+	set(v):
+		wet = v
+		if v:
+			set_meta(&"tk_conductive", true)
+		elif has_meta(&"tk_conductive"):
+			remove_meta(&"tk_conductive")
+var fleeing := false
+var _dry := 0.0
+var _sense := 0.0
+var _flee := 0.0
 var _ray := PhysicsRayQueryParameters3D.new()
 
 
@@ -53,10 +69,10 @@ func _ready() -> void:
 	add_to_group(&"mutant")
 	set_meta(&"tk_no_bond", true)
 	collision_layer = 4
-	collision_mask = 1 | 4
+	collision_mask = 1 # not each other: a crowd that knocks itself off a wall never reaches anything, and costs more
 	mass = 80.0
 	lock_rotation = true
-	continuous_cd = true
+	continuous_cd = false # costly over dense terrain, and a climber is slow except when thrown
 	var slip := PhysicsMaterial.new() # it moves itself every frame: friction would only pin it to what it presses on
 	slip.friction = 0.0
 	physics_material_override = slip
@@ -64,7 +80,8 @@ func _ready() -> void:
 	max_contacts_reported = 4
 	body_entered.connect(_on_hit)
 	_ray.exclude = [get_rid()]
-	_ray.collision_mask = 1 | 4
+	_ray.collision_mask = 1
+	wet = true
 	if city:
 		city.world.exploded.connect(_on_blast)
 
@@ -81,6 +98,13 @@ func stun() -> void:
 	if mode != DEAD:
 		mode = STUNNED
 		_timer = STUN
+
+
+## Dawn: back to the water, and gone.
+func retreat() -> void:
+	fleeing = true
+	idle = false
+	knock()
 
 
 ## Knocked off whatever it clung to, for at least KNOCKED seconds.
@@ -121,7 +145,23 @@ func _physics_process(dt: float) -> void:
 	_retarget -= dt
 	if _retarget <= 0.0:
 		_retarget = 0.5
-		target = null if idle else _nearest()
+		target = null if idle else (_away() if fleeing else _nearest())
+	if fleeing:
+		_flee += dt
+		if mode == SWIM or _flee > FLEE_FOR:
+			queue_free()
+			return
+	_sense -= dt
+	if _sense <= 0.0:
+		_sense = SENSE_EVERY
+		_feel_elements()
+	if mode != SWIM:
+		_dry += dt
+		if wet and _dry > DRY_AFTER:
+			wet = false
+	else:
+		_dry = 0.0
+		wet = true
 	_progress(dt)
 	var depth := city.flood.depth_at(global_position) if city else -1.0
 	match mode:
@@ -137,11 +177,56 @@ func _physics_process(dt: float) -> void:
 			else:
 				_land()
 		SWIM:
-			_swim(depth)
+			if (Engine.get_physics_frames() + get_instance_id()) % 2 == 0:
+				_swim(depth)
 		CRAWL:
-			_crawl(dt)
+			if (Engine.get_physics_frames() + get_instance_id()) % 2 == 0: # 30 Hz, half of them each frame: it keeps its velocity between
+				_crawl(dt * 2.0)
 	_bite(dt)
 	_last_v = linear_velocity
+
+
+## Fire and charge round it: a burning surface under it or a flame cone on it burns it (drying it first), charge
+## under it or a shock pulse near it stuns it while wet.
+func _feel_elements() -> void:
+	var fire := false
+	var charged := false
+	var under := _cast(global_position, global_position + (-normal if mode == CRAWL else Vector3.DOWN) * FEEL)
+	if not under.is_empty():
+		var s := _read(under)
+		fire = s.burning
+		charged = s.charge > 0.3
+	for d in get_tree().get_nodes_in_group(&"tk_device"):
+		if not d.active or d.part == null:
+			continue
+		var to: Vector3 = global_position - d.part.global_position
+		if d is FlameEmitter:
+			var fwd: Vector3 = -d.part.global_basis.z.normalized()
+			fire = fire or (to.length() < d.range and to.normalized().dot(fwd) >= cos(deg_to_rad(d.angle)))
+		elif d is ShockEmitter:
+			charged = charged or to.length() < d.radius
+	if fire:
+		if wet:
+			wet = false # the fire spends itself drying it first
+			_dry = DRY_AFTER
+		else:
+			hurt(BURN * SENSE_EVERY, &"fire")
+	if charged and wet and mode != STUNNED:
+		hurt(3.0, &"shock")
+		stun()
+
+
+## Somewhere out in the flood, away from the Core: where a retreating one heads.
+func _away() -> Node3D:
+	var marker := get_node_or_null(^"Away") as Node3D
+	if marker == null:
+		marker = Node3D.new()
+		marker.name = &"Away"
+		marker.top_level = true
+		add_child(marker)
+		var out := Vector3(global_position.x, 0.0, global_position.z)
+		marker.global_position = out.normalized() * (out.length() + 60.0) + Vector3(0, city.flood.level - 2.0, 0)
+	return marker
 
 
 func _nearest() -> Node3D:
@@ -217,7 +302,9 @@ func _crawl(dt: float) -> void:
 		_set_normal(under.normal)
 	if under.normal.y < 0.7 and _is_slick(under): # a slick wall or underside: it cannot hold on
 		if _stalled > CHEW_AFTER:
-			_gnaw(under)
+			var up := under.duplicate()
+			up.position = (under.position as Vector3) + Vector3.UP * CHEW_RADIUS * 0.5 # a bite up into it, not along it
+			_gnaw(up)
 		mode = LOOSE
 		return
 	_set_normal(under.normal)
@@ -286,11 +373,19 @@ func _gnaw(hit: Dictionary) -> void:
 
 
 func _is_slick(hit: Dictionary) -> bool:
+	return Surface.is_slick(_read(hit))
+
+
+## What is at a touched point, read once per spot every SENSE_EVERY seconds: the surface check reads chemistry.
+func _read(hit: Dictionary) -> Dictionary:
 	var now := Time.get_ticks_msec() / 1000.0
-	if now - _slick_at > 0.25: # the surface check reads chemistry: four times a second is enough
-		_slick_at = now
-		_slick = Surface.is_slick(Surface.read(city, hit.collider, hit.shape, hit.position))
-	return _slick
+	if now - _seen_at > SENSE_EVERY:
+		_seen.clear()
+		_seen_at = now
+	var key := [hit.collider.get_instance_id(), Vector3i((hit.position as Vector3) * 2.0)]
+	if not _seen.has(key):
+		_seen[key] = Surface.read_hit(city, hit)
+	return _seen[key]
 
 
 func _carry(hit: Dictionary) -> Vector3:
@@ -307,7 +402,7 @@ func _bite(dt: float) -> void:
 	if target is Player:
 		(target as Player).hurt(BITE * dt)
 	elif target is TowerCore:
-		(target as TowerCore).hurt(BITE * dt)
+		(target as TowerCore).gnaw(self, GNAW_CORE * dt)
 
 
 func _wriggle_free() -> void:

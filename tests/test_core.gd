@@ -106,11 +106,11 @@ func _run() -> void:
 	var losses := []
 	k.lost.connect(func(why: StringName) -> void: losses.append(why))
 	k.hurt(40.0)
-	check(is_equal_approx(k.health, 60.0) and losses.is_empty(), "hurt but standing")
-	k.hurt(70.0)
+	check(is_equal_approx(k.health, TowerCore.HEALTH - 40.0) and losses.is_empty(), "hurt but standing")
+	k.hurt(TowerCore.HEALTH)
 	k.hurt(10.0)
 	await step(2)
-	check(losses == [&"destroyed"], "100 damage: destroyed, once (%s)" % [losses])
+	check(losses == [&"destroyed"], "all its health: destroyed, once (%s)" % [losses])
 	var w := core_at(Vector3(4, 2.7, -4))
 	var drowned := []
 	w.lost.connect(func(why: StringName) -> void: drowned.append(why))

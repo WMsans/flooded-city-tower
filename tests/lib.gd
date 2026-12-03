@@ -124,6 +124,15 @@ func player(c: CityWorld, at: Vector3) -> Player:
 	return p
 
 
+## A glass skirt round a pillar of `half` x/z, `height` tall at `y`: a shell of glass over the pillar's own concrete. Glass
+## built straight over concrete only moves the surface a little and leaves it concrete, so the band is dug and rebuilt.
+func skirt(world: VoxelWorld, centre: Vector3, half: float, height: float) -> void:
+	var band := Transform3D(Basis(), centre)
+	world.dig_box(band, Vector3(half + 0.2, height / 2.0, half + 0.2), 250, true)
+	world.build_box(band, Vector3(half - 0.4, height / 2.0, half - 0.4), Mat.CONCRETE, true)
+	world.build_box(band, Vector3(half + 0.1, height / 2.0, half + 0.1), Mat.GLASS, true)
+
+
 ## Waits until the voxel workers have nothing left to mesh.
 func settle(world: VoxelWorld) -> void:
 	for i in 15:

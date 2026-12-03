@@ -7,12 +7,15 @@ extends RigidBody3D
 signal lost(reason: StringName) ## &"drowned" or &"destroyed", once
 
 const MASS := 1000000.0
+const HEALTH := 300.0 ## a breach costs a minute, not a moment: there is time to answer it
+const ROOM := 4 ## climbers that can get at it at once: they pass through each other, so the Core says how many fit
 
 @export var city: CityWorld
 
-var health := 100.0
+var health := HEALTH
 var _lost := false
 var _hurt_at := -10.0
+var _biters := {} ## climber -> the physics frame it last bit
 
 @onready var _light: OmniLight3D = $Light
 @onready var _glow: MeshInstance3D = $Heart
@@ -35,6 +38,17 @@ func hurt(amount: float) -> void:
 	_hurt_at = _now()
 	if health == 0.0:
 		_lose(&"destroyed")
+
+
+## A climber's bite, if there is room for it at the Core.
+func gnaw(by: Node, amount: float) -> void:
+	var now := Engine.get_physics_frames()
+	for k: Variant in _biters.keys():
+		if not is_instance_valid(k) or now - _biters[k] > 2:
+			_biters.erase(k)
+	if _biters.has(by) or _biters.size() < ROOM:
+		_biters[by] = now
+		hurt(amount)
 
 
 func _physics_process(_dt: float) -> void:

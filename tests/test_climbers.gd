@@ -52,14 +52,14 @@ func _run() -> void:
 
 	print("a glass skirt")
 	pillar(Vector3(0, 6, -6), Vector3(1.5, 4, 1.5))
-	pillar(Vector3(0, 5, -6), Vector3(1.6, 0.6, 1.6), Mat.GLASS)
+	skirt(c.world, Vector3(0, 5, -6), 1.5, 1.2)
 	await settle(c.world)
 	core.global_position = Vector3(0, 10.7, -6)
 	k = climber(Vector3(0, 2.6, -2.5))
 	var fell := [false]
-	check(await until(25.0, func() -> bool:
+	check(await until(60.0, func() -> bool:
 		fell[0] = fell[0] or k.mode == Climber.LOOSE
-		return near(k, core.global_position, 2.0)), "it falls off the glass, then chews through (%s)" % k.global_position.snappedf(0.1))
+		return near(k, core.global_position, 2.0)), "it falls off the glass, then chews through within a minute (%s)" % k.global_position.snappedf(0.1))
 	check(fell[0], "it did fall off")
 	k.queue_free()
 

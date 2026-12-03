@@ -33,6 +33,33 @@ static func read(city: CityWorld, collider: Object, shape: int, point: Vector3) 
 	return out
 
 
+## The same as read(), cheaper, for a ray hit whose normal is known: one look into the surface instead of looking
+## all round the point. For things that touch many surfaces a second (climbers).
+static func read_hit(city: CityWorld, hit: Dictionary) -> Dictionary:
+	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "burning": false, "charge": 0.0, "part": null}
+	var inside: Vector3 = hit.position - hit.normal * NEAR
+	var part: RigidBody3D = null
+	if hit.collider is RigidBody3D:
+		part = city.bonds.part_from_hit(hit.collider, hit.shape)
+	out.part = part
+	var f: VoxelFragment = city.bridge.fragment_of(part) if part else null
+	if part and not f:
+		return out
+	var chem: Dictionary
+	if f:
+		out.material = f.get_material(inside)
+		chem = f.get_chemistry(inside)
+	else:
+		var v := city.world.raycast(hit.position + hit.normal * NEAR, -hit.normal, NEAR * 2.0)
+		out.material = v.get("material", -1)
+		chem = city.world.get_chemistry(inside)
+	out.wetness = chem.get("wetness", 0.0)
+	out.frost = chem.get("frost", 0.0)
+	out.charge = chem.get("charge", 0.0)
+	out.burning = chem.get("burning", false)
+	return out
+
+
 ## Too slick to climb or to stand still on a slope: glass, ice, and anything wet or frosted.
 static func is_slick(s: Dictionary) -> bool:
 	return s.material == Mat.GLASS or s.material == Mat.ICE or s.wetness > 0.3 or s.frost > 0.5
