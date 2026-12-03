@@ -1,17 +1,48 @@
 class_name Player
 extends CharacterBody3D
-## One player's body: walking and looking. Reads the input map only while `is_local`.
+## One player's body: walking, mantling, climbing, swimming, and what hurts it. It moves by `intent`, which this
+## machine's input fills for the local player and anything else (a test, a remote peer) may fill directly.
 
-const WALK := 5.0
-const SPRINT := 8.0
+signal went_down(player: Player)
+signal health_changed(health: float)
+
+enum { WALK, SWIM, CLIMB, DOWN, SEATED }
+
+const WALK_SPEED := 5.0
+const SPRINT_SPEED := 8.0
+const SWIM_SPEED := 3.5
+const DIVE_SPEED := 2.5
+const CLIMB_SPEED := 1.8
 const JUMP := 9.0
 const GRAVITY := 24.0
 const ACCEL := 60.0
 const LOOK := 0.0025
+const MANTLE := 1.5 ## the highest ledge pulled up onto from standing
+const REACH := 0.8 ## how far ahead a wall is felt for
+const CHEST := 1.0 ## above the feet: where walls are felt and water is deep enough to swim
+const SWIM_DEPTH := 0.35 ## water this far above the chest floats the body
+const BREATH := 10.0 ## seconds under water before drowning
+const DROWN := 10.0 ## health a second, drowning
+const SAFE_FALL := 14.0 ## m/s a landing may have and not hurt
+const FALL_HURT := 8.0 ## health per m/s beyond it
+const DEEP := 1.5 ## water this deep breaks a fall
 
 @export var is_local := true ## driven by this machine's input
 
+var city: CityWorld
+var hand: Node ## whatever holds things for this player: is_holding() and release()
 var active := false ## held still while false (the city is not ready)
+var state := WALK
+var health := 100.0
+var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": false}
+
+var _under := 0.0 ## seconds the head has been under water
+var _wall: Object ## what a climber hangs from
+var _wall_shape := -1
+var _wall_point := Vector3.ZERO
+var _wall_normal := Vector3.ZERO
+var _mantle: Tween
+var _ray := PhysicsRayQueryParameters3D.new()
 
 @onready var camera: Camera3D = $Camera
 
@@ -20,6 +51,10 @@ func _ready() -> void:
 	add_to_group(&"player")
 	add_to_group(&"tk_rider")
 	camera.current = is_local
+	_ray.exclude = [get_rid()]
+	_ray.collision_mask = 1
+	if is_local:
+		_add_vignette()
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -35,15 +70,204 @@ func _unhandled_input(e: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-func _physics_process(dt: float) -> void:
-	if not active:
+func hands_free() -> bool:
+	return hand == null or not hand.is_holding()
+
+
+## What the body stands on, hangs from or sits on; null in the air or in water.
+func floor_collider() -> Object:
+	if state == CLIMB:
+		return _wall
+	for i in get_slide_collision_count():
+		var k := get_slide_collision(i)
+		if k.get_normal().y > 0.7:
+			return k.get_collider()
+	return null
+
+
+func hurt(amount: float) -> void:
+	if state == DOWN or amount <= 0.0:
 		return
-	var dir := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back") if is_local else Vector2.ZERO
-	var speed := SPRINT if is_local and Input.is_action_pressed(&"sprint") else WALK
-	var wish := global_basis * Vector3(dir.x, 0, dir.y).limit_length() * speed
+	health = maxf(health - amount, 0.0)
+	health_changed.emit(health)
+	if health == 0.0:
+		state = DOWN
+		velocity = Vector3.ZERO
+		went_down.emit(self)
+
+
+func _physics_process(dt: float) -> void:
+	if not active or state == DOWN:
+		return
+	if is_local:
+		intent = {"move": Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
+			"jump": Input.is_action_pressed(&"jump"), "sprint": Input.is_action_pressed(&"sprint"),
+			"dive": Input.is_action_pressed(&"dive")}
+	_breathe(dt)
+	if _mantle and _mantle.is_running():
+		return
+	if get_meta(&"tk_seated", -10) >= Engine.get_physics_frames() - 1:
+		state = SEATED # a steering stick has the move keys; jumping still gets off
+		intent.move = Vector2.ZERO
+	elif state == SEATED:
+		state = WALK
+	if state == CLIMB:
+		_climb(dt)
+		return
+	var water := city.flood.depth_at(global_position + Vector3.UP * CHEST) if city else -1.0
+	state = SWIM if water > SWIM_DEPTH else (SEATED if state == SEATED else WALK)
+	if state == SWIM:
+		_swim(dt)
+	else:
+		_walk(dt)
+
+
+func _breathe(dt: float) -> void:
+	if city and city.flood.depth_at(camera.global_position) > 0.0:
+		_under += dt
+		if _under > BREATH:
+			hurt(DROWN * dt)
+	else:
+		_under = 0.0
+
+
+func _wish(speed: float) -> Vector3:
+	var m: Vector2 = intent.get("move", Vector2.ZERO)
+	return global_basis * Vector3(m.x, 0, m.y).limit_length() * speed
+
+
+func _forward() -> Vector3:
+	var f := -global_basis.z
+	f.y = 0.0
+	return f.normalized()
+
+
+func _walk(dt: float) -> void:
+	var wish := _wish(SPRINT_SPEED if intent.get("sprint", false) else WALK_SPEED)
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
 	velocity.y -= GRAVITY * dt
-	if is_local and is_on_floor() and Input.is_action_pressed(&"jump"):
+	var pushing: bool = (intent.get("move", Vector2.ZERO) as Vector2).y < -0.5
+	if intent.get("jump", false) and pushing and (_try_mantle(MANTLE) or _try_climb()):
+		return
+	if is_on_floor() and intent.get("jump", false):
 		velocity.y = JUMP
+	var falling := -velocity.y
+	var was_on_floor := is_on_floor()
 	move_and_slide()
+	if is_on_floor() and not was_on_floor and falling > SAFE_FALL:
+		if not city or city.flood.depth_at(global_position) < DEEP:
+			hurt((falling - SAFE_FALL) * FALL_HURT)
+
+
+func _swim(dt: float) -> void:
+	var wish := _wish(SWIM_SPEED)
+	velocity.x = move_toward(velocity.x, wish.x, ACCEL * 0.5 * dt)
+	velocity.z = move_toward(velocity.z, wish.z, ACCEL * 0.5 * dt)
+	if intent.get("dive", false):
+		velocity.y = move_toward(velocity.y, -DIVE_SPEED, ACCEL * 0.5 * dt)
+	else: # float with the head above water
+		var to := city.flood.level - (camera.position.y - 0.35)
+		velocity.y = move_toward(velocity.y, clampf((to - global_position.y) * 3.0, -DIVE_SPEED, DIVE_SPEED), ACCEL * 0.5 * dt)
+	var pushing: bool = (intent.get("move", Vector2.ZERO) as Vector2).y < -0.5
+	if intent.get("jump", false) and pushing and (_try_mantle(MANTLE) or _try_climb()):
+		return
+	move_and_slide()
+
+
+## A wall ahead at chest height: {collider, shape, position, normal}, or empty.
+func _wall_ahead(dir: Vector3, height := CHEST, reach := REACH) -> Dictionary:
+	_ray.from = global_position + Vector3.UP * height
+	_ray.to = _ray.from + dir * (reach + 0.35)
+	return get_world_3d().direct_space_state.intersect_ray(_ray)
+
+
+## Pulls up onto a ledge ahead no higher than `limit` above the feet, if there is room to stand on it.
+func _try_mantle(limit: float) -> bool:
+	var fwd := _forward() if state != CLIMB else -_wall_normal
+	var wall := _wall_ahead(fwd, 0.4, REACH)
+	if wall.is_empty() and state != CLIMB:
+		return false
+	_ray.from = global_position + fwd * (REACH + 0.6) + Vector3.UP * (limit + 0.3)
+	_ray.to = _ray.from + Vector3.DOWN * (limit + 0.3)
+	var top := get_world_3d().direct_space_state.intersect_ray(_ray)
+	if top.is_empty() or top.normal.y < 0.7 or top.position.y - global_position.y < 0.3:
+		return false
+	var to := Transform3D(global_basis, top.position + Vector3.UP * 0.05)
+	if test_move(to, Vector3.UP * 0.1):
+		return false # no room to stand
+	state = WALK
+	velocity = Vector3.ZERO
+	_mantle = create_tween()
+	_mantle.tween_property(self, ^"global_position", global_position + Vector3.UP * (to.origin.y - global_position.y + 0.1), 0.2)
+	_mantle.tween_property(self, ^"global_position", to.origin, 0.15)
+	return true
+
+
+func _try_climb() -> bool:
+	var wall := _wall_ahead(_forward())
+	if wall.is_empty() or absf(wall.normal.y) > 0.6 or not city:
+		return false
+	if Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
+		return false
+	if hand and hand.is_holding():
+		hand.release() # both hands on the wall
+	state = CLIMB
+	_set_wall(wall)
+	return true
+
+
+func _set_wall(wall: Dictionary) -> void:
+	_wall = wall.collider
+	_wall_shape = wall.shape
+	_wall_point = wall.position
+	_wall_normal = wall.normal
+
+
+func _climb(_dt: float) -> void:
+	if not intent.get("jump", false):
+		state = WALK # let go
+		return
+	var wall := _wall_ahead(-_wall_normal, CHEST, REACH + 0.3)
+	if wall.is_empty():
+		if not _try_mantle(CHEST + MANTLE):
+			state = WALK # over an edge with nothing to stand on: drop
+		return
+	_set_wall(wall)
+	if Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
+		state = WALK # it got wet, or frosted: slip off
+		return
+	var m: Vector2 = intent.get("move", Vector2.ZERO)
+	var right := Vector3.UP.cross(_wall_normal).normalized()
+	velocity = Vector3.UP * CLIMB_SPEED * clampf(-m.y, 0.0, 1.0) + right * -m.x * CLIMB_SPEED - _wall_normal * 0.5
+	velocity += _carry(wall)
+	move_and_slide()
+
+
+## The velocity of the wall where it is held: a climber rides what moves.
+func _carry(wall: Dictionary) -> Vector3:
+	var body := wall.collider as RigidBody3D
+	if body == null:
+		return Vector3.ZERO
+	var s := PhysicsServer3D.body_get_direct_state(body.get_rid())
+	return s.get_velocity_at_local_position(wall.position - body.global_position) if s else Vector3.ZERO
+
+
+func _add_vignette() -> void:
+	var shader := Shader.new()
+	shader.code = """shader_type canvas_item;
+uniform float hurt = 0.0;
+void fragment() {
+	float d = distance(UV, vec2(0.5)) * 1.41;
+	COLOR = vec4(0.55, 0.0, 0.0, hurt * smoothstep(0.45, 1.0, d));
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	var rect := ColorRect.new()
+	rect.material = m
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var layer := CanvasLayer.new()
+	layer.add_child(rect)
+	add_child(layer)
+	health_changed.connect(func(h: float) -> void: m.set_shader_parameter(&"hurt", 1.0 - h / 100.0))

@@ -16,3 +16,4 @@ None to `addons/tk_build` or `native`. To update a copy, re-export it and re-app
 - `SConscript`, `SConstruct`: one line each, compiling `city_terrain.cpp`.
 - `src/selftest.cpp`: the "city generator" checks.
 - `water/scene_color_effect.gd`: returns early with no RenderingDevice (headless), as the cel and underwater effects do.
+- `src/terrain/city_terrain.h`: `CITY_GLASS` (24) appended, matching `game/materials`; the generator places none.

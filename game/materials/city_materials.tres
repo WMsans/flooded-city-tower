@@ -475,5 +475,17 @@ chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.15
 resource_name = "Weathered stone"
 
+[sub_resource type="VoxelMaterialDef" id="glass"]
+resource_name = "Glass"
+name = "Glass"
+color_a = Color(0.45, 0.72, 0.74, 1)
+color_b = Color(0.6, 0.84, 0.85, 1)
+roughness = 0.08
+density = 900.0
+friction = 0.25
+shatter_impulse = 40.0
+shatter_radius = 2.5
+chem_thermal_conductivity = 0.2
+
 [resource]
-materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14"), SubResource("15"), SubResource("16"), SubResource("17"), SubResource("18"), SubResource("19"), SubResource("20"), SubResource("21"), SubResource("22"), SubResource("23"), SubResource("24")])
+materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14"), SubResource("15"), SubResource("16"), SubResource("17"), SubResource("18"), SubResource("19"), SubResource("20"), SubResource("21"), SubResource("22"), SubResource("23"), SubResource("24"), SubResource("glass")])

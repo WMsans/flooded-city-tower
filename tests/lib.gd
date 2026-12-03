@@ -92,6 +92,31 @@ func small_world() -> Dictionary:
 	return {"world": world, "bonds": bonds, "bridge": bridge, "viewer": viewer}
 
 
+## The real city scene, seed 7, ready to play on: the foundation (16 x 16 m, top y = 2) at the origin, open water round it.
+func city() -> CityWorld:
+	var c: CityWorld = load("res://game/world/city_world.tscn").instantiate()
+	c.run_seed = 7
+	var viewer := VoxelViewer.new()
+	viewer.view_distance = 64.0
+	viewer.chemistry_distance = 40.0
+	viewer.position = Vector3(0, 4, 0)
+	_root.add_child(c)
+	_root.add_child(viewer)
+	await c.ready_to_play
+	return c
+
+
+## A player in `c`, standing at `at`, moved by its intent rather than by the keyboard.
+func player(c: CityWorld, at: Vector3) -> Player:
+	var p: Player = load("res://game/player/player.tscn").instantiate()
+	p.is_local = false
+	p.city = c
+	_root.add_child(p)
+	p.global_position = at
+	p.active = true
+	return p
+
+
 ## Waits until the voxel workers have nothing left to mesh.
 func settle(world: VoxelWorld) -> void:
 	for i in 15:

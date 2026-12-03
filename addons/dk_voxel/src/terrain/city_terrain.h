@@ -35,6 +35,7 @@ enum CityMaterial : uint8_t {
 	CITY_FOLIAGE,
 	CITY_SNOW,
 	CITY_WEATHERED_STONE,
+	CITY_GLASS, // in the set for building and behaviours; the city does not place it
 	CITY_MATERIALS,
 };
 

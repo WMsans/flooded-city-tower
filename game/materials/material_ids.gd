@@ -25,6 +25,7 @@ const CLIFF_ROCK := 20
 const FOLIAGE := 21
 const SNOW := 22
 const WEATHERED_STONE := 23
+const GLASS := 24 ## the city places none; players bring it from elsewhere (see ENGINE_VERSIONS.md)
 
 
 static func set_() -> VoxelMaterialSet:

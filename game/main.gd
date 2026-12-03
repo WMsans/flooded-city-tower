@@ -8,6 +8,7 @@ extends Node3D
 func _ready() -> void:
 	var at := city.generator.get_spawn_points(&"player")
 	player.position = at[0]
+	player.city = city
 	city.ready_to_play.connect(_start)
 
 
