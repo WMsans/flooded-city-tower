@@ -1,7 +1,7 @@
 class_name ReticlePrompts
 extends VBoxContainer
 ## Nintendo-style reticle-adjacent prompt stack: strictly at most 2 pooled rounded pills,
-## each with a crisp keycap badge (or custom-drawn RMB mouse glyph) and action label.
+## each with a crisp keycap badge (or custom-drawn LMB/RMB/MMB mouse glyph) and action label.
 
 const MAX_PILLS := 2
 const OFFSET_EMPTY := 20.0
@@ -18,6 +18,7 @@ class MouseGlyph extends Control:
 	var _body: StyleBoxFlat
 	var _lmb: StyleBoxFlat
 	var _rmb: StyleBoxFlat
+	var _mmb: StyleBoxFlat
 
 	func _init() -> void:
 		custom_minimum_size = Vector2(16, 20)
@@ -33,6 +34,9 @@ class MouseGlyph extends Control:
 		_rmb = StyleBoxFlat.new()
 		_rmb.bg_color = Color(0.96, 0.98, 0.99, 1.0)
 		_rmb.corner_radius_top_right = 5
+		_mmb = StyleBoxFlat.new()
+		_mmb.bg_color = Color(0.96, 0.98, 0.99, 1.0)
+		_mmb.set_corner_radius_all(2)
 
 	func set_button(b: StringName) -> void:
 		if button == b:
@@ -44,10 +48,12 @@ class MouseGlyph extends Control:
 		draw_style_box(_body, Rect2(Vector2(1.5, 1.5), Vector2(13.0, 17.0)))
 		if button == &"LMB":
 			draw_style_box(_lmb, Rect2(Vector2(2.5, 2.5), Vector2(5.5, 6.5)))
-		else:
+		elif button == &"RMB":
 			draw_style_box(_rmb, Rect2(Vector2(8.0, 2.5), Vector2(5.5, 6.5)))
 		draw_line(Vector2(8.0, 2.0), Vector2(8.0, 9.0), Color(0.17, 0.23, 0.28, 1.0), 1.2)
 		draw_line(Vector2(2.0, 9.0), Vector2(14.0, 9.0), Color(0.89, 0.93, 0.95, 0.6), 1.0)
+		if button == &"MMB":
+			draw_style_box(_mmb, Rect2(Vector2(6.5, 3.0), Vector2(3.0, 5.0)))
 
 
 func _ready() -> void:
@@ -150,7 +156,7 @@ func set_prompts(items: Array[Dictionary], holding: bool) -> void:
 		pill.add_theme_stylebox_override(&"panel", _pill_glue if accent == &"glue" else _pill_default)
 		var keycap: Control = pill.get_node(^"Row/Keycap")
 		var mouse := pill.get_node(^"Row/Mouse") as MouseGlyph
-		var is_mouse := key_str == "LMB" or key_str == "RMB"
+		var is_mouse := key_str == "LMB" or key_str == "RMB" or key_str == "MMB"
 		keycap.visible = not is_mouse
 		mouse.visible = is_mouse
 		if is_mouse:
