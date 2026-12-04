@@ -1,21 +1,34 @@
 class_name Interaction
 extends Node
-## Modal input router for one player: owns the single crosshair raycast, dispatches unified actions to
-## GameHand, Backpack, TearTool, and Player based on whether the hand is empty, holding, or rotating.
+## Cohesive DK Bananza input router: owns the crosshair raycast, dispatches dig/spray/grab-rip/BotW-pickup/slot
+## actions to DigTool, Sprayer, TearTool, GameHand, and Inventory without tool mode switching.
 
-const SLOT_ACTIONS: Array[StringName] = [&"slot_1", &"slot_2", &"slot_3", &"slot_4", &"slot_5"]
+signal inventory_toggled(open: bool)
+
+const SLOT_ACTIONS: Array[StringName] = [&"slot_1", &"slot_2"]
 const SELECTED := preload("res://game/player/selected.tres")
+const DEBRIS_PICKUP_RANGE := 3.5
+const DEBRIS_CONE_RADIUS := 0.45
+const PICKUP_REPEAT_INTERVAL := 0.08
+const PUSH_PULL_STEP := 0.5
 
 var player: Player
 var tear_progress := 0.0
+var inventory_open := false
 
 var _aim := {}
 var _rotating := false
-var _primary_tearing := false
-var _secondary_tearing := false
+var _digging := false
+var _spraying := false
+var _ripping := false
+var _interacting := false
+var _interact_cooldown := 0.0
+var _held_hand_slot := -1
 var _highlight_target: Node
 var _highlighted: Array[GeometryInstance3D] = []
 var _ray := PhysicsRayQueryParameters3D.new()
+var _cone_capsule := CapsuleShape3D.new()
+var _cone_query := PhysicsShapeQueryParameters3D.new()
 
 
 func _exit_tree() -> void:
@@ -25,10 +38,19 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	player = get_parent() as Player
 	_ray.exclude = [player.get_rid()]
+	_ray.collision_mask = 1 | 2 | 4
+	_cone_capsule.radius = DEBRIS_CONE_RADIUS
+	_cone_query.shape = _cone_capsule
+	_cone_query.collision_mask = TerrainDebris.DEBRIS_LAYER
+	_cone_query.exclude = [player.get_rid()]
 
 
 func _hand() -> GameHand:
 	return player.hand as GameHand if player != null and is_instance_valid(player.hand) else null
+
+
+func _inv() -> Inventory:
+	return player.inventory if player != null and is_instance_valid(player.inventory) else null
 
 
 func is_rotating() -> bool:
@@ -66,36 +88,74 @@ func _aimed_grabbable() -> RigidBody3D:
 	if _aim.is_empty() or player.city == null or not is_instance_valid(_aim.collider) or not (_aim.collider is RigidBody3D):
 		return null
 	var p := player.city.bonds.part_from_hit(_aim.collider, _aim.shape)
-	if p == null or p.has_meta("tk_no_grab"):
+	if p == null or p.has_meta("tk_no_grab") or p.has_meta(&"terrain_piece"):
 		return null
 	return p
+
+
+func _aimed_debris() -> RigidBody3D:
+	if player == null or player.camera == null or player.city == null or not player.is_inside_tree():
+		return null
+	var cam := player.camera
+	var from := cam.global_position
+	var dir := -cam.global_basis.z.normalized()
+	var max_dist := DEBRIS_PICKUP_RANGE
+	if not _aim.is_empty() and is_instance_valid(_aim.collider):
+		max_dist = minf(max_dist, from.distance_to(_aim.position) + 0.15)
+	if max_dist < 0.05:
+		return null
+	var space := player.get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(from, from + dir * max_dist, TerrainDebris.DEBRIS_LAYER)
+	ray.exclude = [player.get_rid()]
+	var hit := space.intersect_ray(ray)
+	if not hit.is_empty() and _is_valid_debris(hit.collider):
+		return hit.collider as RigidBody3D
+
+	var up_ref := Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD
+	var x_axis := dir.cross(up_ref).normalized()
+	var z_axis := x_axis.cross(dir).normalized()
+	_cone_capsule.height = maxf(max_dist, DEBRIS_CONE_RADIUS * 2.0 + 0.02)
+	_cone_query.transform = Transform3D(Basis(x_axis, dir, z_axis).orthonormalized(), from + dir * (max_dist * 0.5))
+	var hits := space.intersect_shape(_cone_query, 16)
+	var best: RigidBody3D = null
+	var best_score := INF
+	for h: Dictionary in hits:
+		var body := h.get("collider") as RigidBody3D
+		if not _is_valid_debris(body):
+			continue
+		var rel := body.global_position - from
+		var along := rel.dot(dir)
+		if along < -0.15 or along > max_dist + 0.25:
+			continue
+		var perp_sq := (rel - dir * along).length_squared()
+		var score := perp_sq + along * 0.02
+		if score < best_score:
+			best_score = score
+			best = body
+	return best
+
+
+static func _is_valid_debris(n: Variant) -> bool:
+	return n is RigidBody3D and is_instance_valid(n) and not (n as RigidBody3D).is_queued_for_deletion() and (n as RigidBody3D).has_meta(&"terrain_piece")
 
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not player.is_local or not player.active or player.state == Player.DOWN:
 		return
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if e.is_action_pressed(&"inventory_toggle"):
+		handle_action(&"inventory_toggle", true)
 		return
-	if e.is_action_pressed(&"rotate_hold"):
-		handle_action(&"rotate_hold", true)
+	if inventory_open or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
-	if e.is_action_released(&"rotate_hold"):
-		handle_action(&"rotate_hold", false)
-		return
-	if e.is_action_pressed(&"primary"):
-		handle_action(&"primary", true)
-		return
-	if e.is_action_released(&"primary"):
-		handle_action(&"primary", false)
-		return
-	if e.is_action_pressed(&"secondary"):
-		handle_action(&"secondary", true)
-		return
-	if e.is_action_released(&"secondary"):
-		handle_action(&"secondary", false)
-		return
-	for a: StringName in [&"interact", &"pocket_detach", &"drop_slot", &"scroll_up", &"scroll_down",
-			&"slot_1", &"slot_2", &"slot_3", &"slot_4", &"slot_5",
+	for held_action: StringName in [&"rotate_hold", &"primary", &"secondary", &"grab_rip", &"interact"]:
+		if e.is_action_pressed(held_action):
+			handle_action(held_action, true)
+			return
+		if e.is_action_released(held_action):
+			handle_action(held_action, false)
+			return
+	for a: StringName in [&"detach", &"drop_slot", &"scroll_up", &"scroll_down",
+			&"slot_1", &"slot_2",
 			&"move_left", &"move_right", &"move_forward", &"move_back"]:
 		if e.is_action_pressed(a):
 			handle_action(a, true)
@@ -103,32 +163,64 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func handle_action(action: StringName, pressed: bool = true) -> bool:
-	var hand := _hand()
-	var pack := player.get("backpack") as Backpack
-	if action == &"rotate_hold":
-		_rotating = pressed
+	if action == &"inventory_toggle":
+		if not pressed:
+			return false
+		_toggle_inventory()
 		return true
-	if action == &"primary" and not pressed:
-		_primary_tearing = false
-		if not _secondary_tearing:
-			player.tear_tool.reset_hold()
-			tear_progress = 0.0
-		return true
-	if action == &"secondary" and not pressed:
-		_secondary_tearing = false
-		if not _primary_tearing:
-			player.tear_tool.reset_hold()
-			tear_progress = 0.0
-		return true
-	if not pressed or pack == null:
+	if not pressed:
+		return _handle_release(action)
+	if inventory_open or player == null or not player.active or player.state == Player.DOWN:
 		return false
+	if action == &"rotate_hold":
+		_rotating = true
+		return true
 
+	var hand := _hand()
+	var inv := _inv()
+	if inv == null:
+		return false
 	if hand != null and hand.is_holding():
-		return _handle_holding(action, hand, pack)
-	return _handle_empty(action, hand, pack)
+		return _handle_holding(action, hand, inv)
+	return _handle_empty(action, hand, inv)
 
 
-func _handle_holding(action: StringName, hand: GameHand, pack: Backpack) -> bool:
+func _handle_release(action: StringName) -> bool:
+	match action:
+		&"rotate_hold":
+			_rotating = false
+			return true
+		&"primary":
+			_digging = false
+			return true
+		&"secondary":
+			_spraying = false
+			return true
+		&"grab_rip":
+			_ripping = false
+			if player and player.tear_tool:
+				player.tear_tool.reset_hold()
+			tear_progress = 0.0
+			return true
+		&"interact":
+			_interacting = false
+			_interact_cooldown = 0.0
+			return true
+	return false
+
+
+func _toggle_inventory() -> void:
+	inventory_open = not inventory_open
+	if inventory_open:
+		_reset_holds()
+		if player != null and player.is_local:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif player != null and player.is_local:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	inventory_toggled.emit(inventory_open)
+
+
+func _handle_holding(action: StringName, hand: GameHand, inv: Inventory) -> bool:
 	if is_rotating():
 		match action:
 			&"move_left":
@@ -144,113 +236,278 @@ func _handle_holding(action: StringName, hand: GameHand, pack: Backpack) -> bool
 				hand.rotate_held(Vector3.RIGHT, -1)
 				return true
 	match action:
-		&"primary":
+		&"primary", &"grab_rip", &"drop_slot":
 			hand.release()
+			_held_hand_slot = -1
 			return true
 		&"secondary":
 			hand.throw()
+			_held_hand_slot = -1
 			return true
 		&"scroll_up":
-			hand.adjust_distance(0.5)
+			hand.adjust_distance(PUSH_PULL_STEP)
 			return true
 		&"scroll_down":
-			hand.adjust_distance(-0.5)
+			hand.adjust_distance(-PUSH_PULL_STEP)
 			return true
 		&"interact":
-			var cand := hand.get_bond_candidate()
-			var ok := hand.bond()
-			if ok and cand.get("anchor", false):
-				hand.release()
-			return ok
-		&"pocket_detach":
+			return _interact_holding(hand)
+		&"detach":
 			if player.city and is_instance_valid(hand.part) and (not player.city.bonds.get_bonds(hand.part).is_empty() or hand.part.freeze):
 				hand.unbond()
 				return true
-			return pack.add(hand.get_held())
+			return false
+	var idx := SLOT_ACTIONS.find(action)
+	if idx >= 0:
+		return _switch_hand_slot(idx, hand, inv)
 	return false
 
 
-func _handle_empty(action: StringName, hand: GameHand, pack: Backpack) -> bool:
+func _interact_holding(hand: GameHand) -> bool:
+	if hand.part is Bucket:
+		var bucket := hand.part as Bucket
+		var cam := player.camera
+		var ahead := cam.global_position - cam.global_basis.z * Inventory.REACH
+		if bucket.full:
+			var hit := player.city.world.raycast(cam.global_position, -cam.global_basis.z, Inventory.REACH * 2.0)
+			bucket.splash(player.city, hit.get("position", ahead))
+			return true
+		if _can_fill_bucket(bucket):
+			if not bucket.fill(player.city, bucket.global_position):
+				bucket.fill(player.city, ahead + Vector3.DOWN)
+			return true
+	var cand := hand.get_bond_candidate()
+	var ok := hand.bond()
+	if ok:
+		_held_hand_slot = -1
+		if cand.get("anchor", false):
+			hand.release()
+	return ok
+
+
+func _handle_empty(action: StringName, hand: GameHand, inv: Inventory) -> bool:
 	match action:
 		&"primary":
-			if hand != null and _aimed_grabbable() != null:
-				return hand.grab()
-			if not _aim.is_empty() and not (_aim.collider is RigidBody3D):
-				_primary_tearing = true
-				return true
-			return false
+			_digging = true
+			if player.dig_tool:
+				player.dig_tool.step(0.0, true)
+			return true
 		&"secondary":
-			if pack.active_is(&"bucket"):
-				return pack.use_bucket()
+			_spraying = true
+			if player.sprayer:
+				player.sprayer.step(0.0, true)
+			return true
+		&"grab_rip":
+			if player.state == Player.CLIMB or hand == null:
+				return false
+			var target := _aimed_grabbable()
+			if target != null:
+				var dist := player.camera.global_position.distance_to(_aim.position)
+				if _grab_body(hand, target, dist):
+					_bind_held_to_slot(hand)
+					return true
+				return false
 			if not _aim.is_empty() and is_instance_valid(_aim.collider):
 				if _aim.collider is RigidBody3D:
-					var part := player.city.bonds.part_from_hit(_aim.collider, _aim.shape) if player.city else null
-					if part == null or player.city.bridge.fragment_of(part) == null:
-						return false
-				_secondary_tearing = true
+					hand._flash_build(_aim.collider)
+					return false
+				_ripping = true
 				return true
 			return false
 		&"interact":
-			pack.interact()
+			_interacting = true
+			_interact_cooldown = PICKUP_REPEAT_INTERVAL
+			var debris := _aimed_debris()
+			if debris != null:
+				return _pickup_debris(debris, inv)
+			inv.interact()
 			return true
-		&"pocket_detach":
-			var target := _aimed_part_within(Backpack.REACH)
-			return pack.add(target as Node3D) if target is Node3D else false
 		&"drop_slot":
-			return pack.take(pack.active) != null
+			return inv.take_slot(&"hand", inv.active_hand) != null
 		&"scroll_up":
-			pack.cycle_slot(-1)
+			inv.cycle_material(-1)
 			return true
 		&"scroll_down":
-			pack.cycle_slot(1)
+			inv.cycle_material(1)
 			return true
 	var idx := SLOT_ACTIONS.find(action)
 	if idx >= 0:
-		pack.select_slot(idx)
-		return true
+		return _switch_hand_slot(idx, hand, inv)
 	return false
 
 
+func _switch_hand_slot(idx: int, hand: GameHand, inv: Inventory) -> bool:
+	if hand != null and hand.is_holding():
+		var held := hand.get_held()
+		if idx == inv.active_hand and (_held_hand_slot == idx or inv.hand_slots[idx] == null):
+			_held_hand_slot = idx if Inventory.pocketable(player.city, held) and inv.hand_slots[idx] == null else -1
+			return true
+		if not Inventory.pocketable(player.city, held):
+			return false
+		var stow_idx := _held_hand_slot if _held_hand_slot >= 0 else inv.active_hand
+		if inv.hand_slots[stow_idx] != null:
+			var alt := 1 - idx
+			if inv.hand_slots[alt] == null:
+				stow_idx = alt
+			else:
+				return false
+		if not inv.stow_item(held, &"hand", stow_idx):
+			return false
+		_held_hand_slot = -1
+	inv.select_hand(idx)
+	if inv.hand_slots[idx] != null and hand != null:
+		var taken := inv.take_slot(&"hand", idx)
+		if taken is RigidBody3D and _grab_body(hand, taken as RigidBody3D):
+			_held_hand_slot = idx
+	return true
+
+
+func _pickup_debris(piece: RigidBody3D, inv: Inventory) -> bool:
+	if piece == null or not is_instance_valid(piece) or piece.is_queued_for_deletion():
+		return false
+	if inv.pouch_total() >= Inventory.POUCH_CAPACITY:
+		return false
+	var mat_id := int(piece.get_meta(&"material_id", -1))
+	var value := int(piece.get_meta(&"piece_value", 1))
+	if mat_id < 0 or value <= 0:
+		return false
+	var added := inv.add_piece(mat_id, value)
+	if added <= 0:
+		return false
+	piece.queue_free()
+	return true
+
+
+func _grab_body(hand: GameHand, target: RigidBody3D, hit_dist := -1.0) -> bool:
+	if hand == null or target == null or not is_instance_valid(target) or target.has_meta("tk_no_grab"):
+		return false
+	if not hand._bind():
+		return false
+	hand.release()
+	var dist := hit_dist if hit_dist >= 0.0 else (hand.camera.global_position.distance_to(target.global_position) if hand.camera else 2.0)
+	hand.hold_distance = clampf(dist, hand.near_distance, hand.far_distance)
+	hand.part = target
+	hand._hold()
+	var why := hand._why_not()
+	if why:
+		hand.let_go(why)
+		return false
+	hand._shoved = null
+	hand._moved = 0.0
+	hand._airborne = 0.0
+	return true
+
+
+func _bind_held_to_slot(hand: GameHand) -> void:
+	var inv := _inv()
+	if inv == null or hand == null or not hand.is_holding() or player.city == null:
+		_held_hand_slot = -1
+		return
+	if Inventory.pocketable(player.city, hand.get_held()) and inv.hand_slots[inv.active_hand] == null:
+		_held_hand_slot = inv.active_hand
+	else:
+		_held_hand_slot = -1
+
+
 func _physics_process(dt: float) -> void:
-	if not player.active or player.state == Player.DOWN or (player.is_local and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
-		_primary_tearing = false
-		_secondary_tearing = false
-		_rotating = false
-		player.tear_tool.reset_hold()
-		tear_progress = 0.0
+	if player == null or not player.active or player.state == Player.DOWN or inventory_open \
+			or (player.is_local and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
+		_reset_holds()
+		if player and player.dig_tool:
+			player.dig_tool.step(dt, false)
+		if player and player.sprayer:
+			player.sprayer.step(dt, false)
 		_clear_highlight()
 		return
 	refresh_aim()
 	var hand := _hand()
+	var inv := _inv()
 	if hand != null and hand.is_holding():
-		_primary_tearing = false
-		_secondary_tearing = false
+		_digging = false
+		_spraying = false
+		_ripping = false
+		_interacting = false
+		_interact_cooldown = 0.0
 		player.tear_tool.reset_hold()
 		tear_progress = 0.0
+		if player.dig_tool:
+			player.dig_tool.step(dt, false)
+		if player.sprayer:
+			player.sprayer.step(dt, false)
 		_clear_highlight()
 		return
+	_held_hand_slot = -1
 	_rotating = false
 	_update_highlight(_selected_target())
-	if _primary_tearing:
+	if player.dig_tool:
+		player.dig_tool.step(dt, _digging)
+	if player.sprayer:
+		player.sprayer.step(dt, _spraying)
+	if _interacting:
+		_interact_cooldown -= dt
+		if _interact_cooldown <= 0.0:
+			_interact_cooldown = PICKUP_REPEAT_INTERVAL
+			if inv != null:
+				var debris := _aimed_debris()
+				if debris != null:
+					_pickup_debris(debris, inv)
+	if player.state == Player.CLIMB:
+		_ripping = false
+		player.tear_tool.reset_hold()
+		tear_progress = 0.0
+	elif _ripping:
 		var terrain_hit := _aim if not _aim.is_empty() and is_instance_valid(_aim.collider) and not (_aim.collider is RigidBody3D) else {}
-		tear_progress = player.tear_tool.step_hold(dt, true, true, terrain_hit)
-	elif _secondary_tearing:
-		tear_progress = player.tear_tool.step_hold(dt, true, false, _aim)
+		var ripped := _step_rip(dt, terrain_hit)
+		if ripped != null and hand != null:
+			_ripping = false
+			player.tear_tool.reset_hold()
+			tear_progress = 0.0
+			if _grab_body(hand, ripped):
+				_bind_held_to_slot(hand)
 	else:
 		tear_progress = 0.0
+
+
+func _step_rip(dt: float, terrain_hit: Dictionary) -> RigidBody3D:
+	if player.city == null or player.city.bridge == null:
+		tear_progress = player.tear_tool.step_hold(dt, true, true, terrain_hit)
+		return null
+	var ripped: Array[RigidBody3D] = []
+	var on_part := func(part: RigidBody3D, _frag: RefCounted) -> void:
+		ripped.append(part)
+	var bridge := player.city.bridge
+	bridge.part_made.connect(on_part)
+	tear_progress = player.tear_tool.step_hold(dt, true, true, terrain_hit)
+	bridge.part_made.disconnect(on_part)
+	return ripped[0] if not ripped.is_empty() and is_instance_valid(ripped[0]) else null
+
+
+func _reset_holds() -> void:
+	_digging = false
+	_spraying = false
+	_ripping = false
+	_interacting = false
+	_interact_cooldown = 0.0
+	_rotating = false
+	if player and player.tear_tool:
+		player.tear_tool.reset_hold()
+	tear_progress = 0.0
 
 
 func _selected_target() -> Node:
 	if player == null or player.city == null:
 		return null
-	var n := _aimed_part_within(Backpack.REACH)
-	if n != null:
-		if not _interact_label(n).is_empty():
-			return n
-		var pack := player.get("backpack") as Backpack
-		if pack != null and Backpack.pocketable(player.city, n) and pack.slots.has(null):
-			return n
-	return _aimed_grabbable()
+	var inv := _inv()
+	if inv != null and inv.pouch_total() < Inventory.POUCH_CAPACITY:
+		var debris := _aimed_debris()
+		if debris != null:
+			return debris
+	var n := _aimed_part_within(Inventory.REACH)
+	if n != null and not _interact_label(n).is_empty():
+		return n
+	if player.state != Player.CLIMB:
+		return _aimed_grabbable()
+	return null
 
 
 func _update_highlight(target: Node) -> void:
@@ -287,63 +544,79 @@ func _clear_highlight() -> void:
 
 ## Returns at most 2 contextual reticle prompts: {key: String, label: String, accent: StringName}.
 func prompts() -> Array[Dictionary]:
-	if player == null or not player.active or player.state == Player.DOWN or player.city == null:
+	if player == null or not player.active or player.state == Player.DOWN or player.city == null or inventory_open:
 		return []
 	var hand := _hand()
-	var pack := player.get("backpack") as Backpack
-	if pack == null:
+	var inv := _inv()
+	if inv == null:
 		return []
 	if hand != null and hand.is_holding():
-		return _holding_prompts(hand, pack)
-	return _empty_prompts(pack)
+		return _holding_prompts(hand)
+	return _empty_prompts(inv)
 
 
-func _holding_prompts(hand: GameHand, pack: Backpack) -> Array[Dictionary]:
+func _holding_prompts(hand: GameHand) -> Array[Dictionary]:
 	if is_rotating():
 		return [_p("WASD", "Rotate")]
 	var out: Array[Dictionary] = []
-	if not hand.immovable:
+	if hand.part is Bucket:
+		var bucket := hand.part as Bucket
+		if bucket.full:
+			out.append(_p("E", "Splash"))
+		elif _can_fill_bucket(bucket):
+			out.append(_p("E", "Fill"))
+	if out.is_empty() and not hand.immovable:
 		var cand := hand.get_bond_candidate()
 		if not cand.is_empty():
 			out.append(_p("E", "Anchor" if cand.get("anchor", false) else "Glue", &"glue"))
 	if is_instance_valid(hand.part):
 		if not player.city.bonds.get_bonds(hand.part).is_empty() or hand.part.freeze:
 			out.append(_p("F", "Detach"))
-		elif Backpack.pocketable(player.city, hand.part) and pack.slots.has(null):
-			out.append(_p("F", "Pocket"))
 	if out.size() < 2 and not hand.immovable:
 		out.append(_p("R", "Rotate"))
 	return out.slice(0, 2)
 
 
-func _empty_prompts(pack: Backpack) -> Array[Dictionary]:
+func _empty_prompts(inv: Inventory) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var n := _aimed_part_within(Backpack.REACH)
-	if n != null:
-		var interact_label := _interact_label(n)
-		if not interact_label.is_empty():
-			out.append(_p("E", interact_label))
-		if out.size() < 2 and Backpack.pocketable(player.city, n) and pack.slots.has(null):
-			out.append(_p("F", "Pocket"))
-	if out.size() < 2 and _aimed_grabbable() != null:
-		out.append(_p("LMB", "Grab"))
-	if out.size() < 2 and pack.active_is(&"bucket"):
-		var b: Bucket = pack.slots[pack.active]
-		if b.full:
-			out.append(_p("RMB", "Splash"))
-		else:
-			var cam := player.camera
-			var ahead := cam.global_position - cam.global_basis.z * Backpack.REACH
-			if player.city.flood.depth_at(ahead + Vector3.DOWN) > 0.0:
-				out.append(_p("RMB", "Fill"))
+	if inv.pouch_total() < Inventory.POUCH_CAPACITY:
+		var debris := _aimed_debris()
+		if debris != null:
+			var mat_name := _material_name(int(debris.get_meta(&"material_id", -1)))
+			out.append(_p("E", "Pick up %s" % mat_name))
+	if out.is_empty():
+		var n := _aimed_part_within(Inventory.REACH)
+		if n != null:
+			var interact_label := _interact_label(n)
+			if not interact_label.is_empty():
+				out.append(_p("E", interact_label))
+	if out.size() < 2 and player.state != Player.CLIMB and _aimed_grabbable() != null:
+		out.append(_p("MMB", "Grab"))
 	return out.slice(0, 2)
+
+
+func _can_fill_bucket(bucket: Bucket) -> bool:
+	if player == null or player.city == null or player.camera == null or bucket == null:
+		return false
+	if player.city.flood.depth_at(bucket.global_position) > 0.0:
+		return true
+	var cam := player.camera
+	var ahead := cam.global_position - cam.global_basis.z * Inventory.REACH
+	return player.city.flood.depth_at(ahead + Vector3.DOWN) > 0.0
+
+
+func _material_name(mat_id: int) -> String:
+	var mat_set := player.city.world.material_set if player != null and player.city != null and player.city.world != null else null
+	if mat_set != null and mat_id >= 0 and mat_id < mat_set.materials.size():
+		var def: VoxelMaterialDef = mat_set.materials[mat_id]
+		if def != null and not def.name.is_empty():
+			return def.name
+	return "Material"
 
 
 static func _interact_label(n: Node) -> String:
 	if n.has_method(&"open"):
 		return "Open"
-	if n.is_in_group(&"backpack_item"):
-		return "Equip"
 	var has_usable := false
 	var any_active := false
 	for c in n.get_children():

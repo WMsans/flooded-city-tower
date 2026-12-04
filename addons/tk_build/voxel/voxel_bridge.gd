@@ -307,13 +307,14 @@ func _run_devices(_dt: float) -> void:
 	for d: TkDevice in get_tree().get_nodes_in_group(&"tk_device"):
 		if not _wired.has(d):
 			_wired[d] = true
-			d.tree_exiting.connect(_unwire.bind(d))
-			if d is ShockEmitter:
-				d.pulsed.connect(_on_pulsed.bind(d))
-			elif d is TimeBomb:
-				d.detonated.connect(_on_detonated.bind(d))
-			elif d is Cannon:
-				d.fired.connect(func(ball: RigidBody3D) -> void: bonds.watch_contacts(ball, true))
+			if not d.tree_exiting.is_connected(_unwire.bind(d)):
+				d.tree_exiting.connect(_unwire.bind(d))
+				if d is ShockEmitter:
+					d.pulsed.connect(_on_pulsed.bind(d))
+				elif d is TimeBomb:
+					d.detonated.connect(_on_detonated.bind(d))
+				elif d is Cannon:
+					d.fired.connect(func(ball: RigidBody3D) -> void: bonds.watch_contacts(ball, true))
 		if d is FlameEmitter:
 			_flame(d)
 
