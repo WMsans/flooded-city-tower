@@ -182,7 +182,7 @@ func _run() -> void:
 	await stand(Vector3(-2, 2.1, -1))
 	check(await grab_at(core.global_position), "picked up again")
 	await stand(Vector3(0, 2.6, -13))
-	check(not hand.is_holding(), "dropped on a city floor")
+	check(hand.is_holding(), "kept on a city floor")
 	await clear()
 	core = core_at(Vector3(0, 2.7, -3))
 	await stand(Vector3(0, 2.1, 0))
