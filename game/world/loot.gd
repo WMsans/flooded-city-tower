@@ -1,7 +1,7 @@
 class_name Loot
 extends Node
 ## What a seed lays out to find: a crate for every device at least twice, dealt by tier (common devices on islands
-## and ruins, the middling ones on ships and walls, the rare ones up on floating islands and the spire), one backpack,
+## and ruins, the middling ones on ships and walls, the rare ones up on floating islands and the spire),
 ## fuel drums and hanging slabs. Each thing appears only once its ground is loaded with collision, near a player.
 
 const COMMON: Array[StringName] = [&"fan", &"wheel", &"balloon", &"flame", &"spring", &"steering_stick", &"stabilizer", &"trigger"]
@@ -9,7 +9,6 @@ const MIDDLING: Array[StringName] = [&"rocket", &"shock", &"cannon", &"chiller",
 const RARE: Array[StringName] = [&"hover_plate", &"rocket", &"cannon", &"chiller", &"shock"]
 const NEAR := 40.0 ## metres from a player within which things appear (the viewers' collision distance)
 const CRATE := preload("res://game/world/crate.tscn")
-const PACK := preload("res://game/items/backpack_item.tscn")
 
 @export var city: CityWorld
 
@@ -28,7 +27,7 @@ func pending() -> int:
 	return _waiting.size()
 
 
-## The layout for a city: [{what: device name | &"backpack" | &"drum" | &"slab", at: Vector3}].
+## The layout for a city: [{what: device name | &"drum" | &"slab", at: Vector3}].
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(["loot", g.seed])
@@ -47,8 +46,6 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	for t: StringName in tiers:
 		for at: Vector3 in spots[t]:
 			out.append({"what": tiers[t][rng.randi() % tiers[t].size()], "at": at})
-	for at in g.get_spawn_points(&"backpack"):
-		out.append({"what": &"backpack", "at": at})
 	for at in g.get_spawn_points(&"drum"):
 		out.append({"what": &"drum", "at": at})
 	for at in g.get_spawn_points(&"slab"):
@@ -89,10 +86,6 @@ func _spawn(e: Dictionary) -> void:
 			city.world.build_cylinder(Transform3D(Basis(), at + Vector3(0, -0.15, 0)), 0.45, 0.6, Mat.FUEL, true)
 		&"slab": # a concrete slab hanging off the edge it stands on
 			city.world.build_box(Transform3D(Basis(), at + Vector3(0, 0.3, 0)), Vector3(1.5, 0.25, 1.0), Mat.CONCRETE, true)
-		&"backpack":
-			var pack := PACK.instantiate() as RigidBody3D
-			city.parts.add_child(pack)
-			pack.global_position = at
 		_:
 			var crate := CRATE.instantiate() as RigidBody3D
 			crate.set_meta(&"contents", e.what)

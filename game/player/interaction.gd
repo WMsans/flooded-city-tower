@@ -104,7 +104,7 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func handle_action(action: StringName, pressed: bool = true) -> bool:
 	var hand := _hand()
-	var pack := player.backpack
+	var pack := player.get("backpack") as Backpack
 	if action == &"rotate_hold":
 		_rotating = pressed
 		return true
@@ -120,7 +120,7 @@ func handle_action(action: StringName, pressed: bool = true) -> bool:
 			player.tear_tool.reset_hold()
 			tear_progress = 0.0
 		return true
-	if not pressed:
+	if not pressed or pack == null:
 		return false
 
 	if hand != null and hand.is_holding():
@@ -247,7 +247,8 @@ func _selected_target() -> Node:
 	if n != null:
 		if not _interact_label(n).is_empty():
 			return n
-		if Backpack.pocketable(player.city, n) and player.backpack.slots.has(null):
+		var pack := player.get("backpack") as Backpack
+		if pack != null and Backpack.pocketable(player.city, n) and pack.slots.has(null):
 			return n
 	return _aimed_grabbable()
 
@@ -289,7 +290,9 @@ func prompts() -> Array[Dictionary]:
 	if player == null or not player.active or player.state == Player.DOWN or player.city == null:
 		return []
 	var hand := _hand()
-	var pack := player.backpack
+	var pack := player.get("backpack") as Backpack
+	if pack == null:
+		return []
 	if hand != null and hand.is_holding():
 		return _holding_prompts(hand, pack)
 	return _empty_prompts(pack)

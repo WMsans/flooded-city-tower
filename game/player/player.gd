@@ -50,7 +50,7 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 
 @onready var camera: Camera3D = $Camera
 @onready var tear_tool: TearTool = $TearTool
-@onready var backpack: Backpack = $Backpack
+@onready var inventory: Inventory = $Inventory
 @onready var interaction: Interaction = $Interaction
 
 
@@ -136,8 +136,8 @@ func _go_down() -> void:
 		else:
 			hand.release()
 	remove_from_group(&"tk_rider") # a stick reads its pilot from this group
-	if backpack:
-		backpack.drop_all(global_position + Vector3.UP * 0.5)
+	if inventory:
+		inventory.drop_all(global_position + Vector3.UP * 0.5)
 	went_down.emit(self)
 	await get_tree().create_timer(WAKE).timeout
 	if is_inside_tree() and state == DOWN:

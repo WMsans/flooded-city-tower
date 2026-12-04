@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://game/player/player.gd" id="player"]
 [ext_resource type="Script" path="res://game/player/game_hand.gd" id="hand"]
 [ext_resource type="Script" path="res://game/player/tear_tool.gd" id="tear"]
-[ext_resource type="Script" path="res://game/player/backpack.gd" id="pack"]
+[ext_resource type="Script" path="res://game/player/inventory.gd" id="inv"]
 [ext_resource type="Script" path="res://game/player/interaction.gd" id="inter"]
 
 [sub_resource type="CapsuleShape3D" id="shape"]
@@ -39,8 +39,8 @@ script = ExtResource("hand")
 [node name="TearTool" type="Node" parent="."]
 script = ExtResource("tear")
 
-[node name="Backpack" type="Node" parent="."]
-script = ExtResource("pack")
+[node name="Inventory" type="Node" parent="."]
+script = ExtResource("inv")
 
 [node name="Interaction" type="Node" parent="."]
 script = ExtResource("inter")

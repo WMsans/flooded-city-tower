@@ -1,5 +1,5 @@
 # tests/run.sh items
-# Scavenging: the tear tool, the bucket, the backpack, and what each seed lays out to find.
+# Scavenging: the tear tool, the bucket, the unified inventory, and what each seed lays out to find.
 extends TestLib
 
 var c: CityWorld
@@ -36,44 +36,54 @@ func _run() -> void:
 	await wait(0.5)
 	check(not is_instance_valid(slab) or c.bridge.fragment_of(slab) == null or c.bridge.fragment_of(slab).get_volume() < before, "cuts into it")
 
-	print("backpack")
-	var pack := p.backpack
-	check(pack.slots.size() == 2, "two slots")
+	print("inventory")
+	var inv := p.inventory
+	check(inv != null, "player has inventory")
+	check(inv.hand_slots.size() == 2 and inv.pack_slots.size() == 4, "2 hand slots and 4 pack slots")
+	check(Inventory.POUCH_CAPACITY == 120, "pouch capacity is 120")
 	c.world.build_box(Transform3D(Basis(), Vector3(4, 3, 4)), Vector3(1, 1, 1), Mat.TIMBER, true)
 	c.world.build_box(Transform3D(Basis(), Vector3(-4, 3, 4)), Vector3(1, 1, 1), Mat.TIMBER, true)
 	await settle(c.world)
 	var small := c.bridge.tear_box(Transform3D(Basis(), Vector3(4, 3, 4)), Vector3(0.35, 0.35, 0.35), 250)
 	var big := c.bridge.tear_box(Transform3D(Basis(), Vector3(-4, 3, 4)), Vector3(0.5, 0.5, 0.5), 250)
 	await wait(0.3)
-	check(Backpack.pocketable(c, small), "the smallest piece pockets (%.2f m3)" % c.bridge.fragment_of(small).get_volume())
-	check(not Backpack.pocketable(c, big), "a 1.8 m3 one does not (%.2f m3)" % c.bridge.fragment_of(big).get_volume())
+	check(Inventory.pocketable(c, small), "the smallest piece pockets (%.2f m3)" % c.bridge.fragment_of(small).get_volume())
+	check(not Inventory.pocketable(c, big), "a 1.8 m3 one does not (%.2f m3)" % c.bridge.fragment_of(big).get_volume())
 	var fan: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
 	c.parts.add_child(fan)
 	var dev: TkDevice = DeviceTable.device(fan)
 	dev.wear = 12.5
-	check(pack.add(fan) and not fan.is_inside_tree(), "a device pockets, out of the world")
-	check(pack.add(small), "a small piece too")
+	check(inv.stow_item(fan, &"hand", 0) and not fan.is_inside_tree(), "a device stows in hand[0], out of the world")
+	check(inv.stow_item(small, &"hand", -1), "a small piece stows in free hand[1]")
 	var third: RigidBody3D = DeviceTable.scene(&"spring").instantiate()
 	c.parts.add_child(third)
-	check(not pack.add(third), "a third item on two slots is refused")
-	var out := pack.take(0)
-	check(out == fan and fan.is_inside_tree() and is_equal_approx(dev.wear, 12.5), "taken out again, with its wear")
-	pack.add(fan)
-	var more: Array[RigidBody3D] = []
-	for n: StringName in [&"cannon", &"rocket", &"chiller"]:
-		var d: RigidBody3D = DeviceTable.scene(n).instantiate()
-		c.parts.add_child(d)
-		more.append(d)
-	check(pack.set_pack(true).is_empty() and pack.slots.size() == 5, "the backpack: five slots")
-	for d in more:
-		pack.add(d)
-	check(pack.count() == 5, "five items")
-	var dropped := pack.set_pack(false)
-	check(dropped.size() == 3 and pack.count() == 2 and pack.slots.size() == 2, "losing it drops three, keeps two")
-	check(dropped.all(func(n: Node3D) -> bool: return n.is_inside_tree()), "dropped into the world")
-	var all := pack.drop_all(Vector3(0, 3, 3))
-	check(all.size() == 2 and pack.count() == 0, "drop_all empties every slot")
-	check(pack.drop_all(Vector3(0, 3, 3)).is_empty(), "and again drops nothing")
+	check(not inv.stow_item(third, &"hand", -1), "a third item on two hand slots is refused")
+	check(inv.move_item(&"hand", 0, &"pack", 2) and inv.hand_slots[0] == null and inv.pack_slots[2] == fan, "moves from hand[0] to pack[2]")
+	var out := inv.take_slot(&"pack", 2)
+	check(out == fan and fan.is_inside_tree() and is_equal_approx(dev.wear, 12.5) and inv.pack_slots[2] == null, "taken out again from pack[2], with its wear")
+	inv.select_hand(1)
+	check(inv.active_hand == 1, "select_hand switches active hand")
+	check(inv.stow_item(fan, &"hand", 0) and inv.stow_item(third, &"pack", 0), "stows items into hand and pack")
+
+	print("pouch")
+	check(inv.add_piece(Mat.CONCRETE, 100) == 100, "adds 100 concrete pieces")
+	check(inv.add_piece(Mat.TIMBER, 30) == 20, "caps timber add at 120 pouch capacity")
+	check(inv.pouch_total() == 120, "pouch total is 120")
+	check(inv.add_piece(Mat.ROCK, 1) == 0 and inv.pouch_total() == 120, "overflow add returns 0")
+	check(inv.selected_material == Mat.CONCRETE, "initial selected material is concrete")
+	check(inv.cycle_material(1) == Mat.TIMBER, "cycle_material(1) selects timber")
+	check(inv.consume_piece() == Mat.TIMBER and inv.pouch.get(Mat.TIMBER, 0) == 19, "consume_piece decrements timber")
+	for i in 19:
+		inv.consume_piece()
+	check(inv.pouch.get(Mat.TIMBER, 0) == 0 and inv.selected_material == Mat.CONCRETE, "depleting timber auto-advances to concrete")
+
+	var debris_before := c.debris.piece_count()
+	var dropped := inv.drop_all(Vector3(0, 3, 3))
+	check(dropped.size() == 3 and inv.hand_slots.all(func(s: Variant) -> bool: return s == null) and inv.pack_slots.all(func(s: Variant) -> bool: return s == null), "drop_all drops all hand and pack items (%d)" % dropped.size())
+	check(dropped.all(func(n: Node3D) -> bool: return n.is_inside_tree()), "dropped items are in the world")
+	check(inv.pouch_total() == 0 and inv.selected_material == -1, "drop_all empties pouch")
+	check(c.debris.piece_count() > debris_before and c.debris.piece_count() <= debris_before + 24, "drop_all bursts up to 24 debris pieces (%d)" % (c.debris.piece_count() - debris_before))
+	check(inv.drop_all(Vector3(0, 3, 3)).is_empty(), "drop_all again drops nothing")
 
 	print("bucket")
 	var bucket: Bucket = load("res://game/items/bucket.tscn").instantiate()
@@ -101,9 +111,9 @@ func _run() -> void:
 	await wait(0.2)
 	var balloon_dev: TkDevice = DeviceTable.device(balloon)
 	check(not balloon_dev.active, "a device found in a crate waits for a switch")
-	p.backpack.interact()
+	p.inventory.interact()
 	check(balloon_dev.active, "X switches on what is under the crosshair")
-	p.backpack.interact()
+	p.inventory.interact()
 	check(not balloon_dev.active, "and X again switches it off")
 
 	print("loot")
@@ -115,7 +125,7 @@ func _run() -> void:
 		for e: Dictionary in plan:
 			counts[e.what] = counts.get(e.what, 0) + 1
 		check(DeviceTable.NAMES.all(func(n: StringName) -> bool: return counts.get(n, 0) >= 2), "seed %d: every device at least twice" % s)
-		check(counts.get(&"backpack", 0) == 1, "seed %d: one backpack" % s)
+		check(counts.get(&"backpack", 0) == 0, "seed %d: zero backpack loot" % s)
 		check(counts.get(&"drum", 0) >= 6, "seed %d: fuel drums (%d)" % [s, counts.get(&"drum", 0)])
 		check(counts.get(&"slab", 0) >= 6, "seed %d: hanging slabs (%d)" % [s, counts.get(&"slab", 0)])
 	var loot: Loot = load("res://game/world/loot.gd").new()
