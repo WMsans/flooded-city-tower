@@ -589,6 +589,8 @@ func _run() -> void:
 	b3.queue_free()
 	await step(2)
 
+	p.global_position = Vector3(0, 2.1, 3)
+	p.velocity = Vector3.ZERO
 	var anc := StaticBody3D.new()
 	var acs := CollisionShape3D.new()
 	var ash := BoxShape3D.new()
@@ -596,9 +598,9 @@ func _run() -> void:
 	acs.shape = ash
 	anc.add_child(acs)
 	anc.set_meta(&"tk_anchor", true)
-	anc.position = Vector3(0.6, 7.0, 0.5)
+	anc.position = Vector3(0.55, 7.0, 0.5)
 	_root.add_child(anc)
-	var a1 := box(Vector3(-0.6, 7.0, 0.5), 10.0, Vector3.ONE)
+	var a1 := box(Vector3(-0.55, 7.0, 0.5), 10.0, Vector3.ONE)
 	a1.gravity_scale = 0.0
 	p.look_at_point(a1.global_position)
 	await step(2)
