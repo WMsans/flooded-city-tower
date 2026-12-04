@@ -12,7 +12,12 @@ const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
 const SWIM_SPEED := 3.5
 const DIVE_SPEED := 2.5
-const CLIMB_SPEED := 1.8
+const CLIMB_SPEED := 5.5
+const CLIMB_SPRINT_SPEED := 7.5
+const CLIMB_NORMAL_MAX_Y := 0.75
+const WALL_JUMP_UP := 8.5
+const WALL_JUMP_OUT := 6.0
+const RELATCH_COOLDOWN := 0.2
 const JUMP := 9.0
 const GRAVITY := 24.0
 const ACCEL := 60.0
@@ -43,6 +48,8 @@ var _wall: Object ## what a climber hangs from
 var _wall_shape := -1
 var _wall_point := Vector3.ZERO
 var _wall_normal := Vector3.ZERO
+var _relatch_cd := 0.0
+var _jump_was := false
 var _mantle: Tween
 var _ray := PhysicsRayQueryParameters3D.new()
 var _probe := PhysicsTestMotionParameters3D.new()
@@ -158,6 +165,8 @@ func _wake() -> void:
 	health = 100.0
 	health_changed.emit(health)
 	_under = 0.0
+	_relatch_cd = 0.0
+	_jump_was = false
 	state = WALK
 	add_to_group(&"tk_rider")
 
@@ -183,28 +192,30 @@ func _free_spot(centre: Vector3) -> Variant:
 
 func _physics_process(dt: float) -> void:
 	if not active or state == DOWN:
+		_jump_was = false
 		return
 	if is_local:
 		intent = {"move": Vector2.ZERO if interaction and interaction.is_rotating() else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
 			"jump": Input.is_action_pressed(&"jump"), "sprint": Input.is_action_pressed(&"sprint"),
 			"dive": Input.is_action_pressed(&"dive")}
+	_relatch_cd = maxf(_relatch_cd - dt, 0.0)
 	_breathe(dt)
-	if _mantle and _mantle.is_running():
-		return
-	if get_meta(&"tk_seated", -10) >= Engine.get_physics_frames() - 1:
-		state = SEATED # a steering stick has the move keys; jumping still gets off
-		intent.move = Vector2.ZERO
-	elif state == SEATED:
-		state = WALK
-	if state == CLIMB:
-		_climb(dt)
-		return
-	var water := city.flood.depth_at(global_position + Vector3.UP * CHEST) if city else -1.0
-	state = SWIM if water > SWIM_DEPTH else (SEATED if state == SEATED else WALK)
-	if state == SWIM:
-		_swim(dt)
-	else:
-		_walk(dt)
+	if not (_mantle and _mantle.is_running()):
+		if get_meta(&"tk_seated", -10) >= Engine.get_physics_frames() - 1:
+			state = SEATED # a steering stick has the move keys; jumping still gets off
+			intent.move = Vector2.ZERO
+		elif state == SEATED:
+			state = WALK
+		if state == CLIMB:
+			_climb(dt)
+		else:
+			var water := city.flood.depth_at(global_position + Vector3.UP * CHEST) if city else -1.0
+			state = SWIM if water > SWIM_DEPTH else (SEATED if state == SEATED else WALK)
+			if state == SWIM:
+				_swim(dt)
+			else:
+				_walk(dt)
+	_jump_was = bool(intent.get("jump", false))
 
 
 func _breathe(dt: float) -> void:
@@ -232,8 +243,7 @@ func _walk(dt: float) -> void:
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
 	velocity.y -= GRAVITY * dt
-	var pushing: bool = (intent.get("move", Vector2.ZERO) as Vector2).y < -0.5
-	if intent.get("jump", false) and pushing and (_try_mantle(MANTLE) or _try_climb()):
+	if _try_latch():
 		return
 	if is_on_floor() and intent.get("jump", false):
 		velocity.y = JUMP
@@ -254,10 +264,18 @@ func _swim(dt: float) -> void:
 	else: # float with the head above water
 		var to := city.flood.level - (camera.position.y - 0.35)
 		velocity.y = move_toward(velocity.y, clampf((to - global_position.y) * 3.0, -DIVE_SPEED, DIVE_SPEED), ACCEL * 0.5 * dt)
-	var pushing: bool = (intent.get("move", Vector2.ZERO) as Vector2).y < -0.5
-	if intent.get("jump", false) and pushing and (_try_mantle(MANTLE) or _try_climb()):
+	if _try_latch():
 		return
 	move_and_slide()
+
+
+func _try_latch() -> bool:
+	if _relatch_cd > 0.0:
+		return false
+	var pushing: bool = (intent.get("move", Vector2.ZERO) as Vector2).y < -0.5
+	if not pushing:
+		return false
+	return (intent.get("jump", false) and _try_mantle(MANTLE)) or _try_climb()
 
 
 ## A wall ahead at chest height: {collider, shape, position, normal}, or empty.
@@ -291,7 +309,7 @@ func _try_mantle(limit: float) -> bool:
 
 func _try_climb() -> bool:
 	var wall := _wall_ahead(_forward())
-	if wall.is_empty() or absf(wall.normal.y) > 0.6 or not city:
+	if wall.is_empty() or absf(wall.normal.y) > CLIMB_NORMAL_MAX_Y or not city:
 		return false
 	if Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
 		return false
@@ -309,24 +327,41 @@ func _set_wall(wall: Dictionary) -> void:
 	_wall_normal = wall.normal
 
 
+func _probe_climb_wall() -> Dictionary:
+	for h: float in [CHEST, CHEST - 0.35, CHEST + 0.35]:
+		var hit := _wall_ahead(-_wall_normal, h, REACH + 0.3)
+		if not hit.is_empty() and absf(hit.normal.y) <= CLIMB_NORMAL_MAX_Y:
+			return hit
+	return {}
+
+
 func _climb(_dt: float) -> void:
-	if not intent.get("jump", false):
-		state = WALK # let go
+	if intent.get("dive", false):
+		_relatch_cd = RELATCH_COOLDOWN
+		state = WALK
 		return
-	var wall := _wall_ahead(-_wall_normal, CHEST, REACH + 0.3)
+	if intent.get("jump", false) and not _jump_was:
+		velocity = Vector3.UP * WALL_JUMP_UP + _wall_normal * WALL_JUMP_OUT
+		_relatch_cd = RELATCH_COOLDOWN
+		state = WALK
+		return
+	var m: Vector2 = intent.get("move", Vector2.ZERO)
+	var wall := _probe_climb_wall()
 	if wall.is_empty():
-		if not _try_mantle(CHEST + MANTLE):
-			state = WALK # over an edge with nothing to stand on: drop
+		if not (m.y < -0.2 and _try_mantle(CHEST + MANTLE)):
+			state = WALK # over an edge with nothing to stand on, or wall dug away: drop
 		return
 	_set_wall(wall)
 	if Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
 		state = WALK # it got wet, or frosted: slip off
 		return
-	var m: Vector2 = intent.get("move", Vector2.ZERO)
+	var wall_up := (Vector3.UP - _wall_normal * Vector3.UP.dot(_wall_normal)).normalized()
 	var right := global_basis.x # the body's right, as in walking: it stays right whichever way the head is turned
-	velocity = Vector3.UP * CLIMB_SPEED * clampf(-m.y, 0.0, 1.0) + right * m.x * CLIMB_SPEED - _wall_normal * 0.5
-	velocity += _carry(wall)
+	var speed := CLIMB_SPRINT_SPEED if intent.get("sprint", false) else CLIMB_SPEED
+	velocity = wall_up * (-m.y) * speed + right * m.x * speed - _wall_normal * 1.5 + _carry(wall)
 	move_and_slide()
+	if m.y > 0.2 and is_on_floor():
+		state = WALK
 
 
 ## The velocity of the wall where it is held: a climber rides what moves.

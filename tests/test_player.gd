@@ -53,18 +53,52 @@ func _run() -> void:
 	p.queue_free()
 	p = await fresh(Vector3(-2, 2.1, 1.0))
 	p.intent = {"move": Vector2(0, -1), "jump": false}
-	await wait(1.5)
-	check(p.global_position.y < 2.5, "walking into a 2 m wall does not climb it")
+	check(await until(1.5, func() -> bool: return p.state == Player.CLIMB), "walking into a 2 m wall auto-latches")
+	check(await until(2.5, func() -> bool: return p.global_position.y > 3.9 and p.state == Player.WALK), "and climbs over the 2 m wall")
+	p.queue_free()
 
 	print("climbing")
-	p.global_position = Vector3(2, 2.1, 1.0)
-	p.intent = {"move": Vector2(0, -1), "jump": true}
-	var y0 := p.global_position.y
-	await wait(2.0)
-	check(p.global_position.y - y0 >= 3.0, "concrete: 3 m in 2 s (%.1f)" % (p.global_position.y - y0))
-	check(p.state == Player.CLIMB, "climbing")
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	check(await until(1.5, func() -> bool: return p.state == Player.CLIMB), "auto-latches on walking into concrete")
 	check(p.floor_collider() != null, "and hanging from the wall")
-	check(await until(4.0, func() -> bool: return p.global_position.y > 7.9 and p.state == Player.WALK), "over the top")
+	var y0 := p.global_position.y
+	await wait(1.0)
+	check(p.global_position.y - y0 >= 4.0, "concrete: >= 4 m in 1 s (%.1f)" % (p.global_position.y - y0))
+	check(await until(3.0, func() -> bool: return p.global_position.y > 7.9 and p.state == Player.WALK), "over the top")
+	p.queue_free()
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	await until(1.5, func() -> bool: return p.state == Player.CLIMB)
+	await wait(0.5)
+	check(p.state == Player.CLIMB and p.global_position.y > 3.0, "climbed up before descending")
+	p.intent = {"move": Vector2(0, 1), "jump": false}
+	check(await until(2.0, func() -> bool: return p.state == Player.WALK and p.is_on_floor() and p.global_position.y < 2.3), "climbing down onto floor returns to WALK")
+	p.queue_free()
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	await until(1.5, func() -> bool: return p.state == Player.CLIMB)
+	await wait(0.4)
+	check(p.state == Player.CLIMB and p.global_position.y > 3.0, "climbed up before wall-jump")
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	await step(1)
+	check(p.state == Player.WALK and p.velocity.y > 5.0 and p.velocity.z > 3.0, "wall-jump launches away from wall (vy=%.1f, vz=%.1f)" % [p.velocity.y, p.velocity.z])
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	await wait(0.1)
+	check(p.state != Player.CLIMB, "wall-jump respects 0.2 s relatch cooldown")
+	p.queue_free()
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	await until(1.5, func() -> bool: return p.state == Player.CLIMB)
+	await wait(0.4)
+	check(p.state == Player.CLIMB and p.global_position.y > 3.0, "climbed up before dive drop-off")
+	p.intent = {"move": Vector2(0, -1), "jump": false, "dive": true}
+	await step(1)
+	check(p.state == Player.WALK, "dive drops off wall")
+	p.intent = {"move": Vector2(0, -1), "jump": false, "dive": false}
+	await wait(0.1)
+	check(p.state != Player.CLIMB, "dive drop-off respects 0.2 s relatch cooldown")
+	check(await until(0.4, func() -> bool: return p.state == Player.CLIMB), "re-latches after 0.2 s cooldown expires")
 	p.queue_free()
 	p = await fresh(Vector3(2, 2.1, 1.0))
 	p.intent = {"move": Vector2(0, -1), "jump": true}
@@ -106,18 +140,30 @@ func _run() -> void:
 	check(not hands.holding, "climbing lets go of what was held")
 	p.queue_free()
 	hands.free()
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	await until(1.5, func() -> bool: return p.state == Player.CLIMB)
+	await wait(0.4)
+	p.intent = {"move": Vector2.ZERO, "jump": false}
+	await step(2)
+	check(p.state == Player.CLIMB, "hanging on wall before digging")
+	c.world.dig_sphere(p._wall_point - p._wall_normal * 0.5, 2.0, 255)
+	check(await until(0.3, func() -> bool: return p.state == Player.WALK), "digging away wall drops climber to WALK within 0.3 s")
+	p.queue_free()
 
 	print("a moving wall")
 	var slab := box(Vector3(0, 5, 6), 1000.0, Vector3(4, 6, 1))
 	slab.gravity_scale = 0.0
 	p = await fresh(Vector3(0, 2.1, 7.2))
 	p.intent = {"move": Vector2(0, -1), "jump": true}
-	await wait(1.0)
+	await until(1.0, func() -> bool: return p.state == Player.CLIMB)
+	await wait(0.3)
+	p.intent = {"move": Vector2.ZERO, "jump": false}
 	var x0 := p.global_position.x
 	for i in 60:
 		slab.linear_velocity = Vector3(2, 0, 0)
 		await physics_frame
-	check(p.global_position.x - x0 > 1.5, "a climber rides a wall moving at 2 m/s (%.1f m)" % (p.global_position.x - x0))
+	check(p.state == Player.CLIMB and p.global_position.x - x0 > 1.5, "a climber rides a wall moving at 2 m/s (%.1f m)" % (p.global_position.x - x0))
 	slab.queue_free()
 	p.queue_free()
 
