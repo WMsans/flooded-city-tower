@@ -70,6 +70,10 @@ func _physics_process(_dt: float) -> void:
 				push[body] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 			continue
 		var wet: float = shape[1] * under
+		var soaked := 0.0 # what soaked-up water weighs: a sponge of foam goes under
+		if shape[2] > 0.0:
+			var f := city.bridge.fragment_of(part)
+			soaked = shape[2] * f.get_wetness() if f else 0.0
 		if not push.has(body):
 			var com := body.global_position + (body.global_basis * body.center_of_mass if body.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else PhysicsServer3D.body_get_direct_state(body.get_rid()).center_of_mass)
 			push[body] = [Vector3.ZERO, Vector3.ZERO, com]
@@ -77,7 +81,12 @@ func _physics_process(_dt: float) -> void:
 		var r := centre + Vector3.DOWN * reach * (1.0 - under) - (f[2] as Vector3) # the middle of what is under water
 		var ang := body.angular_velocity
 		var v := body.linear_velocity + ang.cross(r)
-		var force := Vector3(-v.x * DRAG * wet, (lift - v.y * HEAVE_DRAG) * wet, -v.z * DRAG * wet)
+		# Drag is held for a whole slice, so it may at most stop the body in that time: more would throw it back.
+		var stop := body.mass / (SLICES * get_physics_process_delta_time())
+		var drag := Vector3(v.x * DRAG, v.y * HEAVE_DRAG, v.z * DRAG) * wet
+		drag = Vector3(signf(drag.x) * minf(absf(drag.x), absf(v.x) * stop), signf(drag.y) * minf(absf(drag.y), absf(v.y) * stop),
+			signf(drag.z) * minf(absf(drag.z), absf(v.z) * stop))
+		var force := Vector3(0.0, lift * wet - soaked * lift / DENSITY, 0.0) - drag
 		f[0] += force
 		# A floating hull is pushed back upright: the water under a tilted hull moves to its lower side. Its righting
 		# moment is the lift times how far that moves (the metacentric height), here a third of the hull's narrow width.
@@ -91,17 +100,21 @@ func _physics_process(_dt: float) -> void:
 	last_usec = Time.get_ticks_usec() - t0
 
 
-## [local AABB, volume m3] of a part.
+## [local AABB, volume m3, kg of water it holds soaked through] of a part.
 func _shape_of(part: RigidBody3D) -> Array:
 	if _local.has(part):
 		return _local[part]
 	var f := city.bridge.fragment_of(part)
 	var box := AABB()
 	var vol := 0.0
+	var holds := 0.0
 	if f:
 		var m: MeshInstance3D = part.get_node_or_null(^"VoxelMesh")
 		box = m.get_aabb() if m else AABB(-Vector3.ONE * 0.5, Vector3.ONE)
 		vol = f.get_volume()
+		var defs := city.world.material_set.materials
+		for id: int in f.get_materials():
+			holds += defs[id].soak * defs[id].density * float(f.get_materials()[id]) if id < defs.size() else 0.0
 	else:
 		var first := true
 		for o in part.get_shape_owners():
@@ -110,5 +123,5 @@ func _shape_of(part: RigidBody3D) -> Array:
 				box = b if first else box.merge(b)
 				first = false
 		vol = box.get_volume()
-	_local[part] = [box, vol]
+	_local[part] = [box, vol, holds]
 	return _local[part]

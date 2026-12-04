@@ -85,6 +85,8 @@ ao_map = ExtResource("2_hv4em")
 density = 1800.0
 resource_name = "Rubble"
 chem_frosted_material = 13
+chem_soaked_material = 12
+soak = 0.2
 
 [sub_resource type="VoxelMaterialDef" id="1"]
 name = "Concrete"
@@ -104,6 +106,10 @@ chem_thermal_conductivity = 0.1
 resource_name = "Concrete"
 chem_frosted_material = 0
 chem_frosted_needs_wet = true
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+soak = 0.05
+chem_shock_delta = 500.0
 
 [sub_resource type="VoxelMaterialDef" id="2"]
 name = "Timber"
@@ -124,6 +130,9 @@ chem_burn_temperature = 700.0
 chem_fire_spread = 1.0
 chem_burnt_material = 10
 resource_name = "Timber"
+frozen_shatter_impulse = 2500.0
+shatter_radius = 1.0
+soak = 0.4
 
 [sub_resource type="VoxelMaterialDef" id="3"]
 name = "Steel"
@@ -145,6 +154,9 @@ chem_electrical_resistivity = 0.1
 resource_name = "Steel"
 frozen_shatter_impulse = 4000.0
 shatter_radius = 1.0
+chem_heat_capacity = 1.5
+chem_thermal_conductivity = 3.0
+chem_electrical_resistivity = 0.1
 
 [sub_resource type="VoxelMaterialDef" id="5"]
 name = "Ice"
@@ -194,6 +206,9 @@ chem_freeze_temperature_enabled = true
 chem_freeze_temperature = -5.0
 chem_frozen_material = 4
 resource_name = "Water"
+chem_melt_temperature_enabled = true
+chem_melt_temperature = 100.0
+chem_melted_material = -1
 
 [sub_resource type="VoxelMaterialDef" id="8"]
 name = "Broken concrete"
@@ -209,6 +224,12 @@ density = 2200.0
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.1
 resource_name = "Broken concrete"
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+chem_frosted_material = 0
+chem_frosted_needs_wet = true
+soak = 0.05
+chem_shock_delta = 500.0
 
 [sub_resource type="VoxelMaterialDef" id="9"]
 name = "Rubber"
@@ -225,6 +246,8 @@ chem_burn_duration = 25.0
 chem_burn_temperature = 650.0
 chem_fire_spread = 0.6
 resource_name = "Rubber"
+frozen_shatter_impulse = 400.0
+shatter_radius = 1.0
 
 [sub_resource type="VoxelMaterialDef" id="10"]
 name = "Foam"
@@ -239,6 +262,9 @@ chem_burn_duration = 1.5
 chem_burn_temperature = 600.0
 chem_fire_spread = 1.0
 resource_name = "Foam"
+frozen_shatter_impulse = 60.0
+shatter_radius = 1.0
+soak = 17.0
 
 [sub_resource type="VoxelMaterialDef" id="11"]
 name = "Char"
@@ -254,6 +280,9 @@ chem_burn_duration = 20.0
 chem_burn_temperature = 900.0
 chem_fire_spread = 0.8
 resource_name = "Char"
+frozen_shatter_impulse = 5.0
+shatter_radius = 1.0
+soak = 1.0
 
 [sub_resource type="VoxelMaterialDef" id="12"]
 name = "Foundation"
@@ -270,6 +299,8 @@ friction = 0.9
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.1
 resource_name = "Foundation"
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
 
 [sub_resource type="VoxelMaterialDef" id="13"]
 name = "Sludge"
@@ -318,6 +349,12 @@ friction = 0.85
 chem_heat_capacity = 1.8
 chem_thermal_conductivity = 0.1
 resource_name = "Brick"
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+chem_frosted_material = 0
+chem_frosted_needs_wet = true
+soak = 0.05
+chem_shock_delta = 500.0
 
 [sub_resource type="VoxelMaterialDef" id="16"]
 name = "Overgrowth"
@@ -339,6 +376,16 @@ chem_burn_temperature = 650.0
 chem_fire_spread = 1.0
 chem_burnt_material = 10
 resource_name = "Overgrowth"
+frozen_shatter_impulse = 1500.0
+shatter_radius = 1.0
+soak = 0.6
+chem_thermal_conductivity = 0.3
+chem_ignition_temperature_enabled = true
+chem_ignition_temperature = 220.0
+chem_burn_duration = 6.0
+chem_burn_temperature = 650.0
+chem_fire_spread = 0.9
+chem_burnt_material = 10
 
 [sub_resource type="VoxelMaterialDef" id="17"]
 name = "Rock"
@@ -355,6 +402,12 @@ friction = 0.9
 chem_heat_capacity = 2.2
 chem_thermal_conductivity = 0.15
 resource_name = "Rock"
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+chem_frosted_material = 0
+chem_frosted_needs_wet = true
+soak = 0.05
+chem_shock_delta = 500.0
 
 [sub_resource type="VoxelMaterialDef" id="18"]
 name = "Sand"
@@ -371,6 +424,9 @@ friction = 0.75
 chem_heat_capacity = 1.5
 chem_thermal_conductivity = 0.1
 resource_name = "Sand"
+chem_frosted_material = 13
+chem_soaked_material = 12
+soak = 0.25
 
 [sub_resource type="VoxelMaterialDef" id="19"]
 name = "Rusted steel"
@@ -390,6 +446,11 @@ chem_heat_capacity = 1.5
 chem_thermal_conductivity = 2.5
 chem_electrical_resistivity = 0.2
 resource_name = "Rusted steel"
+frozen_shatter_impulse = 3000.0
+shatter_radius = 1.0
+chem_heat_capacity = 1.5
+chem_thermal_conductivity = 2.0
+chem_electrical_resistivity = 0.6
 
 [sub_resource type="VoxelMaterialDef" id="20"]
 name = "Moss stone"
@@ -406,6 +467,12 @@ friction = 0.85
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.12
 resource_name = "Moss stone"
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+chem_frosted_material = 0
+chem_frosted_needs_wet = true
+soak = 0.05
+chem_shock_delta = 500.0
 
 [sub_resource type="VoxelMaterialDef" id="21"]
 name = "Cliff rock"
@@ -422,6 +489,12 @@ friction = 0.9
 chem_heat_capacity = 2.2
 chem_thermal_conductivity = 0.15
 resource_name = "Cliff rock"
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+chem_frosted_material = 0
+chem_frosted_needs_wet = true
+soak = 0.05
+chem_shock_delta = 500.0
 
 [sub_resource type="VoxelMaterialDef" id="22"]
 name = "Foliage"
@@ -443,6 +516,16 @@ chem_burn_temperature = 650.0
 chem_fire_spread = 1.0
 chem_burnt_material = 10
 resource_name = "Foliage"
+frozen_shatter_impulse = 1500.0
+shatter_radius = 1.0
+soak = 0.6
+chem_thermal_conductivity = 0.3
+chem_ignition_temperature_enabled = true
+chem_ignition_temperature = 220.0
+chem_burn_duration = 6.0
+chem_burn_temperature = 650.0
+chem_fire_spread = 0.9
+chem_burnt_material = 10
 
 [sub_resource type="VoxelMaterialDef" id="23"]
 name = "Snow"
@@ -463,6 +546,12 @@ chem_melt_temperature_enabled = true
 chem_melt_temperature = 5.0
 chem_melted_material = 6
 resource_name = "Snow"
+chem_rest_temperature_enabled = true
+chem_rest_temperature = -5.0
+chem_melt_temperature_enabled = true
+chem_melt_temperature = 2.0
+chem_melted_material = 6
+chem_thermal_conductivity = 0.3
 
 [sub_resource type="VoxelMaterialDef" id="24"]
 name = "Weathered stone"
@@ -479,6 +568,12 @@ friction = 0.85
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.15
 resource_name = "Weathered stone"
+chem_heat_capacity = 2.0
+chem_thermal_conductivity = 0.1
+chem_frosted_material = 0
+chem_frosted_needs_wet = true
+soak = 0.05
+chem_shock_delta = 500.0
 
 [sub_resource type="VoxelMaterialDef" id="glass"]
 resource_name = "Glass"
@@ -491,6 +586,8 @@ friction = 0.25
 shatter_impulse = 40.0
 shatter_radius = 2.5
 chem_thermal_conductivity = 0.2
+frozen_shatter_impulse = 10.0
+chem_shock_delta = 250.0
 
 [resource]
 materials = Array[VoxelMaterialDef]([SubResource("0"), SubResource("1"), SubResource("2"), SubResource("3"), SubResource("5"), SubResource("6"), SubResource("7"), SubResource("8"), SubResource("9"), SubResource("10"), SubResource("11"), SubResource("12"), SubResource("13"), SubResource("14"), SubResource("15"), SubResource("16"), SubResource("17"), SubResource("18"), SubResource("19"), SubResource("20"), SubResource("21"), SubResource("22"), SubResource("23"), SubResource("24"), SubResource("glass")])

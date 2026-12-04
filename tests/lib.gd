@@ -124,6 +124,23 @@ func player(c: CityWorld, at: Vector3) -> Player:
 	return p
 
 
+## The material of the solid at `at` (just inside a surface, say), or -1 for none. Tears a 0.6 m sample out to read it:
+## a raycast reports the material of the air voxel at the surface, which stays what was built there, whatever the
+## solid under it became.
+func inside_material(world: VoxelWorld, at: Vector3) -> int:
+	var f: VoxelFragment = world.tear_box(Transform3D(Basis(), at), Vector3(0.4, 0.4, 0.4), 250) # a piece keeps 8 cells at least
+	if f == null:
+		return -1
+	var best := -1
+	var most := 0.0
+	var m: Dictionary = f.get_materials()
+	for id: int in m:
+		if m[id] > most:
+			most = m[id]
+			best = id
+	return best
+
+
 ## A glass skirt round a pillar of `half` x/z, `height` tall at `y`: a shell of glass over the pillar's own concrete. Glass
 ## built straight over concrete only moves the surface a little and leaves it concrete, so the band is dug and rebuilt.
 func skirt(world: VoxelWorld, centre: Vector3, half: float, height: float) -> void:

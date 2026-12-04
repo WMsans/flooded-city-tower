@@ -31,3 +31,5 @@ dk_voxel:
   `frozen_shatter_impulse`, `soak`, `chem_frosted_material`, `chem_frosted_needs_wet`, `chem_soaked_material`,
   `chem_shock_delta`), `voxel_fragment.{h,cpp}` and `voxel_world.cpp` (`get_chemistry()["frost"]`, frozen shattering in
   `impact`), `voxel_terrain.gdshaderinc` (frost drawn from cold), `selftest.cpp` ("chemistry frost").
+- Thermal shock (plan 3): `src/core/chemistry/rules/26_thermal_shock.cpp` (a `heat_last` field and rule), and the
+  "compact" self-test exempts `heat_last` as it does temperature (it is last tick's temperature).

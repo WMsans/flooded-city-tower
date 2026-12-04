@@ -3993,7 +3993,8 @@ int main() {
 									const float d = std::fabs(sparse.field(xc, yc, zc, (chem::FieldId)f) -
 											compact.field(xc, yc, zc, (chem::FieldId)f));
 									if (f == chem::F_temperature) max_temp_diff = std::max(max_temp_diff, d);
-									if (!allow_temp_order_diff || f != chem::F_temperature) max_diff = std::max(max_diff, d);
+									const bool temp_like = f == chem::F_temperature || f == chem::F_heat_last; // heat_last is last tick's temperature
+									if (!allow_temp_order_diff || !temp_like) max_diff = std::max(max_diff, d);
 								}
 				}
 				// each_stored_in on both forms over a sub-box must match
