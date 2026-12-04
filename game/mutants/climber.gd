@@ -59,6 +59,8 @@ var wet: bool: ## wet enough to carry charge and to need drying before it burns
 		if chem:
 			chem.wet = 1.0 if v else 0.0
 var statue := false ## frozen through: it stands still, and a blow breaks it
+var _wind := Vector3.ZERO ## m/s^2 something blows it at
+var _wind_until := 0
 var fleeing := false
 var _flee := 0.0
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -108,6 +110,12 @@ func retreat() -> void:
 	fleeing = true
 	idle = false
 	knock()
+
+
+## Blown at `accel` (m/s^2) for this physics frame and the next: a clinging climber drifts with it, a loose one flies.
+func push(accel: Vector3) -> void:
+	_wind = accel
+	_wind_until = Engine.get_physics_frames() + 2
 
 
 ## Knocked off whatever it clung to, for at least KNOCKED seconds.
@@ -178,6 +186,8 @@ func _physics_process(dt: float) -> void:
 		CRAWL:
 			if (Engine.get_physics_frames() + get_instance_id()) % 2 == 0: # 30 Hz, half of them each frame: it keeps its velocity between
 				_crawl(dt * 2.0)
+	if mode == LOOSE and Engine.get_physics_frames() <= _wind_until:
+		linear_velocity += _wind * dt
 	_bite(dt)
 	_last_v = linear_velocity
 
@@ -261,7 +271,7 @@ func _swim(depth: float) -> void:
 	var to := (target.global_position - global_position) if target else Vector3.ZERO
 	to.y = 0.0
 	var dir := to.normalized()
-	var v := dir * SWIM_SPEED
+	var v := dir * SWIM_SPEED + _drift()
 	v.y = clampf((city.flood.level - 0.4 - global_position.y) * 2.0, -2.0, 2.0)
 	linear_velocity = v
 	if dir != Vector3.ZERO:
@@ -314,7 +324,7 @@ func _crawl(dt: float) -> void:
 	_dir = dir
 	var gap: float = (under.position - global_position).length()
 	var go := SPEED if target else 0.0
-	linear_velocity = dir * go - normal * (gap - STAND) * 6.0 + _carry(under)
+	linear_velocity = dir * go - normal * (gap - STAND) * 6.0 + _carry(under) + _drift()
 
 
 ## `to` laid flat on the surface it clings to. On a wall with the target behind it, or straight at it, the way is up.
@@ -369,6 +379,11 @@ func _read(hit: Dictionary) -> Dictionary:
 	if not _seen.has(key):
 		_seen[key] = Surface.read_hit(city, hit)
 	return _seen[key]
+
+
+## What the wind does to a clinging or swimming climber: it slides along at half a second's worth of the push.
+func _drift() -> Vector3:
+	return _wind * 0.5 if Engine.get_physics_frames() <= _wind_until else Vector3.ZERO
 
 
 func _carry(hit: Dictionary) -> Vector3:

@@ -76,6 +76,13 @@ static func build(name: StringName) -> RigidBody3D:
 	for k: String in spec[4]:
 		d.set(k, spec[4][k])
 	part.add_child(d)
+	if name == &"fan": # a fan blows: its wind blows while it runs (Borrow fills what it carries)
+		var wind := WindCone.new()
+		wind.name = &"Wind"
+		wind.device = d
+		wind.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, spec[2].z * 0.5)) # thrust is along -Z: the air leaves by +Z
+		part.add_child(wind)
+		wind.owner = part
 	var chem := ChemBody.new() # a device takes fire, water, charge and frost as any body does
 	chem.name = &"Chem"
 	part.add_child(chem)

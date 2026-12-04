@@ -1,0 +1,112 @@
+class_name WindCone
+extends Node3D
+## Wind along this node's -Z: a cone that pushes bodies by their face against their weight (foam flies, timber
+## drifts, steel stays), dries what it blows over, carries `carry` (a spray, cold, ...) down its length, fans fire
+## downwind, and raises dust off rubble. A fan holds one; anything else may.
+
+const EVERY := 0.1 ## seconds between its work on the voxels
+const MOUTH := 1.0 ## metres: the cone's least half-width, at its mouth
+const AIR := {"wetness": 0.0, "temperature": 20.0}
+const DUSTY: Array[int] = [Mat.RUBBLE, Mat.SAND, Mat.BROKEN_CONCRETE, Mat.CHAR]
+
+@export var strength := 1500.0 ## N on each square metre of a body's face, at the mouth: a 1 m foam block (88 kg) flies, timber barely drifts
+@export var length := 8.0
+@export var angle := 20.0 ## half-angle, degrees
+
+var blowing := false
+var carry := {} ## element values the wind carries with it
+var device: TkDevice ## when set, it blows while that device is on, and never pushes the device's own build
+
+var _clock := 0.0
+var _bodies: Array = [] ## [body, face m2], what the cone covers, refreshed with the voxels
+var _ball := SphereShape3D.new()
+var _query := PhysicsShapeQueryParameters3D.new()
+
+
+func _physics_process(dt: float) -> void:
+	if device:
+		blowing = device.active
+	if not blowing:
+		return
+	var city := get_tree().get_first_node_in_group(&"city") as CityWorld
+	if city == null:
+		return
+	_clock -= dt
+	if _clock <= 0.0:
+		_clock = EVERY
+		_find_bodies(city)
+		_blow_voxels(city)
+	var dir := -global_basis.z.normalized()
+	for e: Array in _bodies:
+		var b: Node3D = e[0]
+		if not is_instance_valid(b):
+			continue
+		var push: Vector3 = dir * strength * e[1] * _falloff(b.global_position)
+		if b is Climber or b is Player:
+			b.push(push / (b.mass if b is Climber else 80.0))
+		elif b is RigidBody3D and not (b as RigidBody3D).freeze:
+			(b as RigidBody3D).sleeping = false
+			(b as RigidBody3D).apply_central_force(push)
+
+
+func _falloff(p: Vector3) -> float:
+	return clampf(1.0 - global_position.distance_to(p) / length, 0.0, 1.0)
+
+
+## Inside the cone: along it within `reach`, and no further off its line than its width there (at least MOUTH).
+func _in_cone(p: Vector3, reach: float) -> bool:
+	var dir := -global_basis.z.normalized()
+	var to := p - global_position
+	var along := to.dot(dir)
+	return along > 0.0 and along < reach and (to - dir * along).length() <= maxf(MOUTH, along * tan(deg_to_rad(angle)))
+
+
+func _find_bodies(city: CityWorld) -> void:
+	_bodies.clear()
+	_ball.radius = length * 0.5
+	_query.shape = _ball
+	_query.transform = Transform3D(Basis(), global_position - global_basis.z.normalized() * length * 0.5)
+	_query.collision_mask = 1 | 2 | 4
+	var seen := {}
+	for hit in TkDevice.rigid_hits(get_world_3d().direct_space_state, _query, true):
+		var b: Node3D = hit.collider
+		var part: Node3D = city.bonds.part_from_hit(b, hit.shape) if b is RigidBody3D else b
+		if seen.has(b) or (device and b == device.island) or not _in_cone(part.global_position if part else b.global_position, length):
+			continue
+		seen[b] = true
+		_bodies.append([b, _face(city, b)])
+
+
+## A body's face to the wind, square metres: a piece's from its voxels, anything else's from its shape.
+func _face(city: CityWorld, b: Node3D) -> float:
+	var f := city.bridge.fragment_of(b as RigidBody3D) if b is RigidBody3D else null
+	if f:
+		return pow(f.get_volume(), 2.0 / 3.0)
+	if b is CharacterBody3D or b is Climber:
+		return 0.7
+	var box := AABB()
+	for o in (b as CollisionObject3D).get_shape_owners():
+		for i in (b as CollisionObject3D).shape_owner_get_shape_count(o):
+			box = box.merge((b as CollisionObject3D).shape_owner_get_shape(o, i).get_debug_mesh().get_aabb())
+	return maxf(box.size.x * box.size.y, 0.05)
+
+
+func _blow_voxels(city: CityWorld) -> void:
+	var dir := -global_basis.z.normalized()
+	var cold := float(carry.get("temperature", 20.0)) < 0.0
+	var reach := length * (1.5 if cold else 1.0) # cold carries further on the wind
+	var world := city.world
+	var span := int(reach)
+	for i in range(1, span + 1):
+		var at := global_position + dir * float(i)
+		var r := maxf(MOUTH, float(i) * tan(deg_to_rad(angle)))
+		world.add_element_sphere(at - Vector3.UP * 0.8, r, carry if not carry.is_empty() else AIR, EVERY * 1.2,
+			4.0 if not carry.is_empty() else 0.2) # with nothing to carry, it dries, and cools what is hot
+		var ground := world.raycast(at, Vector3.DOWN, 3.0)
+		if not ground.is_empty() and DUSTY.has(ground.material):
+			Haze.add(ground.position + Vector3.UP * 1.0, 1.6, 3.0)
+	var box := AABB(global_position, Vector3.ZERO).expand(global_position + dir * reach).grow(reach * tan(deg_to_rad(angle)) + 1.0)
+	for p: Vector3 in world.get_burning_points(box, 32): # the fire leaps downwind
+		if _in_cone(p, reach):
+			for d in [0.6, 1.2, 2.0]:
+				world.add_element_sphere(p + dir * d, 0.35, {"temperature": 450.0, "fire_strength": 1.0}, EVERY * 1.2)

@@ -228,6 +228,11 @@ func _physics_process(dt: float) -> void:
 	_jump_was = bool(intent.get("jump", false))
 
 
+## Blown at `accel` (m/s^2) this physics frame.
+func push(accel: Vector3) -> void:
+	velocity += accel * get_physics_process_delta_time()
+
+
 ## What is on the body hurts it: fire, and charge; frost slows it (in _walk).
 func _suffer(dt: float) -> void:
 	if chem.burning > ChemBody.WRITE:
