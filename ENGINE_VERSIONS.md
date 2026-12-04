@@ -33,3 +33,4 @@ dk_voxel:
   `impact`), `voxel_terrain.gdshaderinc` (frost drawn from cold), `selftest.cpp` ("chemistry frost").
 - Thermal shock (plan 3): `src/core/chemistry/rules/26_thermal_shock.cpp` (a `heat_last` field and rule), and the
   "compact" self-test exempts `heat_last` as it does temperature (it is last tick's temperature).
+- dk_voxel `rules/25_frost.cpp` (plan 3 task 6): frost spreads across a contact only from a cell still below freezing; two frosted pieces in contact had kept each other frozen against any heat (0.3/s contact frost against 0.325/s melt).

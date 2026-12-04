@@ -227,8 +227,8 @@ func _nearest() -> Node3D:
 	var d := INF
 	for n in get_tree().get_nodes_in_group(&"player") + get_tree().get_nodes_in_group(&"core"):
 		var t := n as Node3D
-		if t == null or (t is Player and (t as Player).state == Player.DOWN):
-			continue
+		if t == null or (t is Player and ((t as Player).state == Player.DOWN or Sight.blocked(global_position + Vector3.UP * 0.5, t.global_position + Vector3.UP))):
+			continue # the Core it knows where to find; a player it must see
 		var e := global_position.distance_to(t.global_position)
 		if e < d:
 			d = e

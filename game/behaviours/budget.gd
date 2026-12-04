@@ -4,7 +4,7 @@ class_name Budget
 
 const CAPS := {&"blast": 20, &"body": 30, &"weld": 20, &"steam": 20}
 
-static var _second := -1
+static var _since := -1.0 ## when this second's count began
 static var _used := {}
 static var _waiting: Array = [] ## [kind, Callable]
 
@@ -26,15 +26,15 @@ static func waiting() -> int:
 
 
 static func _roll() -> void:
-	var now := Time.get_ticks_msec() / 1000
-	if now != _second:
-		_second = now
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _since >= 1.0: # a second from the first use, not the clock's: no two full counts inside one second
+		_since = now
 		_used.clear()
 
 
 static func _wake() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var left := 1.0 - fmod(Time.get_ticks_msec() / 1000.0, 1.0) + 0.01
+	var left := _since + 1.0 - Time.get_ticks_msec() / 1000.0 + 0.01
 	tree.create_timer(left).timeout.connect(_flush)
 
 

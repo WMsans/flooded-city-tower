@@ -56,10 +56,12 @@ DKV_CHEM_RULE(frost) {
 	});
 }
 
-// Frost across a contact: a frosted cell frosts the cell it touches.
+// Frost across a contact: a frosted cell still below freezing frosts the cell it touches. A thawing one does not: two
+// frosted pieces in contact would otherwise keep each other frozen against any heat.
 static void frost_pair(const ContactCell &from, const ContactCell &to, ContactOut &out, float dt) {
 	const float f = from.v ? from.v[F_frost] : 0.0f;
 	if (f <= CONTACT_FROM) return;
+	if (from.rest[F_temperature] + (from.v ? from.v[F_temperature] : 0.0f) >= 0.0f) return;
 	const float have = to.v ? to.v[F_frost] : 0.0f;
 	out.raise(F_frost, std::min(1.0f, have + CONTACT_RATE * dt));
 }

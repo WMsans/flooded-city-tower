@@ -30,6 +30,11 @@ func _ready() -> void:
 	bridge.part_made.connect(func(p: RigidBody3D, _f: RefCounted) -> void: p.add_to_group(&"kept"))
 	world.reset()
 	flood.level = 0.0
+	for rule in [ContactRules, Magnet, FreezeWeld, Sight]: # what pieces do to each other where they touch
+		var n: Node = rule.new()
+		n.name = rule.get_global_name()
+		n.city = self
+		add_child(n)
 	if DisplayServer.get_name() != "headless": # the effects need a renderer
 		_build_look()
 	_wait_ready()

@@ -5,9 +5,12 @@ static var _clouds: Array = [] ## [centre, radius, until (seconds)]
 
 
 static func add(at: Vector3, radius: float, seconds: float) -> void:
+	if _clouds.size() >= 256:
+		var now := _now()
+		_clouds = _clouds.filter(func(c: Array) -> bool: return c[2] >= now) # the gone ones first
+		if _clouds.size() >= 256:
+			_clouds.pop_front()
 	_clouds.append([at, radius, _now() + seconds])
-	if _clouds.size() > 256:
-		_clouds.pop_front()
 
 
 ## Whether a cloud lies across the line from `a` to `b`.
