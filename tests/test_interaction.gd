@@ -80,7 +80,7 @@ func _run() -> void:
 	await step(2)
 	check(inv.pouch_total() == 3, "holding interact repeats BotW pickup every 0.08 s (total=%d)" % inv.pouch_total())
 
-	# Review Focus #2: pouch at 120 leaves piece alive
+	# Review Focus #2: pouch at 120 leaves piece alive and does not block crate/device interact behind debris
 	inv.add_piece(Mat.ROCK, Inventory.POUCH_CAPACITY - inv.pouch_total())
 	check(inv.pouch_total() == Inventory.POUCH_CAPACITY, "pouch filled to capacity 120")
 	var full_shard := c.debris.spawn_piece(p.camera.global_position - p.camera.global_basis.z * 2.0, Mat.TIMBER)
@@ -91,6 +91,24 @@ func _run() -> void:
 	inter.handle_action(&"interact", false)
 	await step(2)
 	check(is_instance_valid(full_shard) and not full_shard.is_queued_for_deletion() and inv.pouch_total() == Inventory.POUCH_CAPACITY, "when pouch is at 120, interact leaves TerrainPiece alive in world")
+
+	var parts_before_full := c.parts.get_children()
+	var blocked_crate: RigidBody3D = load("res://game/world/crate.tscn").instantiate()
+	blocked_crate.set_meta(&"contents", &"fan")
+	blocked_crate.freeze = true
+	c.parts.add_child(blocked_crate)
+	blocked_crate.global_position = p.camera.global_position - p.camera.global_basis.z * 2.6
+	await step(2)
+	inter.refresh_aim()
+	pr = inter.prompts()
+	check(pr.size() >= 1 and pr[0].key == "E" and pr[0].label == "Open", "full pouch hides debris prompt and shows E Open for crate behind debris (%s)" % [pr])
+	inter.handle_action(&"interact", true)
+	inter.handle_action(&"interact", false)
+	await step(2)
+	check((not is_instance_valid(blocked_crate) or blocked_crate.is_queued_for_deletion()) and is_instance_valid(full_shard), "when pouch is at 120, interact opens crate behind debris while keeping piece alive")
+	for child in c.parts.get_children():
+		if not parts_before_full.has(child):
+			child.queue_free()
 	full_shard.queue_free()
 	inv.drop_all(Vector3(0, 20, 0))
 	await step(2)

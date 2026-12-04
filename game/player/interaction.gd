@@ -317,9 +317,10 @@ func _handle_empty(action: StringName, hand: GameHand, inv: Inventory) -> bool:
 		&"interact":
 			_interacting = true
 			_interact_cooldown = PICKUP_REPEAT_INTERVAL
-			var debris := _aimed_debris()
-			if debris != null:
-				return _pickup_debris(debris, inv)
+			if inv.pouch_total() < Inventory.POUCH_CAPACITY:
+				var debris := _aimed_debris()
+				if debris != null:
+					return _pickup_debris(debris, inv)
 			inv.interact()
 			return true
 		&"drop_slot":
@@ -353,6 +354,8 @@ func _switch_hand_slot(idx: int, hand: GameHand, inv: Inventory) -> bool:
 				return false
 		if not inv.stow_item(held, &"hand", stow_idx):
 			return false
+		if hand.is_holding():
+			hand.release()
 		_held_hand_slot = -1
 	inv.select_hand(idx)
 	if inv.hand_slots[idx] != null and hand != null:
@@ -447,7 +450,7 @@ func _physics_process(dt: float) -> void:
 		_interact_cooldown -= dt
 		if _interact_cooldown <= 0.0:
 			_interact_cooldown = PICKUP_REPEAT_INTERVAL
-			if inv != null:
+			if inv != null and inv.pouch_total() < Inventory.POUCH_CAPACITY:
 				var debris := _aimed_debris()
 				if debris != null:
 					_pickup_debris(debris, inv)

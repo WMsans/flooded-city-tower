@@ -261,7 +261,7 @@ func _in_front() -> Vector3:
 ## What is under the crosshair within reach, as a body.
 func _aimed() -> Node:
 	var cam := player.camera
-	var ray := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_basis.z * REACH)
+	var ray := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_basis.z * REACH, 1 | 2 | 4)
 	ray.exclude = [player.get_rid()]
 	var hit := player.get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty():
