@@ -14,13 +14,18 @@ const DUSTY: Array[int] = [Mat.RUBBLE, Mat.SAND, Mat.BROKEN_CONCRETE, Mat.CHAR]
 @export var angle := 20.0 ## half-angle, degrees
 
 var blowing := false
-var carry := {} ## element values the wind carries with it
-var device: TkDevice ## when set, it blows while that device is on, and never pushes the device's own build
+@export var carry := {} ## element values the wind carries with it
+var device: TkDevice ## the device it hangs on, if any: it blows while that is on, and never pushes its build
 
 var _clock := 0.0
 var _bodies: Array = [] ## [body, face m2], what the cone covers, refreshed with the voxels
 var _ball := SphereShape3D.new()
 var _query := PhysicsShapeQueryParameters3D.new()
+
+
+func _ready() -> void:
+	if device == null:
+		device = DeviceTable.device(get_parent()) # a packed scene keeps no node references: find it again
 
 
 func _physics_process(dt: float) -> void:

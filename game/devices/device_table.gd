@@ -17,7 +17,7 @@ const SPECS := {
 	&"time_bomb": ["res://addons/tk_build/devices/time_bomb.gd", 300.0, Vector3(0.7, 0.7, 0.7), 0.0, {"strength": 12000.0}],
 	&"trigger": ["res://addons/tk_build/devices/trigger.gd", 80.0, Vector3(1.0, 0.25, 1.0), 20.0, {"plate_at": Vector3(0, 0.125, 0)}],
 	&"rocket": ["res://addons/tk_build/devices/rocket.gd", 300.0, Vector3(0.5, 0.5, 1.2), 10.0, {}],
-	&"cannon": ["res://addons/tk_build/devices/cannon.gd", 100.0, Vector3(0.6, 0.6, 1.1), 20.0, {"recoil": 800.0}],
+	&"cannon": ["res://addons/tk_build/devices/cannon.gd", 100.0, Vector3(0.6, 0.6, 1.1), 20.0, {"recoil": 800.0, "auto_fire": true}],
 	&"wheel": ["res://addons/tk_build/devices/wheel.gd", 200.0, Vector3(1.0, 1.0, 0.3), 60.0, {}],
 	&"hover_plate": ["res://addons/tk_build/devices/hover_stone.gd", 2500.0, Vector3(1.2, 0.4, 1.2), 60.0, {}],
 	&"stabilizer": ["res://addons/tk_build/devices/stabilizer.gd", 100.0, Vector3(0.6, 0.6, 0.6), 60.0, {}],
@@ -83,6 +83,16 @@ static func build(name: StringName) -> RigidBody3D:
 		wind.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, spec[2].z * 0.5)) # thrust is along -Z: the air leaves by +Z
 		part.add_child(wind)
 		wind.owner = part
+	if name == &"rocket": # its exhaust: a short hot wind out of its back
+		var exhaust := WindCone.new()
+		exhaust.name = &"Wind"
+		exhaust.device = d
+		exhaust.length = 3.0
+		exhaust.strength = 3000.0
+		exhaust.carry = {"temperature": 600.0, "fire_strength": 1.0}
+		exhaust.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, spec[2].z * 0.5))
+		part.add_child(exhaust)
+		exhaust.owner = part
 	var chem := ChemBody.new() # a device takes fire, water, charge and frost as any body does
 	chem.name = &"Chem"
 	part.add_child(chem)
@@ -91,6 +101,14 @@ static func build(name: StringName) -> RigidBody3D:
 	look.kind = name
 	look.size = spec[2]
 	part.add_child(look)
-	for n in [cs, d, chem, look]:
+	var states := DeviceStates.new() # charged, hot, frozen, wet: the same for every device
+	states.name = &"States"
+	part.add_child(states)
+	var borrow := Borrow.for_device(name) # and what it takes from the piece it is glued to
+	if borrow:
+		borrow.name = &"Borrow"
+		part.add_child(borrow)
+		borrow.owner = part
+	for n in [cs, d, chem, states, look]:
 		n.owner = part
 	return part
