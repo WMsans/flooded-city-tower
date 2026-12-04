@@ -91,3 +91,11 @@ func _run() -> void:
 	await settle_bodies()
 	check(Support.chain(core, bonds).has(under), "a body's chain starts under the body itself")
 	check(Support.below(core, bonds) == [under], "below() is the bodies it rests on")
+
+	print("voxel terrain above foundation")
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 6.0, 0)), Vector3(1.5, 2.0, 1.5), Mat.CONCRETE, true)
+	await settle(c.world)
+	p.global_position = Vector3(0, 8.2, 0)
+	p.velocity = Vector3.ZERO
+	await settle_bodies()
+	check(Support.anchored_footing(p, c) == true, "voxel terrain well above foundation is footing")

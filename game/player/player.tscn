@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://game/player/player.gd" id="player"]
 [ext_resource type="Script" path="res://game/player/game_hand.gd" id="hand"]
 [ext_resource type="Script" path="res://game/player/tear_tool.gd" id="tear"]
+[ext_resource type="Script" path="res://game/player/dig_tool.gd" id="dig"]
+[ext_resource type="Script" path="res://game/player/sprayer.gd" id="spray"]
 [ext_resource type="Script" path="res://game/player/inventory.gd" id="inv"]
 [ext_resource type="Script" path="res://game/player/interaction.gd" id="inter"]
 
@@ -38,6 +40,12 @@ script = ExtResource("hand")
 
 [node name="TearTool" type="Node" parent="."]
 script = ExtResource("tear")
+
+[node name="DigTool" type="Node" parent="."]
+script = ExtResource("dig")
+
+[node name="Sprayer" type="Node" parent="."]
+script = ExtResource("spray")
 
 [node name="Inventory" type="Node" parent="."]
 script = ExtResource("inv")

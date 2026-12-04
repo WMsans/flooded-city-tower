@@ -63,14 +63,14 @@ static func chain(start: Node3D, bonds: BondServer) -> Dictionary:
 	return seen
 
 
-## Stands, or hangs, on the foundation or on a build pinned to the world.
+## Stands, or hangs, on any voxel terrain or on a build pinned to the world.
 static func anchored_footing(player: Player, city: CityWorld) -> bool:
 	var at := player.floor_contact()
 	if at.is_empty():
 		return false
 	if at.collider is RigidBody3D:
 		return city.bonds.is_anchored(at.collider)
-	return city.foundation_aabb().grow(1.0).has_point(at.position) # its voxel edge is rounded: allow the metre round it
+	return true
 
 
 static func _loose(b: RigidBody3D, bonds: BondServer) -> bool:
