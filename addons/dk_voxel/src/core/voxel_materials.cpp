@@ -80,7 +80,7 @@ void dkv::apply_material_rules(WorldState &st) {
 	for (int i = 0; i < 256; i++) {
 		const Ref<VoxelMaterialDef> d = material_def(st.material_set, i);
 		st.physical[i] = {d->get_density(), d->get_friction(), d->get_bounce(), d->get_shatter_impulse(), d->get_shatter_radius(),
-				d->get_explosion_radius(), d->get_explosion_power()};
+				d->get_explosion_radius(), d->get_explosion_power(), d->get_frozen_shatter_impulse(), d->get_soak()};
 	}
 	for (const auto &kv : st.frag_refs)
 		if (kv.second.is_valid()) kv.second->refresh_state(st.physical); // its mass follows the set
@@ -213,6 +213,10 @@ void dkv::apply_chem_props(WorldState &st) {
 		p.freeze_temperature = d->get_freeze_temperature_enabled() ? d->get_freeze_temperature() : NAN;
 		p.frozen_material = (int16_t)d->get_frozen_material();
 		p.explosive = d->get_explosion_radius() > 0.0f;
+		p.frosted_material = (int16_t)d->get_frosted_material();
+		p.frosted_needs_wet = d->get_frosted_needs_wet();
+		p.soaked_material = (int16_t)d->get_soaked_material();
+		p.shock_delta = d->get_shock_delta() > 0.0f ? d->get_shock_delta() : NAN;
 	}
 	st.chem->props.water_id = st.water_id; // set_material_props hands it over with the table
 	st.chem->set_material_props(table);
@@ -272,6 +276,8 @@ void VoxelMaterialDef::_bind_methods() {
 	PHYS_PROP(Variant::FLOAT, shatter_radius)
 	PHYS_PROP(Variant::FLOAT, explosion_radius)
 	PHYS_PROP(Variant::INT, explosion_power)
+	PHYS_PROP(Variant::FLOAT, frozen_shatter_impulse)
+	PHYS_PROP(Variant::FLOAT, soak)
 #undef PHYS_PROP
 #define CHEM_PROP(type, name) \
 	ClassDB::bind_method(D_METHOD("set_chem_" #name, "v"), &VoxelMaterialDef::set_##name); \
@@ -295,6 +301,10 @@ void VoxelMaterialDef::_bind_methods() {
 	CHEM_PROP(Variant::BOOL, freeze_temperature_enabled)
 	CHEM_PROP(Variant::FLOAT, freeze_temperature)
 	CHEM_PROP(Variant::INT, frozen_material)
+	CHEM_PROP(Variant::INT, frosted_material)
+	CHEM_PROP(Variant::BOOL, frosted_needs_wet)
+	CHEM_PROP(Variant::INT, soaked_material)
+	CHEM_PROP(Variant::FLOAT, shock_delta)
 #undef CHEM_PROP
 }
 

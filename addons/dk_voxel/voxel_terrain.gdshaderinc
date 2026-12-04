@@ -142,6 +142,11 @@ void fragment() {
 	ALBEDO *= 1.0 - 0.35 * wet;
 	ROUGHNESS = clamp(ROUGHNESS * (1.0 - 0.6 * wet), 0.0, 1.0);
 	float temp = chem.r * 1020.0 - 64.0; // the R byte back to degrees C
+	// Frost: a frosted cell is cold, so the cold end of the temperature channel draws it (the RGBA8 cube has no
+	// channel to spare): a pale rime that thickens to -20 C, glossier than what it covers.
+	float rime = smoothstep(-2.0, -20.0, temp) * step(0.001, chem.r + chem.g + chem.b + chem.a);
+	ALBEDO = mix(ALBEDO, vec3(0.82, 0.9, 0.97), rime * 0.7);
+	ROUGHNESS = mix(ROUGHNESS, 0.25, rime);
 	float heat = smoothstep(300.0, 900.0, temp);
 	vec3 ember = mix(vec3(1.0, 0.12, 0.02), vec3(1.0, 0.5, 0.08), clamp((temp - 300.0) / 600.0, 0.0, 1.0));
 	float flicker = 0.8 + 0.2 * sin(TIME * 17.0 + dot(vpos, vec3(5.1, 7.3, 11.7)));

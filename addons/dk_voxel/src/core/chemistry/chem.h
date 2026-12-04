@@ -32,6 +32,7 @@ extern const RuleDef RULES[];           // generated, file-name order
 extern const int RULE_COUNT;
 
 constexpr int16_t REMOVE = -1;
+constexpr int16_t KEEP = -2; // a transition target meaning none
 
 // A cell's hash key, shared by the Sim's storage and the snapshot's sparse cells.
 inline uint64_t cell_key(int x, int y, int z) {
@@ -59,6 +60,10 @@ struct MaterialProps {
 	float freeze_temperature = NAN;
 	int16_t frozen_material = REMOVE;
 	bool explosive = false; // a cell that burns out goes off instead of leaving burnt_material
+	int16_t frosted_material = KEEP; // fully frosted, it becomes this (KEEP = stays itself)
+	bool frosted_needs_wet = false; // ...only if it was wet when it froze
+	int16_t soaked_material = KEEP; // soaked through, it becomes this
+	float shock_delta = NAN; // a fall in temperature this sharp in one tick cracks it (26_thermal_shock); NaN = never
 };
 
 struct World {

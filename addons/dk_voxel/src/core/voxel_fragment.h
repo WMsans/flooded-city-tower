@@ -32,7 +32,15 @@ struct PhysicalProps {
 	float shatter_impulse = 0.0f, shatter_radius = 2.0f;
 	float explosion_radius = 0.0f;
 	int explosion_power = 2;
+	float frozen_shatter_impulse = 0.0f, soak = 0.0f;
 };
+
+// Whether a blow of `impulse` breaks a material: always at its shatter_impulse, and, with `frosted`, at its
+// frozen_shatter_impulse too (for a cell frosted over by 25_frost).
+inline bool breaks(const PhysicalProps &p, float impulse, bool frosted) {
+	if (p.shatter_impulse > 0.0f && impulse >= p.shatter_impulse) return true;
+	return frosted && p.frozen_shatter_impulse > 0.0f && impulse >= p.frozen_shatter_impulse;
+}
 } // namespace dkv
 
 class VoxelFragment : public RefCounted {

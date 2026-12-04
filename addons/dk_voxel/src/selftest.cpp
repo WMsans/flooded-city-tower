@@ -2465,6 +2465,122 @@ int main() {
 		}
 	}
 
+	printf("chemistry frost\n");
+	{
+		// 1 = stone (inert, an insulator), 2 = wood (burns). A 4 m slab of each.
+		Volume v(4, 2, 2, 0.5f);
+		v.edit(BOX, BUILD, {8, 8, 8}, {6, 6, 6}, ID, 1, 0, 1, false);
+		v.edit(BOX, BUILD, {24, 8, 8}, {6, 6, 6}, ID, 2, 0, 1, false);
+		std::vector<chem::Zone> z{{{16, 8, 8}, 60}};
+		std::vector<chem::CellChange> out;
+		auto props = [](chem::Sim &s) {
+			s.props[1].thermal_conductivity = 0.5f;
+			s.props[2].thermal_conductivity = 0.3f;
+			s.props[2].ignition_temperature = 250;
+			s.props[2].burn_duration = 30;
+			s.props[2].burn_temperature = 700;
+			s.props[2].fire_spread = 1;
+		};
+		auto ball = [](Vec3 c, int field, float value, float life) {
+			chem::Element e{SPHERE, c, {0.6f, 0.6f, 0.6f}, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {}, 1ull << field, 8.0f, life};
+			e.target[field] = value;
+			return e;
+		};
+		const Vec3 at{8.25f, 14.25f, 8.25f}; // cell (16, 28, 16), at the stone's top
+		auto seconds_to_freeze = [&](bool wet) {
+			chem::Sim s(0.5f);
+			props(s);
+			if (wet) {
+				s.add_element(ball(at, chem::F_wetness, 1.0f, 1.0f));
+				for (int i = 0; i < 10; i++) s.tick(v, z, 0.1f, out);
+			}
+			s.add_element(ball(at, chem::F_temperature, -60.0f, 100.0f));
+			for (int i = 0; i < 400; i++) {
+				s.tick(v, z, 0.1f, out);
+				if (s.field(16, 28, 16, chem::F_frost) >= 0.99f) return std::make_pair((i + 1) * 0.1f, s.field(16, 28, 16, chem::F_wetness));
+			}
+			return std::make_pair(INFINITY, 0.0f);
+		};
+		const auto dry = seconds_to_freeze(false), wet = seconds_to_freeze(true);
+		printf("  frost: dry in %.1f s, wet in %.1f s (wetness left %.2f)\n", dry.first, wet.first, wet.second);
+		CHECK(std::isfinite(dry.first) && wet.first <= dry.first * 0.6f, "wet cells frost twice as fast: dry %.1f, wet %.1f", dry.first, wet.first);
+		CHECK(wet.second < 0.05f, "frost used up the wetness: %.2f left", wet.second);
+
+		chem::Sim thaw(0.5f);
+		props(thaw);
+		const int cold = thaw.add_element(ball(at, chem::F_temperature, -60.0f, 100.0f));
+		for (int i = 0; i < 100; i++) thaw.tick(v, z, 0.1f, out);
+		thaw.remove_element(cold);
+		float gone = INFINITY, wet_after = 0;
+		for (int i = 0; i < 900; i++) {
+			thaw.tick(v, z, 0.1f, out);
+			if (thaw.field(16, 28, 16, chem::F_frost) <= 0.0f) {
+				gone = (i + 1) * 0.1f;
+				wet_after = thaw.field(16, 28, 16, chem::F_wetness);
+				break;
+			}
+		}
+		printf("  thaw: %.1f s, wetness left %.2f\n", gone, wet_after);
+		CHECK(gone >= 35 && gone <= 45, "frost should thaw in about 40 s: %.1f", gone);
+		CHECK(wet_after > 0.3f, "thawed frost leaves wetness: %.2f", wet_after);
+
+		chem::Sim fire(0.5f); // a burning cell frosted over goes out, and cannot be lit while frosted
+		props(fire);
+		const Vec3 wood{24.25f, 14.25f, 8.25f}; // cell (48, 28, 16)
+		fire.add_element(ball(wood, chem::F_temperature, 600.0f, 0.5f));
+		chem::Element offer = ball(wood, chem::F_fire_strength, 1.0f, 0.5f);
+		fire.add_element(offer);
+		for (int i = 0; i < 10; i++) fire.tick(v, z, 0.1f, out);
+		CHECK(fire.field(48, 28, 16, chem::F_burn) > 0, "the wood did not light");
+		fire.add_element(ball(wood, chem::F_frost, 1.0f, 3.0f));
+		for (int i = 0; i < 20; i++) fire.tick(v, z, 0.1f, out);
+		CHECK(fire.field(48, 28, 16, chem::F_burn) <= 0, "frost did not put the fire out");
+		fire.add_element(ball(wood, chem::F_temperature, 600.0f, 0.5f));
+		fire.add_element(ball(wood, chem::F_fire_strength, 1.0f, 0.5f));
+		fire.add_element(ball(wood, chem::F_frost, 1.0f, 1.0f));
+		for (int i = 0; i < 5; i++) fire.tick(v, z, 0.1f, out);
+		CHECK(fire.field(48, 28, 16, chem::F_burn) <= 0, "a frosted cell caught fire");
+
+		auto reaches = [&](bool frosted) { // charge along a wet row of insulator: wet conducts, frosted wet does not
+			chem::Sim s(0.5f);
+			props(s);
+			chem::Element w{BOX, {8, 14.25f, 8.25f}, {5, 0.2f, 0.2f}, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {}, 1ull << chem::F_wetness, 8.0f, 1.0f};
+			w.target[chem::F_wetness] = 1.0f;
+			s.add_element(w);
+			for (int i = 0; i < 10; i++) s.tick(v, z, 0.1f, out);
+			if (frosted) {
+				chem::Element f{BOX, {8, 14.25f, 8.25f}, {5, 0.2f, 0.2f}, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {}, 1ull << chem::F_frost, 8.0f, 0.5f};
+				f.target[chem::F_frost] = 1.0f;
+				s.add_element(f);
+				for (int i = 0; i < 5; i++) s.tick(v, z, 0.1f, out);
+			}
+			s.add_element(ball({3.25f, 14.25f, 8.25f}, chem::F_charge, 1.0f, 0.3f));
+			for (int i = 0; i < 3; i++) s.tick(v, z, 0.1f, out);
+			return s.field(10, 28, 16, chem::F_charge); // 2 m along: wet cells pass charge on at a loss
+		};
+		const float through_wet = reaches(false), through_ice = reaches(true);
+		printf("  charge 2 m along wet stone %.2f, along frosted %.2f\n", through_wet, through_ice);
+		CHECK(through_wet > 0.1f && through_ice < 0.05f, "frost should stop wet conduction: wet %.2f frosted %.2f", through_wet, through_ice);
+
+		chem::Sim border(0.5f); // cold crosses a chunk border by conduction, and frost follows it
+		props(border);
+		border.add_element(ball({7.75f, 14.25f, 8.25f}, chem::F_temperature, -60.0f, 20.0f)); // cell 15, by the border at 16
+		for (int i = 0; i < 100; i++) border.tick(v, z, 0.1f, out);
+		CHECK(border.field(15, 28, 16, chem::F_frost) > 0.9f && border.field(16, 28, 16, chem::F_frost) > 0.5f, "frost stopped at a chunk border: %.2f %.2f",
+				border.field(15, 28, 16, chem::F_frost), border.field(16, 28, 16, chem::F_frost));
+
+		chem::Sim both_a(0.5f), both_b(0.5f); // fire and frost on the same cells: the same answer every time
+		for (chem::Sim *s : {&both_a, &both_b}) {
+			props(*s);
+			s->add_element(ball(wood, chem::F_temperature, 600.0f, 2.0f));
+			s->add_element(ball(wood, chem::F_fire_strength, 1.0f, 2.0f));
+			s->add_element(ball(wood, chem::F_frost, 1.0f, 2.0f));
+			for (int i = 0; i < 30; i++) s->tick(v, z, 0.1f, out);
+		}
+		const float fa = both_a.field(48, 28, 16, chem::F_frost), fb = both_b.field(48, 28, 16, chem::F_frost);
+		CHECK(fa == fb && std::isfinite(fa) && both_a.field(48, 28, 16, chem::F_temperature) == both_b.field(48, 28, 16, chem::F_temperature), "fire and frost: not the same answer twice");
+	}
+
 	printf("chemistry simset\n");
 	{
 		// 1 wood (burns away), 2 grass (burns to soil), 3 soil, 4 metal (conducts charge), 5 ice (melts to

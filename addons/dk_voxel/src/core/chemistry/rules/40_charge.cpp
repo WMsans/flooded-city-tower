@@ -21,7 +21,13 @@ static const float OFFER_CHARGE = 0.5f;     // charged above this, a cell offers
 
 DKV_CHEM_FIELD(charge, 5.0f, 0.01f, nullptr, nullptr);
 
-// A wet cell conducts whatever its material: moisture is the path, which is why rain makes a strike travel.
+// A wet cell conducts whatever its material: moisture is the path, which is why rain makes a strike travel. Frozen
+// water does not (25_frost): the wetness that counts is what is not frost.
+static float wet_of(const float *v) {
+	if (!v || v[F_frost] > 0.5f) return 0.0f; // more ice than water: no path
+	return v[F_wetness] * (1.0f - v[F_frost]);
+}
+
 static float resistivity(const MaterialProps &p, float wetness) {
 	const float r = p.electrical_resistivity * (1.0f - 0.9f * wetness);
 	return wetness > 0 ? std::min(r, WET_RESISTIVITY) : r;
@@ -47,7 +53,7 @@ static void charge_sweep(Sim &sim) {
 				// The front stops at the chemistry distance: a cell outside every zone is never visited again, so
 				// it would hold the charge this write gave it and heat up whenever a viewer's zone later reached it.
 				if (!sim.in_zone(n->x, n->y, n->z)) continue;
-				const float r = resistivity(n->p, n->v ? n->v[F_wetness] : 0.0f);
+				const float r = resistivity(n->p, wet_of(n->v));
 				if (!(r < CONDUCTS_BELOW)) continue;
 				const float have = n->v ? n->v[F_charge] : 0.0f;
 				const float offer = own * std::exp(-ATTENUATION * r);
@@ -72,7 +78,7 @@ DKV_CHEM_RULE(charge) {
 	sim.each_active([&](Sim::Cell &c) {
 		const float q = c.v[F_charge];
 		if (q <= 0) return;
-		const float r = std::min(resistivity(c.p, c.v[F_wetness]), JOULE_LIMIT);
+		const float r = std::min(resistivity(c.p, wet_of(c.v)), JOULE_LIMIT);
 		sim.set_absolute(c, F_temperature, sim.absolute(c, F_temperature) + q * r * JOULE_RATE * dt);
 		if (q > OFFER_CHARGE) c.v[F_fire_strength] = std::max(c.v[F_fire_strength], 1.0f);
 	});
@@ -83,7 +89,7 @@ DKV_CHEM_RULE(charge) {
 static void charge_pair(const ContactCell &from, const ContactCell &to, ContactOut &out, float) {
 	const float own = from.v ? from.v[F_charge] : 0.0f;
 	if (own <= MIN_CHARGE) return;
-	const float r = resistivity(to.p, to.v ? to.v[F_wetness] : 0.0f);
+	const float r = resistivity(to.p, wet_of(to.v));
 	if (!(r < CONDUCTS_BELOW)) return;
 	const float offer = own * std::exp(-ATTENUATION * r);
 	if (offer < MIN_CHARGE) return;

@@ -84,6 +84,7 @@ roughness_map = ExtResource("4_5t2h5")
 ao_map = ExtResource("2_hv4em")
 density = 1800.0
 resource_name = "Rubble"
+chem_frosted_material = 13
 
 [sub_resource type="VoxelMaterialDef" id="1"]
 name = "Concrete"
@@ -101,6 +102,8 @@ friction = 0.9
 chem_heat_capacity = 2.0
 chem_thermal_conductivity = 0.1
 resource_name = "Concrete"
+chem_frosted_material = 0
+chem_frosted_needs_wet = true
 
 [sub_resource type="VoxelMaterialDef" id="2"]
 name = "Timber"
@@ -140,6 +143,8 @@ chem_heat_capacity = 1.5
 chem_thermal_conductivity = 3.0
 chem_electrical_resistivity = 0.1
 resource_name = "Steel"
+frozen_shatter_impulse = 4000.0
+shatter_radius = 1.0
 
 [sub_resource type="VoxelMaterialDef" id="5"]
 name = "Ice"

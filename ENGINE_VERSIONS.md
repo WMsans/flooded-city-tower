@@ -25,3 +25,9 @@ dk_voxel:
 - `src/selftest.cpp`: the "city generator" checks.
 - `water/scene_color_effect.gd`: returns early with no RenderingDevice (headless), as the cel and underwater effects do.
 - `src/terrain/city_terrain.h`: `CITY_GLASS` (24) appended, matching `game/materials`; the generator places none.
+- Frost (plan 3): `src/core/chemistry/rules/25_frost.cpp` (new field and rule, and a contact pass), `chem.h` (`KEEP`,
+  `frosted_material`, `frosted_needs_wet`, `soaked_material`, `shock_delta` on `MaterialProps`), `30_fire.cpp` (a frosted
+  cell does not ignite), `40_charge.cpp` (frosted water does not conduct), `voxel_materials.{h,cpp}` (the properties:
+  `frozen_shatter_impulse`, `soak`, `chem_frosted_material`, `chem_frosted_needs_wet`, `chem_soaked_material`,
+  `chem_shock_delta`), `voxel_fragment.{h,cpp}` and `voxel_world.cpp` (`get_chemistry()["frost"]`, frozen shattering in
+  `impact`), `voxel_terrain.gdshaderinc` (frost drawn from cold), `selftest.cpp` ("chemistry frost").

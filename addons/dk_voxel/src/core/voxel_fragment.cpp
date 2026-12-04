@@ -118,6 +118,7 @@ Dictionary VoxelFragment::get_chemistry(Vector3 global_pos) const {
 	d["fire_strength"] = burning ? v[dkv::chem::F_fire_strength] : 0.0f;
 	d["burning"] = burning;
 	d["charge"] = v[dkv::chem::F_charge];
+	d["frost"] = v[dkv::chem::F_frost];
 	return d;
 }
 
@@ -165,11 +166,15 @@ Dictionary VoxelFragment::impact(Vector3 global_pos, float impulse) {
 	if (!core || !world || !node3d()) return out;
 	const dkv::PhysicalProps *phys = world->st->physical;
 	bool want[256];
-	for (int i = 0; i < 256; i++) want[i] = phys[i].shatter_impulse > 0.0f && impulse >= phys[i].shatter_impulse;
+	for (int i = 0; i < 256; i++) want[i] = dkv::breaks(phys[i], impulse, true);
 	const Vector3 l = to_local().xform(global_pos);
 	int c[3];
 	if (!dkv::nearest_cell(core->vol, dkv::Vec3((float)l.x, (float)l.y, (float)l.z) - core->origin, want, c)) return out;
 	const uint8_t m = dkv::mat_of(core->vol.get(c[0], c[1], c[2]));
+	if (!dkv::breaks(phys[m], impulse, false)) { // only frosted, it breaks at this blow
+		const Dictionary chem = get_chemistry(to_local().affine_inverse().xform(Vector3((c[0] + 0.5f) * core->vol.cell, (c[1] + 0.5f) * core->vol.cell, (c[2] + 0.5f) * core->vol.cell) + Vector3(core->origin.x, core->origin.y, core->origin.z)));
+		if (float(chem.get("frost", 0.0f)) <= 0.5f) return out;
+	}
 	std::vector<dkv::chem::CellChange> changes;
 	for (const std::array<int, 3> &q : dkv::connected_cells(core->vol, c[0], c[1], c[2], phys[m].shatter_radius / core->vol.cell))
 		changes.push_back({q[0], q[1], q[2], m, dkv::chem::REMOVE});

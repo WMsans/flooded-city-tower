@@ -829,13 +829,18 @@ Dictionary VoxelWorld::impact(Vector3 position, float impulse) {
 	if (!st->vol) return out;
 	bool want[256], any = false;
 	for (int i = 0; i < 256; i++) {
-		want[i] = st->physical[i].shatter_impulse > 0.0f && impulse >= st->physical[i].shatter_impulse;
+		want[i] = dkv::breaks(st->physical[i], impulse, true);
 		any = any || want[i];
 	}
 	const Vector3 l = gx().affine_inverse().xform(position);
 	int c[3];
 	if (!any || !dkv::nearest_cell(*st->vol, {(float)l.x, (float)l.y, (float)l.z}, want, c)) return out;
 	const uint8_t m = dkv::mat_of(st->vol->get(c[0], c[1], c[2]));
+	if (!dkv::breaks(st->physical[m], impulse, false)) { // only frosted, it breaks at this blow
+		const float cell = st->vol->cell;
+		const Dictionary chem = get_chemistry(gx().xform(Vector3((c[0] + 0.5f) * cell, (c[1] + 0.5f) * cell, (c[2] + 0.5f) * cell)));
+		if (float(chem.get("frost", 0.0f)) <= 0.5f) return out;
+	}
 	const auto cells = dkv::connected_cells(*st->vol, c[0], c[1], c[2], st->physical[m].shatter_radius / st->vol->cell);
 	// A grid that erases exactly these samples, so the edit path (chunks, far levels, saving, the signal) is the usual one.
 	dkv::SdfGrid g;
@@ -1349,6 +1354,7 @@ Dictionary VoxelWorld::get_chemistry(Vector3 pos) {
 	d["fire_strength"] = burning ? absolute(dkv::chem::F_fire_strength) : 0.0f;
 	d["burning"] = burning;
 	d["charge"] = absolute(dkv::chem::F_charge);
+	d["frost"] = absolute(dkv::chem::F_frost);
 	return d;
 }
 

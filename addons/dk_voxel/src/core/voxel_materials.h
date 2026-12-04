@@ -59,6 +59,12 @@ class VoxelMaterialDef : public Resource {
 	float shatter_impulse = 0.0f; // N*s of a blow (impact()) that shatters it; 0 = never
 	float shatter_radius = 2.0f; // metres of connected material that go with it
 	float explosion_radius = 0.0f; // metres; above 0 a cell that burns out explodes, burn_duration being its fuse
+	float frozen_shatter_impulse = 0.0f; // N*s that shatters it while frosted (25_frost); 0 = shatter_impulse applies
+	float soak = 0.0f; // kg of water a kg of it holds soaked through: what wetness adds to its weight
+	int frosted_material = -2; // fully frosted it becomes this; -2 = stays itself, -1 = removed
+	bool frosted_needs_wet = false; // ...only if it was wet when it froze
+	int soaked_material = -2; // soaked through it becomes this; -2 = stays itself
+	float shock_delta = 0.0f; // degrees of cooling in one tick that crack it (26_thermal_shock); 0 = never
 	int explosion_power = 2; // dig power of that explosion
 	bool liquid = false; // the set's water: its index is the world's water id (at most one per set)
 
@@ -128,6 +134,18 @@ public:
 	float get_explosion_radius() const { return explosion_radius; }
 	void set_explosion_power(int v) { explosion_power = CLAMP(v, 0, 255); emit_changed(); }
 	int get_explosion_power() const { return explosion_power; }
+	void set_frozen_shatter_impulse(float v) { frozen_shatter_impulse = MAX(v, 0.0f); emit_changed(); }
+	float get_frozen_shatter_impulse() const { return frozen_shatter_impulse; }
+	void set_soak(float v) { soak = MAX(v, 0.0f); emit_changed(); }
+	float get_soak() const { return soak; }
+	void set_frosted_material(int v) { frosted_material = CLAMP(v, -2, 255); emit_changed(); }
+	int get_frosted_material() const { return frosted_material; }
+	void set_frosted_needs_wet(bool v) { frosted_needs_wet = v; emit_changed(); }
+	bool get_frosted_needs_wet() const { return frosted_needs_wet; }
+	void set_soaked_material(int v) { soaked_material = CLAMP(v, -2, 255); emit_changed(); }
+	int get_soaked_material() const { return soaked_material; }
+	void set_shock_delta(float v) { shock_delta = MAX(v, 0.0f); emit_changed(); }
+	float get_shock_delta() const { return shock_delta; }
 	void set_liquid(bool v) { liquid = v; emit_changed(); }
 	bool get_liquid() const { return liquid; }
 	void set_hardness(int p_hardness) { hardness = CLAMP(p_hardness, 0, 255); emit_changed(); }
