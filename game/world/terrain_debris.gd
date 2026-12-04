@@ -1,0 +1,200 @@
+class_name TerrainDebris
+extends Node3D
+## Pool of physical collectible voxel shards spawned when terrain is dug, plus shared shard meshes/materials.
+
+const DEBRIS_LAYER := 8
+const MAX_PIECES := 240
+const DESPAWN_SECONDS := 45.0
+const SHARD_VARIANTS := 4
+
+@export var world: VoxelWorld
+
+var _meshes: Array[ArrayMesh] = []
+var _shapes: Array[Shape3D] = []
+var _materials: Dictionary = {} ## material_id: int -> StandardMaterial3D
+var _pieces: Array[RigidBody3D] = []
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	_rng.randomize()
+	_ensure_variants()
+
+
+func shard_mesh(index: int) -> Mesh:
+	_ensure_variants()
+	return _meshes[posmod(index, _meshes.size())]
+
+
+func shard_material(material_id: int) -> Material:
+	if _materials.has(material_id):
+		return _materials[material_id]
+	var mat := StandardMaterial3D.new()
+	var mat_set := world.material_set if world else null
+	if mat_set:
+		var defs := mat_set.materials
+		if not defs.is_empty():
+			var idx := material_id if material_id >= 0 and material_id < defs.size() else 0
+			var d: VoxelMaterialDef = defs[idx]
+			if d and d.inner_material >= 0 and d.inner_material < defs.size():
+				d = defs[d.inner_material]
+			if d:
+				mat.albedo_color = d.color_a.lerp(d.color_b, 0.5)
+				mat.uv1_triplanar = true
+				mat.uv1_scale = Vector3.ONE * d.pattern_scale
+				mat.roughness = d.roughness
+				mat.metallic = d.metallic
+				if d.albedo:
+					mat.albedo_texture = d.albedo
+				if d.normal:
+					mat.normal_enabled = true
+					mat.normal_texture = d.normal
+				if d.roughness_map:
+					mat.roughness_texture = d.roughness_map
+	_materials[material_id] = mat
+	return mat
+
+
+func piece_count() -> int:
+	_prune_pieces()
+	return _pieces.size()
+
+
+func spawn_piece(at: Vector3, material_id: int, vel := Vector3.ZERO) -> RigidBody3D:
+	_ensure_variants()
+	_prune_pieces()
+	while _pieces.size() >= MAX_PIECES:
+		var oldest: RigidBody3D = _pieces.pop_front()
+		if is_instance_valid(oldest) and not oldest.is_queued_for_deletion():
+			oldest.queue_free()
+
+	var variant := _rng.randi() % _meshes.size()
+	var body := RigidBody3D.new()
+	body.collision_layer = DEBRIS_LAYER
+	body.collision_mask = 1 | DEBRIS_LAYER
+	body.mass = 4.0
+	body.linear_velocity = vel
+	body.set_meta(&"terrain_piece", true)
+	body.set_meta(&"material_id", material_id)
+	body.set_meta(&"piece_value", 1)
+
+	var mesh_inst := MeshInstance3D.new()
+	mesh_inst.mesh = _meshes[variant]
+	mesh_inst.material_override = shard_material(material_id)
+	body.add_child(mesh_inst)
+
+	var col := CollisionShape3D.new()
+	col.shape = _shapes[variant]
+	body.add_child(col)
+
+	var timer := Timer.new()
+	timer.wait_time = DESPAWN_SECONDS
+	timer.one_shot = true
+	timer.autostart = true
+	timer.timeout.connect(body.queue_free)
+	body.add_child(timer)
+
+	add_child(body)
+	body.global_position = at
+	body.rotation = Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU)
+	_pieces.append(body)
+	return body
+
+
+func burst(result: Dictionary, at: Vector3, force: float, radius: float) -> Array[RigidBody3D]:
+	var spawned: Array[RigidBody3D] = []
+	var removed: Dictionary = result.get("removed", {})
+	for mat_key: Variant in removed:
+		var vol := float(removed[mat_key])
+		if vol <= 0.0:
+			continue
+		var mat_id := int(mat_key)
+		var count := clampi(int(round(vol * 2.0)), 1, 8)
+		for i in count:
+			var dir := Vector3(
+				_rng.randf_range(-1.0, 1.0),
+				_rng.randf_range(-0.2, 1.0),
+				_rng.randf_range(-1.0, 1.0)
+			)
+			if dir.length_squared() < 0.001:
+				dir = Vector3.UP
+			dir = dir.normalized()
+			var offset := dir * _rng.randf_range(0.0, maxf(radius * 0.6, 0.1))
+			var vel := dir * force * _rng.randf_range(0.6, 1.2) + Vector3.UP * (force * 0.45 + _rng.randf_range(0.5, 1.5))
+			var piece := spawn_piece(at + offset, mat_id, vel)
+			piece.angular_velocity = Vector3(
+				_rng.randf_range(-8.0, 8.0),
+				_rng.randf_range(-8.0, 8.0),
+				_rng.randf_range(-8.0, 8.0)
+			)
+			spawned.append(piece)
+	return spawned
+
+
+func _prune_pieces() -> void:
+	var write := 0
+	for i in _pieces.size():
+		var p := _pieces[i]
+		if is_instance_valid(p) and not p.is_queued_for_deletion():
+			_pieces[write] = p
+			write += 1
+	_pieces.resize(write)
+
+
+func _ensure_variants() -> void:
+	if not _meshes.is_empty():
+		return
+	for i in SHARD_VARIANTS:
+		var mesh := _build_shard_mesh(i)
+		_meshes.append(mesh)
+		_shapes.append(mesh.create_convex_shape())
+
+
+static func _build_shard_mesh(variant: int) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(["terrain_shard", variant])
+
+	# Regular icosahedron base vertices and triangle indices.
+	var t := (1.0 + sqrt(5.0)) * 0.5
+	var base := [
+		Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0),
+		Vector3(0, -1, t), Vector3(0, 1, t), Vector3(0, -1, -t), Vector3(0, 1, -t),
+		Vector3(t, 0, -1), Vector3(t, 0, 1), Vector3(-t, 0, -1), Vector3(-t, 0, 1),
+	]
+	var scale_axes := Vector3(
+		rng.randf_range(0.85, 1.2),
+		rng.randf_range(0.75, 1.15),
+		rng.randf_range(0.85, 1.2)
+	)
+	var verts: PackedVector3Array = []
+	for v: Vector3 in base:
+		var dir := (v * scale_axes).normalized()
+		var r := rng.randf_range(0.22, 0.32)
+		verts.append(dir * r)
+
+	var faces := [
+		[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+		[1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+		[3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+		[4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+	]
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for f: Array in faces:
+		var a: Vector3 = verts[f[0]]
+		var b: Vector3 = verts[f[1]]
+		var c: Vector3 = verts[f[2]]
+		var mid := (a + b + c) / 3.0
+		if (c - a).cross(b - a).dot(mid) < 0.0:
+			var tmp := b
+			b = c
+			c = tmp
+		var n := (c - a).cross(b - a).normalized()
+		st.set_normal(n)
+		st.add_vertex(a)
+		st.set_normal(n)
+		st.add_vertex(b)
+		st.set_normal(n)
+		st.add_vertex(c)
+	return st.commit()

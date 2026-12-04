@@ -8,6 +8,7 @@
 [ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
 [ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
 [ext_resource type="Script" path="res://game/world/keeper.gd" id="keeper"]
+[ext_resource type="Script" path="res://game/world/terrain_debris.gd" id="debris"]
 [ext_resource type="Script" path="res://game/physics/buoyancy.gd" id="buoy"]
 [ext_resource type="Script" path="res://game/physics/cull.gd" id="cull"]
 [ext_resource type="VoxelMaterialSet" uid="uid://hc3qrqu3g7s0" path="res://game/materials/city_materials.tres" id="mats"]
@@ -125,6 +126,10 @@ script = ExtResource("bridge")
 world = NodePath("../World")
 bonds = NodePath("../Bonds")
 parts_parent = NodePath("../Parts")
+
+[node name="Debris" type="Node3D" parent="." node_paths=PackedStringArray("world")]
+script = ExtResource("debris")
+world = NodePath("../World")
 
 [node name="Buoyancy" type="Node" parent="." node_paths=PackedStringArray("city")]
 script = ExtResource("buoy")

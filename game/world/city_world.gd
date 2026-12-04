@@ -11,6 +11,7 @@ var generator := CityTerrainGenerator.new()
 @onready var world: VoxelWorld = $World
 @onready var bonds: BondServer = $Bonds
 @onready var bridge: VoxelBridge = $Bridge
+@onready var debris: TerrainDebris = $Debris
 @onready var flood: Flood = $Flood
 @onready var parts: Node3D = $Parts
 @onready var world_environment: WorldEnvironment = $WorldEnvironment
