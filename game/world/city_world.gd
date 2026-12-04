@@ -26,6 +26,7 @@ func _ready() -> void:
 	world.generator = generator
 	world.set_meta(&"tk_anchor", true)
 	world.add_to_group(&"dk_world")
+	add_to_group(&"city")
 	bridge.part_made.connect(func(p: RigidBody3D, _f: RefCounted) -> void: p.add_to_group(&"kept"))
 	world.reset()
 	flood.level = 0.0

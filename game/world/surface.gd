@@ -35,8 +35,8 @@ static func read(city: CityWorld, collider: Object, shape: int, point: Vector3) 
 
 ## The same as read(), cheaper, for a ray hit whose normal is known: one look into the surface instead of looking
 ## all round the point. For things that touch many surfaces a second (climbers).
-static func read_hit(city: CityWorld, hit: Dictionary) -> Dictionary:
-	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "burning": false, "charge": 0.0, "part": null}
+static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) -> Dictionary:
+	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "burning": false, "charge": 0.0, "part": null, "temperature": 20.0}
 	var inside: Vector3 = hit.position - hit.normal * NEAR
 	var part: RigidBody3D = null
 	if hit.collider is RigidBody3D:
@@ -50,13 +50,15 @@ static func read_hit(city: CityWorld, hit: Dictionary) -> Dictionary:
 		out.material = f.get_material(inside)
 		chem = f.get_chemistry(inside)
 	else:
-		var v := city.world.raycast(hit.position + hit.normal * NEAR, -hit.normal, NEAR * 2.0)
-		out.material = v.get("material", -1)
+		if need_material:
+			var v := city.world.raycast(hit.position + hit.normal * NEAR, -hit.normal, NEAR * 2.0)
+			out.material = v.get("material", -1)
 		chem = city.world.get_chemistry(inside)
 	out.wetness = chem.get("wetness", 0.0)
 	out.frost = chem.get("frost", 0.0)
 	out.charge = chem.get("charge", 0.0)
 	out.burning = chem.get("burning", false)
+	out.temperature = chem.get("temperature", 20.0)
 	return out
 
 

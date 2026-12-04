@@ -27,8 +27,8 @@ const STRUGGLE := 1.5 ## seconds in a hand before it wriggles free
 const STUN := 3.0
 const SINK_FOR := 5.0 ## seconds a dead one takes to go
 const BURN := 12.0 ## damage a second on fire, once dry
-const DRY_AFTER := 20.0 ## seconds out of the water before it is dry
-const SENSE_EVERY := 0.25 ## seconds between looks at what is burning or charged round it
+const SHATTER := 200.0 ## N*s of a blow that breaks a frozen one
+const SENSE_EVERY := 0.25 ## seconds a surface's reading is kept
 const FLEE_FOR := 15.0 ## seconds a retreating one has to reach the water before it simply goes
 const KNOCKED := 0.4 ## seconds a blow, a blast or a throw keeps it loose: the impulse lands on the next physics step
 
@@ -51,16 +51,15 @@ var _seen := {} ## a surface's reading by where it is (0.5 m cells of the touche
 var _seen_at := 0.0
 var _last_v := Vector3.ZERO
 var _loose := 0.0 ## seconds it must stay loose
-var wet := true: ## they come out of the flood wet: charge runs through them, fire must dry them first
+var chem: ChemBody ## its burning, wet, charged and frozen; they come out of the flood wet
+var wet: bool: ## wet enough to carry charge and to need drying before it burns
+	get:
+		return chem != null and chem.wet > ChemBody.WRITE
 	set(v):
-		wet = v
-		if v:
-			set_meta(&"tk_conductive", true)
-		elif has_meta(&"tk_conductive"):
-			remove_meta(&"tk_conductive")
+		if chem:
+			chem.wet = 1.0 if v else 0.0
+var statue := false ## frozen through: it stands still, and a blow breaks it
 var fleeing := false
-var _dry := 0.0
-var _sense := 0.0
 var _flee := 0.0
 var _ray := PhysicsRayQueryParameters3D.new()
 
@@ -81,7 +80,11 @@ func _ready() -> void:
 	body_entered.connect(_on_hit)
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
-	wet = true
+	chem = ChemBody.new()
+	chem.name = &"Chem"
+	chem.city = city
+	add_child(chem)
+	chem.wet = 1.0
 	if city:
 		city.world.exploded.connect(_on_blast)
 
@@ -110,7 +113,7 @@ func retreat() -> void:
 ## Knocked off whatever it clung to, for at least KNOCKED seconds.
 func knock() -> void:
 	if mode != DEAD and mode != HELD:
-		mode = LOOSE
+		mode = LOOSE if not statue else STUNNED
 		_loose = KNOCKED
 
 
@@ -151,17 +154,10 @@ func _physics_process(dt: float) -> void:
 		if mode == SWIM or _flee > FLEE_FOR:
 			queue_free()
 			return
-	_sense -= dt
-	if _sense <= 0.0:
-		_sense = SENSE_EVERY
-		_feel_elements()
-	if mode != SWIM:
-		_dry += dt
-		if wet and _dry > DRY_AFTER:
-			wet = false
-	else:
-		_dry = 0.0
-		wet = true
+	_suffer(dt)
+	if statue:
+		_last_v = linear_velocity # for the blow that breaks it
+		return
 	_progress(dt)
 	var depth := city.flood.depth_at(global_position) if city else -1.0
 	match mode:
@@ -186,34 +182,21 @@ func _physics_process(dt: float) -> void:
 	_last_v = linear_velocity
 
 
-## Fire and charge round it: a burning surface under it or a flame cone on it burns it (drying it first), charge
-## under it or a shock pulse near it stuns it while wet.
-func _feel_elements() -> void:
-	var fire := false
-	var charged := false
-	var under := _cast(global_position, global_position + (-normal if mode == CRAWL else Vector3.DOWN) * FEEL)
-	if not under.is_empty():
-		var s := _read(under)
-		fire = s.burning
-		charged = s.charge > 0.3
-	for d in get_tree().get_nodes_in_group(&"tk_device"):
-		if not d.active or d.part == null:
-			continue
-		var to: Vector3 = global_position - d.part.global_position
-		if d is FlameEmitter:
-			var fwd: Vector3 = -d.part.global_basis.z.normalized()
-			fire = fire or (to.length() < d.range and to.normalized().dot(fwd) >= cos(deg_to_rad(d.angle)))
-		elif d is ShockEmitter:
-			charged = charged or to.length() < d.radius
-	if fire:
-		if wet:
-			wet = false # the fire spends itself drying it first
-			_dry = DRY_AFTER
-		else:
-			hurt(BURN * SENSE_EVERY, &"fire")
-	if charged and wet and mode != STUNNED:
+## What its states do to it: fire burns it once it is dry, charge stuns it while wet, frost through makes it a statue.
+func _suffer(dt: float) -> void:
+	if chem.burning > ChemBody.WRITE and not wet:
+		hurt(BURN * dt, &"fire")
+	if chem.charged > ChemBody.WRITE and wet and mode != STUNNED and mode != DEAD:
 		hurt(3.0, &"shock")
 		stun()
+	if chem.frozen >= 0.99 and not statue:
+		statue = true
+		mode = STUNNED
+		gravity_scale = 1.0
+		_timer = INF
+	elif statue and chem.frozen < 0.5:
+		statue = false
+		_timer = 0.0
 
 
 ## Somewhere out in the flood, away from the Core: where a retreating one heads.
@@ -418,6 +401,9 @@ func _on_hit(other: Node) -> void:
 	if mode == DEAD:
 		return
 	var impact := _last_v.length()
+	if statue and (impact * mass >= SHATTER or (other is RigidBody3D and (other as RigidBody3D).linear_velocity.length() * (other as RigidBody3D).mass >= SHATTER)):
+		_die() # frozen through, it breaks
+		return
 	if mode == LOOSE and impact > SLAM and city.flood.depth_at(global_position) < 0.5:
 		hurt((impact - SLAM) * 5.0, &"fall")
 	var b := other as RigidBody3D

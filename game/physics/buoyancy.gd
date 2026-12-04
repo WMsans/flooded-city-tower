@@ -49,6 +49,7 @@ func _physics_process(_dt: float) -> void:
 			if body:
 				_slices[0 if risen else body.get_instance_id() % SLICES].append([part, body])
 	var push := {} # body -> [force, torque about its centre of mass, centre of mass]: this frame's slice only
+	var hold := SLICES * get_physics_process_delta_time() # seconds a force is held
 	for e: Array in _slices[0 if risen else _frame]:
 		if not is_instance_valid(e[0]) or not is_instance_valid(e[1]):
 			continue # freed since the round began
@@ -82,7 +83,7 @@ func _physics_process(_dt: float) -> void:
 		var ang := body.angular_velocity
 		var v := body.linear_velocity + ang.cross(r)
 		# Drag is held for a whole slice, so it may at most stop the body in that time: more would throw it back.
-		var stop := body.mass / (SLICES * get_physics_process_delta_time())
+		var stop := body.mass / hold
 		var drag := Vector3(v.x * DRAG, v.y * HEAVE_DRAG, v.z * DRAG) * wet
 		drag = Vector3(signf(drag.x) * minf(absf(drag.x), absf(v.x) * stop), signf(drag.y) * minf(absf(drag.y), absf(v.y) * stop),
 			signf(drag.z) * minf(absf(drag.z), absf(v.z) * stop))

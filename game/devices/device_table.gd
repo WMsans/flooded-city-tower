@@ -76,11 +76,14 @@ static func build(name: StringName) -> RigidBody3D:
 	for k: String in spec[4]:
 		d.set(k, spec[4][k])
 	part.add_child(d)
+	var chem := ChemBody.new() # a device takes fire, water, charge and frost as any body does
+	chem.name = &"Chem"
+	part.add_child(chem)
 	var look := DeviceLook.new()
 	look.name = &"Look"
 	look.kind = name
 	look.size = spec[2]
 	part.add_child(look)
-	for n in [cs, d, look]:
+	for n in [cs, d, chem, look]:
 		n.owner = part
 	return part

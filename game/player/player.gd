@@ -56,6 +56,7 @@ var _probe := PhysicsTestMotionParameters3D.new()
 var _probe_result := PhysicsTestMotionResult3D.new()
 
 @onready var camera: Camera3D = $Camera
+var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
 @onready var tear_tool: TearTool = $TearTool
 @onready var dig_tool: DigTool = $DigTool
 @onready var sprayer: Sprayer = $Sprayer
@@ -66,6 +67,9 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 func _ready() -> void:
 	add_to_group(&"player")
 	add_to_group(&"tk_rider")
+	chem = ChemBody.new()
+	chem.name = &"Chem"
+	add_child(chem)
 	camera.current = is_local
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
@@ -205,6 +209,7 @@ func _physics_process(dt: float) -> void:
 			"dive": Input.is_action_pressed(&"dive")}
 	_relatch_cd = maxf(_relatch_cd - dt, 0.0)
 	_breathe(dt)
+	_suffer(dt)
 	if not (_mantle and _mantle.is_running()):
 		if get_meta(&"tk_seated", -10) >= Engine.get_physics_frames() - 1:
 			state = SEATED # a steering stick has the move keys; jumping still gets off
@@ -221,6 +226,14 @@ func _physics_process(dt: float) -> void:
 			else:
 				_walk(dt)
 	_jump_was = bool(intent.get("jump", false))
+
+
+## What is on the body hurts it: fire, and charge; frost slows it (in _walk).
+func _suffer(dt: float) -> void:
+	if chem.burning > ChemBody.WRITE:
+		hurt(5.0 * dt)
+	if chem.charged > ChemBody.WRITE:
+		hurt(chem.charged * 8.0 * dt)
 
 
 func _breathe(dt: float) -> void:
@@ -244,7 +257,7 @@ func _forward() -> Vector3:
 
 
 func _walk(dt: float) -> void:
-	var wish := _wish(SPRINT_SPEED if intent.get("sprint", false) else WALK_SPEED)
+	var wish := _wish((SPRINT_SPEED if intent.get("sprint", false) else WALK_SPEED) * (1.0 - 0.5 * chem.frozen))
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
 	velocity.y -= GRAVITY * dt
