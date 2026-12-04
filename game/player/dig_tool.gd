@@ -34,7 +34,9 @@ func dig_once() -> bool:
 	if not phys.is_empty() and phys.collider is RigidBody3D:
 		var part := city.bonds.part_from_hit(phys.collider, phys.shape)
 		var candidate := city.bridge.fragment_of(part) as VoxelFragment if part else null
-		if candidate != null and (terrain.is_empty() or from.distance_to(phys.position) < from.distance_to(terrain.position)):
+		if terrain.is_empty() or from.distance_to(phys.position) < from.distance_to(terrain.position):
+			if candidate == null:
+				return false
 			frag = candidate
 			hit_pos = phys.position
 			hit_normal = phys.normal

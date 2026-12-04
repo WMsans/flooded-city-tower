@@ -45,9 +45,13 @@ func _draw_inventory() -> void:
 		_pouch_label.text = "Pouch (0/%d)" % Inventory.POUCH_CAPACITY
 		return
 	var inv := player.inventory
+	var held_slot := player.interaction.held_hand_slot() if player.interaction != null else -1
+	var held_item := player.interaction.held_hand_item() if held_slot >= 0 else null
 	for i in inv.hand_slots.size():
 		var l := Label.new()
 		var s: Variant = inv.hand_slots[i]
+		if s == null and i == held_slot and held_item != null:
+			s = held_item
 		var label := InventoryUI.item_name(s)
 		l.text = "[ %s ]" % label if i == inv.active_hand else "  %s  " % label
 		l.add_theme_color_override(&"font_outline_color", Color.BLACK)

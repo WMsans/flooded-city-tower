@@ -51,6 +51,8 @@ func _run() -> void:
 	inter.handle_action(&"secondary", false)
 	check(inv.pouch_total() == pouch_before - 1, "secondary sprays from pouch (%d -> %d)" % [pouch_before, inv.pouch_total()])
 	inv.drop_all(Vector3(0, 20, 0))
+	for d in c.debris.get_children():
+		d.queue_free()
 	await step(2)
 
 	print("free hands: BotW debris pickup + full pouch guard")
@@ -111,6 +113,8 @@ func _run() -> void:
 			child.queue_free()
 	full_shard.queue_free()
 	inv.drop_all(Vector3(0, 20, 0))
+	for d in c.debris.get_children():
+		d.queue_free()
 	await step(2)
 
 	print("free hands: crate interact and grab_rip")
@@ -358,6 +362,20 @@ func _run() -> void:
 	await step(2)
 	inter.refresh_aim()
 
+	# slot_1/slot_2 during CLIMB switches active_hand without pulling stowed item into GameHand
+	var climb_fan: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
+	c.parts.add_child(climb_fan)
+	check(inv.stow_item(climb_fan, &"hand", 1), "stowed fan in hand_slots[1] before climb slot switch")
+	inter.handle_action(&"slot_2", true)
+	check(inv.active_hand == 1 and not hand.is_holding() and inv.hand_slots[1] == climb_fan,
+		"slot_2 during CLIMB switches active_hand without pulling stowed item into GameHand")
+	inter.handle_action(&"slot_1", true)
+	check(inv.active_hand == 0 and not hand.is_holding() and inv.hand_slots[1] == climb_fan,
+		"slot_1 during CLIMB switches active_hand back without pulling item")
+	var taken_climb_fan := inv.take_slot(&"hand", 1)
+	if is_instance_valid(taken_climb_fan):
+		taken_climb_fan.queue_free()
+
 	# grab_rip blocked while climbing
 	var climb_box := box(Vector3(2.0, p.camera.global_position.y, -1.0), 5.0, Vector3(0.5, 0.5, 0.5))
 	climb_box.gravity_scale = 0.0
@@ -404,6 +422,8 @@ func _run() -> void:
 	p.global_position = Vector3(0, 2.1, 3)
 	p.velocity = Vector3.ZERO
 	inv.drop_all(Vector3(0, 20, 0))
+	for d in c.debris.get_children():
+		d.queue_free()
 	await step(4)
 
 	print("inventory_toggle")
@@ -423,6 +443,71 @@ func _run() -> void:
 	check(c.debris.piece_count() == pieces_before, "primary blocked while inventory_open")
 	inter.handle_action(&"inventory_toggle", true)
 	check(not inter.inventory_open and toggle_events == [true, false], "inventory_toggle closes inventory")
+
+	# Esc (ui_cancel) closes inventory_open and outside clicks do not recapture mouse while open
+	p.is_local = true
+	inter.handle_action(&"inventory_toggle", true)
+	check(inter.inventory_open, "inventory reopened for ui_cancel check")
+	var click_ev := InputEventMouseButton.new()
+	click_ev.button_index = MOUSE_BUTTON_LEFT
+	click_ev.pressed = true
+	p._unhandled_input(click_ev)
+	check(inter.inventory_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED, "outside click while inventory_open does not recapture mouse or close inventory")
+	var cancel_ev := InputEventAction.new()
+	cancel_ev.action = &"ui_cancel"
+	cancel_ev.pressed = true
+	inter._unhandled_input(cancel_ev)
+	check(not inter.inventory_open, "ui_cancel in Interaction._unhandled_input closes inventory_open")
+	inter.handle_action(&"inventory_toggle", true)
+	check(inter.inventory_open, "inventory reopened for Player ui_cancel check")
+	p._unhandled_input(cancel_ev)
+	check(not inter.inventory_open, "ui_cancel in Player._unhandled_input closes inventory_open")
+	p.is_local = false
+
+	# Opening inventory auto-stows held pocketable item into hand_slots so it can move to pack_slots;
+	# grabbing while active_hand is occupied falls back to 1 - active_hand
+	var held_fan: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
+	held_fan.freeze = true
+	c.parts.add_child(held_fan)
+	held_fan.global_position = Vector3(0, 3.0, 0.5)
+	p.look_at_point(held_fan.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"grab_rip", true)
+	inter.handle_action(&"grab_rip", false)
+	check(hand.is_holding() and inter.held_hand_slot() == 0 and inter.held_hand_item() == held_fan,
+		"held pocketable fan binds to active_hand 0")
+	inter.handle_action(&"inventory_toggle", true)
+	check(inter.inventory_open and not hand.is_holding() and inter.held_hand_slot() == -1 and inv.hand_slots[0] == held_fan,
+		"opening inventory auto-stows held item into hand_slots[0] and releases GameHand")
+	check(inv.move_item(&"hand", 0, &"pack", 0) and inv.hand_slots[0] == null and inv.pack_slots[0] == held_fan,
+		"auto-stowed item moves cleanly from hand_slots[0] to pack_slots[0]")
+	inter.handle_action(&"inventory_toggle", true)
+	var taken_pack_fan := inv.take_slot(&"pack", 0)
+	if is_instance_valid(taken_pack_fan):
+		taken_pack_fan.queue_free()
+	var slot0_spring: RigidBody3D = DeviceTable.scene(&"spring").instantiate()
+	c.parts.add_child(slot0_spring)
+	inv.stow_item(slot0_spring, &"hand", 0)
+	inv.select_hand(0)
+	var held_fan2: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
+	held_fan2.freeze = true
+	c.parts.add_child(held_fan2)
+	held_fan2.global_position = Vector3(0, 3.0, 0.5)
+	p.look_at_point(held_fan2.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"grab_rip", true)
+	inter.handle_action(&"grab_rip", false)
+	check(hand.is_holding() and inter.held_hand_slot() == 1 and inv.active_hand == 1,
+		"grabbing pocketable item when active_hand occupied falls back to 1 - active_hand")
+	hand.release()
+	held_fan2.queue_free()
+	var taken_spring0 := inv.take_slot(&"hand", 0)
+	if is_instance_valid(taken_spring0):
+		taken_spring0.queue_free()
+	inv.select_hand(0)
+	await step(2)
 
 	print("prompts and highlight")
 	p.active = false

@@ -53,6 +53,30 @@ func _inv() -> Inventory:
 	return player.inventory if player != null and is_instance_valid(player.inventory) else null
 
 
+func held_hand_slot() -> int:
+	var hand := _hand()
+	if hand == null or not hand.is_holding() or _held_hand_slot < 0:
+		return -1
+	return _held_hand_slot
+
+
+func held_hand_item() -> Node3D:
+	if held_hand_slot() < 0:
+		return null
+	var hand := _hand()
+	var held := hand.get_held() if hand else null
+	return held if is_instance_valid(held) else null
+
+
+func _set_held_hand_slot(slot: int) -> void:
+	if _held_hand_slot == slot:
+		return
+	_held_hand_slot = slot
+	var inv := _inv()
+	if inv != null:
+		inv.changed.emit()
+
+
 func is_rotating() -> bool:
 	var hand := _hand()
 	return _rotating and hand != null and hand.is_holding() and not hand.immovable
@@ -145,6 +169,12 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed(&"inventory_toggle"):
 		handle_action(&"inventory_toggle", true)
 		return
+	if inventory_open and e.is_action_pressed(&"ui_cancel"):
+		handle_action(&"inventory_toggle", true)
+		var vp := get_viewport()
+		if vp:
+			vp.set_input_as_handled()
+		return
 	if inventory_open or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 	for held_action: StringName in [&"rotate_hold", &"primary", &"secondary", &"grab_rip", &"interact"]:
@@ -213,6 +243,19 @@ func _toggle_inventory() -> void:
 	inventory_open = not inventory_open
 	if inventory_open:
 		_reset_holds()
+		var hand := _hand()
+		var inv := _inv()
+		if hand != null and inv != null and player != null and player.city != null \
+				and hand.is_holding() and _held_hand_slot >= 0 \
+				and Inventory.pocketable(player.city, hand.get_held()):
+			var slot := _held_hand_slot
+			var held := hand.get_held()
+			_held_hand_slot = -1
+			if inv.stow_item(held, &"hand", slot):
+				if hand.is_holding():
+					hand.release()
+			else:
+				_held_hand_slot = slot
 		if player != null and player.is_local:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif player != null and player.is_local:
@@ -238,11 +281,11 @@ func _handle_holding(action: StringName, hand: GameHand, inv: Inventory) -> bool
 	match action:
 		&"primary", &"grab_rip", &"drop_slot":
 			hand.release()
-			_held_hand_slot = -1
+			_set_held_hand_slot(-1)
 			return true
 		&"secondary":
 			hand.throw()
-			_held_hand_slot = -1
+			_set_held_hand_slot(-1)
 			return true
 		&"scroll_up":
 			hand.adjust_distance(PUSH_PULL_STEP)
@@ -279,7 +322,7 @@ func _interact_holding(hand: GameHand) -> bool:
 	var cand := hand.get_bond_candidate()
 	var ok := hand.bond()
 	if ok:
-		_held_hand_slot = -1
+		_set_held_hand_slot(-1)
 		if cand.get("anchor", false):
 			hand.release()
 	return ok
@@ -341,27 +384,29 @@ func _switch_hand_slot(idx: int, hand: GameHand, inv: Inventory) -> bool:
 	if hand != null and hand.is_holding():
 		var held := hand.get_held()
 		if idx == inv.active_hand and (_held_hand_slot == idx or inv.hand_slots[idx] == null):
-			_held_hand_slot = idx if Inventory.pocketable(player.city, held) and inv.hand_slots[idx] == null else -1
+			_set_held_hand_slot(idx if Inventory.pocketable(player.city, held) and inv.hand_slots[idx] == null else -1)
 			return true
 		if not Inventory.pocketable(player.city, held):
 			return false
 		var stow_idx := _held_hand_slot if _held_hand_slot >= 0 else inv.active_hand
 		if inv.hand_slots[stow_idx] != null:
-			var alt := 1 - idx
+			var alt := 1 - stow_idx
 			if inv.hand_slots[alt] == null:
 				stow_idx = alt
 			else:
 				return false
+		var prev_slot := _held_hand_slot
+		_held_hand_slot = -1
 		if not inv.stow_item(held, &"hand", stow_idx):
+			_held_hand_slot = prev_slot
 			return false
 		if hand.is_holding():
 			hand.release()
-		_held_hand_slot = -1
 	inv.select_hand(idx)
-	if inv.hand_slots[idx] != null and hand != null:
+	if player.state != Player.CLIMB and inv.hand_slots[idx] != null and hand != null:
 		var taken := inv.take_slot(&"hand", idx)
 		if taken is RigidBody3D and _grab_body(hand, taken as RigidBody3D):
-			_held_hand_slot = idx
+			_set_held_hand_slot(idx)
 	return true
 
 
@@ -404,17 +449,28 @@ func _grab_body(hand: GameHand, target: RigidBody3D, hit_dist := -1.0) -> bool:
 func _bind_held_to_slot(hand: GameHand) -> void:
 	var inv := _inv()
 	if inv == null or hand == null or not hand.is_holding() or player.city == null:
-		_held_hand_slot = -1
+		_set_held_hand_slot(-1)
 		return
-	if Inventory.pocketable(player.city, hand.get_held()) and inv.hand_slots[inv.active_hand] == null:
-		_held_hand_slot = inv.active_hand
-	else:
-		_held_hand_slot = -1
+	if not Inventory.pocketable(player.city, hand.get_held()):
+		_set_held_hand_slot(-1)
+		return
+	if inv.hand_slots[inv.active_hand] == null:
+		_set_held_hand_slot(inv.active_hand)
+		return
+	var alt := 1 - inv.active_hand
+	if inv.hand_slots[alt] == null:
+		_held_hand_slot = alt
+		inv.select_hand(alt)
+		return
+	_set_held_hand_slot(-1)
 
 
 func _physics_process(dt: float) -> void:
+	var hand := _hand()
 	if player == null or not player.active or player.state == Player.DOWN or inventory_open \
 			or (player.is_local and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
+		if hand == null or not hand.is_holding():
+			_set_held_hand_slot(-1)
 		_reset_holds()
 		if player and player.dig_tool:
 			player.dig_tool.step(dt, false)
@@ -423,7 +479,6 @@ func _physics_process(dt: float) -> void:
 		_clear_highlight()
 		return
 	refresh_aim()
-	var hand := _hand()
 	var inv := _inv()
 	if hand != null and hand.is_holding():
 		_digging = false
@@ -439,7 +494,7 @@ func _physics_process(dt: float) -> void:
 			player.sprayer.step(dt, false)
 		_clear_highlight()
 		return
-	_held_hand_slot = -1
+	_set_held_hand_slot(-1)
 	_rotating = false
 	_update_highlight(_selected_target())
 	if player.dig_tool:

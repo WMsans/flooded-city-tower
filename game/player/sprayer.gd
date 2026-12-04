@@ -44,6 +44,7 @@ func fire_once() -> bool:
 	if SPREAD > 0.0:
 		dir = (dir + aim_basis.x * _rng.randf_range(-SPREAD, SPREAD) + aim_basis.y * _rng.randf_range(-SPREAD, SPREAD)).normalized()
 	var mesh := MeshInstance3D.new()
+	mesh.top_level = true
 	mesh.mesh = player.city.debris.shard_mesh(_shard_idx)
 	_shard_idx += 1
 	mesh.material_override = player.city.debris.shard_material(mat)

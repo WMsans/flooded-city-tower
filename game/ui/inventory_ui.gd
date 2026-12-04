@@ -280,6 +280,8 @@ static func item_name(s: Variant) -> String:
 		return "-"
 	if s is Dictionary:
 		return "piece"
+	if s is Object and not is_instance_valid(s):
+		return "-"
 	if s is Bucket:
 		return "bucket (full)" if s.full else "bucket"
 	return String(s.get_meta(&"device", s.name)).replace("_", " ")

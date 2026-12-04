@@ -79,11 +79,16 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-e.relative.x * LOOK)
 		camera.rotation.x = clampf(camera.rotation.x - e.relative.y * LOOK, -1.5, 1.5)
-	elif e is InputEventMouseButton and e.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	elif e is InputEventMouseButton and e.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and not (interaction and interaction.inventory_open):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled() # the click that takes the mouse does nothing else
 	elif e.is_action_pressed(&"ui_cancel"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if interaction and interaction.inventory_open:
+			interaction.handle_action(&"inventory_toggle", true)
+			get_viewport().set_input_as_handled()
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 ## Turns body and head to look at a point.

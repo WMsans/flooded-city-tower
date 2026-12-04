@@ -117,3 +117,32 @@ func _run() -> void:
 	if is_instance_valid(fan):
 		fan.queue_free()
 	await step(2)
+
+	print("held active-hand HUD display and auto-stow on inventory open")
+	p.inventory.select_hand(0)
+	var held_fan: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
+	held_fan.freeze = true
+	c.parts.add_child(held_fan)
+	held_fan.global_position = p.camera.global_position + Vector3(0, 0, -2.0)
+	p.look_at_point(held_fan.global_position)
+	await step(2)
+	p.interaction.refresh_aim()
+	p.interaction.handle_action(&"grab_rip", true)
+	p.interaction.handle_action(&"grab_rip", false)
+	await process_frame
+	check(p.hand.is_holding() and p.interaction.held_hand_slot() == 0, "grabbed pocketable fan bound to active hand 0")
+	check(slots != null and slots.get_child_count() == 2 and "fan" in (slots.get_child(0) as Label).text,
+		"HUD bottom bar displays held pocketable fan in active hand slot (%s)" % [(slots.get_child(0) as Label).text if slots and slots.get_child_count() > 0 else ""])
+	p.interaction.handle_action(&"inventory_toggle", true)
+	await process_frame
+	check(inv_ui != null and inv_ui.visible and not p.hand.is_holding() and p.inventory.hand_slots[0] == held_fan,
+		"opening InventoryUI auto-stows held fan into hand_slots[0]")
+	if inv_ui != null:
+		inv_ui.quick_move(&"hand", 0)
+		check(p.inventory.hand_slots[0] == null and p.inventory.pack_slots[0] == held_fan,
+			"auto-stowed held fan can be quick-moved from hand_slots[0] to pack_slots[0]")
+	p.interaction.handle_action(&"inventory_toggle", true)
+	var cleanup_fan := p.inventory.take_slot(&"pack", 0)
+	if is_instance_valid(cleanup_fan):
+		cleanup_fan.queue_free()
+	await step(2)
