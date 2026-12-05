@@ -22,6 +22,8 @@ static const float RADIANT_REACH = 1.5f;  // cells
 // pins the per-tick rise, so it cannot drift unreviewed.
 static const float RADIANT_RATE = 8.0f;   // per second, times the burning cell's fire_strength
 static const float BURN_HEAT_RATE = 2.0f; // per second, pull toward burn_temperature
+static const float HOT_FROM = 400.0f;     // C: a cell this hot that is not burning offers its neighbours...
+static const float HOT_OFFER = 0.5f;      // ...this much strength: they light if they are hot enough themselves
 
 DKV_CHEM_FIELD(burn, 0, 0.001f, nullptr, nullptr);
 DKV_CHEM_FIELD(fire_strength, 0.5f, 0.001f, nullptr, nullptr);
@@ -62,9 +64,29 @@ DKV_CHEM_RULE(fire) {
 	};
 	std::vector<Radiant> radiant;
 	std::vector<float *> spent; // cells that burnt out this tick
+	struct Hot {
+		float *v;
+	};
+	std::vector<Hot> hot; // the cells touching a hot cell that is not burning
 	sim.each_active([&](Sim::Cell &c) {
 		float &burn = c.v[F_burn];
-		if (burn <= 0) return; // ignition is the next pass, so it sees this pass's heat and offer
+		if (burn <= 0) {
+			// Only what cannot burn: an ember re-offering its neighbours would never let a fire stop on its own.
+			if (std::isnan(c.p.ignition_temperature) && sim.absolute(c, F_temperature) >= HOT_FROM) {
+				static const int N6[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+				for (const auto &d : N6) {
+					Sim::Cell *n = sim.neighbor(c, d[0], d[1], d[2]);
+					if (!n || !sim.in_zone(n->x, n->y, n->z) || std::isnan(n->p.ignition_temperature)) continue; // only what burns
+					if (!n->v) {
+						sim.activate(n->x, n->y, n->z); // the offer matters: give it storage
+						n = sim.neighbor(c, d[0], d[1], d[2]);
+						if (!n || !n->v) continue;
+					}
+					hot.push_back({n->v});
+				}
+			}
+			return; // ignition is the next pass, so it sees this pass's heat and offer
+		}
 		if (c.v[F_wetness] > WET_OUT) {
 			burn = 0; // too wet to keep burning; the cell stays, and so does its material
 			return;
@@ -121,8 +143,12 @@ DKV_CHEM_RULE(fire) {
 	for (float *v : spent) v[F_fire_strength] = 0;
 	// Ignition after the heat: a cell heated and offered strength this tick catches this tick, so a fire
 	// advances one generation per tick and its spread does not depend on how many passes see the heat.
-	// The strongest offer it received is an element's fire_strength or a burning neighbour's.
-	// ponytail: hot non-burning sources never ignite; give them an offer if lava or hot metal should.
+	// A hot cell of something that does not burn (steel out of a fire, stone a flame played on) offers a touching
+	// cell HOT_OFFER: that cell lights if it is itself hot enough, so hot metal sets the timber it lies on alight.
+	for (const Hot &h : hot) {
+		if (h.v[F_burn] <= 0) h.v[F_fire_strength] = std::max(h.v[F_fire_strength], HOT_OFFER);
+	}
+	// The strongest offer it received is an element's fire_strength, a burning neighbour's, or a hot one's.
 	sim.each_active([&](Sim::Cell &c) {
 		if (c.v[F_burn] > 0) return;
 		if (sim.is_removing(c.x, c.y, c.z)) return; // its voxel is already on its way out

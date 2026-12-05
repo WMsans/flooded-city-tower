@@ -34,3 +34,5 @@ dk_voxel:
 - Thermal shock (plan 3): `src/core/chemistry/rules/26_thermal_shock.cpp` (a `heat_last` field and rule), and the
   "compact" self-test exempts `heat_last` as it does temperature (it is last tick's temperature).
 - dk_voxel `rules/25_frost.cpp` (plan 3 task 6): frost spreads across a contact only from a cell still below freezing; two frosted pieces in contact had kept each other frozen against any heat (0.3/s contact frost against 0.325/s melt).
+- dk_voxel `rules/20_wetness.cpp` (plan 3 task 8, the sweep): a seep rule. A cell wetter than 0.3 raises each touching solid cell toward 0.8 of its wetness at 1/s; frozen water does not run.
+- dk_voxel `rules/30_fire.cpp` (plan 3 task 8, the sweep): a cell of something that does not burn, at 400°C or hotter, offers its neighbours fire_strength 0.5; they light if they are hot enough themselves. Embers are left out, or a fire would never stop (the grass-fire self-test).

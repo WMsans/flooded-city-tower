@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 using namespace dkv::chem;
 
@@ -43,4 +44,40 @@ DKV_CHEM_RULE(soak) {
 		if (!stirred) return;
 		if (sim.touches_water(c.x, c.y, c.z)) c.v[F_wetness] = 1;
 	});
+}
+
+// Seeping: water runs from a wet cell into the solid cells touching it, toward SEEP_SHARE of its own wetness, so a
+// soaked piece wets what it lies on and the wet spreads a little way in before it is too thin to carry on.
+static const float SEEP_FROM = 0.3f;  // wetter than this, a cell gives
+static const float SEEP_SHARE = 0.8f; // a neighbour is raised toward this share of the giver's wetness
+static const float SEEP_RATE = 1.0f;  // per second
+
+DKV_CHEM_RULE(seep) {
+	static const int N[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+	struct Write {
+		float *v;
+		float to;
+	};
+	std::vector<Write> writes; // applied after the pass, so no cell reads a neighbour this pass already raised
+	sim.each_active([&](Sim::Cell &c) {
+		const float w = c.v[F_wetness];
+		if (w <= SEEP_FROM || c.v[F_frost] > 0.5f || sim.absolute(c, F_temperature) >= BOIL_TEMPERATURE - 0.5f) return; // ice does not run; boiling water goes up, not across
+		for (const auto &d : N) {
+			Sim::Cell *n = sim.neighbor(c, d[0], d[1], d[2]);
+			if (!n || !sim.in_zone(n->x, n->y, n->z)) continue; // air takes none
+			const float to = w * SEEP_SHARE;
+			if (n->v && (n->v[F_wetness] >= to || sim.absolute(*n, F_temperature) >= BOIL_TEMPERATURE - 0.5f)) continue; // a cell a fire is drying is not wetted again
+			if (!n->v) {
+				sim.activate(n->x, n->y, n->z); // the water needs somewhere to go: give it storage
+				n = sim.neighbor(c, d[0], d[1], d[2]);
+				if (!n || !n->v) continue;
+			}
+			writes.push_back({n->v, to});
+		}
+	});
+	const float f = std::min(1.0f, SEEP_RATE * dt);
+	for (const Write &wr : writes) {
+		float &have = wr.v[F_wetness];
+		if (have < wr.to) have += (wr.to - have) * f;
+	}
 }

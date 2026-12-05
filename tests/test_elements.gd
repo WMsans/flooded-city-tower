@@ -75,7 +75,8 @@ func _run() -> void:
 	put(char_wet, WET, 1.0)
 	put(char_dry_spark, {}, 0.1)
 	put(rubble_soak, {"wetness": 1.0}, 3.0)
-	put(rows[-Mat.CONCRETE - 1] + Vector3(3, 0, 0), WET, 1.0, 4.0)
+	for dx in [0.5, 3.0, 5.5]: # along the wet row only: water now seeps, and would run along the dry row from its edge
+		put(rows[-Mat.CONCRETE - 1] + Vector3(dx, 0, 0), WET, 1.0, 1.4)
 	await wait(1.2)
 	for at in [foam_fire, rubber_fire, char_fire, steel_hot, glass_shock, glass_slow, ice_fire]:
 		put(at, FIRE, 2.0)
