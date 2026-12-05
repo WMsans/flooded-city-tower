@@ -34,14 +34,21 @@ func _run() -> void:
 	b.burning = 0.0
 	b.add(&"burning", 1.0)
 	check(is_zero_approx(b.burning) and is_zero_approx(b.wet), "wet and burning cancel (%s)" % states(b))
-	await wait(0.3)
-	check(crate.global_position.y > crate_y + 0.3, "in a burst of steam that throws a crate up (%.2f m)" % (crate.global_position.y - crate_y))
+	var top := crate_y
+	for i in 30:
+		await physics_frame
+		top = maxf(top, crate.global_position.y)
+	check(top > crate_y + 0.3, "in a burst of steam that throws a crate up (%.2f m)" % (top - crate_y))
 	check(k.health < hp, "and scalds (%.0f)" % k.health)
+	b.wet = 0.0 # the steam wets the ground, and the body takes that up: start each meeting clean
+	b.burning = 0.0
+	b.frozen = 0.0
 	b.add(&"burning", 1.0)
 	b.add(&"frozen", 0.6)
 	check(is_equal_approx(b.burning, 0.4) and is_zero_approx(b.frozen) and b.wet > 0.5, "burning and frozen cancel into wet (%s)" % states(b))
 	b.wet = 0.5
 	b.burning = 0.0
+	b.frozen = 0.0
 	b.add(&"frozen", 0.3)
 	check(is_equal_approx(b.frozen, 0.6) and is_equal_approx(b.wet, 0.2), "on a wet body frost goes twice as deep (%s)" % states(b))
 	k.queue_free()

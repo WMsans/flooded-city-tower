@@ -28,6 +28,7 @@ const STUN := 3.0
 const SINK_FOR := 5.0 ## seconds a dead one takes to go
 const BURN := 12.0 ## damage a second on fire, once dry
 const SHATTER := 200.0 ## N*s of a blow that breaks a frozen one
+const SHOCK := 10.0 ## damage of each stun by charge: a charged floor kills a wet climber in three
 const SENSE_EVERY := 0.25 ## seconds a surface's reading is kept
 const FLEE_FOR := 15.0 ## seconds a retreating one has to reach the water before it simply goes
 const KNOCKED := 0.4 ## seconds a blow, a blast or a throw keeps it loose: the impulse lands on the next physics step
@@ -197,7 +198,7 @@ func _suffer(dt: float) -> void:
 	if chem.burning > ChemBody.WRITE and not wet:
 		hurt(BURN * dt, &"fire")
 	if chem.charged > ChemBody.WRITE and wet and mode != STUNNED and mode != DEAD:
-		hurt(3.0, &"shock")
+		hurt(SHOCK, &"shock")
 		stun()
 	if chem.frozen >= 0.99 and not statue:
 		statue = true
