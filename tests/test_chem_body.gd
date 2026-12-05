@@ -26,7 +26,7 @@ func _run() -> void:
 	await step(3)
 	var b: ChemBody = k.chem
 	check(b != null and b.wet > 0.95, "a climber comes wet (%s)" % states(b))
-	var crate := box(Vector3(-5, 3.6, -5), 20.0, Vector3(0.5, 0.5, 0.5))
+	var crate := box(Vector3(-4.3, 2.3, -5), 20.0, Vector3(0.5, 0.5, 0.5)) # on the ground beside it: on its head, it slid off
 	await rest([crate])
 	var crate_y := crate.global_position.y
 	var hp := k.health
@@ -116,6 +116,40 @@ func _run() -> void:
 	torch.knock()
 	torch.linear_velocity = Vector3(0, 3, -5)
 	check(await until(5.0, func() -> bool: return c.world.get_chemistry(Vector3(-6, 2.9, -9)).burning), "thrown burning, it lights where it lands")
+
+	print("settling")
+	var bodies: Array[ChemBody] = [] # devices held in the air: they cannot die of it, as a climber would
+	for at in [Vector3(6, 6, 6), Vector3(6, 6, 6.65), Vector3(6, 6, -2), Vector3(6, 6, -1.35)]:
+		var dv: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
+		c.parts.add_child(dv)
+		dv.global_position = at
+		dv.freeze = true
+		bodies.append(dv.get_node(^"Chem"))
+	await step(3)
+	bodies[0].burning = 1.0
+	bodies[2].add(&"frozen", 1.0)
+	await wait(15.0)
+	check(bodies[0].burning < 0.3 and bodies[1].burning < 0.3, "two burning bodies side by side burn out (%.2f, %.2f)" % [bodies[0].burning, bodies[1].burning])
+	check(bodies[2].frozen < 0.8 and bodies[3].frozen < 0.8, "two frozen bodies side by side thaw (%.2f, %.2f)" % [bodies[2].frozen, bodies[3].frozen])
+	for bd in bodies:
+		bd.body.queue_free()
+	var shocks: Array[RigidBody3D] = []
+	for x in [6.0, 6.75]:
+		var sh: RigidBody3D = DeviceTable.scene(&"shock").instantiate()
+		c.parts.add_child(sh)
+		sh.global_position = Vector3(x, 6, 2)
+		sh.freeze = true
+		shocks.append(sh)
+	await step(3)
+	for sh in shocks:
+		(sh.get_node(^"Chem") as ChemBody).wet = 1.0
+	(shocks[0].get_node(^"Chem") as ChemBody).add(&"charged", 1.0)
+	await wait(4.0)
+	var q0 := (shocks[0].get_node(^"Chem") as ChemBody).charged
+	var q1 := (shocks[1].get_node(^"Chem") as ChemBody).charged
+	check(q0 < 0.3 and q1 < 0.3 and not DeviceTable.device(shocks[0]).active, "two wet shock emitters, switched off, let a charge go (%.2f, %.2f)" % [q0, q1])
+	for sh in shocks:
+		sh.queue_free()
 
 	print("cost")
 	var crowd: Array[Climber] = []

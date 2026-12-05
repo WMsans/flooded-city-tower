@@ -99,11 +99,15 @@ func _charged() -> void:
 
 
 ## Wet, its charge (its own, or a shock emitter's making) runs into every wet thing touching it.
+## A shock emitter's own charge counts only while its switch has it on: one forced on by a charge would otherwise
+## charge a wet neighbour, which charges it back, and so on for ever. What is passed on arrives weaker.
 func _leak(s: Dictionary) -> void:
-	if chem.wet <= ChemBody.WRITE or not (chem.charged > ChemBody.WRITE or (device is ShockEmitter and device.active)):
+	var making := device is ShockEmitter and device.active and not _forced
+	var q := 1.0 if making else chem.charged
+	if chem.wet <= ChemBody.WRITE or q <= ChemBody.WRITE:
 		return
 	for o in chem._near():
-		if o.wet > ChemBody.WRITE:
-			o.add(&"charged", 1.0)
+		if o.wet > ChemBody.WRITE and o.charged < q - ChemBody.PASS_DOWN:
+			o.add(&"charged", q - ChemBody.PASS_DOWN)
 	if not s.is_empty() and s.state.wetness > ChemBody.WRITE:
-		city.world.add_element_sphere(s.point, 0.5, {"charge": 1.0}, 0.15)
+		city.world.add_element_sphere(s.point, 0.5, {"charge": q}, 0.15)

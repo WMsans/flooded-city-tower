@@ -11,6 +11,7 @@ const EVERY := 0.1 ## seconds between looks round; bodies take turns, so a frame
 const TOUCH := 0.8 ## metres between two bodies that touch
 const FEEL := 0.9 ## how far round it a body feels for voxels
 const WRITE := 0.3 ## a state above this is given to what it touches
+const PASS_DOWN := 0.3 ## a state passed to a neighbour arrives this much weaker: two bodies cannot keep each other going
 const DAMP := 0.25 ## the most wetness a wet body leaves on a surface: below slick (Surface.is_slick), enough to carry charge
 ## per second, at rest
 const BURN_OUT := 0.1
@@ -210,25 +211,32 @@ func _look_round() -> void:
 
 func _to_neighbours() -> void:
 	for other in _near():
-		if burning > WRITE and other.wet < WRITE:
-			other.add(&"burning", 0.2)
-		if frozen > WRITE:
-			other.add(&"frozen", 0.1)
+		if burning > WRITE and other.wet < WRITE and other.burning < burning - PASS_DOWN:
+			other.add(&"burning", minf(0.2, burning - PASS_DOWN - other.burning))
+		if frozen > WRITE and other.frozen < frozen - PASS_DOWN:
+			other.add(&"frozen", minf(0.1, frozen - PASS_DOWN - other.frozen))
 
 
 func _from_devices() -> void:
 	var at := body.global_position
 	for d in _devices:
 		var dev := d as TkDevice
-		if not is_instance_valid(dev) or dev.part == body:
-			continue
+		if not is_instance_valid(dev) or dev.part == body or not dev.active:
+			continue # the list is this frame's: one switched off since is passed over
 		var to := at - dev.part.global_position
 		if dev is FlameEmitter and _in_cone(to, dev.part, dev.range, dev.angle):
 			add(&"burning", 0.3)
 		elif dev is Chiller and _in_cone(to, dev.part, dev.range, dev.angle):
 			add(&"frozen", 0.3)
-		elif dev is ShockEmitter and to.length() < dev.radius:
+		elif dev is ShockEmitter and to.length() < dev.radius and not _run_by_charge(dev):
 			add(&"charged", 1.0 if wet > WRITE else 0.3)
+
+
+## A shock emitter running only because it is charged pulses into the voxels but charges no body: two of them would
+## charge each other for ever.
+static func _run_by_charge(dev: TkDevice) -> bool:
+	var st := dev.part.get_node_or_null(^"States") as DeviceStates
+	return st != null and st._forced
 
 
 static func _in_cone(to: Vector3, part: Node3D, reach: float, angle: float) -> bool:

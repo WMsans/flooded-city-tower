@@ -121,6 +121,17 @@ func _run() -> void:
 	for i in range(1, 10):
 		still = still and c.bonds.get_part_transform(tower[i]).origin.distance_to(before[i]) < 0.01
 	check(still, "nothing of the rest moved")
+	var docked := box(Vector3(-3, 13.0, 5), 200.0, Vector3(2, 1, 2)) # docked beside it, across the waterline
+	docked.reparent(c.parts)
+	await step(2)
+	c.bonds.bond(docked, tower[5])
+	cull.sweep()
+	await step(3)
+	check(c.bonds.is_anchored(docked), "a raft glued to the tower across the waterline is pinned with it")
+	c.bonds.unbond_pair(docked, tower[5]) # undocked
+	await wait(1.5)
+	check(not c.bonds.is_anchored(docked) and not docked.freeze, "undocked, the raft is let go of its pin")
+	docked.queue_free()
 	c.bonds.unbond_pair(tower[7], tower[8])
 	c.bonds.body_of(tower[8]).linear_velocity = Vector3(4, 0, 0) # unglued, a stacked top still sits there: shove it off
 	await wait(1.0)

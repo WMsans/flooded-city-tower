@@ -139,6 +139,34 @@ func _run() -> void:
 	k.queue_free()
 	player.queue_free()
 
+	print("weld cost")
+	var spots: Array[Vector3] = []
+	for i in 200:
+		var at := Vector3(-30 + (i % 20) * 3.0, 12.0, 20 + (i / 20) * 3.0)
+		c.world.build_box(Transform3D(Basis(), at), Vector3(0.75, 0.75, 0.75), Mat.TIMBER, true)
+		spots.append(at)
+	await settle(c.world)
+	var cold_ones: Array[RigidBody3D] = []
+	for at in spots:
+		var p := c.bridge.tear_box(Transform3D(Basis(), at), Vector3(0.5, 0.5, 0.5), 250)
+		c.world.dig_box(Transform3D(Basis(), at), Vector3(1, 1, 1), 250, true)
+		if p:
+			p.global_position = at + Vector3(0, 10, 0) # in the air, apart: none touch
+			p.freeze = true
+			cold_ones.append(p)
+			c.world.add_element_sphere(p.global_position, 0.9, {"temperature": -60.0}, 4.0, 8.0)
+	await wait(4.0)
+	var fw2 := c.get_node(^"FreezeWeld") as FreezeWeld
+	var worst := 0
+	for i in 3:
+		fw2._clock = 0.0
+		var t0 := Time.get_ticks_usec()
+		fw2._physics_process(0.0)
+		worst = maxi(worst, Time.get_ticks_usec() - t0)
+	check(worst <= 8000, "200 frosted pieces apart: a weld look costs %.1f ms (at most 8)" % (worst / 1000.0))
+	for p in cold_ones:
+		p.queue_free()
+
 	print("budget")
 	var done: Array[int] = [0]
 	var t0 := Time.get_ticks_msec()
