@@ -43,9 +43,9 @@ func _physics_process(dt: float) -> void:
 		_blow_voxels(city)
 	var dir := -global_basis.z.normalized()
 	for e: Array in _bodies:
-		var b: Node3D = e[0]
-		if not is_instance_valid(b):
+		if not is_instance_valid(e[0]):
 			continue
+		var b: Node3D = e[0]
 		var push: Vector3 = dir * strength * e[1] * _falloff(b.global_position)
 		if b is Climber or b is Player:
 			b.push(push / (b.mass if b is Climber else 80.0))

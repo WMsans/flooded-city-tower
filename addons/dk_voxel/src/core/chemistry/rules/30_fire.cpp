@@ -22,7 +22,7 @@ static const float RADIANT_REACH = 1.5f;  // cells
 // pins the per-tick rise, so it cannot drift unreviewed.
 static const float RADIANT_RATE = 8.0f;   // per second, times the burning cell's fire_strength
 static const float BURN_HEAT_RATE = 2.0f; // per second, pull toward burn_temperature
-static const float HOT_FROM = 400.0f;     // C: a cell this hot that is not burning offers its neighbours...
+static const float HOT_FROM = 750.0f;     // C: hotter than a timber fire (700), or steel by burning timber would relay it forever
 static const float HOT_OFFER = 0.5f;      // ...this much strength: they light if they are hot enough themselves
 
 DKV_CHEM_FIELD(burn, 0, 0.001f, nullptr, nullptr);

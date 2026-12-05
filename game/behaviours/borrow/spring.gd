@@ -1,7 +1,6 @@
 extends Borrow
-## Spring: stiffness from what it stands on. Rubber throws far, steel hard, glass once, as shards.
-
-const STIFF := {Mat.RUBBER: 1.8, Mat.FOAM: 0.5, Mat.GLASS: 1.4, Mat.ICE: 1.2, Mat.TIMBER: 1.1, Mat.CHAR: 0.6}
+## Spring: stiffness from what it stands on: its bounce throws far (rubber), its hardness throws hard (steel), and
+## what breaks at the spring's own blow (glass) springs once, as shards.
 
 
 func _ready() -> void:
@@ -9,15 +8,20 @@ func _ready() -> void:
 
 
 func factor(s: Dictionary) -> float:
-	return STIFF.get(s.get("material", -1), 1.0)
+	var d := Borrow.material_def(s.get("material", -1))
+	if d == null:
+		return 1.0
+	return (1.0 + 2.0 * d.bounce) * (0.7 + 0.06 * d.hardness)
 
 
 func _launched(_b: RigidBody3D) -> void:
 	var s := source()
-	if s.get("material", -1) != Mat.GLASS:
+	if s.is_empty():
 		return
-	var f: VoxelFragment = states.city.bridge.fragment_of(s.part) if s.part else null # it springs once, and shatters
+	var blow: float = (device as Spring).launch # the blow it pushes off with lands on what it stands on
+	var at: Vector3 = s.point - s.normal * 0.1
+	var f: VoxelFragment = states.city.bridge.fragment_of(s.part) if s.part else null
 	if f:
-		f.impact(s.point - s.normal * 0.1, 1e6)
+		f.impact(at, blow)
 	else:
-		states.city.world.impact(s.point - s.normal * 0.1, 1e6)
+		states.city.world.impact(at, blow)

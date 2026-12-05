@@ -17,9 +17,9 @@ func _run() -> void:
 	c.world.add_element_sphere(at + Vector3(-1.4, 0, 0), 0.7, {"wetness": 1.0}, 3.0, 8.0)
 	check(await until(4.0, func() -> bool: return c.world.get_chemistry(at + Vector3(0.3, 0, 0)).wetness > 0.2),
 		"soaked timber wets the concrete it touches (%.2f)" % c.world.get_chemistry(at + Vector3(0.3, 0, 0)).wetness)
-	c.world.add_element_sphere(at + Vector3(-1, 0, 4), 1.2, {"temperature": 650.0}, 2.0, 8.0) # heat, no flame
+	c.world.add_element_sphere(at + Vector3(-1, 0, 4), 1.2, {"temperature": 900.0}, 4.0, 8.0) # heat, no flame: red-hot
 	var timber_box := AABB(at + Vector3(0, -0.6, 3.4), Vector3(2.2, 1.2, 1.2))
-	check(await until(5.0, func() -> bool: return not c.world.get_burning_points(timber_box, 1).is_empty()),
+	check(await until(7.0, func() -> bool: return not c.world.get_burning_points(timber_box, 1).is_empty()),
 		"red-hot steel sets the timber it touches alight (timber at %.0f°)" % c.world.get_chemistry(at + Vector3(0.1, 0, 4)).temperature)
 	c.world.add_element_sphere(at + Vector3(-1, 0, 8), 0.9, {"temperature": 300.0}, 2.0, 8.0)
 	await wait(3.0)

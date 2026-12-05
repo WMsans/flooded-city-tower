@@ -16,7 +16,7 @@ const HELD := 0.3 ## the charge a rubber piece must have had, over the whole of 
 var city: CityWorld
 var _next_spark := {} ## part -> the time it may spark again
 var _kind := {} ## part -> [has rubber, has steel]: a piece's materials, read once
-var _rubber: Array[RigidBody3D] = []
+var _rubber: Array = [] ## untyped: some are freed before they are dropped
 var _clock := 0.0
 var sparks := 0 ## thrown so far
 
@@ -33,8 +33,8 @@ func _physics_process(dt: float) -> void:
 	if _clock > 0.0:
 		return
 	_clock = 0.1
-	var kept: Array[RigidBody3D] = []
-	for p in _rubber:
+	var kept: Array = []
+	for p: Variant in _rubber:
 		if is_instance_valid(p):
 			kept.append(p)
 	_rubber = kept

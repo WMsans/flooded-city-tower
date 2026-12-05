@@ -12,7 +12,7 @@ const EVERY := 0.1
 var city: CityWorld
 var _clock := 0.0
 var _pulls: Array = [] ## [magnet part, pulled body, strength 0..1], refreshed every EVERY
-var _steel: Array[RigidBody3D] = [] ## steel pieces, noted as they are made
+var _steel: Array = [] ## steel pieces, noted as they are made (untyped: some are freed before they are dropped)
 
 
 func _ready() -> void:
@@ -48,10 +48,10 @@ static func is_steel(f: VoxelFragment) -> bool:
 func _find() -> void:
 	_pulls.clear()
 	var steel: Array[RigidBody3D] = []
-	for p in _steel:
+	for p: Variant in _steel:
 		if is_instance_valid(p) and city.bridge.fragment_of(p) != null:
 			steel.append(p)
-	_steel = steel
+	_steel = steel.duplicate()
 	for m in steel:
 		var q: float = (city.bridge.fragment_of(m) as VoxelFragment).get_charge()
 		if q < PULL:

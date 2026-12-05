@@ -2,7 +2,9 @@ extends SceneTree
 ## The performance gate: the city at 1080p, bare and under a siege's load, in a real window.
 ##   godot --path . --script benchmarks/bench_city.gd [-- --seed=7 --frames=240 --load-only --only=flight --shadow=160 --far=2 --view=128]
 ## The load is a 300-part timber and steel tower on the foundation with about 30 parts burning, and 60 stand-in
-## crawlers (rigid capsules feeling with 6 rays a tick). VSync off, dynamic resolution on.
+## crawlers (rigid capsules feeling with 6 rays a tick). Then the elements: the crawlers give way to 60 real climbers
+## (states on their bodies), and the tower's parts are kept 100 burning, 100 frozen and 100 charged. VSync off,
+## dynamic resolution on.
 ## Writes benchmarks/results/city_<time>.json and prints one line a row.
 
 const TARGET := 16.7
@@ -76,6 +78,9 @@ func _initialize() -> void:
 		await all_views("bare")
 	await add_load()
 	await all_views("load")
+	if not "--no-elements" in OS.get_cmdline_user_args():
+		await add_elements()
+		await all_views("elements")
 	var worst := 0.0
 	for k: String in rows:
 		worst = maxf(worst, rows[k].get("p99", 0.0))
@@ -194,7 +199,7 @@ func measure(tag: String, n: int, each: Callable, seconds := 0.0) -> void:
 		"tick_p95": percentile(ticks, 95), "gpu_p50": percentile(gpu, 50), "gpu_p99": percentile(gpu, 99),
 		"cpu_p50": percentile(cpu, 50), "cpu_p99": percentile(cpu, 99), "process_p99": percentile(process, 99), "physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0}
 	rows[tag] = row
-	if tag.begins_with("load"):
+	if tag.begins_with("load") or tag.begins_with("elements"):
 		row["parts"] = tower.filter(func(p: Variant) -> bool: return is_instance_valid(p)).size()
 		row["burning"] = rows.get("burning", {}).get("parts", 0)
 		print("    parts %d, burning %d" % [row.parts, row.burning])
@@ -247,9 +252,51 @@ func add_load() -> void:
 	print("%d parts, %d bonds, %d crawlers" % [tower.size(), city.bonds.get_bond_count(), crawlers.size()])
 
 
+## The elements: real climbers for the crawlers, and a third of the tower each burning, frozen and charged.
+func add_elements() -> void:
+	_states = true
+	for c in crawlers:
+		c.queue_free()
+	crawlers.clear()
+	for i in 60:
+		var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
+		k.city = city
+		city.add_child(k)
+		k.global_position = Vector3(cos(TAU * i / 60.0) * 9.0, 2.6, sin(TAU * i / 60.0) * 9.0)
+	_keep_states()
+	await settle()
+	print("elements: 60 climbers; parts kept 100 burning, 100 frozen, 100 charged")
+
+
+var _states := false
+
+
+func _keep_states() -> void:
+	while true:
+		var live: Array = tower.filter(func(p: Variant) -> bool: return is_instance_valid(p))
+		var burning := 0
+		for i in live.size():
+			var p: RigidBody3D = live[i]
+			var f: VoxelFragment = city.bridge.fragment_of(p)
+			if f == null:
+				continue
+			match i % 3:
+				0:
+					if f.is_burning():
+						burning += 1
+					elif f.get_materials().has(Mat.TIMBER):
+						city.world.add_element_sphere(p.global_position, 0.8, {"temperature": 600.0, "fire_strength": 1.0}, 0.5)
+				1:
+					city.world.add_element_sphere(p.global_position, 0.9, {"temperature": -60.0}, 1.2, 4.0)
+				2:
+					city.world.add_element_sphere(p.global_position, 0.9, {"charge": 1.0}, 1.2, 8.0)
+		rows["burning"] = {"parts": burning}
+		await create_timer(1.0).timeout
+
+
 ## About 30 timber parts alight for as long as the rows take: relit, as they burn away in seconds.
 func _keep_burning() -> void:
-	while true:
+	while not _states:
 		var burning := 0
 		var cold: Array[RigidBody3D] = []
 		for p: Variant in tower:

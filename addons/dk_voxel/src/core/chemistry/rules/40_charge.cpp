@@ -17,6 +17,7 @@ static const float CONDUCTS_BELOW = 10.0f;  // resistivity under this conducts
 static const float ATTENUATION = 0.1f;      // offer = charge * exp(-ATTENUATION * r_eff)
 static const float JOULE_RATE = 40.0f;      // per second, times charge * min(r_eff, 100)
 static const float JOULE_LIMIT = 100.0f;    // an insulator does not heat without bound
+static const float JOULE_HOT = 900.0f;      // C: the most a charge heats anything
 static const float OFFER_CHARGE = 0.5f;     // charged above this, a cell offers fire_strength 1
 
 DKV_CHEM_FIELD(charge, 5.0f, 0.01f, nullptr, nullptr);
@@ -79,7 +80,9 @@ DKV_CHEM_RULE(charge) {
 		const float q = c.v[F_charge];
 		if (q <= 0) return;
 		const float r = std::min(resistivity(c.p, wet_of(c.v)), JOULE_LIMIT);
-		sim.set_absolute(c, F_temperature, sim.absolute(c, F_temperature) + q * r * JOULE_RATE * dt);
+		const float t = sim.absolute(c, F_temperature);
+		if (t < JOULE_HOT) // it glows, and goes no hotter: a held or pulsing charge had driven concrete past 10,000°
+			sim.set_absolute(c, F_temperature, std::min(JOULE_HOT, t + q * r * JOULE_RATE * dt));
 		if (q > OFFER_CHARGE) c.v[F_fire_strength] = std::max(c.v[F_fire_strength], 1.0f);
 	});
 }

@@ -74,6 +74,14 @@ static func bounds(part: RigidBody3D) -> AABB:
 	return m.get_aabb() if m else AABB(Vector3.ONE * -0.25, Vector3.ONE * 0.5)
 
 
+## The definition of material `m` in the city's set: its friction, bounce, hardness and the rest. Null if none.
+static func material_def(m: int) -> VoxelMaterialDef:
+	if m < 0:
+		return null
+	var list: Array = Mat.set_().materials
+	return list[m] as VoxelMaterialDef if m < list.size() else null
+
+
 ## How much it scales the device's strength (DeviceStates.OUTPUT), given its source.
 func factor(_s: Dictionary) -> float:
 	return 1.0

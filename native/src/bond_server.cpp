@@ -930,14 +930,15 @@ void BondServer::sync() {
 	for (auto &[id, as] : assemblies) {
 		RigidBody3D *a = rb(id);
 		if (!a) { broken.push_back(id); continue; }
+		// A part freed out of a still island must be noticed too: its shapes would stay in the island, colliding,
+		// and part_from_hit() would hand back the freed part for them.
+		bool gone = false;
+		for (uint64_t p : as.parts) gone = gone || !rb(p);
+		if (gone) { broken.push_back(id); continue; }
 		Transform3D t = a->get_global_transform();
 		if (t == as.synced) continue; // asleep or still: nothing to move
 		as.synced = t;
-		for (uint64_t p : as.parts) {
-			RigidBody3D *b = rb(p);
-			if (!b) { broken.push_back(id); break; }
-			b->set_global_transform(t * parts[p].local);
-		}
+		for (uint64_t p : as.parts) rb(p)->set_global_transform(t * parts[p].local);
 	}
 	for (uint64_t id : broken) {
 		auto it = assemblies.find(id);

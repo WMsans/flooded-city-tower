@@ -9,7 +9,7 @@ CACHE="$ROOT/.godot/global_script_class_cache.cfg"
 if [ ! -f "$CACHE" ] || [ -n "$(find "$ROOT/game" "$ROOT/tests" "$ROOT/addons" -name '*.gd' -newer "$CACHE" -print -quit)" ]; then
 	"$GODOT" --headless --path "$ROOT" --editor --quit > /dev/null 2>&1 || true
 fi
-SLOW="balance" # whole nights in real time: run them by name
+SLOW="balance sweep" # whole nights in real time, and the behaviour sweep: run them by name
 EXTRA=() # what follows `--` goes to every test
 names=()
 while [ $# -gt 0 ]; do
