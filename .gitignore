@@ -10,3 +10,4 @@ native/build/
 native/thirdparty/
 .sconsign.dblite
 .superpowers/
+tools/play/out/
