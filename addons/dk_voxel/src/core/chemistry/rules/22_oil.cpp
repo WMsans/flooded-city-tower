@@ -19,9 +19,9 @@ static const float OIL_SEEP_RATE = 1.0f;
 DKV_CHEM_FIELD(oil, 0.003f, 0.001f, nullptr, nullptr);
 
 DKV_CHEM_RULE(oil) {
-	// Stirred oily materials seed oil on themselves (same stirred guard as 20_wetness::soak).
+	// Stirred oily materials seed oil when dry, unfrozen, and not being cooled below ambient.
 	sim.each_active([&](Sim::Cell &c) {
-		if (!c.p.oily || c.v[F_frost] > OIL_FROST_GEL) return;
+		if (!c.p.oily || c.v[F_frost] > 0.01f || c.v[F_wetness] >= WET_IGNITION || sim.absolute(c, F_temperature) < sim.world.ambient - 0.5f) return;
 		bool stirred = false;
 		for (int f = 0; f < FIELD_COUNT && !stirred; f++)
 			stirred = f != F_oil && std::fabs(c.v[f]) >= FIELDS[f]->epsilon;

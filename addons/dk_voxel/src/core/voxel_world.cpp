@@ -792,6 +792,10 @@ Ref<VoxelFragment> VoxelWorld::tear_box(const Transform3D &xf, Vector3 half, int
 }
 
 Dictionary VoxelWorld::explode(Vector3 center, float radius, int power, float heat) {
+	return explode_from(center, radius, power, heat, -1);
+}
+
+Dictionary VoxelWorld::explode_from(Vector3 center, float radius, int power, float heat, int source_material) {
 	ERR_FAIL_COND_V_MSG(!(radius > 0.0f), Dictionary(), "VoxelWorld: explode radius must be > 0");
 	Dictionary out = dig_sphere(center, radius, power);
 	Dictionary removed = out["removed"];
@@ -810,6 +814,7 @@ Dictionary VoxelWorld::explode(Vector3 center, float radius, int power, float he
 	}
 	out["removed"] = removed;
 	out["volume"] = total;
+	if (source_material >= 0) out["material"] = source_material;
 	if (heat > 0.0f) {
 		Dictionary values;
 		values["temperature"] = heat;
@@ -1618,7 +1623,7 @@ void VoxelWorld::drain_explosions() {
 			count++;
 		}
 		blasts.swap(rest);
-		if (p.explosion_radius > 0.0f) explode(sum / (float)count, p.explosion_radius, p.explosion_power); // a handler may reset()
+		if (p.explosion_radius > 0.0f) explode_from(sum / (float)count, p.explosion_radius, p.explosion_power, 800.0f, first.material); // a handler may reset()
 	}
 }
 

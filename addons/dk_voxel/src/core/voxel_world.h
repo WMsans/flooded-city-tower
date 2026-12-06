@@ -137,6 +137,7 @@ public:
 	// behind for a moment (lighting what burns, the next explosive included; 0 = none) and emits `exploded`.
 	// Returns the terrain's edit dictionary, the pieces' removed material added in.
 	Dictionary explode(Vector3 center, float radius, int power = 1, float heat = 800.0f);
+	Dictionary explode_from(Vector3 center, float radius, int power, float heat, int source_material);
 	// A blow of `impulse` N*s at a point of the terrain: material whose shatter_impulse it reaches breaks away.
 	Dictionary impact(Vector3 position, float impulse);
 

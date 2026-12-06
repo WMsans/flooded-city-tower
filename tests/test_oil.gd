@@ -12,6 +12,7 @@ func _run() -> void:
 	viewer.chemistry_distance = 32.0
 	viewer.position = Vector3(0, 12, 0)
 	_root.add_child(viewer)
+	await settle(c.world) # wait for chunks around y=10..20 to finish generating before building pads
 
 	# Build a clean concrete platform above the foundation so tests don't collide with city geometry.
 	var pad := Vector3(0, 10, 0)
@@ -79,6 +80,7 @@ func _run() -> void:
 	check(m.chem.burning > 0.3, "oiled wet climber catches fire despite being wet (%.2f)" % m.chem.burning)
 	m.chem.add(&"frozen", 0.7)
 	check(m.chem.burning < 0.05, "frost still puts out oiled fire (%.2f)" % m.chem.burning)
+	m.queue_free()
 
 	print("oiled climber grip loss and smear")
 	var wall_at := pad + Vector3(0, 3.0, -5.0)
@@ -95,17 +97,52 @@ func _run() -> void:
 	check(not m2._is_slick(dry_hit), "unoiled climber grips dry concrete wall")
 	m2.chem.add(&"oiled", 1.0)
 	check(m2._is_slick(dry_hit), "oiled climber loses grip on dry concrete wall")
-	await wait(0.5)
+	await wait(1.0)
 	var smeared: float = c.world.get_chemistry(pad + Vector3(0, 0.25, -3.5)).get("oil", 0.0)
 	check(smeared >= 0.3, "oiled climber smears slick oil onto touched concrete (%.2f)" % smeared)
-	m.queue_free()
+	var oiled_before: float = m2.chem.oiled
+	await wait(1.5)
+	check(m2.chem.oiled < oiled_before - 0.002, "stationary oiled climber decays instead of locking at 1.0 (%.4f -> %.4f)" % [oiled_before, m2.chem.oiled])
 	m2.queue_free()
+
+	print("bucket oil from ground and onto climber")
+	var oiled_ground := pad + Vector3(5, 0.25, 3)
+	c.world.add_element_sphere(oiled_ground, 0.7, {"oil": 1.0}, 0.5, 20.0)
+	await wait(0.6)
+	bucket.contents = &""
+	check(bucket.fill(c, oiled_ground + Vector3(0, 0.4, 0)) and bucket.contents == &"oil", "bucket fills oil from oiled ground")
+	var m3 := climber_scene.instantiate() as Climber
+	m3.city = c
+	m3.idle = true
+	c.parts.add_child(m3)
+	m3.global_position = pad + Vector3(6, 1.0, -3)
+	m3.freeze = true
+	await step(2)
+	bucket.splash(c, m3.global_position)
+	check(m3.chem.oiled > 0.8, "oil bucket splash coats climber directly (%.2f)" % m3.chem.oiled)
+	m3.queue_free()
+
+	print("fuel fragment blast splatter")
+	var fpad := pad + Vector3(0, 0, -10)
+	c.world.build_box(Transform3D(Basis(), fpad), Vector3(5, 0.5, 5), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(0.75, 0.75, 0.75), Mat.FUEL, true)
+	await settle(c.world)
+	var fuel_frag := c.bridge.tear_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(0.45, 0.45, 0.45), 250)
+	c.world.dig_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(1.0, 1.0, 1.0), 250, true)
+	await settle(c.world)
+	if fuel_frag:
+		fuel_frag.global_position = fpad + Vector3(0, 1.0, 0)
+		fuel_frag.freeze = true
+		c.world.add_element_sphere(fuel_frag.global_position, 0.8, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
+	await wait(2.0)
+	var frag_rim_oil: float = c.world.get_chemistry(fpad + Vector3(4.2, 0.25, 0)).get("oil", 0.0)
+	check(frag_rim_oil > 0.3, "exploding fuel fragment splatters oil onto crater rim (%.2f)" % frag_rim_oil)
 
 	print("wind vapour flashback")
 	# 1) Unfrozen fuel upwind + flame downwind -> vapour flashes back and ignites/blasts fuel.
 	# Separate pads 10 m apart in Z so fuel_up's 4 m blast (6 m heat/oil rim) cannot reach the control lanes.
 	var vpad := Vector3(0, 20, 0)
-	for z_off in [0.0, 10.0, -10.0]:
+	for z_off in [0.0, 10.0, -10.0, 20.0]:
 		c.world.build_box(Transform3D(Basis(), vpad + Vector3(0, 0, z_off)), Vector3(8, 0.5, 1.5), Mat.CONCRETE, true)
 	var fuel_up := vpad + Vector3(-4, 1.0, 0)
 	var timber_down := vpad + Vector3(0, 1.0, 0)
@@ -119,13 +156,18 @@ func _run() -> void:
 	var timber_down2 := vpad + Vector3(0, 1.0, -10.0)
 	c.world.build_box(Transform3D(Basis(), fuel_frozen), Vector3(0.5, 0.5, 0.5), Mat.FUEL, true)
 	c.world.build_box(Transform3D(Basis(), timber_down2), Vector3(0.75, 0.5, 0.75), Mat.TIMBER, true)
+	# 4) Oiled voxel water pool upwind + 400 C spark downwind (no burning timber) -> flashes back and ignites oiled water.
+	var water_lane := vpad + Vector3(0, 0, 20.0)
+	c.world.build_box(Transform3D(Basis(), water_lane + Vector3(-4, 1.0, 0)), Vector3(1.0, 0.5, 1.0), Mat.WATER)
 	await settle(c.world)
+	c.world.add_element_sphere(water_lane + Vector3(-4, 1.0, 0), 1.0, {"oil": 1.0}, 0.6, 20.0)
 	c.world.add_element_sphere(fuel_frozen, 1.0, {"frost": 1.0, "temperature": -40.0}, 4.0, 8.0)
 	c.world.add_element_sphere(timber_down, 1.0, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
 	c.world.add_element_sphere(timber_down2, 1.0, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
+	c.world.add_element_sphere(water_lane + Vector3(0, 0.25, 0), 0.7, {"temperature": 450.0}, 2.0, 20.0) # hot spark on concrete, not burning
 	await wait(1.0)
 	var winds: Array[WindCone] = []
-	for z_off in [0.0, 10.0, -10.0]:
+	for z_off in [0.0, 10.0, -10.0, 20.0]:
 		var w := WindCone.new()
 		_root.add_child(w)
 		w.global_transform = Transform3D(Basis.looking_at(Vector3.RIGHT), vpad + Vector3(-6.0, 1.4, z_off))
@@ -139,3 +181,4 @@ func _run() -> void:
 	check(c.world.get_density(fuel_up) < 0.5, "wind vapour flashes back from downwind flame to ignite fuel")
 	check(c.world.get_density(fuel_alone) > 0.5, "wind over fuel with no downwind flame does not ignite")
 	check(c.world.get_density(fuel_frozen) > 0.5, "wind over frozen fuel with downwind flame does not ignite")
+	check(c.world.get_chemistry(water_lane + Vector3(-4, 1.0, 0)).get("burning", false), "wind vapour flashes back from downwind spark to ignite oiled water")

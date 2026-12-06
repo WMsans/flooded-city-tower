@@ -214,8 +214,9 @@ func _look_round() -> void:
 			add(&"charged", s.charge)
 		if s.frost > 0.5 or s.temperature < -10.0:
 			add(&"frozen", 0.2)
-		if s.get("oil", 0.0) > 0.3:
-			add(&"oiled", 0.25)
+		var so: float = s.get("oil", 0.0)
+		if so > maxf(0.3, oiled + 0.05): # only absorb oil stronger than what the body already carries (prevents self-smear loop)
+			add(&"oiled", minf(0.25, so - oiled))
 		_give(hit.position, s)
 	if burning > WRITE or frozen > WRITE or oiled > WRITE: # charge passes on by itself (_pass_charge)
 		_to_neighbours()
@@ -265,8 +266,9 @@ func _give(at: Vector3, s: Dictionary) -> void:
 		city.world.add_element_sphere(at, 0.4, {"temperature": 600.0, "fire_strength": burning}, 0.15)
 	if wet > WRITE and s.wetness < DAMP - 0.1: # a dripping body dampens what it touches, never soaks it slick
 		city.world.add_element_sphere(at, 0.4, {"wetness": DAMP}, 0.15)
-	if oiled > WRITE and s.get("oil", 0.0) < OIL_SMEAR - 0.05: # an oiled body leaves a slick, flammable trail
-		city.world.add_element_sphere(at, 0.5, {"oil": OIL_SMEAR}, 0.2, 20.0)
+	var oil_target := minf(oiled * 0.8, OIL_SMEAR)
+	if oiled > WRITE and oil_target > 0.3 and s.get("oil", 0.0) < oil_target - 0.05: # an oiled body leaves a slick trail weaker than itself
+		city.world.add_element_sphere(at, 0.5, {"oil": oil_target}, 0.2, 20.0)
 	if frozen > WRITE and s.frost < 0.5:
 		city.world.add_element_sphere(at, 0.4, {"temperature": -30.0}, 0.15)
 	if charged > WRITE and s.charge < charged - 0.2:

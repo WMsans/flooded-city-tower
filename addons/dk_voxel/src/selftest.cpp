@@ -2745,6 +2745,25 @@ int main() {
 						max_b = std::max(max_b, ss.fragment(2)->field(cx, cy, cz, chem::F_oil));
 			CHECK(max_b > 0.1f, "oil did not cross fragment contact: %.2f", max_b);
 		}
+
+		// 6. Stirred oily material (props[5].oily) seeds oil when warm & dry, not when cold/frosted.
+		{
+			Volume vf(2, 2, 2, 0.5f);
+			vf.edit(BOX, BUILD, {4, 4, 4}, {2, 2, 2}, ID, 1, 0, 1, false); // stone base
+			vf.edit(BOX, BUILD, {4, 6.5f, 4}, {0.5f, 0.5f, 0.5f}, ID, 5, 0, 1, false); // oily fuel on top
+			const Vec3 fuel_pt{4.25f, 6.75f, 4.25f}; // cell (8, 13, 8)
+			chem::Sim warm(0.5f);
+			props(warm);
+			warm.add_element(ball(fuel_pt, chem::F_temperature, 60.0f, 0.5f)); // warm stir (below ignition)
+			for (int i = 0; i < 15; i++) warm.tick(vf, z, 0.1f, out);
+			CHECK(warm.field(8, 13, 8, chem::F_oil) > 0.8f, "warm stirred oily material should seed oil: %.2f", warm.field(8, 13, 8, chem::F_oil));
+
+			chem::Sim cold(0.5f);
+			props(cold);
+			cold.add_element(ball(fuel_pt, chem::F_temperature, -60.0f, 2.0f));
+			for (int i = 0; i < 20; i++) cold.tick(vf, z, 0.1f, out);
+			CHECK(cold.field(8, 13, 8, chem::F_oil) < 0.05f, "cold stirred oily material should not seed oil: %.2f", cold.field(8, 13, 8, chem::F_oil));
+		}
 	}
 
 	printf("chemistry simset\n");

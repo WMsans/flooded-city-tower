@@ -21,19 +21,25 @@ func _on_exploded(at: Vector3, radius: float, info: Dictionary) -> void:
 	if not _is_oily_blast(at, info):
 		return
 	var r := maxf(RADIUS, radius * 1.5) # past the blast crater: coats the rim
-	Budget.ask(&"blasts", func() -> void:
+	Budget.ask(&"blast", func() -> void:
 		if is_instance_valid(city) and is_instance_valid(city.world):
 			city.world.add_element_sphere(at, r, {"oil": 1.0}, LIFE, RATE))
 
 
-func _is_oily_blast(at: Vector3, info: Dictionary) -> bool:
+func _is_oily_blast(_at: Vector3, info: Dictionary) -> bool:
 	var mat_set := city.world.material_set
+	if mat_set == null:
+		return false
+	var src := int(info.get("material", -1))
+	if src >= 0 and src < mat_set.materials.size():
+		var src_def: VoxelMaterialDef = mat_set.materials[src]
+		if src_def != null and src_def.chem_oily:
+			return true
 	var removed: Dictionary = info.get("removed", {})
-	if mat_set != null:
-		for k in removed:
-			var id := int(k)
-			if id >= 0 and id < mat_set.materials.size():
-				var def: VoxelMaterialDef = mat_set.materials[id]
-				if def != null and def.chem_oily:
-					return true
-	return city.world.get_chemistry(at).get("oil", 0.0) > 0.2
+	for k in removed:
+		var id := int(k)
+		if id >= 0 and id < mat_set.materials.size():
+			var def: VoxelMaterialDef = mat_set.materials[id]
+			if def != null and def.chem_oily:
+				return true
+	return false

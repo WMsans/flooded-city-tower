@@ -104,23 +104,27 @@ func _blow_voxels(city: CityWorld) -> void:
 	var mat_set := world.material_set
 	var span := int(reach)
 	var oil_srcs: Array = [] ## [[pos, dist_along_cone]]
+	var max_burn_along := -1.0
 	for i in range(1, span + 1):
 		var at := global_position + dir * float(i)
 		var r := maxf(MOUTH, float(i) * tan(deg_to_rad(angle)))
 		world.add_element_sphere(at - Vector3.UP * 0.8, r, carry if not carry.is_empty() else AIR, EVERY * 1.2,
 			4.0 if not carry.is_empty() else 0.2) # with nothing to carry, it dries, and cools what is hot
-		var ground := world.raycast(at + Vector3.UP * 0.5, Vector3.DOWN, 3.5)
+		var ground := world.raycast(at + Vector3.UP * 0.5, Vector3.DOWN, 3.5, true)
 		if not ground.is_empty():
-			if DUSTY.has(ground.material):
+			var in_liq := world.is_in_liquid(ground.position)
+			if not in_liq and DUSTY.has(ground.material):
 				Haze.add(ground.position + Vector3.UP * 1.0, 1.6, 3.0)
-			var inside: Vector3 = ground.position - ground.normal * 0.25
+			var inside: Vector3 = ground.position if in_liq else ground.position - ground.normal * 0.25
 			var ch := world.get_chemistry(inside)
-			var is_oily: bool = mat_set != null and ground.material >= 0 and ground.material < mat_set.materials.size() and (mat_set.materials[ground.material] as VoxelMaterialDef).chem_oily
+			var def: VoxelMaterialDef = mat_set.materials[ground.material] if (mat_set != null and ground.material >= 0 and ground.material < mat_set.materials.size()) else null
+			var is_oily := def != null and def.chem_oily
 			if (is_oily or ch.get("oil", 0.0) > 0.3) and ch.get("frost", 0.0) <= 0.3:
 				oil_srcs.append([inside, float(i)])
+			if ch.get("burning", false) or float(ch.get("temperature", 20.0)) >= 250.0:
+				max_burn_along = maxf(max_burn_along, float(i))
 	var box := AABB(global_position, Vector3.ZERO).expand(global_position + dir * reach).grow(reach * tan(deg_to_rad(angle)) + 1.0)
 	var burning := world.get_burning_points(box, 256)
-	var max_burn_along := -1.0
 	for p: Vector3 in burning: # the fire leaps downwind
 		if _in_cone(p, reach):
 			for d in [0.6, 1.2, 2.0]:
