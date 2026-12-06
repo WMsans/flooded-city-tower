@@ -334,7 +334,7 @@ func _try_climb() -> bool:
 	var wall := _wall_ahead(_forward())
 	if wall.is_empty() or absf(wall.normal.y) > CLIMB_NORMAL_MAX_Y or not city:
 		return false
-	if Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
+	if (chem != null and chem.oiled > 0.3) or Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
 		return false
 	if hand and hand.is_holding():
 		hand.release() # both hands on the wall
@@ -375,8 +375,8 @@ func _climb(_dt: float) -> void:
 			state = WALK # over an edge with nothing to stand on, or wall dug away: drop
 		return
 	_set_wall(wall)
-	if Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
-		state = WALK # it got wet, or frosted: slip off
+	if (chem != null and chem.oiled > 0.3) or Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
+		state = WALK # it got wet, oiled, or frosted: slip off
 		return
 	var wall_up := (Vector3.UP - _wall_normal * Vector3.UP.dot(_wall_normal)).normalized()
 	var right := global_basis.x # the body's right, as in walking: it stays right whichever way the head is turned

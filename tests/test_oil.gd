@@ -63,3 +63,79 @@ func _run() -> void:
 	# Bucket still fills water from the flood.
 	check(bucket.fill(c, Vector3(0, -1.0, 0)), "bucket still fills from flood")
 	check(bucket.full and bucket.contents == &"water", "flood fill sets contents to water (%s)" % [bucket.contents])
+
+	print("oiled surface and body")
+	check(Surface.is_slick({"material": Mat.CONCRETE, "wetness": 0.0, "frost": 0.0, "oil": 0.5}), "oiled surface is slick")
+	var climber_scene := preload("res://game/mutants/climber.tscn")
+	var m := climber_scene.instantiate() as Climber
+	m.city = c
+	c.parts.add_child(m)
+	m.global_position = pad + Vector3(0, 1.2, -3)
+	await step(2)
+	m.chem.wet = 1.0
+	m.chem.add(&"oiled", 1.0)
+	check(m.chem.oiled > 0.8, "climber becomes oiled (%.2f)" % m.chem.oiled)
+	m.chem.add(&"burning", 0.6)
+	check(m.chem.burning > 0.3, "oiled wet climber catches fire despite being wet (%.2f)" % m.chem.burning)
+	m.chem.add(&"frozen", 0.7)
+	check(m.chem.burning < 0.05, "frost still puts out oiled fire (%.2f)" % m.chem.burning)
+
+	print("oiled climber grip loss and smear")
+	var wall_at := pad + Vector3(0, 3.0, -5.0)
+	c.world.build_box(Transform3D(Basis(), wall_at), Vector3(3.0, 2.5, 0.5), Mat.CONCRETE, true)
+	await settle(c.world)
+	var m2 := climber_scene.instantiate() as Climber
+	m2.city = c
+	m2.idle = true
+	c.parts.add_child(m2)
+	m2.global_position = pad + Vector3(0, 1.0, -3.5)
+	m2.freeze = true
+	await step(2)
+	var dry_hit := {"collider": c.world, "shape": 0, "position": wall_at + Vector3(0, 0, 0.5), "normal": Vector3.BACK}
+	check(not m2._is_slick(dry_hit), "unoiled climber grips dry concrete wall")
+	m2.chem.add(&"oiled", 1.0)
+	check(m2._is_slick(dry_hit), "oiled climber loses grip on dry concrete wall")
+	await wait(0.5)
+	var smeared: float = c.world.get_chemistry(pad + Vector3(0, 0.25, -3.5)).get("oil", 0.0)
+	check(smeared >= 0.3, "oiled climber smears slick oil onto touched concrete (%.2f)" % smeared)
+	m.queue_free()
+	m2.queue_free()
+
+	print("wind vapour flashback")
+	# 1) Unfrozen fuel upwind + flame downwind -> vapour flashes back and ignites/blasts fuel.
+	# Separate pads 10 m apart in Z so fuel_up's 4 m blast (6 m heat/oil rim) cannot reach the control lanes.
+	var vpad := Vector3(0, 20, 0)
+	for z_off in [0.0, 10.0, -10.0]:
+		c.world.build_box(Transform3D(Basis(), vpad + Vector3(0, 0, z_off)), Vector3(8, 0.5, 1.5), Mat.CONCRETE, true)
+	var fuel_up := vpad + Vector3(-4, 1.0, 0)
+	var timber_down := vpad + Vector3(0, 1.0, 0)
+	c.world.build_box(Transform3D(Basis(), fuel_up), Vector3(0.5, 0.5, 0.5), Mat.FUEL, true)
+	c.world.build_box(Transform3D(Basis(), timber_down), Vector3(0.75, 0.5, 0.75), Mat.TIMBER, true)
+	# 2) Unfrozen fuel with NO downwind flame -> must NOT ignite.
+	var fuel_alone := vpad + Vector3(-4, 1.0, 10.0)
+	c.world.build_box(Transform3D(Basis(), fuel_alone), Vector3(0.5, 0.5, 0.5), Mat.FUEL, true)
+	# 3) Frozen fuel upwind + flame downwind -> must NOT ignite.
+	var fuel_frozen := vpad + Vector3(-4, 1.0, -10.0)
+	var timber_down2 := vpad + Vector3(0, 1.0, -10.0)
+	c.world.build_box(Transform3D(Basis(), fuel_frozen), Vector3(0.5, 0.5, 0.5), Mat.FUEL, true)
+	c.world.build_box(Transform3D(Basis(), timber_down2), Vector3(0.75, 0.5, 0.75), Mat.TIMBER, true)
+	await settle(c.world)
+	c.world.add_element_sphere(fuel_frozen, 1.0, {"frost": 1.0, "temperature": -40.0}, 4.0, 8.0)
+	c.world.add_element_sphere(timber_down, 1.0, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
+	c.world.add_element_sphere(timber_down2, 1.0, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
+	await wait(1.0)
+	var winds: Array[WindCone] = []
+	for z_off in [0.0, 10.0, -10.0]:
+		var w := WindCone.new()
+		_root.add_child(w)
+		w.global_transform = Transform3D(Basis.looking_at(Vector3.RIGHT), vpad + Vector3(-6.0, 1.4, z_off))
+		w.length = 8.0
+		w.angle = 12.0
+		w.blowing = true
+		winds.append(w)
+	await wait(2.5)
+	for w in winds:
+		w.queue_free()
+	check(c.world.get_density(fuel_up) < 0.5, "wind vapour flashes back from downwind flame to ignite fuel")
+	check(c.world.get_density(fuel_alone) > 0.5, "wind over fuel with no downwind flame does not ignite")
+	check(c.world.get_density(fuel_frozen) > 0.5, "wind over frozen fuel with downwind flame does not ignite")

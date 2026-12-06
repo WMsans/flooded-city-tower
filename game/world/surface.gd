@@ -8,7 +8,7 @@ const AXES: Array[Vector3] = [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RI
 ## {material (-1 when unknown), wetness, frost, burning, charge, part (the part touched, or null)}. `collider` and
 ## `shape` as a collision reports them; null for terrain or for "whatever is at the point".
 static func read(city: CityWorld, collider: Object, shape: int, point: Vector3) -> Dictionary:
-	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "burning": false, "charge": 0.0, "part": null}
+	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "oil": 0.0, "burning": false, "charge": 0.0, "part": null}
 	var part: RigidBody3D = null
 	if collider is RigidBody3D:
 		part = city.bonds.part_from_hit(collider, shape) if shape >= 0 else collider
@@ -28,6 +28,7 @@ static func read(city: CityWorld, collider: Object, shape: int, point: Vector3) 
 		var chem: Dictionary = f.get_chemistry(point + d * NEAR) if f else city.world.get_chemistry(point + d * NEAR)
 		out.wetness = maxf(out.wetness, chem.get("wetness", 0.0))
 		out.frost = maxf(out.frost, chem.get("frost", 0.0))
+		out.oil = maxf(out.oil, chem.get("oil", 0.0))
 		out.charge = maxf(out.charge, chem.get("charge", 0.0))
 		out.burning = out.burning or chem.get("burning", false)
 	return out
@@ -36,7 +37,7 @@ static func read(city: CityWorld, collider: Object, shape: int, point: Vector3) 
 ## The same as read(), cheaper, for a ray hit whose normal is known: one look into the surface instead of looking
 ## all round the point. For things that touch many surfaces a second (climbers).
 static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) -> Dictionary:
-	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "burning": false, "charge": 0.0, "part": null, "temperature": 20.0}
+	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "oil": 0.0, "burning": false, "charge": 0.0, "part": null, "temperature": 20.0}
 	var inside: Vector3 = hit.position - hit.normal * NEAR
 	var part: RigidBody3D = null
 	if hit.collider is RigidBody3D:
@@ -56,12 +57,13 @@ static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) ->
 		chem = city.world.get_chemistry(inside)
 	out.wetness = chem.get("wetness", 0.0)
 	out.frost = chem.get("frost", 0.0)
+	out.oil = chem.get("oil", 0.0)
 	out.charge = chem.get("charge", 0.0)
 	out.burning = chem.get("burning", false)
 	out.temperature = chem.get("temperature", 20.0)
 	return out
 
 
-## Too slick to climb or to stand still on a slope: glass, ice, and anything wet or frosted.
+## Too slick to climb or to stand still on a slope: glass, ice, and anything wet, oiled, or frosted.
 static func is_slick(s: Dictionary) -> bool:
-	return s.material == Mat.GLASS or s.material == Mat.ICE or s.wetness > 0.3 or s.frost > 0.5
+	return s.material == Mat.GLASS or s.material == Mat.ICE or s.wetness > 0.3 or s.frost > 0.5 or s.get("oil", 0.0) > 0.3

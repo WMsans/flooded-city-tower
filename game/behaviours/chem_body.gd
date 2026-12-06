@@ -13,12 +13,15 @@ const FEEL := 0.9 ## how far round it a body feels for voxels
 const WRITE := 0.3 ## a state above this is given to what it touches
 const PASS_DOWN := 0.3 ## a state passed to a neighbour arrives this much weaker: two bodies cannot keep each other going
 const DAMP := 0.25 ## the most wetness a wet body leaves on a surface: below slick (Surface.is_slick), enough to carry charge
+const OIL_SMEAR := 0.5 ## oil smeared onto touched surfaces: above slick (0.3), leaving a flammable slick trail
 ## per second, at rest
 const BURN_OUT := 0.1
 const DRY := 0.05
 const DRY_BURNING := 0.5
 const DISCHARGE := 3.0
 const THAW := 1.0 / 40.0
+const OIL_DECAY := 0.005
+const OIL_BURN := 0.15
 
 static var last_usec := 0 ## all bodies' work in the last physics frame
 static var _all: Array[ChemBody] = []
@@ -34,6 +37,7 @@ var wet := 0.0:
 		_conductive()
 var charged := 0.0
 var frozen := 0.0
+var oiled := 0.0
 var body: Node3D
 var city: CityWorld
 
@@ -62,15 +66,17 @@ func add(state: StringName, amount: float) -> void:
 		return
 	match state:
 		&"burning":
-			var doused := minf(wet, amount)
-			wet -= doused
-			amount -= doused
-			_steam(doused)
+			if oiled <= 0.2:
+				var doused := minf(wet, amount)
+				wet -= doused
+				amount -= doused
+				_steam(doused)
 			var melted := minf(frozen, amount)
 			frozen -= melted
 			amount -= melted
 			wet += melted
-			burning += amount
+			if frozen <= 0.3:
+				burning += amount
 		&"frozen":
 			var thawed := minf(burning, amount)
 			burning -= thawed
@@ -80,11 +86,14 @@ func add(state: StringName, amount: float) -> void:
 			wet -= deeper
 			frozen += amount + deeper
 		&"wet":
-			var doused := minf(burning, amount)
-			burning -= doused
-			amount -= doused
-			_steam(doused)
+			if oiled <= 0.2:
+				var doused := minf(burning, amount)
+				burning -= doused
+				amount -= doused
+				_steam(doused)
 			wet += amount
+		&"oiled":
+			oiled += amount
 		&"charged":
 			if amount <= charged:
 				return
@@ -94,6 +103,7 @@ func add(state: StringName, amount: float) -> void:
 	wet = clampf(wet, 0.0, 1.0)
 	charged = clampf(charged, 0.0, 1.0)
 	frozen = clampf(frozen, 0.0, 1.0)
+	oiled = clampf(oiled, 0.0, 1.0)
 	changed.emit(state, get(state))
 
 
@@ -175,6 +185,7 @@ func _physics_process(dt: float) -> void:
 	wet = maxf(wet - (DRY_BURNING if burning > WRITE else DRY) * span, 0.0)
 	charged = maxf(charged - DISCHARGE * span, 0.0)
 	frozen = maxf(frozen - THAW * span, 0.0)
+	oiled = maxf(oiled - (OIL_BURN if burning > WRITE else OIL_DECAY) * span, 0.0)
 	_look_round()
 	_count(Time.get_ticks_usec() - t0)
 
@@ -203,18 +214,22 @@ func _look_round() -> void:
 			add(&"charged", s.charge)
 		if s.frost > 0.5 or s.temperature < -10.0:
 			add(&"frozen", 0.2)
+		if s.get("oil", 0.0) > 0.3:
+			add(&"oiled", 0.25)
 		_give(hit.position, s)
-	if burning > WRITE or frozen > WRITE: # charge passes on by itself (_pass_charge)
+	if burning > WRITE or frozen > WRITE or oiled > WRITE: # charge passes on by itself (_pass_charge)
 		_to_neighbours()
 	_from_devices()
 
 
 func _to_neighbours() -> void:
 	for other in _near():
-		if burning > WRITE and other.wet < WRITE and other.burning < burning - PASS_DOWN:
+		if burning > WRITE and (other.wet < WRITE or other.oiled > 0.2) and other.burning < burning - PASS_DOWN:
 			other.add(&"burning", minf(0.2, burning - PASS_DOWN - other.burning))
 		if frozen > WRITE and other.frozen < frozen - PASS_DOWN:
 			other.add(&"frozen", minf(0.1, frozen - PASS_DOWN - other.frozen))
+		if oiled > WRITE and other.oiled < oiled - PASS_DOWN:
+			other.add(&"oiled", minf(0.2, oiled - PASS_DOWN - other.oiled))
 
 
 func _from_devices() -> void:
@@ -246,10 +261,12 @@ static func _in_cone(to: Vector3, part: Node3D, reach: float, angle: float) -> b
 ## What it gives to the voxels it touches at `at`, whose state is `s`.
 ## Only what the surface has not got already: a wet body on wet ground gives nothing.
 func _give(at: Vector3, s: Dictionary) -> void:
-	if burning > WRITE and wet < WRITE and s.wetness < WRITE and not s.burning: # wet voxels do not catch: they put it out
+	if burning > WRITE and (wet < WRITE or oiled > 0.2) and (s.wetness < WRITE or s.get("oil", 0.0) > 0.2) and not s.burning:
 		city.world.add_element_sphere(at, 0.4, {"temperature": 600.0, "fire_strength": burning}, 0.15)
 	if wet > WRITE and s.wetness < DAMP - 0.1: # a dripping body dampens what it touches, never soaks it slick
 		city.world.add_element_sphere(at, 0.4, {"wetness": DAMP}, 0.15)
+	if oiled > WRITE and s.get("oil", 0.0) < OIL_SMEAR - 0.05: # an oiled body leaves a slick, flammable trail
+		city.world.add_element_sphere(at, 0.5, {"oil": OIL_SMEAR}, 0.2, 20.0)
 	if frozen > WRITE and s.frost < 0.5:
 		city.world.add_element_sphere(at, 0.4, {"temperature": -30.0}, 0.15)
 	if charged > WRITE and s.charge < charged - 0.2:

@@ -195,7 +195,7 @@ func _physics_process(dt: float) -> void:
 
 ## What its states do to it: fire burns it once it is dry, charge stuns it while wet, frost through makes it a statue.
 func _suffer(dt: float) -> void:
-	if chem.burning > ChemBody.WRITE and not wet:
+	if chem.burning > ChemBody.WRITE and (not wet or chem.oiled > 0.2):
 		hurt(BURN * dt, &"fire")
 	if chem.charged > ChemBody.WRITE and wet and mode != STUNNED and mode != DEAD:
 		hurt(SHOCK, &"shock")
@@ -367,7 +367,7 @@ func _gnaw(hit: Dictionary) -> void:
 
 
 func _is_slick(hit: Dictionary) -> bool:
-	return Surface.is_slick(_read(hit))
+	return (chem != null and chem.oiled > 0.3) or Surface.is_slick(_read(hit))
 
 
 ## What is at a touched point, read once per spot every SENSE_EVERY seconds: the surface check reads chemistry.
