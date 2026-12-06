@@ -333,6 +333,8 @@ func _interact_holding(hand: GameHand) -> bool:
 func _handle_empty(action: StringName, hand: GameHand, inv: Inventory) -> bool:
 	match action:
 		&"primary":
+			if _grab_aimed(hand):
+				return true
 			_digging = true
 			if player.dig_tool:
 				player.dig_tool.step(0.0, true)
@@ -343,14 +345,9 @@ func _handle_empty(action: StringName, hand: GameHand, inv: Inventory) -> bool:
 				player.sprayer.step(0.0, true)
 			return true
 		&"grab_rip":
+			if _grab_aimed(hand):
+				return true
 			if player.state == Player.CLIMB or hand == null:
-				return false
-			var target := _aimed_grabbable()
-			if target != null:
-				var dist := player.camera.global_position.distance_to(_aim.position)
-				if _grab_body(hand, target, dist):
-					_bind_held_to_slot(hand)
-					return true
 				return false
 			if not _aim.is_empty() and is_instance_valid(_aim.collider):
 				if _aim.collider is RigidBody3D:
@@ -445,6 +442,19 @@ func _grab_body(hand: GameHand, target: RigidBody3D, hit_dist := -1.0) -> bool:
 	hand._shoved = null
 	hand._moved = 0.0
 	hand._airborne = 0.0
+	return true
+
+
+## Grab the part under the crosshair into the hand: F when nothing grabbable is aimed at or the grab is refused.
+func _grab_aimed(hand: GameHand) -> bool:
+	if hand == null or player.state == Player.CLIMB:
+		return false
+	var target := _aimed_grabbable()
+	if target == null:
+		return false
+	if not _grab_body(hand, target, player.camera.global_position.distance_to(_aim.position)):
+		return false
+	_bind_held_to_slot(hand)
 	return true
 
 
@@ -651,7 +661,7 @@ func _empty_prompts(inv: Inventory) -> Array[Dictionary]:
 			if not interact_label.is_empty():
 				out.append(_p("E", interact_label))
 	if out.size() < 2 and player.state != Player.CLIMB and _aimed_grabbable() != null:
-		out.append(_p("MMB", "Grab"))
+		out.append(_p("LMB", "Grab"))
 	return out.slice(0, 2)
 
 

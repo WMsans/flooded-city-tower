@@ -166,6 +166,12 @@ func _run() -> void:
 	inter.handle_action(&"primary", true)
 	inter.handle_action(&"primary", false)
 	check(not hand.is_holding() and inv.hand_slots[0] == null, "primary while holding releases device and clears hand_slots[0]")
+	p.look_at_point(fan.global_position)
+	await step(2)
+	inter.refresh_aim()
+	inter.handle_action(&"primary", true)
+	inter.handle_action(&"primary", false)
+	check(hand.is_holding() and hand.get_held() == fan, "primary on an aimed part grabs it instead of digging")
 	fan.queue_free()
 	await step(2)
 
@@ -530,7 +536,7 @@ func _run() -> void:
 	await step(2)
 	inter.refresh_aim()
 	pr = inter.prompts()
-	check(pr.size() == 2 and pr[0].key == "E" and pr[0].label == "Open" and pr[1].key == "MMB" and pr[1].label == "Grab", "crate prompt is E Open + MMB Grab (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].key == "E" and pr[0].label == "Open" and pr[1].key == "LMB" and pr[1].label == "Grab", "crate prompt is E Open + LMB Grab (%s)" % [pr])
 	pcrate.queue_free()
 	await step(2)
 
@@ -544,14 +550,14 @@ func _run() -> void:
 	await step(2)
 	inter.refresh_aim()
 	pr = inter.prompts()
-	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].key == "MMB" and pr[1].label == "Grab", "inactive fan prompts: Turn On + MMB Grab (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].label == "Turn On" and pr[1].key == "LMB" and pr[1].label == "Grab", "inactive fan prompts: Turn On + LMB Grab (%s)" % [pr])
 	fdev.active = true
 	pr = inter.prompts()
-	check(pr.size() == 2 and pr[0].label == "Turn Off" and pr[1].key == "MMB" and pr[1].label == "Grab", "active fan prompts: Turn Off + MMB Grab (%s)" % [pr])
+	check(pr.size() == 2 and pr[0].label == "Turn Off" and pr[1].key == "LMB" and pr[1].label == "Grab", "active fan prompts: Turn Off + LMB Grab (%s)" % [pr])
 	fdev.durability = 10.0
 	fdev.wear = 10.0
 	pr = inter.prompts()
-	check(pr.size() == 1 and pr[0].key == "MMB" and pr[0].label == "Grab", "burned-out fan hides Turn On, shows MMB Grab (%s)" % [pr])
+	check(pr.size() == 1 and pr[0].key == "LMB" and pr[0].label == "Grab", "burned-out fan hides Turn On, shows LMB Grab (%s)" % [pr])
 	pfan.queue_free()
 	await step(2)
 
@@ -638,7 +644,7 @@ func _run() -> void:
 	p.look_at_point(hcrate.global_position)
 	await step(3)
 	pr = inter.prompts()
-	check(pr.size() == 1 and pr[0].key == "MMB" and pr[0].label == "Grab", "distant grabbable crate shows MMB Grab (%s)" % [pr])
+	check(pr.size() == 1 and pr[0].key == "LMB" and pr[0].label == "Grab", "distant grabbable crate shows LMB Grab (%s)" % [pr])
 	check(hmesh.material_overlay == Interaction.SELECTED, "aimed selectable item gets bright outline overlay")
 	p.look_at_point(Vector3(0, 20.0, 3.0))
 	await step(3)
