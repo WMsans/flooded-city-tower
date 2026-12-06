@@ -2,15 +2,22 @@ extends RigidBody3D
 ## A salvage crate: holds one device (meta `contents`), opened by hand or broken open by a hard blow.
 
 const BREAK := 8.0 ## m/s of impact that bursts it
+const SHELL := 1.2 ## metres across the space where a blow is felt (the crate is 0.9)
 
 
 func _ready() -> void:
 	add_to_group(&"loot")
 	add_to_group(&"kept")
-	contact_monitor = true
-	max_contacts_reported = 2
-	body_entered.connect(func(_b: Node) -> void:
-		if linear_velocity.length() > BREAK:
+	# A shell a little bigger than the crate feels a blow before the solver has taken the speed out of it.
+	var shell := Area3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = BoxShape3D.new()
+	cs.shape.size = Vector3.ONE * SHELL
+	shell.add_child(cs)
+	add_child(shell)
+	shell.body_entered.connect(func(b: Node) -> void:
+		var theirs := (b as RigidBody3D).linear_velocity if b is RigidBody3D else Vector3.ZERO
+		if b != self and (linear_velocity - theirs).length() > BREAK: # relative: an anchored crate is hit, it never moves
 			open.call_deferred())
 
 

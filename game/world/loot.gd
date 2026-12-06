@@ -91,3 +91,4 @@ func _spawn(e: Dictionary) -> void:
 			crate.set_meta(&"contents", e.what)
 			city.parts.add_child(crate)
 			crate.global_position = at
+			city.bonds.set_anchored(crate, true) # it stays where it was put; the hand's Detach frees it

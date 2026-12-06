@@ -135,3 +135,17 @@ func _run() -> void:
 	var near := get_nodes_in_group(&"loot").filter(func(n: Node3D) -> bool: return n.global_position.length() < 200.0)
 	check(loot.spawned > 0 or near.is_empty(), "loot appears as its ground loads (%d)" % loot.spawned)
 	check(loot.pending() + loot.spawned == loot.plan.size(), "the rest waits for its ground")
+
+	print("anchored crates")
+	var e := {"what": &"fan", "at": Vector3(-6, 6, 6)}
+	loot._spawn(e)
+	var cr: RigidBody3D = get_nodes_in_group(&"loot").filter(func(n: Node3D) -> bool: return n.global_position.distance_to(e.at) < 0.1)[0]
+	await step(30)
+	check(c.bonds.is_anchored(cr) and cr.global_position.distance_to(e.at) < 0.05, "a spawned crate is anchored where it was put")
+	var ram: RigidBody3D = load("res://game/world/crate.tscn").instantiate()
+	ram.set_meta(&"contents", &"fan")
+	c.parts.add_child(ram)
+	ram.global_position = e.at + Vector3(0, 0, 3)
+	ram.linear_velocity = Vector3(0, 0, -15)
+	var cr_id := cr.get_instance_id()
+	check(await until(2.0, func() -> bool: return not is_instance_id_valid(cr_id) or (instance_from_id(cr_id) as Node).is_queued_for_deletion()), "a hard blow still bursts an anchored crate")
