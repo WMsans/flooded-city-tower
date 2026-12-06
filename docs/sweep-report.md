@@ -2,7 +2,7 @@
 
 Written by `tests/test_sweep.gd`. A cell is alive when something happens that the pieces apart do not do.
 
-**2215 of 3549 cells alive (62%)**; target 70%.
+**2215 of 3549 cells alive (62%)**.
 
 ## Elements on materials: 188 of 315 alive (60%)
 

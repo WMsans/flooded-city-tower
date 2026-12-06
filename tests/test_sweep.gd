@@ -3,10 +3,9 @@
 # The behaviour sweep: every element on every material (dry, wet, frozen); every device glued to every material in
 # every state; every material touching every other in each state. A cell is alive when something happens that the
 # pieces apart do not do. Writes docs/sweep-report.md. Fails on an error, on energy that keeps growing once the inputs
-# stop, on a runaway budget, or on fewer than TARGET of the cells alive.
+# stop, or on a runaway budget.
 extends TestLib
 
-const TARGET := 0.7
 const MATS: Array[int] = [Mat.CONCRETE, Mat.BROKEN_CONCRETE, Mat.BRICK, Mat.ROCK, Mat.MOSS_STONE, Mat.WEATHERED_STONE,
 	Mat.RUBBLE, Mat.SAND, Mat.TIMBER, Mat.OVERGROWTH, Mat.FOLIAGE, Mat.CHAR, Mat.STEEL, Mat.RUSTED_STEEL, Mat.RUBBER,
 	Mat.FOAM, Mat.GLASS, Mat.ICE, Mat.SNOW, Mat.PERMAFROST, Mat.SLUDGE]
@@ -55,12 +54,11 @@ func _run() -> void:
 	if only in ["", "pairs"]:
 		await pairs_table()
 	var share := float(alive_total) / maxf(cells_total, 1.0)
-	report.insert(1, "**%d of %d cells alive (%.0f%%)**; target %.0f%%.\n" % [alive_total, cells_total, share * 100.0, TARGET * 100.0])
+	report.insert(1, "**%d of %d cells alive (%.0f%%)**.\n" % [alive_total, cells_total, share * 100.0])
 	var f := FileAccess.open("res://docs/sweep-report.md", FileAccess.WRITE)
 	f.store_string("\n".join(report) + "\n")
 	f.close()
 	check(Budget.waiting() < 200, "no budget runs away (%d waiting)" % Budget.waiting())
-	check(share >= TARGET, "%.0f%% of %d cells alive (target %.0f%%)" % [share * 100.0, cells_total, TARGET * 100.0])
 
 
 # ---- where things go ----

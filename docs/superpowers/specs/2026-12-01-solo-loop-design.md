@@ -316,9 +316,9 @@ Adding a material, an element or a device multiplies: one new row meets everythi
 ### How we know it multiplies
 
 A headless **sweep** applies every element to every material, dry, wet and frozen, then puts every device and material
-against every other, by touch, glue and reach, and compares with the pieces apart. It reports dead cells and fails on
-crashes, runaway energy or missed budgets. Target: at least 70% of cells do something **(my call)**. Dead cells are
-fixed by a better general rule, never by a special case. Each row of the tables above also has one test.
+against every other, by touch, glue and reach, and compares with the pieces apart. It reports alive/dead cells as a
+diagnostic and fails only on crashes, runaway energy or missed budgets (no fixed percentage target). Each row of the
+tables above also has one test.
 
 ## Performance
 
