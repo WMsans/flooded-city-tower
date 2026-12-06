@@ -43,6 +43,8 @@ func _physics_process(dt: float) -> void:
 
 func _roll(dt: float) -> void:
 	var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)) * island.gravity_scale
+	if g <= 0.0 or island.has_meta(&"tk_held"):
+		return # carried by the hand (gravity off): a held wheel is just carried, and load = spring / g would be inf
 	var axle := part.global_basis.z.normalized()
 	var down := (Vector3.DOWN - axle * Vector3.DOWN.dot(axle))
 	if down.length() < 0.3:

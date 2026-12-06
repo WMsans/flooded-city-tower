@@ -10,6 +10,7 @@ signal launched(body: RigidBody3D) ## null for a rider
 @export var launch := 12.0 ## impulse, N*s
 @export var cooldown := 0.2
 @export var rider_speed := 14.0 ## m/s up a rider standing on it leaves at
+@export var light_load := 85.0 ## kg: a lighter thing gets `launch` x mass / this, so it leaves at launch / this m/s at most (14 m/s for 1200), not 30+
 
 var _cool := 0.0
 
@@ -48,7 +49,7 @@ func tk_contact(other: Node, _point: Vector3, _normal: Vector3, _impulse: Vector
 		return
 	_cool = cooldown
 	b.sleeping = false
-	var j := part.global_basis.y.normalized() * launch
+	var j := part.global_basis.y.normalized() * launch * minf(1.0, b.mass / light_load)
 	b.apply_central_impulse(j)
 	island.sleeping = false
 	if can_push():

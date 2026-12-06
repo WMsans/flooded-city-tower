@@ -110,3 +110,29 @@ severity. **Kind**: bug / unintuitive / visual / TotK gap.
 - A camera that snaps in one frame swings the held build (now turns at 6 rad/s); releasing before the build settles
   flings it (`carry_to` waits); the Core in the middle of the foundation takes glue (moved to a corner); 7 runs at once
   fail Vulkan (max 3).
+
+## Status after the fix passes
+
+Every item below was fixed at its cause and rechecked by rerunning its play and `tests/run.sh hand interaction devices play_watchdog`.
+
+| Finding | Fix |
+|---|---|
+| **F1** wheel NaN | `Wheel._roll` returns while the hand carries it (or gravity is 0): `load = spring / g` was inf (`wheel.gd`) |
+| **F2** placing a device switched it on | a blow no longer counts when either body is held by the hand, **or the other body is a rider** (the player): `TkDevice._on_part_contact` (`device.gd`). Found later: **walking onto a car bumped its steering stick off**, so a hand-built car never drove. `car_drive` now drives 12 m and steers |
+| **F3** stick steered nothing | the game's stick is built with `read_input = true` (`device_table.gd`). Getting off is by jumping, as in TotK (`probe_ride_stick` checks that) |
+| **F4** 45° turn in one frame | the turn is eased in at `turn_rate` 9 rad/s; `bond()` snaps to the finished turn first, so a glue pressed mid-turn does not weld a half-turned build (`ultra_hand.gd`) |
+| **F5** held build swings hard | a held build moves at most `carry_speed` 8 m/s (TotK 7.2) and, for heavy ones, at most `max_momentum` 12000 kg·m/s / mass (never under 3 m/s); spin capped at `max_spin` 8 rad/s. The Core keeps `max_speed`, it has to keep up with a walking player. The "stuck" release now also needs the build to be nearly still: a build still catching up is not stuck |
+| **F6** glue went to the world | **not a game bug**: with a part in reach the preview always picked it (`probe_glue_device`). Two causes in the plays: the carried build **rammed the target off the foundation** (a held build drove at 20 m/s into a loose block, 30–40 m away, so the ground was all that was left), fixed by F5; and a device carried more than 3 m from the slab has only the ground in reach |
+| **F8** raft slow | the fan was thrust-sideways: the play turned it by world axes, but turns are relative to the camera. `PlayLib.face` turns it until it points where wanted; the raft then crosses 17 m in 6 s |
+| **F9** spring threw a block 24 m | the launch impulse is capped at `max_launch_speed` 14 m/s × mass (`spring.gd`); a block now rises 7 m |
+| **F10** drift | not a bug: the node trails the body for the one frame a glue snaps the build 0.2 m. The watchdog now flags only a gap that lasts 6 frames |
+| **F11** time bomb never exploded | a thrown, lit bomb was switched **off** by landing (a 200 N·s blow toggles). `TkDevice.hit_only_on` (set for `TimeBomb`): a blow can only switch it on. It now explodes 3 s after the fuse and moves the pile |
+| **V1** no feedback | `GameHand` adds an `UltraHandFx`. The glow was blown out (additive HDR over a pale block hid its shape): the green held glow and the yellow target glow are retuned (`ultra_hand_glow.tres`, `ultra_hand_target.tres`), see `probe_glow` |
+| engine errors | `buoyancy.gd:79` null direct state guarded; `UltraHandFx._restore_all` no longer assigns a freed mesh to a typed variable (a script error whenever a held part was freed) |
+
+Also: a held build now squares up to a part within `adjust_axis_angle` 25° in the game (`game_hand.gd`; TotK's is 10°), because a held build turns with the camera and a hand-placed wheel is easily 20° off.
+
+Added: **auto-rotate on glue** (`UltraHand.auto_rotate`, on in `GameHand`). A held build turns with the camera's yaw, so the yaw is hard to place by hand. Pressing glue now lays the nearest face flat and squares the build to the target part by the nearest quarter turn, whatever the angle (TotK does it only within 10°/20°); a turn that would lose the contact is skipped, as before. Checked by `tests/test_glue.gd` (a block held 27° off ends up exactly square) and by the hand-built `car`, which now passes. Only the rotation at the moment of the glue is automatic: the held build still shows its own pose until then.
+
+Still open:
+- `hover_flyer` is fixed; `bomb_cannon` and `probe_ride_stick` pass. `fan_raft` passes (the raft curves: an off-centre fan yaws it).

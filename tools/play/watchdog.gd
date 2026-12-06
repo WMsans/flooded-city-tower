@@ -8,6 +8,7 @@ const MAX_SPEED := 60.0 ## m/s
 const MAX_SPIN := 40.0 ## rad/s
 const KILL_Y := -50.0
 const MAX_DRIFT := 0.05 ## m between a welded part's node and where its assembly holds it
+const DRIFT_FRAMES := 6 ## ...for this many frames in a row: the frame a glue snaps the build, the nodes catch up on the next sync
 const JITTER_REVERSALS := 6 ## velocity reversals...
 const JITTER_WINDOW := 0.5 ## ...within this many seconds
 const JITTER_MIN_SPEED := 0.1 ## m/s: slower than this is resting, not shaking
@@ -28,6 +29,7 @@ var flags: Array[Dictionary] = [] ## {kind, part, detail, frame}
 
 var _done := {} ## [part id, kind] -> true
 var _last_v := {} ## part -> Vector3
+var _drifting := {} ## part -> frames in a row its node was off
 var _reversals := {} ## part -> Array of frames a reversal happened on
 var _device_on := {} ## device -> [frames on, body position when switched on]
 var _preview_other: Node = null
@@ -59,7 +61,8 @@ func _check_part(p: RigidBody3D, dt: float) -> void:
 		_flag(&"fell", p, "y = %.0f" % xf.origin.y)
 	if bonds and bonds.get_parts(p).size() > 1 and v.length() < 0.5: # moving, a node may trail its body a frame
 		var gap := p.global_position.distance_to(bonds.get_part_transform(p).origin)
-		if gap > MAX_DRIFT:
+		_drifting[p] = _drifting.get(p, 0) + 1 if gap > MAX_DRIFT else 0
+		if _drifting[p] >= DRIFT_FRAMES:
 			_flag(&"drift", p, "its node is %.2f m from where its build holds it" % gap)
 	# Jitter: the velocity flipping direction again and again.
 	var last: Vector3 = _last_v.get(p, Vector3.ZERO)

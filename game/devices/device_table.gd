@@ -73,6 +73,8 @@ static func build(name: StringName) -> RigidBody3D:
 	d.durability = spec[3]
 	d.consume_on_burnout = spec[3] > 0.0
 	d.hit_toggle = HIT_TOGGLE
+	if name == &"steering_stick":
+		d.set("read_input", true) # standing at it, the move keys steer the build
 	for k: String in spec[4]:
 		d.set(k, spec[4][k])
 	part.add_child(d)

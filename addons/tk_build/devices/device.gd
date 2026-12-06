@@ -18,6 +18,7 @@ signal burned_out ## durability ran out: the device is off for good
 @export var durability := 0.0 ## seconds it runs, or uses for a device that acts in shots (a cannon); 0 = never wears out
 @export var consume_on_burnout := false ## free the part when durability runs out
 @export var hit_toggle := 0.0 ## N*s: something striking this part at least this hard switches the device; 0 = off
+@export var hit_only_on := false ## a blow only ever switches it on (a thrown time bomb must not be knocked off by landing)
 
 const HIT_GAP := 12 ## physics frames without touching before the same body counts as a new hit
 
@@ -123,14 +124,15 @@ func tk_contact(_other: Node, _point: Vector3, _normal: Vector3, _impulse: Vecto
 
 
 func _on_part_contact(p: RigidBody3D, other: Node, point: Vector3, normal: Vector3, impulse: Vector3) -> void:
-	if hit_toggle > 0.0 and p == part and (other is RigidBody3D or other is CharacterBody3D): # landing is no blow
+	if hit_toggle > 0.0 and p == part and (other is RigidBody3D or other is CharacterBody3D) \
+			and not (other.has_meta(&"tk_held") or (island and island.has_meta(&"tk_held")) or other.is_in_group(&"tk_rider")): # landing, the hand's own carrying, or a rider walking into it, is no blow
 		var now := Engine.get_physics_frames()
 		var fresh: bool = now - int(_touched.get(other.get_instance_id(), -HIT_GAP)) >= HIT_GAP
 		if _touched.size() > 64:
 			_touched.clear() # bodies long gone
 		_touched[other.get_instance_id()] = now
 		if fresh and impulse.length() >= hit_toggle:
-			active = not active
+			active = not active or hit_only_on
 			return # the blow that switched it is not also what it reacts to
 	if active and uses_contacts() and (p == part or wants_contact(p)):
 		tk_contact(other, point, normal, impulse)

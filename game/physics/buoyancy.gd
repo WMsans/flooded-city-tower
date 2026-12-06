@@ -76,7 +76,7 @@ func _physics_process(_dt: float) -> void:
 			var f := city.bridge.fragment_of(part)
 			soaked = shape[2] * f.get_wetness() if f else 0.0
 		if not push.has(body):
-			var com := body.global_position + (body.global_basis * body.center_of_mass if body.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else PhysicsServer3D.body_get_direct_state(body.get_rid()).center_of_mass)
+			var com := body.global_position + (body.global_basis * body.center_of_mass if body.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else (PhysicsServer3D.body_get_direct_state(body.get_rid()).center_of_mass if PhysicsServer3D.body_get_direct_state(body.get_rid()) else Vector3.ZERO))
 			push[body] = [Vector3.ZERO, Vector3.ZERO, com]
 		var f: Array = push[body]
 		var r := centre + Vector3.DOWN * reach * (1.0 - under) - (f[2] as Vector3) # the middle of what is under water

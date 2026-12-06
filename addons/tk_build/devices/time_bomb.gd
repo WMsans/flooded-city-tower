@@ -13,6 +13,10 @@ var exploded := false
 var _age := 0.0
 
 
+func _init() -> void:
+	hit_only_on = true
+
+
 func wears_now() -> bool:
 	return false
 

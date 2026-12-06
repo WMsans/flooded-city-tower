@@ -49,3 +49,26 @@ func _run() -> void:
 	check(not near.is_empty() and near.get("other") == b, "holding it beside the other, the glue is the other item (%s)" % [near.get("other")])
 	check(hand.bond(), "the hand glues them")
 	check(c.bonds.get_bonds(a).size() == 1 and c.bonds.get_bonds(b).size() == 1, "the two items are welded")
+
+	# auto_rotate (the game's hand): a build held at 33 degrees to its target is squared up when glued.
+	hand.release()
+	var tgt := box(Vector3(5, 2.5, 3), 80.0)
+	var held := box(Vector3(6.6, 2.5, 3), 80.0)
+	held.rotation.y = deg_to_rad(33.0)
+	await step(30)
+	p.global_position = Vector3(4.0, 3.0, -2.0)
+	p.look_at_point(held.global_position)
+	await step(2)
+	check(hand.grab(), "the hand grabs a block turned 33 degrees (%s)" % [hand.last_why])
+	p.look_at_point(tgt.global_position + Vector3(1.0, 0, 0))
+	await step(60)
+	var tilt := rad_to_deg(c.bonds.get_part_transform(tgt).basis.get_rotation_quaternion().angle_to(c.bonds.get_part_transform(held).basis.get_rotation_quaternion()))
+	check(tilt > 10.0 and tilt < 80.0, "held off-square to the target (%.0f degrees)" % tilt)
+	check(hand.auto_rotate and hand.bond(), "glued with auto_rotate")
+	var rel := c.bonds.get_part_transform(tgt).basis.orthonormalized().transposed() * c.bonds.get_part_transform(held).basis.orthonormalized()
+	var square := true
+	for j in 3:
+		for k in 3:
+			var e := absf(rel[j][k])
+			square = square and (e < 0.02 or e > 0.98)
+	check(square, "and welded square to it, whatever the turn (%s)" % [rel])

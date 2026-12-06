@@ -360,6 +360,18 @@ func jump() -> void:
 	log_line("jump", "")
 
 
+## While holding `part`, turns it (45 degrees a step, as the player does at the spot it will be glued, since a held build
+## follows the camera's yaw) until its local `axis` points along world `dir` (`both`: or the opposite way too).
+func face(part: RigidBody3D, axis: Vector3, dir: Vector3, both := false, max_steps := 8, within := 0.92) -> bool:
+	for i in max_steps:
+		var d := (bonds.get_part_transform(part).basis * axis).normalized().dot(dir.normalized())
+		if (absf(d) if both else d) > within:
+			return true
+		await rotate(&"left")
+		await wait(0.15)
+	return false
+
+
 ## The usual building move: grab `part`, turn it (`turns` of rotate's dirs, e.g. [&"left", &"left"]), carry it to `at`,
 ## glue it there and let go. Takes a shot just before the glue. True when it glued.
 func attach(part, at: Vector3, turns: Array = [], label := "") -> bool:

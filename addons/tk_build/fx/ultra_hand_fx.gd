@@ -102,7 +102,7 @@ func _overlay(part: RigidBody3D, mat: Material) -> void:
 
 
 func _restore_all() -> void:
-	for g: Object in _applied:
+	for g in _applied: # untyped: a freed mesh (a part consumed, a bucket emptied) cannot be assigned to a typed variable
 		if is_instance_valid(g) and g.has_meta(&"tk_fx_overlay"):
 			var m: Array = g.get_meta(&"tk_fx_overlay")
 			if g.material_overlay == m[1]: # still ours: put the part's own back; else the game set it meanwhile

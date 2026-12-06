@@ -25,9 +25,12 @@ func _play() -> void:
 	var moved := bonds.get_part_transform(slab).origin.distance_to(from)
 	expect(d.piloted, "standing at the stick pilots it")
 	expect(moved > 1.0 or DeviceTable.device(fan).active, "pushing forward does something (moved %.1f m, fan %s)" % [moved, DeviceTable.device(fan).active])
-	var p0 := player.global_position
-	player.intent.move = Vector2(1, 0)
-	await wait(1.0)
-	player.intent.move = Vector2.ZERO
-	expect(player.global_position.distance_to(p0) > 0.5, "the player can walk off (moved %.1f m, state %d)" % [player.global_position.distance_to(p0), player.state])
-	await shot("after trying to walk off")
+	note("TotK: standing at the stick holds the player there (the move keys steer the build); a jump gets off")
+	var off := false
+	player.intent.jump = true
+	for i in 60:
+		await physics_frame
+		player.intent.jump = false
+		off = off or player.state != Player.SEATED
+	expect(off, "a jump takes the player off the stick, in the air (landing on the build seats them again)")
+	await shot("after jumping off")

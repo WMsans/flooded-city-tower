@@ -263,6 +263,7 @@ table and their values are plausible in-game.
 | UltraHandBondConnectLength | 3.0 m | `bond_distance` |
 | UltraHandAdjustNormalAngle | 20° | `adjust_normal_angle` (face-flush snap) |
 | UltraHandAdjustAxisAngle | 10° | `adjust_axis_angle` (square-up snap) |
+| (this addon's own) | off | `auto_rotate`: glue always squares the build to its target by the nearest quarter turn, ignoring the two angles above; the game turns it on |
 | UltraHandMoveRangeNear / Far | 1 / 20 m | `near_distance` / `far_distance` |
 | UltraHandMoveRangeUpper / Lower | 8.9 / −6.1 m | `move_range_upper` / `move_range_lower` |
 | UltraHandCancelFar/Back/Upper/Lower | 28 / 6 / 16.9 / −14.1 m | the game measures these from the player; here `cancel_distance` = 6 means "stuck" |

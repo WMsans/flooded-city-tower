@@ -32,6 +32,7 @@ func _run() -> void:
 
 	for i in 40: # shaky reverses every frame
 		shaky.linear_velocity = Vector3(2.0 if i % 2 == 0 else -2.0, 0, 0)
+		a.global_position = bonds.get_part_transform(a).origin + Vector3(0, 0.2, 0) # and it stays off: one frame of it is only a glue's snap
 		await physics_frame
 
 	check(_has(got, &"speed", fast), "a part at 100 m/s is flagged: speed")

@@ -32,6 +32,10 @@ func _ready() -> void:
 	blueprints_enabled = false
 	camera = player.get_node(^"Camera") # the player is ready after its children: its @onready vars are not set yet
 	player.hand = self
+	auto_rotate = true # a held build turns with the camera, so its yaw is hard to place by hand: the glue squares it up (TotK only within 10°)
+	var fx := UltraHandFx.new() # green held glow, yellow target glow, glue string and joint blobs
+	fx.hand = self
+	add_child(fx)
 
 
 ## The city's bonds, once the player has a city (main hands it over after the scene is ready).

@@ -10,7 +10,7 @@ func _play() -> void:
 	await walk_to(ground + Vector3(0, 0, 1), 0.5)
 	await wait(1.0)
 	for i in range(1, 5):
-		await attach(row[i], bonds.get_part_transform(row[i - 1]).origin + Vector3(1.3, 0, 0), [], "block %d" % i)
+		await attach(row[i], bonds.get_part_transform(row[i - 1]).origin + Vector3(1.7, 0, 0), [], "block %d" % i) # blocks are 1.3 m wide: leave a gap and let the glue close it, or the carry pushes the target away
 	expect(bonds.get_parts(row[0]).size() == 5, "five blocks in one build (%d)" % bonds.get_parts(row[0]).size())
 	await shot("the row")
 	await grab(row[2])
