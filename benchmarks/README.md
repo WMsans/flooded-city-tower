@@ -38,3 +38,17 @@ The only view near the limit is flight under load, where the whole city is on sc
   the first two or three rows, well over the 30 asked for. In some runs it has burned out by the landmark row (0 burning),
   and it is out of chemistry range in the rooftop, walk and flight rows, which still have the parts and the crawlers.
 - Crawlers here circle and cast 6 rays a tick. Real climbers cost more, and are measured again in plans 2 and 3.
+
+## World scale 4× (2026-12-06)
+
+Seed 7, same machine, `far_levels` 4, fog density 0.0003 (was 3 and 0.0012), orbit views 4× wider at the same camera
+speed. Results `results/city_2026-12-06T09-53-41.json` against `results/city_2026-12-04T17-44-32.json`:
+
+| | 12-04 worst p99 | 12-06 worst p99 |
+|---|---|---|
+| bare | 16.1 (sky orbit) | 15.8 (spire) |
+| load | 18.7 (ship flyby) | 16.8 (island pan) |
+| elements | 36.7 (island pan) | 16.8 (island pan) |
+
+Every row is level with or better than 12-04. The gate misses by 0.1 ms on two loaded pan rows (16.8), at render
+scale 0.70; bare views sit at 0.75–0.90.

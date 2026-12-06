@@ -41,7 +41,7 @@ glow_intensity = 0.6
 glow_bloom = 0.05
 fog_enabled = true
 fog_light_color = Color(0.7, 0.8, 0.92, 1)
-fog_density = 0.0012
+fog_density = 0.0003
 fog_aerial_perspective = 0.6
 fog_sky_affect = 0.0
 adjustment_enabled = true
@@ -112,7 +112,7 @@ shadow_normal_bias = 1.4
 directional_shadow_mode = 1
 
 [node name="World" type="VoxelWorld" parent="." unique_id=41372622]
-far_levels = 3
+far_levels = 4
 flood_height = nan
 material = SubResource("terrain")
 material_set = ExtResource("mats")
