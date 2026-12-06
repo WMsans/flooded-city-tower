@@ -9,6 +9,7 @@ const MIDDLING: Array[StringName] = [&"rocket", &"shock", &"cannon", &"chiller",
 const RARE: Array[StringName] = [&"hover_plate", &"rocket", &"cannon", &"chiller", &"shock"]
 const NEAR := 40.0 ## metres from a player within which things appear (the viewers' collision distance)
 const CRATE := preload("res://game/world/crate.tscn")
+const CRATE_HALF := 0.45 ## half the crate's height
 
 @export var city: CityWorld
 
@@ -90,5 +91,6 @@ func _spawn(e: Dictionary) -> void:
 			var crate := CRATE.instantiate() as RigidBody3D
 			crate.set_meta(&"contents", e.what)
 			city.parts.add_child(crate)
-			crate.global_position = at
+			var ground := city.world.raycast(at, Vector3.DOWN, 3.0) # the spot is a standing height: set it down
+			crate.global_position = ground.position + Vector3(0, CRATE_HALF, 0) if not ground.is_empty() else at
 			city.bonds.set_anchored(crate, true) # it stays where it was put; the hand's Detach frees it
