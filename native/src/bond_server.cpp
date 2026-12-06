@@ -798,15 +798,18 @@ Transform3D BondServer::get_part_transform(RigidBody3D *p_part) const {
 	return p_part ? xform_of(p_part->get_instance_id()) : Transform3D();
 }
 
-// Nearest other body within p_distance of p_body (a lone part or an assembly of up to max_parts). With no body in
-// reach, the nearest surface of a node with the tk_anchor meta (terrain, a foundation pad): then `anchor` is true and
-// `other` is that node, to be pinned to with set_anchored().
+// Nearest other body within p_distance of p_body (a lone part or an assembly of up to max_parts), searching around
+// p_around (a part of the build: the one the hand holds) or the whole build when null. With no body in reach, the
+// nearest surface of a node with the tk_anchor meta (terrain, a foundation pad): then `anchor` is true and `other` is
+// that node, to be pinned to with set_anchored().
 // Querying every part every frame would cost max_parts shape queries; instead:
-//   1. one box query over the whole build finds the few bodies nearby,
+//   1. nearest surface first, one body a query: rest_info() names the nearest surface, excluding it names the next,
 //   2. per body, cached part AABBs pick the 4 nearest parts (plain math, no physics),
 //   3. only those parts get a rest_info probe (for the direction) and a test motion of the WHOLE body
 //      along it, which yields the exact gap and which part touches which.
-Dictionary BondServer::find_bond(RigidBody3D *p_body, float p_distance) {
+// Not one box query with intersect_shape(): a voxel world answers with hundreds of chunk shapes, and they fill any
+// result cap before the part beside the held one is ever named.
+Dictionary BondServer::find_bond(RigidBody3D *p_body, float p_distance, RigidBody3D *p_around) {
 	Dictionary best;
 	ERR_FAIL_NULL_V(p_body, best);
 	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
@@ -818,29 +821,53 @@ Dictionary BondServer::find_bond(RigidBody3D *p_body, float p_distance) {
 		boxes.push_back(world_aabb(held[i]));
 		all = i ? all.merge(boxes[i]) : boxes[i];
 	}
+	AABB around = all;
+	if (p_around) { // a part's own box: the search stays small however long the build is
+		for (size_t i = 0; i < held.size(); i++)
+			if (held[i] == uint64_t(p_around->get_instance_id())) around = boxes[i];
+	}
+
 	Ref<BoxShape3D> box;
 	box.instantiate();
-	box->set_size(all.size + Vector3(2, 2, 2) * p_distance);
+	box->set_size(around.size);
 	Ref<PhysicsShapeQueryParameters3D> q;
 	q.instantiate();
 	q->set_shape(box);
-	q->set_transform(Transform3D(Basis(), all.get_center()));
+	q->set_transform(Transform3D(Basis(), around.get_center()));
+	q->set_margin(p_distance);
 	q->set_collision_mask(p_body->get_collision_mask());
-	q->set_exclude(TypedArray<RID>::make(p_body->get_rid()));
-	TypedArray<Dictionary> hits = space->intersect_shape(q, 64);
-
-	std::vector<std::pair<uint64_t, RID>> hit_owners;
+	TypedArray<RID> ours; // the build's own bodies: never a target
+	for (uint64_t id : held) {
+		RigidBody3D *b = body_of(rb(id));
+		bool known = false;
+		for (int i = 0; b && i < ours.size(); i++) known = known || RID(ours[i]) == b->get_rid();
+		if (b && !known) ours.push_back(b->get_rid());
+	}
+	std::vector<std::pair<uint64_t, RID>> walked; // {owner, body} of each surface nearer than the target
+	// What a query looks past: the build, and every surface already named. (p_keep: a target's own bodies stay in.)
+	auto seen = [&](uint64_t p_keep) { // a fresh array every time: an assigned TypedArray is shared, not copied
+		TypedArray<RID> out;
+		for (int i = 0; i < ours.size(); i++) out.push_back(ours[i]);
+		for (const auto &w : walked)
+			if (w.first != p_keep) out.push_back(w.second);
+		return out;
+	};
 	std::vector<RigidBody3D *> others;
 	std::vector<Node3D *> anchors; // terrain and statics that opted in with the tk_anchor meta: the hand pins to them
-	for (int h = 0; h < hits.size(); h++) {
-		Dictionary hit = hits[h];
-		Object *hit_object = ObjectDB::get_instance(ObjectID(uint64_t(hit["collider_id"])));
-		hit_owners.push_back({ uint64_t(hit["collider_id"]), hit["rid"] });
-		if (RigidBody3D *o = Object::cast_to<RigidBody3D>(hit_object)) {
-			if (std::find(others.begin(), others.end(), o) == others.end()) others.push_back(o);
-		} else if (Node3D *n = Object::cast_to<Node3D>(hit_object)) {
-			if (n->has_meta("tk_anchor") && std::find(anchors.begin(), anchors.end(), n) == anchors.end()) anchors.push_back(n);
+	for (int i = 0; i < 8; i++) { // surfaces looked past: a voxel world has one body per chunk under the part
+		q->set_exclude(seen(0));
+		Dictionary at = space->get_rest_info(q);
+		if (at.is_empty()) break;
+		const uint64_t owner = uint64_t(at["collider_id"]);
+		walked.push_back({ owner, at["rid"] });
+		Object *hit_object = ObjectDB::get_instance(ObjectID(owner));
+		RigidBody3D *o = Object::cast_to<RigidBody3D>(hit_object);
+		if (o && !o->has_meta("tk_no_bond")) {
+			others.push_back(o);
+			break; // the nearest part that may be bonded: nothing in reach is nearer
 		}
+		if (Node3D *n = Object::cast_to<Node3D>(hit_object))
+			if (n->has_meta("tk_anchor") && std::find(anchors.begin(), anchors.end(), n) == anchors.end()) anchors.push_back(n);
 	}
 
 	Ref<PhysicsShapeQueryParameters3D> rq;
@@ -857,16 +884,14 @@ Dictionary BondServer::find_bond(RigidBody3D *p_body, float p_distance) {
 	// One target at a time: a RigidBody3D, or (`o` null) an anchor node, whose bodies may be many (a voxel world has one
 	// per chunk) and whose own box says nothing about where its surface is.
 	auto probe = [&](Node3D *node, RigidBody3D *o) {
-		TypedArray<RID> ex;
-		ex.push_back(p_body->get_rid());
-		for (const auto &[owner, r] : hit_owners)
-			if (owner != node->get_instance_id()) ex.push_back(r);
+		const uint64_t target = node->get_instance_id();
+		TypedArray<RID> seen_but_target = seen(target); // everything nearer the build than this target
 		AABB oa;
 		if (o) {
 			std::vector<uint64_t> oids = ids_of(o);
 			for (size_t i = 0; i < oids.size(); i++) oa = i ? oa.merge(world_aabb(oids[i])) : world_aabb(oids[i]);
-		} else { // where the surface comes nearest the whole build ranks the parts
-			q->set_exclude(ex);
+		} else { // where the surface comes nearest the build ranks the parts
+			q->set_exclude(seen_but_target);
 			Dictionary at = space->get_rest_info(q);
 			oa = at.is_empty() ? all : AABB(Vector3(at["point"]), Vector3());
 		}
@@ -882,15 +907,23 @@ Dictionary BondServer::find_bond(RigidBody3D *p_body, float p_distance) {
 			PackedInt32Array owners = part->get_shape_owners();
 			for (int32_t ow : owners) {
 				for (int i = 0; i < part->shape_owner_get_shape_count(ow); i++) {
-					rq->set_shape_rid(part->shape_owner_get_shape(ow, i)->get_rid());
+					rq->set_shape(part->shape_owner_get_shape(ow, i));
 					rq->set_transform(px * part->shape_owner_get_transform(ow));
-					rq->set_exclude(ex);
-					Dictionary rest = space->get_rest_info(rq);
+					// This part's own nearest surface of the target, found past whatever is nearer than it.
+					TypedArray<RID> ex = seen(target);
+					Dictionary rest;
+					for (int r = 0; r < 4; r++) {
+						rq->set_exclude(ex);
+						rest = space->get_rest_info(rq);
+						if (rest.is_empty() || uint64_t(rest["collider_id"]) == target) break;
+						ex.push_back(rest["rid"]);
+						rest = Dictionary();
+					}
 					if (rest.is_empty()) continue;
 					mp->set_from(p_body->get_global_transform());
 					mp->set_motion(-Vector3(rest["normal"]) * (p_distance * 2.0f));
-					mp->set_exclude_bodies(ex);
-					if (!ps->body_test_motion(p_body->get_rid(), mp, res) || res->get_collider_id() != node->get_instance_id()) continue;
+					mp->set_exclude_bodies(ex); // the build and everything nearer: never the target
+					if (!ps->body_test_motion(p_body->get_rid(), mp, res) || res->get_collider_id() != target) continue;
 					float d = res->get_travel().length();
 					if (d >= best_d) continue;
 					RigidBody3D *mine = part_from_hit(p_body, res->get_collision_local_shape());
@@ -1095,7 +1128,7 @@ void BondServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_hub", "part"), &BondServer::is_hub);
 	ClassDB::bind_method(D_METHOD("get_joint_count"), &BondServer::get_joint_count);
 	ClassDB::bind_method(D_METHOD("get_joint", "hub"), &BondServer::get_joint);
-	ClassDB::bind_method(D_METHOD("find_bond", "body", "distance"), &BondServer::find_bond);
+	ClassDB::bind_method(D_METHOD("find_bond", "body", "distance", "around"), &BondServer::find_bond, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("set_max_parts", "value"), &BondServer::set_max_parts);
 	ClassDB::bind_method(D_METHOD("get_max_parts"), &BondServer::get_max_parts);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_parts"), "set_max_parts", "get_max_parts");

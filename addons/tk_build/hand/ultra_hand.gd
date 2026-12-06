@@ -77,7 +77,7 @@ func adjust_distance(delta: float) -> void:
 
 
 func get_bond_candidate() -> Dictionary:
-	return bonds.find_bond(body, bond_distance) if part and not immovable else {}
+	return bonds.find_bond(body, bond_distance, part) if part and not immovable else {}
 
 
 ## Glue the held build to the nearest body in reach: snap it flush and square, then weld. With only a tk_anchor node
@@ -85,7 +85,7 @@ func get_bond_candidate() -> Dictionary:
 func bond() -> bool:
 	if part == null or immovable:
 		return false
-	var c := bonds.find_bond(body, bond_distance)
+	var c := bonds.find_bond(body, bond_distance, part)
 	if c.is_empty():
 		return false
 	if not (c.part.has_meta("tk_no_align") or c.other.has_meta("tk_no_align")):
@@ -249,7 +249,7 @@ func _try_align(c: Dictionary, rot: Basis, limit: float) -> Dictionary:
 	var pivot := bonds.get_part_transform(c.part).origin
 	var t := Transform3D(rot, pivot - rot * pivot)
 	body.global_transform = t * body.global_transform
-	var again := bonds.find_bond(body, bond_distance)
+	var again := bonds.find_bond(body, bond_distance, part)
 	if not again.is_empty() and again.other == c.other:
 		return again
 	body.global_transform = t.affine_inverse() * body.global_transform

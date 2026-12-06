@@ -60,7 +60,7 @@ public:
 	bool is_hub(RigidBody3D *p_part) const;
 	int get_joint_count() const;
 	Joint3D *get_joint(RigidBody3D *p_hub);
-	Dictionary find_bond(RigidBody3D *p_body, float p_distance);
+	Dictionary find_bond(RigidBody3D *p_body, float p_distance, RigidBody3D *p_around = nullptr); // p_around: the part to search around (null: the whole build)
 
 	void _notification(int p_what);
 
