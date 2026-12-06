@@ -34,6 +34,12 @@ func _run() -> void:
 		_check_scatter(pois)
 		_check_spawns(spires)
 
+	var t0 := Time.get_ticks_msec()
+	var fresh := CityTerrainGenerator.new()
+	fresh.seed = 424242 # a seed no other check has built yet
+	fresh.get_spawn_points(&"crate")
+	check(Time.get_ticks_msec() - t0 < 3000, "crate spawn points found in under 3 s (%d ms)" % (Time.get_ticks_msec() - t0))
+
 	var a := CityTerrainGenerator.new()
 	var b := CityTerrainGenerator.new()
 	a.seed = 5
@@ -222,9 +228,9 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 func _check_scatter(pois: Array) -> void:
 	var missing_props := 0
 	for p: Dictionary in pois:
-		if int(p.get("prop_count", 0)) < 40:
+		if int(p.get("prop_count", 0)) < int(40 * S * S * 0.5):
 			missing_props += 1
-	check(missing_props == 0, "every POI has >= 40 PEAK scattered props (%d missing)" % missing_props)
+	check(missing_props == 0, "every POI has PEAK-density props, >= 40 x S^2 / 2 (%d missing)" % missing_props)
 
 	var ring_blocked := 0
 	for i in 16:
