@@ -316,8 +316,10 @@ func _interact_holding(hand: GameHand) -> bool:
 			bucket.splash(player.city, hit.get("position", ahead))
 			return true
 		if _can_fill_bucket(bucket):
+			var fill_hit := player.city.world.raycast(cam.global_position, -cam.global_basis.z, Inventory.REACH)
 			if not bucket.fill(player.city, bucket.global_position):
-				bucket.fill(player.city, ahead + Vector3.DOWN)
+				if fill_hit.is_empty() or not bucket.fill(player.city, fill_hit.position):
+					bucket.fill(player.city, ahead + Vector3.DOWN)
 			return true
 	var cand := hand.get_bond_candidate()
 	var ok := hand.bond()
@@ -660,7 +662,12 @@ func _can_fill_bucket(bucket: Bucket) -> bool:
 		return true
 	var cam := player.camera
 	var ahead := cam.global_position - cam.global_basis.z * Inventory.REACH
-	return player.city.flood.depth_at(ahead + Vector3.DOWN) > 0.0
+	if player.city.flood.depth_at(ahead + Vector3.DOWN) > 0.0:
+		return true
+	if Bucket._oil_at(player.city, bucket.global_position):
+		return true
+	var hit := player.city.world.raycast(cam.global_position, -cam.global_basis.z, Inventory.REACH)
+	return not hit.is_empty() and Bucket._oil_at(player.city, hit.position)
 
 
 func _material_name(mat_id: int) -> String:
