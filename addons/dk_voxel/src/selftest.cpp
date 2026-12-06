@@ -446,6 +446,41 @@ int main() {
 		CHECK(bad_post_gap == 0, "%d post-scatter POI pairs violated archipelago clearance across 200 seeds", bad_post_gap);
 	}
 	{
+		// Thrown-on pieces touch what they are thrown on: a piece with air a metre out on all six sides floats. Floating
+		// islands keep their few orbiting rocks on purpose. Carves are spread out, not stacked in a few columns.
+		const char *names[] = {"island", "ship", "wall", "floating", "spire", "ruin"};
+		for (uint32_t seed : {7u, 1234u}) {
+			const CityTerrain g(seed);
+			int props[7] = {}, loose[7] = {}, crowded = 0;
+			for (const CityPOI &p : g.pois) {
+				std::vector<std::pair<int, int>> cols;
+				int carves = 0;
+				for (const CityProp &pr : p.props) {
+					if (pr.carve) {
+						carves++;
+						const std::pair<int, int> col((int)std::floor(pr.pos.x / 2.0f), (int)std::floor(pr.pos.z / 2.0f));
+						if (std::find(cols.begin(), cols.end(), col) == cols.end()) cols.push_back(col);
+						continue;
+					}
+					const float r = std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z)) + 1.0f;
+					const Vec3 c = pr.pos;
+					const bool air = !g.solid(Vec3(c.x + r, c.y, c.z)) && !g.solid(Vec3(c.x - r, c.y, c.z)) &&
+							!g.solid(Vec3(c.x, c.y + r, c.z)) && !g.solid(Vec3(c.x, c.y - r, c.z)) &&
+							!g.solid(Vec3(c.x, c.y, c.z + r)) && !g.solid(Vec3(c.x, c.y, c.z - r));
+					props[p.kind]++;
+					loose[p.kind] += air;
+				}
+				crowded += carves > 4 && (int)cols.size() * 4 < carves; // piled into a few columns (a face's chance pairs are fine)
+			}
+			for (int k = 0; k < 6; k++) {
+				if (k == CityPOI::FLOATING_ISLAND || !props[k]) continue;
+				CHECK(loose[k] * 100 <= props[k] * 4, "seed %u: %d of %d %s props float free (at most 4%%)", seed, loose[k],
+						props[k], names[k]);
+			}
+			CHECK(crowded == 0, "seed %u: %d POIs pile their carves into a few columns", seed, crowded);
+		}
+	}
+	{
 		// Same-thread destroy + reconstruct with identical seed must not reuse stale thread_local CityPOI pointers.
 		std::array<int, 3> blk = {0, 0, 0};
 		Voxel first[512], second[512];

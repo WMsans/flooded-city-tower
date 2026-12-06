@@ -631,6 +631,8 @@ void finalize_prop_bounds(CityProp &pr) {
 // PEAK-style dense clustered exterior scatter: throw 60-140 overlapping blobs, slabs, girders, foliage canopies,
 // containers, and carve scars onto each POI's cliffs, bases, undersides, and climb-crusts while keeping
 // macro architectural detail readable.
+void eval_poi_macro(Nearest &local, const CityPOI &poi, const Vec3 &p, float cell);
+
 void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 	poi.props.clear();
 	if (poi.kind == CityPOI::SKYLINE) return;
@@ -655,6 +657,12 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 		if (pr.bmin.x < 18.0f && pr.bmax.x > -18.0f && pr.bmin.z < 18.0f && pr.bmax.z > -18.0f) return;
 		// Clamp additive props against pre-scatter macro bounds so archipelago clearances never ratchet.
 		if (!pr.carve) {
+			// A thrown-on piece touches what it is thrown on (a floating island keeps its orbiting rocks).
+			if (poi.kind != CityPOI::FLOATING_ISLAND) {
+				Nearest under;
+				eval_poi_macro(under, poi, pr.pos, 0.5f);
+				if (under.sd > std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z)) + 0.5f) return;
+			}
 			if (pr.bmin.x < macro_bmin.x - pad || pr.bmax.x > macro_bmax.x + pad ||
 					pr.bmin.z < macro_bmin.z - pad || pr.bmax.z > macro_bmax.z + pad ||
 					pr.bmax.y > macro_bmax.y + 1.5f)
@@ -747,8 +755,9 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 			const uint32_t h = hash3(i, 41, 1, base_s);
 			CityProp pr;
 			pr.shape = CityProp::ROCK_BLOB;
-			pr.pos = to_world((i & 1 ? 1.0f : -1.0f) * hx * 0.7f, range(h, 4.0f * S, poi.roof_y - 3.0f * S),
-					(i & 2 ? 1.0f : -1.0f) * hz * 0.7f);
+			const uint32_t hp = hash3(i, 47, 1, base_s);
+			pr.pos = to_world((i & 1 ? 1.0f : -1.0f) * hx * range(hp, 0.5f, 0.8f), range(h, 4.0f * S, poi.roof_y - 3.0f * S),
+					(i & 2 ? 1.0f : -1.0f) * hz * range(hp >> 16, 0.5f, 0.8f));
 			pr.half_extents = Vec3(2.2f, 2.0f, 2.2f);
 			pr.carve = true;
 			pr.noise_amp = 0.4f;
@@ -756,12 +765,12 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 		}
 	} else if (poi.kind == CityPOI::RUIN_CLUSTER) {
 		// 1. Dense waterline shattered-concrete rubble skirt around cluster base (~12 clusters x 4 = 48 blobs).
-		for (int i = 0; i < 12 * K; i++) {
+		for (int i = 0; i < 12 * (int)WORLD_SCALE; i++) { // a waterline band: it grows with the perimeter only
 			const uint32_t h = hash3(i, 12, 2, base_s);
-			const float ang = (i + unit(h) * 0.5f) * (2.0f * PI_F / (12.0f * K));
+			const float ang = (i + unit(h) * 0.5f) * (2.0f * PI_F / (12.0f * WORLD_SCALE));
 			const float rx = std::cos(ang) * hx * range(h >> 8, 0.55f, 0.92f);
 			const float rz = std::sin(ang) * hz * range(h >> 16, 0.55f, 0.92f);
-			const float ry = range(h >> 4, 0.2f, 6.5f * S);
+			const float ry = range(h >> 4, 0.2f, 6.5f);
 			emit_cluster(cid++, rx, ry, rz, 4, 1.8f, 1.5f, 1.0f, 2.2f,
 					(i % 3 == 0) ? CityProp::OBB : CityProp::ROCK_BLOB,
 					CITY_BROKEN_CONCRETE, (i & 1) ? CITY_MOSS_STONE : CITY_RUBBLE, 0.4f);
@@ -794,8 +803,9 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 			const uint32_t h = hash3(i, 42, 2, base_s);
 			CityProp pr;
 			pr.shape = CityProp::ROCK_BLOB;
-			pr.pos = to_world((i & 1 ? 1.0f : -1.0f) * hx * 0.72f, range(h, 8.0f * S, poi.roof_y - 4.0f * S),
-					(i & 2 ? 1.0f : -1.0f) * hz * 0.72f);
+			const uint32_t hp = hash3(i, 48, 2, base_s);
+			pr.pos = to_world((i & 1 ? 1.0f : -1.0f) * hx * range(hp, 0.5f, 0.8f), range(h, 8.0f * S, poi.roof_y - 4.0f * S),
+					(i & 2 ? 1.0f : -1.0f) * hz * range(hp >> 16, 0.5f, 0.8f));
 			pr.half_extents = Vec3(2.4f, 2.2f, 2.4f);
 			pr.carve = true;
 			pr.noise_amp = 0.4f;
