@@ -34,7 +34,8 @@ static void fire_pair(const ContactCell &from, const ContactCell &to, ContactOut
 	if (!from.v || !(from.v[F_burn] > 0)) return;
 	const float strength = from.v[F_fire_strength];
 	const float f = std::min(1.0f, RADIANT_RATE * strength * dt);
-	out.pull(F_temperature, from.p.burn_temperature - to.rest[F_temperature], f);
+	const float burn_t = from.v[F_oil] > 0.0f ? std::max(from.p.burn_temperature, OIL_BURN_TEMP) : from.p.burn_temperature;
+	out.pull(F_temperature, burn_t - to.rest[F_temperature], f);
 	if (!(to.v && to.v[F_burn] > 0)) out.raise(F_fire_strength, strength);
 }
 
@@ -64,6 +65,7 @@ DKV_CHEM_RULE(fire) {
 	};
 	std::vector<Radiant> radiant;
 	std::vector<float *> spent; // cells that burnt out this tick
+	std::vector<float *> spent_water; // water cells whose surface oil burnt out this tick
 	struct Hot {
 		float *v;
 	};
@@ -87,13 +89,15 @@ DKV_CHEM_RULE(fire) {
 			}
 			return; // ignition is the next pass, so it sees this pass's heat and offer
 		}
-		if (c.v[F_wetness] > WET_OUT) {
+		const bool has_oil = c.v[F_oil] > 0.0f;
+		if (c.v[F_wetness] > WET_OUT && !has_oil) {
 			burn = 0; // too wet to keep burning; the cell stays, and so does its material
 			return;
 		}
 		const MaterialProps &p = c.p;
+		const float burn_t = has_oil ? std::max(p.burn_temperature, OIL_BURN_TEMP) : p.burn_temperature;
 		const float t = sim.absolute(c, F_temperature);
-		sim.set_absolute(c, F_temperature, t + (p.burn_temperature - t) * std::min(1.0f, BURN_HEAT_RATE * dt));
+		sim.set_absolute(c, F_temperature, t + (burn_t - t) * std::min(1.0f, BURN_HEAT_RATE * dt));
 		const float strength = c.v[F_fire_strength];
 		auto radiate = [&](int dx, int dy, int dz) {
 			Sim::Cell *n = sim.neighbor(c, dx, dy, dz);
@@ -107,11 +111,22 @@ DKV_CHEM_RULE(fire) {
 				if (!n || !n->v) return;
 			}
 			const float nt = sim.absolute(*n, F_temperature);
+			if (has_oil && c.material == sim.water_id && n->material == sim.water_id && n->v[F_oil] < OIL_IGNITION) return; // surface oil fire does not flash-boil bare water beside/under it
 			const float f = std::min(1.0f, RADIANT_RATE * strength * dt);
-			radiant.push_back({n->v, (p.burn_temperature - nt) * f, f, n->v[F_burn] <= 0 ? strength : 0.0f});
+			radiant.push_back({n->v, (burn_t - nt) * f, f, n->v[F_burn] <= 0 ? strength : 0.0f});
 		};
 		for (const std::array<int, 3> &d : RADIANT) radiate(d[0], d[1], d[2]);
 		radiate(sim.up_cell[0], sim.up_cell[1], sim.up_cell[2]);
+		if (has_oil) c.v[F_oil] = std::max(0.0f, c.v[F_oil] - OIL_BURN_RATE * dt);
+		if (std::isnan(p.ignition_temperature)) {
+			// Non-flammable surface burning its oil coating: goes out cleanly once oil is spent without removing the voxel.
+			if (c.v[F_oil] <= 0.0f) {
+				burn = 0;
+				spent.push_back(c.v);
+				if (c.material == sim.water_id) spent_water.push_back(c.v);
+			}
+			return;
+		}
 		burn -= dt;
 		if (burn <= 0) {
 			if (sim.is_removing(c.x, c.y, c.z)) { burn = 0.001f; return; } // keep radiating until the voxel goes
@@ -141,6 +156,10 @@ DKV_CHEM_RULE(fire) {
 	// offer back into its zeroed fire_strength. Zero it here, after the apply and before ignition: otherwise the
 	// ignition pass re-lights it with its old material's properties, and next tick the new material burns.
 	for (float *v : spent) v[F_fire_strength] = 0;
+	for (float *v : spent_water) {
+		const float cap = 90.0f - sim.world.ambient;
+		if (v[F_temperature] > cap) v[F_temperature] = cap;
+	}
 	// Ignition after the heat: a cell heated and offered strength this tick catches this tick, so a fire
 	// advances one generation per tick and its spread does not depend on how many passes see the heat.
 	// A hot cell of something that does not burn (steel out of a fire, stone a flame played on) offers a touching
@@ -152,13 +171,20 @@ DKV_CHEM_RULE(fire) {
 	sim.each_active([&](Sim::Cell &c) {
 		if (c.v[F_burn] > 0) return;
 		if (sim.is_removing(c.x, c.y, c.z)) return; // its voxel is already on its way out
+		if (c.v[F_frost] > OIL_FROST_GEL) return; // frosted: 25_frost keeps fire out and gels oil
+		const MaterialProps &p = c.p;
+		const float offer = c.v[F_fire_strength];
+		const float temp = sim.absolute(c, F_temperature);
+		if (c.v[F_oil] >= OIL_IGNITION) {
+			if (offer < MIN_OFFER || temp < OIL_IGNITION_TEMP) return;
+			c.v[F_burn] = p.burn_duration > 0.0f ? p.burn_duration : 1.0f;
+			c.v[F_fire_strength] = offer * (p.fire_spread > 0.0f ? p.fire_spread : 1.0f);
+			return;
+		}
 		// Soak (20_wetness) wets a shore cell only on the tick after fire first activates it, so without this it
 		// would be lit for that one tick: long enough for a body or the snapshot to see flames at the shore.
 		if (sim.touches_water(c.x, c.y, c.z)) return;
-		if (c.v[F_frost] > 0.3f) return; // frosted: 25_frost keeps fire out
-		const MaterialProps &p = c.p;
-		const float offer = c.v[F_fire_strength];
-		if (!ignites(p, offer, c.v[F_wetness], sim.absolute(c, F_temperature))) return;
+		if (!ignites(p, offer, c.v[F_wetness], temp)) return;
 		c.v[F_burn] = p.burn_duration;
 		c.v[F_fire_strength] = offer * p.fire_spread;
 	});

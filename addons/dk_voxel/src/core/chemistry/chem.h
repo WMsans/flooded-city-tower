@@ -64,6 +64,7 @@ struct MaterialProps {
 	bool frosted_needs_wet = false; // ...only if it was wet when it froze
 	int16_t soaked_material = KEEP; // soaked through, it becomes this
 	float shock_delta = NAN; // a fall in temperature this sharp in one tick cracks it (26_thermal_shock); NaN = never
+	bool oily = false; // seeds oil when stirred (22_oil)
 };
 
 struct World {
@@ -76,6 +77,11 @@ struct World {
 constexpr float MIN_OFFER = 0.1f;    // an offer below this never ignites
 constexpr float WET_IGNITION = 0.3f; // wetter than this never ignites
 constexpr float WET_OUT = 0.5f;      // wetter than this puts a burning cell or body out
+constexpr float OIL_IGNITION = 0.2f; // oiled at or above this ignites regardless of wetness or material
+constexpr float OIL_IGNITION_TEMP = 120.0f;
+constexpr float OIL_BURN_TEMP = 850.0f;
+constexpr float OIL_BURN_RATE = 0.15f; // oil consumed per second while burning
+constexpr float OIL_FROST_GEL = 0.3f;  // frost above this gels oil (no seep, no ignition)
 
 inline bool ignites(const MaterialProps &p, float offer, float wetness, float temperature) {
 	return !std::isnan(p.ignition_temperature) && offer >= MIN_OFFER && wetness < WET_IGNITION &&

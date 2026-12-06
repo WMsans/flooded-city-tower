@@ -65,6 +65,7 @@ class VoxelMaterialDef : public Resource {
 	bool frosted_needs_wet = false; // ...only if it was wet when it froze
 	int soaked_material = -2; // soaked through it becomes this; -2 = stays itself
 	float shock_delta = 0.0f; // degrees of cooling in one tick that crack it (26_thermal_shock); 0 = never
+	bool oily = false; // seeds oil when stirred (22_oil)
 	int explosion_power = 2; // dig power of that explosion
 	bool liquid = false; // the set's water: its index is the world's water id (at most one per set)
 
@@ -146,6 +147,8 @@ public:
 	int get_soaked_material() const { return soaked_material; }
 	void set_shock_delta(float v) { shock_delta = MAX(v, 0.0f); emit_changed(); }
 	float get_shock_delta() const { return shock_delta; }
+	void set_oily(bool v) { oily = v; emit_changed(); }
+	bool get_oily() const { return oily; }
 	void set_liquid(bool v) { liquid = v; emit_changed(); }
 	bool get_liquid() const { return liquid; }
 	void set_hardness(int p_hardness) { hardness = CLAMP(p_hardness, 0, 255); emit_changed(); }

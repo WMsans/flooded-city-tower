@@ -13,6 +13,7 @@ DKV_CHEM_RULE(phase) {
 		const MaterialProps &p = c.p;
 		const float t = sim.absolute(c, F_temperature);
 		if (!std::isnan(p.melt_temperature) && t >= p.melt_temperature && p.melted_material != c.material) {
+			if (c.material == sim.water_id && c.v[F_oil] > 0.0f) return; // oil burns on water without boiling it away
 			sim.transition(c, p.melted_material);
 			return;
 		}

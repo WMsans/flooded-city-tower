@@ -217,6 +217,7 @@ void dkv::apply_chem_props(WorldState &st) {
 		p.frosted_needs_wet = d->get_frosted_needs_wet();
 		p.soaked_material = (int16_t)d->get_soaked_material();
 		p.shock_delta = d->get_shock_delta() > 0.0f ? d->get_shock_delta() : NAN;
+		p.oily = d->get_oily();
 	}
 	st.chem->props.water_id = st.water_id; // set_material_props hands it over with the table
 	st.chem->set_material_props(table);
@@ -305,6 +306,7 @@ void VoxelMaterialDef::_bind_methods() {
 	CHEM_PROP(Variant::BOOL, frosted_needs_wet)
 	CHEM_PROP(Variant::INT, soaked_material)
 	CHEM_PROP(Variant::FLOAT, shock_delta)
+	CHEM_PROP(Variant::BOOL, oily)
 #undef CHEM_PROP
 }
 

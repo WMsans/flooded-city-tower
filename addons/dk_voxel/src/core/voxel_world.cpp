@@ -1355,6 +1355,7 @@ Dictionary VoxelWorld::get_chemistry(Vector3 pos) {
 	d["burning"] = burning;
 	d["charge"] = absolute(dkv::chem::F_charge);
 	d["frost"] = absolute(dkv::chem::F_frost);
+	d["oil"] = absolute(dkv::chem::F_oil);
 	return d;
 }
 

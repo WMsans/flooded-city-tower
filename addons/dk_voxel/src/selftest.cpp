@@ -2581,6 +2581,172 @@ int main() {
 		CHECK(fa == fb && std::isfinite(fa) && both_a.field(48, 28, 16, chem::F_temperature) == both_b.field(48, 28, 16, chem::F_temperature), "fire and frost: not the same answer twice");
 	}
 
+	printf("chemistry oil\n");
+	{
+		// 1 = stone (inert), 2 = wood (burns), 3 = water (liquid, boils at 100), 4 = ice (melts at 5), 5 = fuel (oily).
+		Volume v(4, 2, 4, 0.5f);
+		v.water_id = 3;
+		v.edit(BOX, BUILD, {8, 8, 8}, {6, 6, 6}, ID, 1, 0, 1, false); // stone
+		v.edit(BOX, BUILD, {24, 8, 8}, {6, 6, 6}, ID, 2, 0, 1, false); // wood
+		v.edit(BOX, BUILD, {8, 8, 22}, {4, 4, 4}, ID, 3, 0, 1, false); // water
+		v.edit(BOX, BUILD, {24, 8, 22}, {4, 4, 4}, ID, 4, 0, 1, false); // ice
+		std::vector<chem::Zone> z{{{16, 8, 16}, 60}};
+		std::vector<chem::CellChange> out;
+		auto props = [](chem::Sim &s) {
+			s.water_id = 3;
+			s.props[1].thermal_conductivity = 0.2f;
+			s.props[2].thermal_conductivity = 0.3f;
+			s.props[2].ignition_temperature = 250;
+			s.props[2].burn_duration = 30;
+			s.props[2].burn_temperature = 700;
+			s.props[2].fire_spread = 1;
+			s.props[3].heat_capacity = 4.0f;
+			s.props[3].melt_temperature = 100;
+			s.props[3].melted_material = chem::REMOVE;
+			s.props[4].thermal_conductivity = 0.5f;
+			s.props[4].rest_temperature = -10;
+			s.props[4].melt_temperature = 5;
+			s.props[4].melted_material = 3;
+			s.props[5].oily = true;
+			s.props[5].ignition_temperature = 120;
+			s.props[5].burn_duration = 0.4f;
+			s.props[5].burn_temperature = 900;
+			s.props[5].fire_spread = 1;
+			s.props[5].explosive = true;
+		};
+		auto ball = [](Vec3 c, int field, float value, float life) {
+			chem::Element e{SPHERE, c, {0.6f, 0.6f, 0.6f}, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {}, 1ull << field, 8.0f, life};
+			e.target[field] = value;
+			return e;
+		};
+		const Vec3 stone_at{8.25f, 14.25f, 8.25f}; // cell (16, 28, 16)
+		const Vec3 wood_at{24.25f, 14.25f, 8.25f}; // cell (48, 28, 16)
+		const Vec3 water_at{8.25f, 11.75f, 22.25f}; // cell (16, 23, 44)
+		const Vec3 ice_at{24.25f, 11.75f, 22.25f}; // cell (48, 23, 44)
+
+		// 1. Oil seeps to neighbours, and frost gels it (stops seeping and ignition).
+		{
+			chem::Sim s(0.5f);
+			props(s);
+			s.add_element(ball(stone_at, chem::F_oil, 1.0f, 1.0f));
+			for (int i = 0; i < 20; i++) s.tick(v, z, 0.1f, out);
+			CHECK(s.field(17, 28, 16, chem::F_oil) > 0.2f, "oil did not seep to neighbour: %.2f", s.field(17, 28, 16, chem::F_oil));
+
+			chem::Sim frozen(0.5f);
+			props(frozen);
+			frozen.add_element(ball(stone_at, chem::F_frost, 1.0f, 3.0f));
+			frozen.add_element(ball(stone_at, chem::F_oil, 1.0f, 1.0f));
+			for (int i = 0; i < 20; i++) frozen.tick(v, z, 0.1f, out);
+			CHECK(frozen.field(18, 28, 16, chem::F_oil) < 0.05f, "frozen oil should not seep: %.2f", frozen.field(18, 28, 16, chem::F_oil));
+			frozen.add_element(ball(stone_at, chem::F_temperature, 600.0f, 0.5f));
+			frozen.add_element(ball(stone_at, chem::F_fire_strength, 1.0f, 0.5f));
+			for (int i = 0; i < 5; i++) frozen.tick(v, z, 0.1f, out);
+			CHECK(frozen.field(16, 28, 16, chem::F_burn) <= 0.0f, "frozen oil should not ignite");
+		}
+
+		// 2. Oiled stone and oiled voxel water ignite, burn hot, and extinguish cleanly without removing the voxel.
+		{
+			chem::Sim s(0.5f);
+			props(s);
+			s.add_element(ball(stone_at, chem::F_oil, 1.0f, 0.5f));
+			s.add_element(ball(water_at, chem::F_oil, 1.0f, 0.5f));
+			for (int i = 0; i < 6; i++) s.tick(v, z, 0.1f, out);
+			s.add_element(ball(stone_at, chem::F_temperature, 600.0f, 0.5f));
+			s.add_element(ball(stone_at, chem::F_fire_strength, 1.0f, 0.5f));
+			s.add_element(ball(water_at, chem::F_temperature, 600.0f, 0.5f));
+			s.add_element(ball(water_at, chem::F_fire_strength, 1.0f, 0.5f));
+			float peak_stone = 0, peak_water = 0;
+			bool stone_lit = false, water_lit = false;
+			bool stone_removed = false, water_removed = false;
+			for (int i = 0; i < 120; i++) {
+				out.clear();
+				s.tick(v, z, 0.1f, out);
+				for (const auto &ch : out) {
+					if (ch.x == 16 && ch.y == 28 && ch.z == 16) stone_removed = true;
+					if (ch.x == 16 && ch.y == 23 && ch.z == 44) water_removed = true;
+				}
+				stone_lit |= s.field(16, 28, 16, chem::F_burn) > 0;
+				water_lit |= s.field(16, 23, 44, chem::F_burn) > 0;
+				peak_stone = std::max(peak_stone, s.field(16, 28, 16, chem::F_temperature) + s.world.ambient);
+				peak_water = std::max(peak_water, s.field(16, 23, 44, chem::F_temperature) + s.world.ambient);
+			}
+			CHECK(stone_lit && peak_stone > 400.0f, "oiled stone should burn hot: lit %d peak %.0f", stone_lit, peak_stone);
+			CHECK(water_lit && peak_water > 400.0f, "oiled water should burn hot: lit %d peak %.0f", water_lit, peak_water);
+			CHECK(s.field(16, 28, 16, chem::F_burn) <= 0.0f && s.field(16, 28, 16, chem::F_oil) <= 0.01f, "oiled stone did not go out cleanly");
+			CHECK(s.field(16, 23, 44, chem::F_burn) <= 0.0f && s.field(16, 23, 44, chem::F_oil) <= 0.01f, "oiled water did not go out cleanly");
+			CHECK(!stone_removed && !water_removed, "oil burn should not remove stone (%d) or water (%d)", stone_removed, water_removed);
+		}
+
+		// 3. Oiled ice heated above melt temperature still melts (50_phase suppresses only water_id).
+		{
+			chem::Sim s(0.5f);
+			props(s);
+			s.add_element(ball(ice_at, chem::F_oil, 1.0f, 0.5f));
+			s.add_element(ball(ice_at, chem::F_temperature, 200.0f, 2.0f));
+			bool ice_melted = false;
+			for (int i = 0; i < 30; i++) {
+				out.clear();
+				s.tick(v, z, 0.1f, out);
+				for (const auto &ch : out) {
+					if (ch.x == 48 && ch.y == 23 && ch.z == 44 && ch.to == 3) ice_melted = true;
+				}
+			}
+			CHECK(ice_melted, "oiled ice should still melt when heated");
+		}
+
+		// 4. Oiled wet timber ignites, dries out, and keeps burning after oil is spent; frost puts oil fire out.
+		{
+			chem::Sim s(0.5f);
+			props(s);
+			s.add_element(ball(wood_at, chem::F_wetness, 1.0f, 0.5f));
+			s.add_element(ball(wood_at, chem::F_oil, 1.0f, 0.5f));
+			for (int i = 0; i < 6; i++) s.tick(v, z, 0.1f, out);
+			s.add_element(ball(wood_at, chem::F_temperature, 600.0f, 0.5f));
+			s.add_element(ball(wood_at, chem::F_fire_strength, 1.0f, 0.5f));
+			for (int i = 0; i < 90; i++) s.tick(v, z, 0.1f, out);
+			CHECK(s.field(48, 28, 16, chem::F_oil) <= 0.01f, "oil on wet wood should be spent: %.2f", s.field(48, 28, 16, chem::F_oil));
+			CHECK(s.field(48, 28, 16, chem::F_burn) > 0.0f, "wet wood should keep burning after oil dries it (wet %.2f)", s.field(48, 28, 16, chem::F_wetness));
+
+			// Frost puts an oil fire out.
+			chem::Sim f(0.5f);
+			props(f);
+			f.add_element(ball(stone_at, chem::F_oil, 1.0f, 0.5f));
+			for (int i = 0; i < 6; i++) f.tick(v, z, 0.1f, out);
+			f.add_element(ball(stone_at, chem::F_temperature, 600.0f, 0.5f));
+			f.add_element(ball(stone_at, chem::F_fire_strength, 1.0f, 0.5f));
+			for (int i = 0; i < 6; i++) f.tick(v, z, 0.1f, out);
+			CHECK(f.field(16, 28, 16, chem::F_burn) > 0.0f, "oiled stone should be burning before frost");
+			f.add_element(ball(stone_at, chem::F_frost, 1.0f, 2.0f));
+			for (int i = 0; i < 15; i++) f.tick(v, z, 0.1f, out);
+			CHECK(f.field(16, 28, 16, chem::F_burn) <= 0.0f, "frost should put an oil fire out");
+		}
+
+		// 5. Oil crosses a fragment contact.
+		{
+			chem::SimSet ss(0.5f);
+			chem::Sim tmp(0.5f);
+			props(tmp);
+			ss.set_rules(tmp.props, tmp.world, 3);
+			const Volume rules(1, 1, 1, 0.5f);
+			auto fa = FragmentCore::make(box_grid({1.0f, 1.0f, 1.0f}, 0.5f, 1), {0.5f, 0.5f, 0.5f}, rules);
+			auto fb = FragmentCore::make(box_grid({1.0f, 1.0f, 1.0f}, 0.5f, 1), {0.5f, 0.5f, 0.5f}, rules);
+			Pose pa{{0, 0, 0}, {1, 0, 0, 0, 1, 0, 0, 0, 1}};
+			Pose pb{{1.0f, 0, 0}, {1, 0, 0, 0, 1, 0, 0, 0, 1}};
+			ss.put(1, fa, pa, {});
+			ss.put(2, fb, pb, {});
+			ss.terrain().add_element(ball({0.0f, 0.0f, 0.0f}, chem::F_oil, 1.0f, 1.5f));
+			std::unordered_map<int, std::vector<chem::CellChange>> fout;
+			for (int i = 0; i < 20; i++) ss.tick(v, z, 0.1f, out, fout);
+			float max_b = 0.0f;
+			const FragmentCore::Bounds b = fb->bounds();
+			for (int cz = 0; cz <= b.hi[2]; cz++)
+				for (int cy = 0; cy <= b.hi[1]; cy++)
+					for (int cx = 0; cx <= b.hi[0]; cx++)
+						max_b = std::max(max_b, ss.fragment(2)->field(cx, cy, cz, chem::F_oil));
+			CHECK(max_b > 0.1f, "oil did not cross fragment contact: %.2f", max_b);
+		}
+	}
+
 	printf("chemistry simset\n");
 	{
 		// 1 wood (burns away), 2 grass (burns to soil), 3 soil, 4 metal (conducts charge), 5 ice (melts to

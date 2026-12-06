@@ -25,8 +25,10 @@ DKV_CHEM_RULE(drying) {
 		float temp = sim.absolute(c, F_temperature), dry = 0;
 		if (temp > BOIL_TEMPERATURE) { // the heat above boiling goes into the water, not into the voxel
 			dry = std::min(w, DRY_PER_DEGREE * (temp - BOIL_TEMPERATURE));
-			sim.set_absolute(c, F_temperature, BOIL_TEMPERATURE);
-			temp = BOIL_TEMPERATURE;
+			if (c.v[F_oil] < OIL_IGNITION) { // oil burns on top of water/wetness without clamping the surface to 100 C
+				sim.set_absolute(c, F_temperature, BOIL_TEMPERATURE);
+				temp = BOIL_TEMPERATURE;
+			}
 		}
 		const float extra = HEAT_DRY_RATE * std::max(0.0f, temp - ambient) / DRY_HEAT_SPAN;
 		c.v[F_wetness] = std::max(0.0f, (w - dry) * std::exp(-extra * dt));

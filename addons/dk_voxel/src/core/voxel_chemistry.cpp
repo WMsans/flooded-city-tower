@@ -421,7 +421,7 @@ void ChemState::fill_snapshot(uint64_t g, const std::vector<chem::Zone> &zn, con
 		float *r = rest[m];
 		for (int f = 0; f < chem::FIELD_COUNT; f++) r[f] = chem::FIELDS[f]->rest ? chem::FIELDS[f]->rest(sim->terrain().props[m], w) : 0.0f;
 		rest_tex[m][0] = chem_tex::temperature(r[chem::F_temperature]);
-		rest_tex[m][1] = chem_tex::unit(r[chem::F_wetness]);
+		rest_tex[m][1] = chem_tex::unit(std::max(r[chem::F_wetness], r[chem::F_oil]));
 		rest_tex[m][2] = chem_tex::fire(r[chem::F_burn], r[chem::F_fire_strength]);
 		rest_tex[m][3] = chem_tex::unit(r[chem::F_charge]);
 	}
@@ -434,7 +434,7 @@ void ChemState::fill_snapshot(uint64_t g, const std::vector<chem::Zone> &zn, con
 		float a[chem::FIELD_COUNT];
 		for (int f = 0; f < chem::FIELD_COUNT; f++) a[f] = dev[f] + rest[sim->terrain().material_of(vox)][f];
 		scratch.tex[i * 4 + 0] = chem_tex::temperature(a[chem::F_temperature]);
-		scratch.tex[i * 4 + 1] = chem_tex::unit(a[chem::F_wetness]);
+		scratch.tex[i * 4 + 1] = chem_tex::unit(std::max(a[chem::F_wetness], a[chem::F_oil]));
 		scratch.tex[i * 4 + 2] = chem_tex::fire(a[chem::F_burn], a[chem::F_fire_strength]);
 		scratch.tex[i * 4 + 3] = chem_tex::unit(a[chem::F_charge]);
 	});

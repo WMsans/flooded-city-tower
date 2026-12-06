@@ -54,7 +54,7 @@ void absolute_fields(const dkv::ChemState &chem, const dkv::ChemState::Snapshot:
 // The pinned RGBA8 encoding of one sample, as the shader cube's texels use it.
 void chem_bytes(const float v[dkv::chem::FIELD_COUNT], uint8_t out[4]) {
 	out[0] = dkv::chem_tex::temperature(v[dkv::chem::F_temperature]);
-	out[1] = dkv::chem_tex::unit(v[dkv::chem::F_wetness]);
+	out[1] = dkv::chem_tex::unit(std::max(v[dkv::chem::F_wetness], v[dkv::chem::F_oil]));
 	out[2] = dkv::chem_tex::fire(v[dkv::chem::F_burn], v[dkv::chem::F_fire_strength]);
 	out[3] = dkv::chem_tex::unit(v[dkv::chem::F_charge]);
 }
@@ -119,6 +119,7 @@ Dictionary VoxelFragment::get_chemistry(Vector3 global_pos) const {
 	d["burning"] = burning;
 	d["charge"] = v[dkv::chem::F_charge];
 	d["frost"] = v[dkv::chem::F_frost];
+	d["oil"] = v[dkv::chem::F_oil];
 	return d;
 }
 

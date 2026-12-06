@@ -192,6 +192,7 @@ chem_ignition_temperature = 120.0
 chem_burn_duration = 0.4
 chem_burn_temperature = 900.0
 chem_fire_spread = 1.0
+chem_oily = true
 resource_name = "Fuel"
 
 [sub_resource type="VoxelMaterialDef" id="7"]
