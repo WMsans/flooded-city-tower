@@ -58,3 +58,15 @@ func _run() -> void:
 	check(mode.material == Mat.TIMBER, "a material can be chosen")
 	mode.ui.material_chosen.emit(Mat.ICE)
 	check(mode.material == Mat.ICE, "and the palette's signal reaches the mode")
+
+	print("items")
+	check(mode.ui.item_count() == CreativeMode.items().size() and CreativeMode.items().has(&"hover_plate"),
+		"an item for each thing that can be spawned (%d)" % CreativeMode.items().size())
+	mode.ui.item_chosen.emit(&"time_bomb")
+	check(mode.item == &"time_bomb", "an item can be chosen")
+	check(mode.place_ray(Vector3(8, 14, 8), Vector3.DOWN), "and RMB spawns it where the aim meets the ground")
+	var bombs: Array = _root.get_children().filter(func(n: Node) -> bool:
+		return DeviceTable.device(n) is TimeBomb and n.get_parent() == _root)
+	check(bombs.size() == 1, "one time bomb (%d)" % bombs.size())
+	mode.ui.material_chosen.emit(Mat.TIMBER)
+	check(mode.item == &"" and mode.material == Mat.TIMBER, "and picking a material unpicks the item")

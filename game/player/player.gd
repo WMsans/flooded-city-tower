@@ -83,7 +83,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-e.relative.x * LOOK)
 		camera.rotation.x = clampf(camera.rotation.x - e.relative.y * LOOK, -1.5, 1.5)
+	# Only a click takes the mouse, never the wheel: the wheel belongs to whatever UI is up.
 	elif e is InputEventMouseButton and e.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and e.button_index < MOUSE_BUTTON_WHEEL_UP \
 			and not (interaction and interaction.inventory_open):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled() # the click that takes the mouse does nothing else

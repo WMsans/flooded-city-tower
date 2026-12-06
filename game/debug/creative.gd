@@ -1,8 +1,8 @@
 class_name CreativeMode
 extends Node
-## Debug only: F1 flies the player through the city with no collision, LMB digs a ball of voxels, RMB builds one.
-## It digs terrain and torn-off parts alike, and finds everything it needs at runtime, so no other node or script
-## knows of it: take the node out of the scene and the game plays exactly as before.
+## Debug only: F1 flies the player through the city with no collision, LMB digs a ball of voxels, RMB builds one or
+## spawns the chosen item. It digs terrain and torn-off parts alike, and finds everything it needs at runtime, so no
+## other node or script knows of it: take the node out of the scene and the game plays exactly as before.
 ##
 ## It flies by writing the player's global position while the player is held still (`active = false`), which keeps
 ## the VoxelViewer on the player, so chunks keep streaming. Mouse look is the player's own.
@@ -14,10 +14,12 @@ const DIG_POWER := 255 ## enough for the foundation's hardness, so every materia
 const MIN_BRUSH := 0.6 ## m
 const MAX_BRUSH := 5.0 ## m
 const REPEAT := 0.07 ## seconds between held clicks
+const BUCKET := preload("res://game/items/bucket.tscn")
 
 var on := false
 var brush := 1.6
 var material := Mat.CONCRETE
+var item := &"" ## empty while RMB builds the material; otherwise what RMB spawns
 var player: Player
 var camera: Camera3D
 var world: VoxelWorld
@@ -41,7 +43,9 @@ func _ready() -> void:
 		queue_free()
 		return
 	ui.build(world.material_set.materials, material)
+	ui.build_items(items())
 	ui.material_chosen.connect(set_material)
+	ui.item_chosen.connect(set_item)
 	ui.set_on(false)
 	set_physics_process(false)
 	_refresh()
@@ -105,7 +109,21 @@ func set_brush(r: float) -> void:
 func set_material(id: int) -> void:
 	if world and id >= 0 and id < world.material_set.materials.size():
 		material = id
+		item = &""
 		_refresh()
+
+
+func set_item(name: StringName) -> void:
+	if items().has(name):
+		item = name
+		_refresh()
+
+
+## What RMB can spawn: a bucket and every device of the table.
+static func items() -> Array[StringName]:
+	var out: Array[StringName] = [&"bucket"]
+	out.append_array(DeviceTable.NAMES)
+	return out
 
 
 func dig() -> bool:
@@ -131,14 +149,28 @@ func place() -> bool:
 	return place_ray(camera.global_position, -camera.global_basis.z)
 
 
-## Builds a ball of the chosen material on the terrain `dir` from `from` meets. A part is not a foundation.
+## Builds a ball of the chosen material, or spawns the chosen item, on the terrain `dir` from `from` meets. A part is
+## not a foundation.
 func place_ray(from: Vector3, dir: Vector3) -> bool:
 	var hit := aim(from, dir)
 	if hit.is_empty() or hit.fragment != null:
 		return false
 	_cooldown = REPEAT
-	world.build_sphere(hit.position + hit.normal * brush * 0.5, brush, material)
+	if item != &"":
+		spawn(hit.position + hit.normal * 0.5, hit.normal)
+	else:
+		world.build_sphere(hit.position + hit.normal * brush * 0.5, brush, material)
 	return true
+
+
+## A new bucket or device standing on `at`, in the group that keeps it from falling through terrain that is not
+## loaded. Its half height lifts it clear of the ground it stands on.
+func spawn(at: Vector3, up: Vector3) -> RigidBody3D:
+	var n: RigidBody3D = BUCKET.instantiate() if item == &"bucket" else DeviceTable.scene(item).instantiate()
+	n.add_to_group(&"kept")
+	(bridge.parts_parent if bridge.parts_parent else world.get_parent()).add_child(n)
+	n.global_position = at + up * n.get_meta(&"half_height", 0.35)
+	return n
 
 
 ## The nearer of the terrain surface and a part, as `{position, normal, fragment}`. Rays pass through water, so
@@ -163,10 +195,12 @@ func aim(from: Vector3, dir: Vector3) -> Dictionary:
 
 
 func _refresh() -> void:
-	var mat_name := "?"
-	if world and world.material_set and material < world.material_set.materials.size():
-		mat_name = str(world.material_set.materials[material].name)
-	ui.set_readout(mat_name, brush)
+	var pick := "?"
+	if item != &"":
+		pick = String(item).replace("_", " ").capitalize()
+	elif world and world.material_set and material < world.material_set.materials.size():
+		pick = str(world.material_set.materials[material].name)
+	ui.set_readout(pick, brush)
 
 
 ## Everything this mode plays with, looked up by type and group so nothing has to be wired to it.

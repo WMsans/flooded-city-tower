@@ -1,15 +1,18 @@
 class_name CreativeUI
 extends CanvasLayer
-## The debug creative mode's own UI: the city's materials as a clickable palette, a crosshair and a readout.
-## Materials live in the palette while the mouse is free (Esc); the readout shows the pick while flying.
+## The debug creative mode's own UI: the city's materials and the things it can spawn as a clickable palette, a
+## crosshair and a readout. The palette lives on screen while the mouse is free (Esc); the readout shows the pick
+## while flying.
 
 signal material_chosen(id: int)
+signal item_chosen(name: StringName)
 
-var _group := ButtonGroup.new()
+var _group := ButtonGroup.new() ## shared by both lists: what RMB does is one pick
 var _on := false
 
 @onready var _palette: PanelContainer = $Palette
-@onready var _grid: GridContainer = $Palette/Margin/VBox/Grid
+@onready var _grid: GridContainer = $Palette/Margin/Scroll/VBox/Grid
+@onready var _items: GridContainer = $Palette/Margin/Scroll/VBox/Items
 @onready var _readout: Label = $Readout
 
 
@@ -39,8 +42,32 @@ func build(mats: Array, selected: int) -> void:
 			b.button_pressed = true
 
 
+## One toggle button per spawnable item, in the same group as the materials, so picking one unpicks the other.
+func build_items(names: Array, selected: StringName = &"") -> void:
+	for c in _items.get_children():
+		_items.remove_child(c)
+		c.queue_free()
+	for n: StringName in names:
+		var b := Button.new()
+		b.text = String(n).replace("_", " ").capitalize()
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.toggle_mode = true
+		b.button_group = _group
+		b.focus_mode = Control.FOCUS_NONE
+		b.toggled.connect(func(pressed: bool) -> void:
+			if pressed:
+				item_chosen.emit(n))
+		_items.add_child(b)
+		if n == selected:
+			b.button_pressed = true
+
+
 func button_count() -> int:
 	return _grid.get_child_count()
+
+
+func item_count() -> int:
+	return _items.get_child_count()
 
 
 func set_on(on: bool) -> void:
@@ -51,9 +78,9 @@ func set_on(on: bool) -> void:
 		_process(0.0)
 
 
-func set_readout(material_name: String, brush: float) -> void:
-	_readout.text = "CREATIVE · %s · brush %.1f m\nEsc: mouse · LMB dig · RMB place · wheel: brush · F1: off" \
-			% [material_name, brush]
+func set_readout(pick: String, brush: float) -> void:
+	_readout.text = "CREATIVE · %s · brush %.1f m\nEsc: mouse · LMB dig · RMB place/spawn · wheel: brush · F1: off" \
+			% [pick, brush]
 
 
 func _process(_dt: float) -> void:
