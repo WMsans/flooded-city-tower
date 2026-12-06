@@ -82,6 +82,12 @@ static func material_def(m: int) -> VoxelMaterialDef:
 	return list[m] as VoxelMaterialDef if m < list.size() else null
 
 
+## Whether a cut at `power` takes `material`: a harder one is left whole, and a piece built of it tears empty.
+static func cuttable(material: int, power: int) -> bool:
+	var d := material_def(material)
+	return d != null and d.hardness <= power
+
+
 ## How much it scales the device's strength (DeviceStates.OUTPUT), given its source.
 func factor(_s: Dictionary) -> float:
 	return 1.0

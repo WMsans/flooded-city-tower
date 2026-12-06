@@ -65,3 +65,21 @@ func _run() -> void:
 	await wait(0.3)
 	var got: Node3D = crate.open()
 	check(got != null and DeviceTable.device(got) is Fan and not is_instance_valid(crate) or crate.is_queued_for_deletion(), "a crate opens to what it holds")
+
+	print("bomb on the foundation")
+	var on_base: RigidBody3D = DeviceTable.scene(&"time_bomb").instantiate()
+	c.parts.add_child(on_base)
+	on_base.global_position = Vector3(0, 2.6, 0)
+	await step(30)
+	(DeviceTable.device(on_base) as TimeBomb).explode()
+	await wait(0.5)
+	var leaked := []
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.collision_mask = 1
+	for at in [Vector3(1.13, 0, 0), Vector3(-1.13, 0, 0), Vector3(0, 0, 1.13), Vector3(0, 0, -1.13)]:
+		ray.from = at + Vector3.UP * 12.0
+		ray.to = at + Vector3.DOWN * 30.0
+		var hit := c.world.get_world_3d().direct_space_state.intersect_ray(ray)
+		if not hit.is_empty() and hit.position.y > 2.1:
+			leaked.append(hit.position)
+	check(leaked.is_empty(), "the foundation is blast-proof, so no piece is built and left behind (%s)" % [leaked])

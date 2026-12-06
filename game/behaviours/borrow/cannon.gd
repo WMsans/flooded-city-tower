@@ -22,8 +22,8 @@ func _fired(ball: RigidBody3D) -> void:
 
 
 static func _cut(ball: RigidBody3D, s: Dictionary, city: CityWorld) -> void:
-	if not is_instance_valid(ball) or not is_instance_valid(city):
-		return
+	if not is_instance_valid(ball) or not is_instance_valid(city) or not Borrow.cuttable(s.material, POWER):
+		return # the foundation: the ball flies as it is, no cube left built at the muzzle
 	var inside: Vector3 = s.point - s.normal * R
 	if s.part == null:
 		city.world.dig_sphere(inside, R, POWER)

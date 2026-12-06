@@ -30,8 +30,8 @@ static func _throw_soon(city: CityWorld, at: Vector3, material: int, st: Diction
 
 
 static func _chunk(city: CityWorld, where: Vector3, dir: Vector3, material: int, st: Dictionary, strength: float) -> void:
-	if not is_instance_valid(city):
-		return
+	if not is_instance_valid(city) or not Borrow.cuttable(material, POWER):
+		return # a blast-proof piece (the foundation) would leave the cube it builds behind
 	var xf := Transform3D(Basis(), where)
 	city.world.build_box(xf, Vector3.ONE * CHUNK, material, true)
 	var p := city.bridge.tear_box(xf, Vector3.ONE * (CHUNK + 0.1), POWER)
