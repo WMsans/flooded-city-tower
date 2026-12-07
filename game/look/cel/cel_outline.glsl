@@ -32,6 +32,11 @@ layout(push_constant, std430) uniform Params {
 	float proj_wz; // projection W.z
 	float proj_zz; // projection Z.z
 	int write_copy; // 1: also write the result into scene_copy
+	float lum_gain; // exposure gain before ramp lookup (1.0 = daytime calibration)
+	float output_scale; // final cel brightness multiplier (1.0 = daytime, < 1.0 = dusk/night)
+	float pad0;
+	vec4 shadow_tint; // linear rgb tint on low ramp stops (white = keep ramp as authored)
+	vec4 highlight_tint; // linear rgb tint on high ramp stops (white = keep ramp as authored)
 } p;
 
 // Colour and depth come from this far inside the leaf: right at the silhouette the surface is grazing and its
@@ -124,13 +129,19 @@ void main() {
 	}
 	ivec2 m = leaf_source(c);
 
-	// Cel. The image is linear; the ramp is looked up with gamma luminance so its stops read like picker values.
+	// Cel. The image is linear; incoming luminance is scaled by lum_gain into the ramp's sweet spot so dim dusk and
+	// moonlit scenes keep crisp multi-band shading, tinted by shadow/highlight tints and scaled by output_scale.
+	// High-luminance emissives (Core heart, mutant eyes, burning embers, sparks) pass past the ramp un-darkened.
 	vec3 col = color(m);
 	if (depth(m) > 0.0) { // sky stays smooth
 		float lum = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
-		float x = clamp(pow(lum, 1.0 / 2.2), 0.0, 1.0);
+		float x = clamp(pow(lum * p.lum_gain, 1.0 / 2.2), 0.0, 1.0);
 		int w = textureSize(ramp, 0).x;
-		col = col / lum * srgb_to_linear(texelFetch(ramp, ivec2(min(int(x * float(w)), w - 1), 0), 0).rgb);
+		vec3 ramp_lin = srgb_to_linear(texelFetch(ramp, ivec2(min(int(x * float(w)), w - 1), 0), 0).rgb);
+		vec3 tint = mix(p.shadow_tint.rgb, p.highlight_tint.rgb, x);
+		vec3 cel_col = col / lum * ramp_lin * tint * p.output_scale;
+		float emissive = smoothstep(0.55, 1.1, lum);
+		col = mix(cel_col, col, emissive);
 	}
 
 	// Outline. Every tap goes through leaf_source, so lines follow the grown leaf edges.

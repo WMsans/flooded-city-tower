@@ -48,6 +48,14 @@ const NO_LIT := Projection(Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZER
 @export var reflections := true
 ## The material id whose voxels are leaves, scalloped by this pass (-1 = none).
 @export var leaf_material := -1
+## Exposure gain applied to scene luminance before the cel ramp lookup (1.0 = daytime calibration).
+@export var lum_gain := 1.0
+## Brightness multiplier applied to the banded cel result (1.0 = daytime; lower for dusk/moonlit night).
+@export var output_scale := 1.0
+## Tint applied toward the dark end of the cel ramp (white keeps cel_ramp.tres unchanged).
+@export var shadow_tint := Color.WHITE
+## Tint applied toward the bright end of the cel ramp (white keeps cel_ramp.tres unchanged).
+@export var highlight_tint := Color.WHITE
 
 static var _lit_owner := RID() # what the cel_lit global shows: the _lit of the effect that set it last
 
@@ -147,11 +155,15 @@ func _render_callback(type: int, render_data: RenderData) -> void:
 
 	# Cel + outline, from the snapshot into the colour buffer.
 	var line := outline_color.srgb_to_linear()
+	var st := shadow_tint.srgb_to_linear()
+	var ht := highlight_tint.srgb_to_linear()
 	var copy := scene_color.provide_copy(render_data) if scene_color else RID()
 	var pc := PackedFloat32Array([line.r, line.g, line.b, line.a]).to_byte_array()
 	pc += PackedInt32Array([size.x, size.y]).to_byte_array()
 	pc += PackedFloat32Array([thickness, depth_threshold, color_threshold, _bump_px, proj.w.z, proj.z.z]).to_byte_array()
 	pc += PackedInt32Array([int(copy.is_valid())]).to_byte_array()
+	pc += PackedFloat32Array([lum_gain, output_scale, 0.0]).to_byte_array()
+	pc += PackedFloat32Array([st.r, st.g, st.b, 1.0, ht.r, ht.g, ht.b, 1.0]).to_byte_array()
 	_dispatch(_cel_shader, _cel_pipeline, groups, pc, [
 		_uniform(RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, [_sampler, _copy]),
 		_uniform(RenderingDevice.UNIFORM_TYPE_IMAGE, 1, [color]),

@@ -54,6 +54,31 @@ func _run() -> void:
 	check(not c.underwater.is_underwater(), "surfacing clears underwater")
 	check(c.environment.fog_light_color.is_equal_approx(air_b),
 		"surfacing restores the latest night air fog color (%s)" % c.environment.fog_light_color)
+
+	print("cel effect parameters")
+	var cel: CelEffect = null
+	for fx in c.world_environment.compositor.compositor_effects:
+		if fx is CelEffect:
+			cel = fx
+	check(cel != null, "CityWorld compositor has a CelEffect")
+	if cel != null:
+		check(is_equal_approx(cel.lum_gain, 1.0) and is_equal_approx(cel.output_scale, 1.0),
+			"CelEffect defaults keep daytime gain/scale 1.0")
+		check(cel.shadow_tint == Color.WHITE and cel.highlight_tint == Color.WHITE,
+			"CelEffect defaults keep neutral white tints")
+		cel.lum_gain = 3.0
+		cel.output_scale = 0.3
+		cel.shadow_tint = Color(0.5, 0.6, 0.9)
+		cel.highlight_tint = Color(0.8, 0.9, 1.0)
+		check(is_equal_approx(cel.lum_gain, 3.0) and is_equal_approx(cel.output_scale, 0.3)
+			and cel.shadow_tint.is_equal_approx(Color(0.5, 0.6, 0.9))
+			and cel.highlight_tint.is_equal_approx(Color(0.8, 0.9, 1.0)),
+			"CelEffect day-night parameters update cleanly")
+		cel.lum_gain = 1.0
+		cel.output_scale = 1.0
+		cel.shadow_tint = Color.WHITE
+		cel.highlight_tint = Color.WHITE
+
 	cam.queue_free()
 	c.queue_free()
 	await step(2)
