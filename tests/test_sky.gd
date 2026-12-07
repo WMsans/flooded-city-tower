@@ -66,18 +66,15 @@ func _run() -> void:
 			"CelEffect defaults keep daytime gain/scale 1.0")
 		check(cel.shadow_tint == Color.WHITE and cel.highlight_tint == Color.WHITE,
 			"CelEffect defaults keep neutral white tints")
-		cel.lum_gain = 3.0
-		cel.output_scale = 0.3
-		cel.shadow_tint = Color(0.5, 0.6, 0.9)
-		cel.highlight_tint = Color(0.8, 0.9, 1.0)
+		cel.set_look(3.0, 0.3, Color(0.5, 0.6, 0.9), Color(0.8, 0.9, 1.0))
 		check(is_equal_approx(cel.lum_gain, 3.0) and is_equal_approx(cel.output_scale, 0.3)
 			and cel.shadow_tint.is_equal_approx(Color(0.5, 0.6, 0.9))
 			and cel.highlight_tint.is_equal_approx(Color(0.8, 0.9, 1.0)),
-			"CelEffect day-night parameters update cleanly")
-		cel.lum_gain = 1.0
-		cel.output_scale = 1.0
-		cel.shadow_tint = Color.WHITE
-		cel.highlight_tint = Color.WHITE
+			"CelEffect.set_look updates day-night parameters atomically")
+		cel.set_look(1.0, 1.0, Color.WHITE, Color.WHITE)
+	var cel_src := FileAccess.get_file_as_string("res://game/look/cel/cel_outline.glsl")
+	check(cel_src.contains("smoothstep(1.0, 1.6, lum)"),
+		"cel_outline.glsl emissive pass-through starts strictly above diffuse 1.0")
 
 	print("continuous day-night sky cycle")
 	var run_clock := RunClock.new()
@@ -184,6 +181,35 @@ func _run() -> void:
 	await step(3)
 	check(not c.underwater.is_underwater() and c.environment.fog_light_color.is_equal_approx(night_fog),
 		"surfacing at NIGHT restores Night air fog color (%s vs %s)" % [c.environment.fog_light_color, night_fog])
+
+	print("creative scrub does not corrupt run state or stack flood")
+	var scrub_clock := RunClock.new()
+	scrub_clock.flood = c.flood
+	scrub_clock.durations = {RunClock.DAY: 100.0, RunClock.DUSK: 40.0, RunClock.NIGHT: 80.0}
+	_root.add_child(scrub_clock)
+	var rs := RunState.new()
+	rs.clock = scrub_clock
+	_root.add_child(rs)
+	var phase_events: Array[int] = []
+	scrub_clock.phase_changed.connect(func(p: int) -> void: phase_events.append(p))
+	scrub_clock.start()
+	var mode: CreativeMode = load("res://game/debug/creative.tscn").instantiate()
+	_root.add_child(mode)
+	await step(2)
+	mode.clock = scrub_clock
+	var flood0 := c.flood.level
+	# Scrub forward across NIGHT and into DAWN, then back and across NIGHT again
+	mode.step_time(160.0) # into NIGHT
+	mode.step_time(100.0) # into DAWN
+	mode.step_time(-150.0) # back to DAY/DUSK
+	mode.step_time(100.0) # across NIGHT again
+	await step(5)
+	check(not rs.over, "creative scrub into DAWN does not end the run")
+	check(phase_events.is_empty(), "creative scrub is silent and does not emit phase_changed (%s)" % [phase_events])
+	check(is_equal_approx(c.flood.level, flood0), "creative scrub across NIGHT does not stack flood rises (%.2f vs %.2f)" % [c.flood.level, flood0])
+	mode.queue_free()
+	rs.queue_free()
+	scrub_clock.queue_free()
 
 	sky.queue_free()
 	run_clock.queue_free()

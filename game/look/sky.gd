@@ -198,10 +198,7 @@ func apply_cycle(phase: int, progress: float) -> void:
 	if _cel == null:
 		_cel = _find_cel()
 	if _cel:
-		_cel.lum_gain = float(k.cel_gain)
-		_cel.output_scale = float(k.cel_scale)
-		_cel.shadow_tint = k.cel_sh
-		_cel.highlight_tint = k.cel_hi
+		_cel.set_look(float(k.cel_gain), float(k.cel_scale), k.cel_sh, k.cel_hi)
 
 
 static func _cycle_u(phase: int, p: float) -> float:

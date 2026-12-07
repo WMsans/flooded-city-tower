@@ -17,6 +17,8 @@ var phase := DAY:
 		if v == phase:
 			return
 		phase = v
+		if _silent:
+			return
 		_left = durations.get(v, 0.0)
 		if v == NIGHT and flood:
 			flood.rise_to(flood.level + RISE, _left * RISE_SHARE)
@@ -24,6 +26,7 @@ var phase := DAY:
 
 var running := false
 var _left := 0.0
+var _silent := false
 
 
 func start() -> void:
@@ -58,18 +61,32 @@ func phase_progress() -> float:
 
 
 ## Sets phase (clamped to DAY..DAWN) and elapsed fraction (clamped to 0.0..1.0).
-func set_phase_progress(target_phase: int, progress: float) -> void:
+## When `silent` is true, updates phase and remaining time without emitting `phase_changed` or triggering flood rise
+## (used by creative-mode time scrubbing so visual inspection does not end the run or stack flood rises).
+func set_phase_progress(target_phase: int, progress: float, silent := false) -> void:
 	var p := clampi(target_phase, DAY, DAWN)
 	var frac := clampf(progress, 0.0, 1.0)
-	phase = p
-	if phase == DAWN:
-		_left = 0.0
-	else:
-		_left = float(durations.get(phase, 0.0)) * (1.0 - frac)
+	var new_left := 0.0 if p == DAWN else float(durations.get(p, 0.0)) * (1.0 - frac)
+	if silent:
+		_silent = true
+		phase = p
+		_silent = false
+		_left = new_left
+		return
+	var changed := p != phase
+	if changed:
+		_silent = true
+		phase = p
+		_silent = false
+	_left = new_left
+	if changed:
+		if phase == NIGHT and flood:
+			flood.rise_to(flood.level + RISE, _left * RISE_SHARE)
+		phase_changed.emit(phase)
 
 
 ## Advances or rewinds elapsed run time by `delta_seconds`, clamping to [DAY 0.0, DAWN].
-func step_time(delta_seconds: float) -> void:
+func step_time(delta_seconds: float, silent := false) -> void:
 	var order := [DAY, DUSK, NIGHT]
 	var total := 0.0
 	var elapsed := 0.0
@@ -87,13 +104,13 @@ func step_time(delta_seconds: float) -> void:
 		elapsed = total
 	var target := clampf(elapsed + delta_seconds, 0.0, total)
 	if target >= total:
-		set_phase_progress(DAWN, 1.0)
+		set_phase_progress(DAWN, 1.0, silent)
 		return
 	var acc := 0.0
 	for p in order:
 		var dur := maxf(float(durations.get(p, 0.0)), 0.0)
 		if dur > 0.0 and target < acc + dur:
-			set_phase_progress(p, (target - acc) / dur)
+			set_phase_progress(p, (target - acc) / dur, silent)
 			return
 		acc += dur
-	set_phase_progress(DAWN, 1.0)
+	set_phase_progress(DAWN, 1.0, silent)

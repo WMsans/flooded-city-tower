@@ -75,6 +75,11 @@ var _pushed := false # the terrain reflects _copy
 var _size := Vector2i.ZERO
 var _format := -1
 var _bump_px: float = ProjectSettings.get_setting("shader_globals/leaf_bump_px", {"value": 20.0}).value
+# Render-thread snapshot of day-night look parameters, updated atomically via call_on_render_thread in set_look().
+var _rt_lum_gain := 1.0
+var _rt_output_scale := 1.0
+var _rt_shadow_tint := Color.WHITE
+var _rt_highlight_tint := Color.WHITE
 
 
 func _init() -> void:
@@ -84,6 +89,10 @@ func _init() -> void:
 
 
 func _init_rd() -> void:
+	_rt_lum_gain = lum_gain
+	_rt_output_scale = output_scale
+	_rt_shadow_tint = shadow_tint.srgb_to_linear()
+	_rt_highlight_tint = highlight_tint.srgb_to_linear()
 	_rd = RenderingServer.get_rendering_device()
 	if not _rd:
 		return # headless: no RenderingDevice, and every other method checks _rd
@@ -93,6 +102,21 @@ func _init_rd() -> void:
 	_cel_pipeline = _rd.compute_pipeline_create(_cel_shader)
 	_sampler = _rd.sampler_create(RDSamplerState.new()) # nearest: every read is a texelFetch
 	RenderingServer.frame_pre_draw.connect(_push_lit)
+
+
+## Atomically updates day-night cel parameters on the main thread and pushes them to the render thread.
+func set_look(gain: float, scale: float, shadow: Color, highlight: Color) -> void:
+	lum_gain = gain
+	output_scale = scale
+	shadow_tint = shadow
+	highlight_tint = highlight
+	var st := shadow.srgb_to_linear()
+	var ht := highlight.srgb_to_linear()
+	RenderingServer.call_on_render_thread(func() -> void:
+		_rt_lum_gain = gain
+		_rt_output_scale = scale
+		_rt_shadow_tint = st
+		_rt_highlight_tint = ht)
 
 
 ## Lights the scene for this look: the terrain on voxel_terrain_cel.gdshader (Lambert, no specular, leaves marked
@@ -155,14 +179,14 @@ func _render_callback(type: int, render_data: RenderData) -> void:
 
 	# Cel + outline, from the snapshot into the colour buffer.
 	var line := outline_color.srgb_to_linear()
-	var st := shadow_tint.srgb_to_linear()
-	var ht := highlight_tint.srgb_to_linear()
+	var st := _rt_shadow_tint
+	var ht := _rt_highlight_tint
 	var copy := scene_color.provide_copy(render_data) if scene_color else RID()
 	var pc := PackedFloat32Array([line.r, line.g, line.b, line.a]).to_byte_array()
 	pc += PackedInt32Array([size.x, size.y]).to_byte_array()
 	pc += PackedFloat32Array([thickness, depth_threshold, color_threshold, _bump_px, proj.w.z, proj.z.z]).to_byte_array()
 	pc += PackedInt32Array([int(copy.is_valid())]).to_byte_array()
-	pc += PackedFloat32Array([lum_gain, output_scale, 0.0]).to_byte_array()
+	pc += PackedFloat32Array([_rt_lum_gain, _rt_output_scale, 0.0]).to_byte_array()
 	pc += PackedFloat32Array([st.r, st.g, st.b, 1.0, ht.r, ht.g, ht.b, 1.0]).to_byte_array()
 	_dispatch(_cel_shader, _cel_pipeline, groups, pc, [
 		_uniform(RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, [_sampler, _copy]),

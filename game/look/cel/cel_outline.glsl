@@ -140,7 +140,7 @@ void main() {
 		vec3 ramp_lin = srgb_to_linear(texelFetch(ramp, ivec2(min(int(x * float(w)), w - 1), 0), 0).rgb);
 		vec3 tint = mix(p.shadow_tint.rgb, p.highlight_tint.rgb, x);
 		vec3 cel_col = col / lum * ramp_lin * tint * p.output_scale;
-		float emissive = smoothstep(0.55, 1.1, lum);
+		float emissive = smoothstep(1.0, 1.6, lum);
 		col = mix(cel_col, col, emissive);
 	}
 

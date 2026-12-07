@@ -128,11 +128,11 @@ func set_item(name: StringName) -> void:
 		_refresh()
 
 
-## Steps the run clock backward or forward by `delta_seconds` when present. Returns whether a clock was stepped.
+## Steps the run clock backward or forward silently by `delta_seconds` when present. Returns whether a clock was stepped.
 func step_time(delta_seconds: float) -> bool:
 	if clock == null:
 		return false
-	clock.step_time(delta_seconds)
+	clock.step_time(delta_seconds, true)
 	_refresh()
 	return true
 
