@@ -707,7 +707,7 @@ void finalize_prop_bounds(CityProp &pr) {
 }
 
 // PEAK-style multi-scale exterior scatter: layer large deeply-rooted cliff buttresses, medium stepped rock
-// outcrops, slabs/girders, grounded trees/canopies, shipping containers, and carve scars onto each POI's
+// outcrops, slabs/girders, foliage mounds, shipping containers, and carve scars onto each POI's
 // actual macro surfaces so formations fuse organically into cliffs and ground rather than perching as loose balls.
 void eval_poi_macro(Nearest &local, const CityPOI &poi, const Vec3 &p, float cell);
 
@@ -958,45 +958,6 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 		}
 	};
 
-	// Emit a grounded voxel tree (timber trunk rooted in flat ground + smooth-unioned leafy canopy).
-	auto emit_tree = [&](int cid, float ax, float start_y, float az, float max_drop = 14.0f) {
-		Vec3 base = to_world(ax, start_y, az);
-		if (!snap_down_top(base, max_drop)) return;
-		// Verify flat footing around the trunk base so trees never sprout off vertical cliff edges.
-		Nearest chk1, chk2;
-		eval_poi_macro(chk1, poi, Vec3(base.x + 1.4f, base.y - 0.6f, base.z), 2.0f);
-		eval_poi_macro(chk2, poi, Vec3(base.x - 1.4f, base.y - 0.6f, base.z), 2.0f);
-		if (chk1.sd > 0.5f || chk2.sd > 0.5f) return;
-		const uint32_t h = hash3(cid, 99, (int)poi.kind, base_s);
-		CityProp trunk;
-		trunk.shape = CityProp::CYLINDER;
-		trunk.pos = Vec3(base.x, base.y + 1.3f, base.z);
-		trunk.half_extents = Vec3(0.70f, 1.85f, 0.70f);
-		trunk.rot_axis = Vec3(unit(h) - 0.5f, 0.0f, unit(h >> 8) - 0.5f);
-		const float al = std::sqrt(trunk.rot_axis.x * trunk.rot_axis.x + trunk.rot_axis.z * trunk.rot_axis.z);
-		if (al > 1e-3f) trunk.rot_axis = Vec3(trunk.rot_axis.x / al, 0.0f, trunk.rot_axis.z / al);
-		else trunk.rot_axis = Vec3(1, 0, 0);
-		trunk.rot_angle = (unit(h >> 12) * 2.0f - 1.0f) * 0.16f;
-		trunk.material = CITY_TIMBER;
-		if (!try_add(trunk, false, true)) return;
-		// Cohesive leafy canopy resting directly on the grounded trunk.
-		for (int j = 0; j < 5; j++) {
-			const uint32_t h1 = hash3(cid + 500, j * 3 + 1, (int)poi.kind, base_s);
-			const uint32_t h2 = hash3(cid + 500, j * 3 + 2, (int)poi.kind, base_s);
-			CityProp leaf;
-			leaf.shape = CityProp::ROCK_BLOB;
-			const float ang = j * (2.0f * PI_F / 4.0f) + unit(h1) * 0.6f;
-			const float rad = (j == 0) ? 0.0f : range(h1 >> 8, 0.85f, 1.45f);
-			const float dy = (j == 0) ? 3.5f : range(h1 >> 16, 2.6f, 3.4f);
-			leaf.pos = Vec3(base.x + std::cos(ang) * rad, base.y + dy, base.z + std::sin(ang) * rad);
-			leaf.half_extents = Vec3(range(h2, 1.3f, 2.0f), range(h2 >> 8, 1.0f, 1.5f), range(h2 >> 16, 1.3f, 2.0f));
-			leaf.material = (j & 1) ? CITY_OVERGROWTH : CITY_FOLIAGE;
-			leaf.noise_amp = 0.35f;
-			leaf.blend_k = 0.95f;
-			try_add(leaf, false, true);
-		}
-	};
-
 	const float hx = poi.size.x * 0.46f, hz = poi.size.z * 0.46f;
 	const int K = (int)(WORLD_SCALE * WORLD_SCALE);
 	int cid = 0;
@@ -1048,15 +1009,7 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 						CITY_BROKEN_CONCRETE, (i & 1) ? CITY_RUSTED_STEEL : CITY_RUBBLE, 0.18f, 0.55f, true, 14.0f);
 			}
 		}
-		// 4. Grounded plaza, terrace & rooftop voxel trees with intact lush canopies (~20 trees).
-		for (int i = 0; i < 20; i++) {
-			const uint32_t h = hash3(i, 31, 1, base_s);
-			const float lx = range(h, -hx * 0.72f, hx * 0.72f);
-			const float lz = range(h >> 16, -hz * 0.72f, hz * 0.72f);
-			const float start_y = (i < 4) ? (poi.roof_y + 2.0f) : (plaza_y + 2.5f);
-			emit_tree(cid++, lx, start_y, lz, (i < 4) ? 24.0f : 14.0f);
-		}
-		// 5. Scattered cliff/building crater carves.
+		// 4. Scattered cliff/building crater carves.
 		for (int i = 0; i < 4 * K; i++) {
 			const uint32_t h = hash3(i, 41, 1, base_s);
 			const uint32_t hp = hash3(i, 47, 1, base_s);
