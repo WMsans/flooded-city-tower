@@ -110,6 +110,16 @@ shadow_enabled = true
 shadow_bias = 0.04
 shadow_normal_bias = 1.4
 directional_shadow_mode = 1
+directional_shadow_max_distance = 220.0
+
+[node name="Moon" type="DirectionalLight3D" parent="."]
+light_color = Color(0.65, 0.78, 1, 1)
+light_energy = 0.0
+shadow_enabled = false
+shadow_bias = 0.04
+shadow_normal_bias = 1.4
+directional_shadow_mode = 1
+directional_shadow_max_distance = 220.0
 
 [node name="World" type="VoxelWorld" parent="." unique_id=41372622]
 far_levels = 4

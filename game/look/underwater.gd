@@ -16,6 +16,18 @@ var _under := false
 var _saved := {}
 
 
+func is_underwater() -> bool:
+	return _under
+
+
+## Updates the above-water fog color without clobbering underwater fog while submerged.
+func set_air_fog_color(c: Color) -> void:
+	if _under:
+		_saved[&"fog_light_color"] = c
+	elif environment:
+		environment.fog_light_color = c
+
+
 func _exit_tree() -> void:
 	_switch(false)
 

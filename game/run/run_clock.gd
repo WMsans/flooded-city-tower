@@ -18,7 +18,7 @@ var phase := DAY:
 			return
 		phase = v
 		_left = durations.get(v, 0.0)
-		if v == NIGHT:
+		if v == NIGHT and flood:
 			flood.rise_to(flood.level + RISE, _left * RISE_SHARE)
 		phase_changed.emit(v)
 
@@ -43,3 +43,57 @@ func _process(dt: float) -> void:
 ## Seconds left in this phase.
 func left() -> float:
 	return _left
+
+
+## Elapsed fraction of the current phase in [0.0, 1.0]. Returns 0.0 before start() in DAY, 1.0 at DAWN.
+func phase_progress() -> float:
+	if phase == DAWN:
+		return 1.0
+	var dur := float(durations.get(phase, 0.0))
+	if dur <= 0.0:
+		return 1.0
+	if not running and _left <= 0.0 and phase == DAY:
+		return 0.0
+	return clampf(1.0 - _left / dur, 0.0, 1.0)
+
+
+## Sets phase (clamped to DAY..DAWN) and elapsed fraction (clamped to 0.0..1.0).
+func set_phase_progress(target_phase: int, progress: float) -> void:
+	var p := clampi(target_phase, DAY, DAWN)
+	var frac := clampf(progress, 0.0, 1.0)
+	phase = p
+	if phase == DAWN:
+		_left = 0.0
+	else:
+		_left = float(durations.get(phase, 0.0)) * (1.0 - frac)
+
+
+## Advances or rewinds elapsed run time by `delta_seconds`, clamping to [DAY 0.0, DAWN].
+func step_time(delta_seconds: float) -> void:
+	var order := [DAY, DUSK, NIGHT]
+	var total := 0.0
+	var elapsed := 0.0
+	var reached := false
+	for p in order:
+		var dur := maxf(float(durations.get(p, 0.0)), 0.0)
+		if not reached:
+			if phase == p:
+				elapsed += dur * phase_progress()
+				reached = true
+			elif phase > p:
+				elapsed += dur
+		total += dur
+	if phase == DAWN:
+		elapsed = total
+	var target := clampf(elapsed + delta_seconds, 0.0, total)
+	if target >= total:
+		set_phase_progress(DAWN, 1.0)
+		return
+	var acc := 0.0
+	for p in order:
+		var dur := maxf(float(durations.get(p, 0.0)), 0.0)
+		if dur > 0.0 and target < acc + dur:
+			set_phase_progress(p, (target - acc) / dur)
+			return
+		acc += dur
+	set_phase_progress(DAWN, 1.0)

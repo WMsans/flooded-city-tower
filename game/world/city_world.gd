@@ -17,6 +17,8 @@ var generator := CityTerrainGenerator.new()
 @onready var world_environment: WorldEnvironment = $WorldEnvironment
 @onready var environment: Environment = world_environment.environment
 @onready var sun: DirectionalLight3D = $Sun
+@onready var moon: DirectionalLight3D = $Moon
+@onready var underwater: FloodUnderwater = $Underwater
 
 
 func _ready() -> void:
@@ -60,3 +62,4 @@ func _build_look() -> void:
 	for effect in world_environment.compositor.compositor_effects:
 		if effect is CelEffect:
 			effect.light(world.material, sun, environment)
+			moon.light_specular = 0.0
