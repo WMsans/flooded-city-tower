@@ -1,5 +1,5 @@
 extends Node
-## Dusk and night told without a timer: the light goes, the sky darkens, the swell rises, and a siren sounds at dusk.
+## Dusk and night told without a timer: the light goes, the sky darkens, the swell rises.
 
 @export var city: CityWorld
 @export var clock: RunClock
@@ -13,18 +13,9 @@ const LOOKS := {
 }
 const TURN := 20.0 ## seconds a change of light takes
 
-var _siren: AudioStreamPlayer
-
 
 func _ready() -> void:
 	clock.phase_changed.connect(_to)
-	_siren = AudioStreamPlayer.new()
-	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = 22050.0
-	gen.buffer_length = 0.5
-	_siren.stream = gen
-	_siren.volume_db = -8.0
-	add_child(_siren)
 
 
 func _to(phase: int) -> void:
@@ -38,24 +29,3 @@ func _to(phase: int) -> void:
 	t.tween_property(city.environment, ^"ambient_light_energy", look[3], TURN)
 	t.tween_method(func(v: float) -> void: city.flood.material.set_shader_parameter(&"wave_strength", v),
 		city.flood.material.get_shader_parameter(&"wave_strength") if city.flood.material.get_shader_parameter(&"wave_strength") != null else 1.0, look[4], TURN)
-	if phase == RunClock.DUSK:
-		_sound_siren()
-
-
-## A rising and falling wail, made here rather than loaded: four seconds of it.
-func _sound_siren() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	_siren.play()
-	var pb := _siren.get_stream_playback() as AudioStreamGeneratorPlayback
-	var rate := 22050.0
-	var phase_acc := 0.0
-	for i in int(rate * 4.0):
-		var t := i / rate
-		var hz := 520.0 + 220.0 * sin(t * TAU * 0.5)
-		phase_acc += TAU * hz / rate
-		var s := sin(phase_acc) * 0.35
-		if pb.can_push_buffer(1):
-			pb.push_frame(Vector2(s, s))
-		else:
-			await get_tree().process_frame
