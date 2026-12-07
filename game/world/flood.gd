@@ -5,7 +5,7 @@ extends Node3D
 @export var world: VoxelWorld
 @export var material: ShaderMaterial
 
-const SIZE := 4000.0 ## metres; the plane follows the camera, so its edge is never reached
+const SIZE := 8000.0 ## metres; it follows the camera and reaches past the camera's far (3000), so its edge is never seen
 const SNAP := 16.0 ## it moves in steps, so the waves do not swim with the camera
 
 var level := 0.0:

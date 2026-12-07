@@ -122,21 +122,21 @@ func all_views(tag: String) -> void:
 	if not ship.is_empty():
 		var sb: AABB = ship.aabb
 		await moving("%s ship flyby" % tag, 12.0, func(s: float) -> Array:
-			var a := s * 0.45
+			var a := s * 0.45 / 4.0 # the city is 4x (WORLD_SCALE): 4x the orbit, the same camera speed
 			var c := sb.get_center()
-			return [c + Vector3(cos(a) * 32.0, 14.0, sin(a) * 32.0), c])
+			return [c + Vector3(cos(a) * 128.0, 56.0, sin(a) * 128.0), c])
 	var fl := _first_poi(&"floating_island")
 	if not fl.is_empty():
 		var fb: AABB = fl.aabb
 		await moving("%s sky orbit" % tag, 12.0, func(s: float) -> Array:
-			var a := s * 0.4
+			var a := s * 0.4 / 4.0
 			var c := fb.get_center()
-			return [c + Vector3(cos(a) * 36.0, 10.0, sin(a) * 36.0), c])
+			return [c + Vector3(cos(a) * 144.0, 40.0, sin(a) * 144.0), c])
 	var spire := _first_poi(&"spire")
 	var look_at: Vector3 = (spire.aabb as AABB).get_center() if not spire.is_empty() else Vector3(0, 25, 0)
 	await moving("%s flight" % tag, 30.0, func(s: float) -> Array:
-		var a := s * 12.0 / 95.0
-		return [Vector3(cos(a) * 95.0, 40.0, sin(a) * 95.0), look_at])
+		var a := s * 12.0 / 380.0
+		return [Vector3(cos(a) * 380.0, 160.0, sin(a) * 380.0), look_at])
 
 
 func look(from: Vector3, at: Vector3) -> void:

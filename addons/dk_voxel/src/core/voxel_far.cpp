@@ -41,13 +41,14 @@ ChunkKey child(int k, const ChunkKey &key, int i) {
 }
 int children(int k) { return fan(k) * fan(k) * fan(k); }
 
-// Level k reaches view_distance * 2^k across and vertical_view_distance + 2 chunks up and down: enough that the
+// Level k reaches view_distance * 2^k across and vertical_view_distance * 2^k + 2 chunks up and down (tall things far
+// off draw whole, as wide ones do): enough that the
 // chunks around one that splits are meshed too, so the level above can split in turn. Level 0 is exactly the near
 // field scan() meshes.
 bool in_reach(const WorldState &st, int k, Vector3 c, float margin = 0.0f) {
 	const float s = level_size(st, k);
 	for (const WorldState::Viewer &v : st.active_viewers) {
-		const float r = v.view_distance * (float)(1 << k) + margin, h = v.vertical_view_distance + (k ? 2.0f * s : 0.0f) + margin;
+		const float r = v.view_distance * (float)(1 << k) + margin, h = v.vertical_view_distance * (float)(1 << k) + (k ? 2.0f * s : 0.0f) + margin;
 		const float dx = c.x - v.pos.x, dz = c.z - v.pos.z;
 		if (dx * dx + dz * dz <= r * r && std::fabs(c.y - v.pos.y) <= h) return true;
 	}
@@ -255,7 +256,7 @@ bool stream_far(WorldState &st) {
 		}
 		L.vol->remove_chunks(gone);
 		for (const WorldState::Viewer &v : st.active_viewers) {
-			const float r = v.view_distance * (float)(1 << k) + s, h = v.vertical_view_distance + 3.0f * s;
+			const float r = v.view_distance * (float)(1 << k) + s, h = v.vertical_view_distance * (float)(1 << k) + 3.0f * s;
 			const int x0 = (int)std::floor((v.pos.x - r) / s), x1 = (int)std::floor((v.pos.x + r) / s);
 			const int z0 = (int)std::floor((v.pos.z - r) / s), z1 = (int)std::floor((v.pos.z + r) / s);
 			const int y0 = (int)std::floor((v.pos.y - h) / s), y1 = (int)std::floor((v.pos.y + h) / s);

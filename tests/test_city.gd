@@ -2,6 +2,7 @@
 # The archipelago city generator: POI counts, open-water clearances, BotW sightlines, determinism.
 extends TestLib
 
+const S := 4.0 ## mirrors WORLD_SCALE in city_terrain.cpp: every overall size and distance, not the details
 const SEEDS: Array[int] = [-1, 0, 7, 2147483648, 12345, 99, 4, 31337]
 
 var g: CityTerrainGenerator
@@ -32,6 +33,12 @@ func _run() -> void:
 		_check_poi_geometry(islands, ships, walls, floats, spires, ruins)
 		_check_scatter(pois)
 		_check_spawns(spires)
+
+	var t0 := Time.get_ticks_msec()
+	var fresh := CityTerrainGenerator.new()
+	fresh.seed = 424242 # a seed no other check has built yet
+	fresh.get_spawn_points(&"crate")
+	check(Time.get_ticks_msec() - t0 < 3000, "crate spawn points found in under 3 s (%d ms)" % (Time.get_ticks_msec() - t0))
 
 	var a := CityTerrainGenerator.new()
 	var b := CityTerrainGenerator.new()
@@ -76,15 +83,15 @@ func _check_clearances(pois: Array) -> void:
 			var fa: bool = pois[i].kind == &"floating_island"
 			var fb: bool = pois[j].kind == &"floating_island"
 			if fa or fb:
-				if _box_gap_3d(a, b) < 19.5:
+				if _box_gap_3d(a, b) < 19.5 * S:
 					bad_float_gap += 1
 			else:
-				if _box_gap_2d(a, b) < 27.5:
+				if _box_gap_2d(a, b) < 27.5 * S:
 					bad_sea_gap += 1
 	check(bad_bounds == 0, "all POI bounds finite and non-zero (%d bad)" % bad_bounds)
 	check(bad_center == 0, "no POI invades foundation clear zone (%d bad)" % bad_center)
-	check(bad_sea_gap == 0, "sea-level POIs have >= 28 m water gap (%d bad)" % bad_sea_gap)
-	check(bad_float_gap == 0, "floating islands have >= 20 m 3D clearance (%d bad)" % bad_float_gap)
+	check(bad_sea_gap == 0, "sea-level POIs have >= 28 m x S water gap (%d bad)" % bad_sea_gap)
+	check(bad_float_gap == 0, "floating islands have >= 20 m x S 3D clearance (%d bad)" % bad_float_gap)
 
 
 func _avg_dist(pts: PackedVector3Array) -> float:
@@ -104,15 +111,15 @@ func _check_world_progression(pois: Array) -> void:
 		var c: Vector3 = p.center
 		var d := Vector2(c.x, c.z).length()
 		max_dist = maxf(max_dist, d)
-		if d >= 280.0:
+		if d >= 280.0 * S:
 			far_pois += 1
-	check(max_dist >= 380.0, "POIs extend far beyond spawn (max %.0f m)" % max_dist)
-	check(far_pois >= 6, "at least 6 high-stake POIs sit >= 280 m from spawn (%d)" % far_pois)
+	check(max_dist >= 380.0 * S, "POIs extend far beyond spawn (max %.0f m)" % max_dist)
+	check(far_pois >= 6, "at least 6 high-stake POIs sit >= 280 m x S from spawn (%d)" % far_pois)
 
 	# Distance-scaled rewards: high-tier crates sit farther from spawn on average than low-tier crates.
 	var low_d := _avg_dist(g.get_spawn_points(&"crate_low"))
 	var high_d := _avg_dist(g.get_spawn_points(&"crate_high"))
-	check(high_d > low_d + 60.0, "crate_high avg dist (%.0f m) > crate_low avg dist (%.0f m) + 60 m" % [high_d, low_d])
+	check(high_d > low_d + 60.0 * S, "crate_high avg dist (%.0f m) > crate_low avg dist (%.0f m) + 60 m x S" % [high_d, low_d])
 
 	# World-wide dense building-triangle field: solid buildings exist both near/mid (80-240 m) and far (280-600 m),
 	# with open water channels remaining navigable between ridges.
@@ -121,13 +128,13 @@ func _check_world_progression(pois: Array) -> void:
 	var open_water := 0
 	for i in 36:
 		var ang := i * TAU / 36.0
-		for r: float in [110.0, 170.0, 220.0]:
-			if g.is_solid(Vector3(cos(ang) * r, 12.0, sin(ang) * r)):
+		for r: float in [110.0 * S, 170.0 * S, 220.0 * S]:
+			if g.is_solid(Vector3(cos(ang) * r, 12.0 * S, sin(ang) * r)):
 				mid_solid += 1
 			else:
 				open_water += 1
-		for r: float in [320.0, 440.0, 560.0]:
-			if g.is_solid(Vector3(cos(ang) * r, 12.0, sin(ang) * r)):
+		for r: float in [320.0 * S, 440.0 * S, 560.0 * S]:
+			if g.is_solid(Vector3(cos(ang) * r, 12.0 * S, sin(ang) * r)):
 				far_solid += 1
 	check(mid_solid >= 6, "dense building-triangle ranges exist in mid-field (%d hits)" % mid_solid)
 	check(far_solid >= 6, "dense building-triangle ranges continue far from spawn (%d hits)" % far_solid)
@@ -143,7 +150,10 @@ func _check_world_progression(pois: Array) -> void:
 		var n := maxi(2, int(eye.distance_to(top)))
 		var blocked := false
 		for i in range(1, n):
-			if g.is_solid(eye.lerp(top, float(i) / n)):
+			var q := eye.lerp(top, float(i) / n)
+			if sb.has_point(q): # reached the spire itself: its own masts do not hide it
+				break
+			if g.is_solid(q):
 				blocked = true
 				break
 		if not blocked:
@@ -180,11 +190,12 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 	for spire: Dictionary in spires:
 		var sb: AABB = spire.aabb
 		var sc: Vector3 = spire.center
-		check(g.is_solid(Vector3(sc.x, 20.0, sc.z)), "spire solid at y=20")
-		check(g.is_solid(Vector3(sc.x, 60.0, sc.z)), "spire solid at y=60")
-		check(g.is_solid(Vector3(sc.x, sb.end.y - 20.0, sc.z)), "spire solid near crown")
+		check(g.is_solid(Vector3(sc.x, 20.0 * S, sc.z)), "spire solid at y=20 x S")
+		check(g.is_solid(Vector3(sc.x, 60.0 * S, sc.z)), "spire solid at y=60 x S")
+		check(g.is_solid(Vector3(sc.x, sp_roof(spire) - 18.0 * S - 1.0, sc.z)), "spire solid just under its crown")
 		check(not g.is_solid(Vector3(sb.position.x + 1.0, sb.end.y - 2.0, sb.position.z + 1.0)), "spire tapers above crown")
-		check(g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 2.0) and g.is_solid_lod(Vector3(sc.x, 60.0, sc.z), 4.0), "spire visible in far LOD")
+		check(g.is_solid_lod(Vector3(sc.x, 60.0 * S, sc.z), 2.0) and g.is_solid_lod(Vector3(sc.x, 60.0 * S, sc.z), 4.0), "spire visible in far LOD")
+		_check_collars(sp_roof(spire), sc, spire.yaw)
 
 	# Huge Walls: solid across >= 36 m horizontal span at y=30 along their long axis, solid in far LOD.
 	for w: Dictionary in walls:
@@ -198,28 +209,28 @@ func _check_poi_geometry(islands: Array, ships: Array, walls: Array, floats: Arr
 			var span := 0
 			var d := -half_len
 			while d <= half_len:
-				if g.is_solid(Vector3(wc.x + dir.x * d, 30.0, wc.z + dir.z * d)):
+				if g.is_solid(Vector3(wc.x + dir.x * d, 30.0 * S, wc.z + dir.z * d)):
 					span += 2
 				d += 2.0
 			best_span = maxi(best_span, span)
-		check(best_span >= 40, "wall has wide solid span at y=30 (%d m)" % best_span)
-		check(g.is_solid_lod(Vector3(wc.x, 30.0, wc.z), 2.0) and g.is_solid_lod(Vector3(wc.x, 30.0, wc.z), 4.0), "wall visible in far LOD")
+		check(best_span >= 40 * S, "wall has wide solid span at y=30 x S (%d m)" % best_span)
+		check(g.is_solid_lod(Vector3(wc.x, 30.0 * S, wc.z), 2.0) and g.is_solid_lod(Vector3(wc.x, 30.0 * S, wc.z), 4.0), "wall visible in far LOD")
 
 	# Ships: solid hull near y=4, open air above midship deck at roof-1, solid in far LOD.
 	for sh: Dictionary in ships:
 		var shb: AABB = sh.aabb
 		var shc: Vector3 = sh.center
-		check(g.is_solid(Vector3(shc.x, 4.0, shc.z)), "ship hull solid near y=4")
+		check(g.is_solid(Vector3(shc.x, 4.0 * S, shc.z)), "ship hull solid near y=4 x S")
 		check(not g.is_solid(Vector3(shc.x, shb.end.y - 1.0, shc.z)), "ship has open deck above midship")
-		check(g.is_solid_lod(Vector3(shc.x, 4.0, shc.z), 2.0), "ship visible in far LOD")
+		check(g.is_solid_lod(Vector3(shc.x, 4.0 * S, shc.z), 2.0), "ship visible in far LOD")
 
 
 func _check_scatter(pois: Array) -> void:
 	var missing_props := 0
 	for p: Dictionary in pois:
-		if int(p.get("prop_count", 0)) < 40:
+		if int(p.get("prop_count", 0)) < int(40 * S * S * 0.5):
 			missing_props += 1
-	check(missing_props == 0, "every POI has >= 40 PEAK scattered props (%d missing)" % missing_props)
+	check(missing_props == 0, "every POI has PEAK-density props, >= 40 x S^2 / 2 (%d missing)" % missing_props)
 
 	var ring_blocked := 0
 	for i in 16:
@@ -253,7 +264,7 @@ func _check_spawns(spires: Array) -> void:
 			var sb: AABB = spire.aabb
 			if p.x >= sb.position.x - 1.0 and p.x <= sb.end.x + 1.0 \
 				and p.z >= sb.position.z - 1.0 and p.z <= sb.end.z + 1.0 \
-				and p.y >= sb.end.y - 30.0:
+				and p.y >= sb.end.y - 30.0 * S:
 				on_any_spire = true
 		check(on_any_spire, "backpack spawns high on beacon spire (%s)" % str(p))
 
@@ -276,3 +287,29 @@ func _check_spawns(spires: Array) -> void:
 					if pa.distance_squared_to(pb) < 0.25:
 						overlap += 1
 	check(overlap == 0, "distinct spawn item kinds do not collide at same point (%d overlaps)" % overlap)
+
+
+## The spire's roof, from its centre (half way between the sea bed and the roof).
+func sp_roof(spire: Dictionary) -> float:
+	return spire.center.y * 2.0 + 14.0
+
+
+## Details keep their size: just outside the shaft, the collar rings still come every 14 m with air between, however
+## tall the spire has grown.
+func _check_collars(roof: float, sc: Vector3, yaw: float) -> void:
+	var at := func(lx: float, y: float, lz: float) -> Vector3: # the spire's own frame to the world
+		return Vector3(sc.x + cos(yaw) * lx - sin(yaw) * lz, y, sc.z + sin(yaw) * lx + cos(yaw) * lz)
+	var crown := roof - 18.0 * S
+	var on := 0
+	var off := 0
+	var n := 0
+	var y := ceilf(10.0 * S / 14.0) * 14.0
+	while y < crown - 10.0 * S:
+		var r := (6.8 - 2.2 * clampf((y + 14.0) / (crown + 14.0), 0.0, 1.0)) * S + 0.75
+		if g.is_solid(at.call(r, y, r * 0.5)):
+			on += 1
+		if not g.is_solid(at.call(r, y + 7.0, r * 0.5)):
+			off += 1
+		n += 1
+		y += 14.0
+	check(n >= 10 and on >= n * 0.7 and off >= n * 0.7, "spire collars keep their 14 m rhythm (%d rings: %d solid, %d gaps clear)" % [n, on, off])

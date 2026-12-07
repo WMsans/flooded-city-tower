@@ -100,6 +100,7 @@ Array CityTerrainGenerator::get_pois() const {
 		d["tier"] = p.tier;
 		d["center"] = Vector3(p.center.x, p.center.y, p.center.z);
 		d["prop_count"] = (int)p.props.size();
+		d["yaw"] = p.yaw;
 		out.push_back(d);
 	}
 	return out;
