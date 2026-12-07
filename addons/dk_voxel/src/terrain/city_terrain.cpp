@@ -35,12 +35,59 @@ float triangle_ridge_field(float x, float z, uint32_t seed) {
 	return std::clamp(0.49f + 0.92f * n0 + 0.38f * n1, 0.0f, 1.0f);
 }
 
+// Polynomial smooth minimum (Inigo Quilez): fuses overlapping rock/foliage lobes into cohesive formations
+// and organically roots rock outcrops into cliffs and ground.
+inline float smin_poly(float a, float b, float k) {
+	const float h = std::max(k - std::fabs(a - b), 0.0f) / k;
+	return std::min(a, b) - h * h * k * 0.25f;
+}
+
+inline bool is_foliage_mat(uint8_t m) {
+	return m == CITY_FOLIAGE || m == CITY_OVERGROWTH;
+}
+
+// Smooth-fillet radius when geological rock outcrops meet a POI's underlying macro surface:
+// generous on natural rock/cliff/ground, subtle on stone/concrete walls, zero on crisp metal/timber/char.
+inline float macro_rock_blend_k(uint8_t m) {
+	switch (m) {
+		case CITY_CLIFF_ROCK:
+		case CITY_ROCK:
+		case CITY_RUBBLE:
+		case CITY_MOSS_STONE:
+		case CITY_SAND:
+		case CITY_OVERGROWTH:
+		case CITY_FOLIAGE:
+		case CITY_SLUDGE:
+		case CITY_ICE:
+		case CITY_SNOW:
+		case CITY_PERMAFROST:
+			return 0.85f;
+		case CITY_BROKEN_CONCRETE:
+		case CITY_WEATHERED_STONE:
+		case CITY_CONCRETE:
+		case CITY_BRICK:
+			return 0.45f;
+		default:
+			return 0.0f;
+	}
+}
+
+constexpr float ROCK_GROUND_BLEND_MAX = 0.85f;
+
 // The solid nearest to a point, as it is built up.
 struct Nearest {
 	float sd = 1e9f;
 	uint8_t m = CITY_RUBBLE;
 	void add(float d, uint8_t material) {
 		if (d < sd) sd = d, m = material;
+	}
+	void add_smooth(float d, uint8_t material, float k) {
+		if (k <= 0.01f) {
+			add(d, material);
+			return;
+		}
+		if (d < sd) m = material;
+		sd = smin_poly(sd, d, k);
 	}
 };
 
@@ -587,9 +634,13 @@ void add_spire(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 	n.add(box(lp, -5.5f * S, poi.roof_y - 15.2f * S, -0.9f * S, 5.5f * S, poi.roof_y - 13.8f * S, 0.9f * S), CITY_STEEL);
 }
 
+inline float prop_reach_margin(const CityProp &pr, float cell) {
+	return cell * 2.0f + pr.noise_amp + (pr.blend_k > 0.0f ? (pr.blend_k + ROCK_GROUND_BLEND_MAX) : 0.0f);
+}
+
 // Evaluate a single PEAK scatter prop SDF in world space.
 float eval_prop(const CityProp &pr, const Vec3 &p, float cell) {
-	const float margin = cell * 2.0f + pr.noise_amp;
+	const float margin = prop_reach_margin(pr, cell);
 	if (p.x < pr.bmin.x - margin || p.x > pr.bmax.x + margin ||
 			p.y < pr.bmin.y - margin || p.y > pr.bmax.y + margin ||
 			p.z < pr.bmin.z - margin || p.z > pr.bmax.z + margin)
@@ -605,32 +656,59 @@ float eval_prop(const CityProp &pr, const Vec3 &p, float cell) {
 		const float dy = std::fabs(q.y) - he.y;
 		d = std::sqrt(std::max(r, 0.0f) * std::max(r, 0.0f) + std::max(dy, 0.0f) * std::max(dy, 0.0f)) +
 				std::min(std::max(r, dy), 0.0f);
-	} else { // ROCK_BLOB
+	} else if (pr.carve || is_foliage_mat(pr.material)) {
+		// Soft organic ellipsoid for leafy canopies and crater carves.
 		const float ex = q.x / std::max(0.5f, he.x);
 		const float ey = q.y / std::max(0.5f, he.y);
 		const float ez = q.z / std::max(0.5f, he.z);
 		const float rn = std::sqrt(ex * ex + ey * ey + ez * ez);
 		d = (rn - 1.0f) * std::min(he.x, std::min(he.y, he.z));
+	} else {
+		// Geological PEAK rock formation: broad grounded footing tapering gently toward a flatter climbable shoulder,
+		// with an L2/L4 superellipsoid blend for chunky stylized rock faces instead of smooth spherical balloons.
+		const float ny = std::clamp(q.y / std::max(0.5f, he.y), -1.0f, 1.0f);
+		const float flare = 1.0f - 0.16f * ny; // 1.16x wider at base, 0.84x narrower at top
+		const float ux = std::fabs(q.x) / std::max(0.5f, he.x * flare);
+		const float uy = std::fabs(q.y) / std::max(0.5f, he.y);
+		const float uz = std::fabs(q.z) / std::max(0.5f, he.z * flare);
+		const float ux2 = ux * ux, uy2 = uy * uy, uz2 = uz * uz;
+		const float l2 = std::sqrt(ux2 + uy2 + uz2);
+		const float l4 = std::sqrt(std::sqrt(ux2 * ux2 + uy2 * uy2 + uz2 * uz2));
+		const float rn = 0.40f * l2 + 0.60f * l4;
+		d = (rn - 1.0f) * std::min(he.x, std::min(he.y, he.z));
 	}
-	if (pr.noise_amp > 0.01f && d < cell * 2.0f) {
-		d += noise3(p.x * 0.28f, p.y * 0.28f, p.z * 0.28f, (uint32_t)(pr.material * 97u + 13u)) * pr.noise_amp;
+	if (pr.noise_amp > 0.01f && d < margin) {
+		if (pr.shape == CityProp::ROCK_BLOB && !pr.carve && !is_foliage_mat(pr.material)) {
+			// Continuous world-space stratified rock relief (shared across fused lobes of an outcrop).
+			const float n_macro = noise3(p.x * 0.17f, p.y * 0.28f, p.z * 0.17f, 919u);
+			float disp = n_macro;
+			if (cell <= 1.5f) {
+				const float n_crag = noise3(p.x * 0.44f, p.y * 0.58f, p.z * 0.44f, 1777u);
+				disp = 0.68f * n_macro + 0.32f * n_crag;
+			}
+			d += disp * pr.noise_amp;
+		} else {
+			d += noise3(p.x * 0.32f, p.y * 0.32f, p.z * 0.32f, (uint32_t)(pr.material * 97u + 13u)) * pr.noise_amp;
+		}
 	}
 	return d;
 }
 
 void finalize_prop_bounds(CityProp &pr) {
-	const float r = std::sqrt(pr.half_extents.x * pr.half_extents.x + pr.half_extents.y * pr.half_extents.y +
-							  pr.half_extents.z * pr.half_extents.z) +
-			pr.noise_amp;
+	const bool rock_flare = pr.shape == CityProp::ROCK_BLOB && !pr.carve && !is_foliage_mat(pr.material);
+	const float hx = rock_flare ? pr.half_extents.x * 1.18f : pr.half_extents.x;
+	const float hy = pr.half_extents.y;
+	const float hz = rock_flare ? pr.half_extents.z * 1.18f : pr.half_extents.z;
+	const float r = std::sqrt(hx * hx + hy * hy + hz * hz) + pr.noise_amp + pr.blend_k * 0.30f;
 	pr.bmin = Vec3(pr.pos.x - r, pr.pos.y - r, pr.pos.z - r);
 	pr.bmax = Vec3(pr.pos.x + r, pr.pos.y + r, pr.pos.z + r);
 	const float max_ext = std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z));
 	pr.far_visible = max_ext >= 3.2f;
 }
 
-// PEAK-style dense clustered exterior scatter: throw 60-140 overlapping blobs, slabs, girders, foliage canopies,
-// containers, and carve scars onto each POI's cliffs, bases, undersides, and climb-crusts while keeping
-// macro architectural detail readable.
+// PEAK-style multi-scale exterior scatter: layer large deeply-rooted cliff buttresses, medium stepped rock
+// outcrops, slabs/girders, grounded trees/canopies, shipping containers, and carve scars onto each POI's
+// actual macro surfaces so formations fuse organically into cliffs and ground rather than perching as loose balls.
 void eval_poi_macro(Nearest &local, const CityPOI &poi, const Vec3 &p, float cell);
 
 void scatter_poi_props(CityPOI &poi, uint32_t seed) {
@@ -644,6 +722,13 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 	auto to_world = [&](float lx, float ly, float lz) {
 		return Vec3(poi.center.x + cy * lx - sy * lz, ly, poi.center.z + sy * lx + cy * lz);
 	};
+	auto dir_world = [&](float lx, float ly, float lz) {
+		const float len = std::sqrt(lx * lx + ly * ly + lz * lz);
+		if (len < 1e-4f) return Vec3(0, -1, 0);
+		const float inv = 1.0f / len;
+		const float nx = lx * inv, ny = ly * inv, nz = lz * inv;
+		return Vec3(cy * nx - sy * nz, ny, sy * nx + cy * nz);
+	};
 	auto rand_axis = [](uint32_t h) {
 		const float ax = unit(h) * 2.0f - 1.0f;
 		const float ay = unit(h >> 8) * 2.0f - 1.0f;
@@ -651,23 +736,70 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 		const float alen = std::sqrt(ax * ax + ay * ay + az * az);
 		return alen > 1e-3f ? Vec3(ax / alen, ay / alen, az / alen) : Vec3(0, 1, 0);
 	};
-	auto try_add = [&](CityProp pr) {
+
+	// Project a world point onto the POI's coarse macro shell along unit direction `wdir`.
+	// Uses cell = 2.0f so it lands cleanly on the macro hull (skipping fine window recesses) and stays fast.
+	auto snap_to_surface = [&](Vec3 &wpos, const Vec3 &wdir, float max_travel) -> bool {
+		float traveled = 0.0f;
+		for (int step = 0; step < 4; step++) {
+			Nearest u;
+			eval_poi_macro(u, poi, wpos, 2.0f);
+			if (std::fabs(u.sd) <= 0.35f) return true;
+			const float rem = max_travel - traveled;
+			const float move = std::clamp(u.sd, -max_travel * 0.45f, rem);
+			wpos.x += wdir.x * move;
+			wpos.y += wdir.y * move;
+			wpos.z += wdir.z * move;
+			traveled += std::fabs(move);
+			if (traveled >= max_travel) break;
+		}
+		Nearest fin;
+		eval_poi_macro(fin, poi, wpos, 2.0f);
+		return std::fabs(fin.sd) <= 1.5f;
+	};
+
+	// Ground a point straight down onto an open top surface (plaza, terrace, deck, rooftop).
+	// Rejects points already buried inside a wall/building or hanging over empty air.
+	auto snap_down_top = [&](Vec3 &wpos, float max_drop) -> bool {
+		Nearest start_u;
+		eval_poi_macro(start_u, poi, wpos, 2.0f);
+		if (start_u.sd < -0.5f) return false; // started inside a taller building/wall
+		float dropped = 0.0f;
+		for (int step = 0; step < 5; step++) {
+			Nearest u;
+			eval_poi_macro(u, poi, wpos, 2.0f);
+			if (u.sd <= 0.35f && u.sd >= -0.6f) break;
+			const float move = std::clamp(u.sd, -1.5f, max_drop - dropped);
+			wpos.y -= move;
+			dropped += std::fabs(move);
+			if (dropped >= max_drop) break;
+		}
+		Nearest fin, above;
+		eval_poi_macro(fin, poi, wpos, 2.0f);
+		eval_poi_macro(above, poi, Vec3(wpos.x, wpos.y + 1.5f, wpos.z), 2.0f);
+		return std::fabs(fin.sd) <= 1.0f && above.sd > 0.6f;
+	};
+
+	auto try_add = [&](CityProp pr, bool strict_rock = false, bool skip_surface = false) -> bool {
 		finalize_prop_bounds(pr);
 		// Reject any prop that would invade the starter foundation clear zone [-18, +18] XZ.
-		if (pr.bmin.x < 18.0f && pr.bmax.x > -18.0f && pr.bmin.z < 18.0f && pr.bmax.z > -18.0f) return;
+		if (pr.bmin.x < 18.0f && pr.bmax.x > -18.0f && pr.bmin.z < 18.0f && pr.bmax.z > -18.0f) return false;
 		// Clamp additive props against pre-scatter macro bounds so archipelago clearances never ratchet.
 		if (!pr.carve) {
-			// A thrown-on piece touches what it is thrown on (a floating island keeps its orbiting rocks).
-			if (poi.kind != CityPOI::FLOATING_ISLAND) {
+			if (!skip_surface && poi.kind != CityPOI::FLOATING_ISLAND) {
 				Nearest under;
 				eval_poi_macro(under, poi, pr.pos, 0.5f);
-				if (under.sd > std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z)) + 0.5f) return;
+				const float min_ext = std::min(pr.half_extents.x, std::min(pr.half_extents.y, pr.half_extents.z));
+				const float max_ext = std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z));
+				// Rock blobs must be genuinely seated into the surface (never perched on a 1-voxel tangent neck).
+				const float max_sd = strict_rock ? (min_ext * 0.55f) : (max_ext * 0.85f);
+				if (under.sd > max_sd || under.sd < -(max_ext + 1.5f)) return false;
 			}
 			if (pr.bmin.x < macro_bmin.x - pad || pr.bmax.x > macro_bmax.x + pad ||
 					pr.bmin.z < macro_bmin.z - pad || pr.bmax.z > macro_bmax.z + pad ||
 					pr.bmax.y > macro_bmax.y + 1.5f)
-				return;
-			if (poi.kind == CityPOI::FLOATING_ISLAND && pr.bmin.y < macro_bmin.y - 1.5f) return;
+				return false;
+			if (poi.kind == CityPOI::FLOATING_ISLAND && pr.bmin.y < macro_bmin.y - 1.5f) return false;
 			poi.bmin.x = std::min(poi.bmin.x, pr.bmin.x);
 			poi.bmin.y = std::min(poi.bmin.y, pr.bmin.y);
 			poi.bmin.z = std::min(poi.bmin.z, pr.bmin.z);
@@ -676,24 +808,148 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 			poi.bmax.z = std::max(poi.bmax.z, pr.bmax.z);
 		}
 		poi.props.push_back(pr);
+		return true;
 	};
 
-	// Emit a tight PEAK-style cluster of 3-6 overlapping blobs/slabs around a local anchor.
-	auto emit_cluster = [&](int cid, float ax, float ay, float az, int count, float spread_xz, float spread_y,
-								float min_s, float max_s, CityProp::Shape shape, uint8_t m0, uint8_t m1,
-								float noise_amp = 0.45f, float max_tilt = 0.85f) {
+	// Emit a cohesive PEAK-style multi-lobe rock/rubble/ice outcrop rooted into the macro surface:
+	// one broad grounded core + (count - 1) stepped flanking lobes spread along the surface tangent plane,
+	// sharing a single cohesive geological material and fused via smooth-union (`blend_k`).
+	auto emit_outcrop = [&](int cid, Vec3 anchor_w, const Vec3 &inward_w, int count,
+								float core_rx, float core_ry, float core_rz,
+								uint8_t mat, float noise_amp, float embed_frac = 0.44f,
+								bool do_snap = true, float max_snap = 22.0f, bool allow_float = false) -> int {
+		if (do_snap) {
+			const bool ok = (inward_w.y < -0.9f)
+					? snap_down_top(anchor_w, max_snap)
+					: snap_to_surface(anchor_w, inward_w, max_snap);
+			if (!ok) return 0;
+		}
+		const float min_core = std::min(core_rx, std::min(core_ry, core_rz));
+		const Vec3 seated(
+				anchor_w.x + inward_w.x * (min_core * embed_frac),
+				anchor_w.y + inward_w.y * (min_core * embed_frac),
+				anchor_w.z + inward_w.z * (min_core * embed_frac));
+
+		// Tangent frame along the surface so flanking shoulders hug the cliff/ground instead of jutting into air.
+		const Vec3 up_ref = (std::fabs(inward_w.y) < 0.85f) ? Vec3(0, 1, 0) : Vec3(1, 0, 0);
+		Vec3 t1(inward_w.y * up_ref.z - inward_w.z * up_ref.y,
+				inward_w.z * up_ref.x - inward_w.x * up_ref.z,
+				inward_w.x * up_ref.y - inward_w.y * up_ref.x);
+		const float t1l = std::sqrt(t1.x * t1.x + t1.y * t1.y + t1.z * t1.z);
+		if (t1l > 1e-4f) t1 = Vec3(t1.x / t1l, t1.y / t1l, t1.z / t1l);
+		const Vec3 t2(inward_w.y * t1.z - inward_w.z * t1.y,
+				inward_w.z * t1.x - inward_w.x * t1.z,
+				inward_w.x * t1.y - inward_w.y * t1.x);
+
+		const uint32_t h0 = hash3(cid, 0, (int)poi.kind, base_s);
+		CityProp core;
+		core.shape = CityProp::ROCK_BLOB;
+		core.pos = seated;
+		core.half_extents = Vec3(core_rx, core_ry, core_rz);
+		core.rot_axis = Vec3(0, 1, 0);
+		core.rot_angle = unit(h0) * 2.0f * PI_F;
+		core.material = mat;
+		core.noise_amp = std::min(noise_amp, min_core * 0.22f);
+		core.blend_k = std::clamp(min_core * 0.45f, 0.70f, 1.80f);
+		if (!try_add(core, !allow_float, allow_float)) return 0;
+
+		int added = 1;
+		for (int j = 1; j < count; j++) {
+			const uint32_t h1 = hash3(cid, j * 3 + 1, (int)poi.kind, base_s);
+			const uint32_t h2 = hash3(cid, j * 3 + 2, (int)poi.kind, base_s);
+			const uint32_t h3 = hash3(cid, j * 3 + 3, (int)poi.kind, base_s);
+			const float sc = range(h2, 0.56f, 0.84f);
+			CityProp lobe;
+			lobe.shape = CityProp::ROCK_BLOB;
+			lobe.half_extents = Vec3(
+					std::max(0.9f, core_rx * sc * range(h2 >> 8, 0.85f, 1.15f)),
+					std::max(0.8f, core_ry * sc * range(h2 >> 16, 0.78f, 1.10f)),
+					std::max(0.9f, core_rz * sc * range(h3, 0.85f, 1.15f)));
+			const float ang = (j - 1) * (2.0f * PI_F / std::max(1, count - 1)) + (unit(h1) - 0.5f) * 0.65f;
+			const float r1 = std::cos(ang) * core_rx * range(h1 >> 8, 0.42f, 0.70f);
+			const float r2 = std::sin(ang) * ((std::fabs(inward_w.y) < 0.5f) ? core_ry : core_rz) * range(h1 >> 16, 0.38f, 0.64f);
+			const float min_l = std::min(lobe.half_extents.x, std::min(lobe.half_extents.y, lobe.half_extents.z));
+			// Slight inward bias keeps flanking shoulders seated along curved cliffs and ground.
+			const float push_in = min_l * 0.16f;
+			const float step_y = (j == 1 && std::fabs(inward_w.y) < 0.5f) ? -core_ry * 0.28f : 0.0f;
+			lobe.pos = Vec3(
+					seated.x + t1.x * r1 + t2.x * r2 + inward_w.x * push_in,
+					seated.y + t1.y * r1 + t2.y * r2 + inward_w.y * push_in + step_y,
+					seated.z + t1.z * r1 + t2.z * r2 + inward_w.z * push_in);
+			lobe.rot_axis = rand_axis(h3);
+			lobe.rot_angle = (unit(h3 >> 12) * 2.0f - 1.0f) * 0.25f;
+			lobe.material = mat;
+			lobe.noise_amp = std::min(noise_amp * 0.85f, min_l * 0.22f);
+			lobe.blend_k = std::clamp(min_l * 0.48f, 0.65f, 1.60f);
+			if (try_add(lobe, !allow_float, allow_float)) added++;
+		}
+		return added;
+	};
+
+	// Emit a lush smooth-unioned foliage mound grounded on a rooftop/plaza.
+	auto emit_foliage_mound = [&](int cid, Vec3 anchor_w, int count, float min_s, float max_s, float max_drop = 14.0f) {
+		if (!snap_down_top(anchor_w, max_drop)) return;
+		const uint32_t h0 = hash3(cid, 77, (int)poi.kind, base_s);
+		const uint8_t mat = (h0 & 1u) ? CITY_FOLIAGE : CITY_OVERGROWTH;
+		for (int j = 0; j < count; j++) {
+			const uint32_t h1 = hash3(cid, j * 3 + 1, (int)poi.kind, base_s);
+			const uint32_t h2 = hash3(cid, j * 3 + 2, (int)poi.kind, base_s);
+			CityProp pr;
+			pr.shape = CityProp::ROCK_BLOB;
+			const float sx = range(h2, min_s, max_s);
+			const float sy = range(h2 >> 8, min_s * 0.65f, max_s * 0.85f);
+			const float sz = range(h2 >> 16, min_s, max_s);
+			const float ang = j * (2.0f * PI_F / std::max(1, count)) + unit(h1) * 0.7f;
+			const float rad = (j == 0) ? 0.0f : range(h1 >> 8, 0.45f, 0.85f) * min_s;
+			pr.pos = Vec3(anchor_w.x + std::cos(ang) * rad,
+					anchor_w.y + sy * 0.45f + (j == 0 ? 0.25f : 0.0f),
+					anchor_w.z + std::sin(ang) * rad);
+			pr.half_extents = Vec3(sx, sy, sz);
+			pr.material = (j == 0) ? mat : ((h1 & 1u) ? CITY_FOLIAGE : CITY_OVERGROWTH);
+			pr.noise_amp = 0.35f;
+			pr.blend_k = 0.90f;
+			try_add(pr, false, true);
+		}
+	};
+
+	// Emit a crisp architectural debris cluster (tilted concrete slabs / girders / pods) snapped to a surface.
+	auto emit_debris_cluster = [&](int cid, Vec3 anchor_w, const Vec3 &inward_w, int count, float spread_t,
+									   float min_s, float max_s, CityProp::Shape shape, uint8_t m0, uint8_t m1,
+									   float noise_amp = 0.15f, float max_tilt = 0.55f, bool do_snap = true,
+									   float max_snap = 18.0f) {
+		if (do_snap) {
+			const bool ok = (inward_w.y < -0.9f)
+					? snap_down_top(anchor_w, max_snap)
+					: snap_to_surface(anchor_w, inward_w, max_snap);
+			if (!ok) return;
+		}
+		const Vec3 up_ref = (std::fabs(inward_w.y) < 0.85f) ? Vec3(0, 1, 0) : Vec3(1, 0, 0);
+		Vec3 t1(inward_w.y * up_ref.z - inward_w.z * up_ref.y,
+				inward_w.z * up_ref.x - inward_w.x * up_ref.z,
+				inward_w.x * up_ref.y - inward_w.y * up_ref.x);
+		const float t1l = std::sqrt(t1.x * t1.x + t1.y * t1.y + t1.z * t1.z);
+		if (t1l > 1e-4f) t1 = Vec3(t1.x / t1l, t1.y / t1l, t1.z / t1l);
+		const Vec3 t2(inward_w.y * t1.z - inward_w.z * t1.y,
+				inward_w.z * t1.x - inward_w.x * t1.z,
+				inward_w.x * t1.y - inward_w.y * t1.x);
 		for (int j = 0; j < count; j++) {
 			const uint32_t h1 = hash3(cid, j * 3 + 1, (int)poi.kind, base_s);
 			const uint32_t h2 = hash3(cid, j * 3 + 2, (int)poi.kind, base_s);
 			const uint32_t h3 = hash3(cid, j * 3 + 3, (int)poi.kind, base_s);
 			CityProp pr;
 			pr.shape = shape;
-			const float ox = (unit(h1) * 2.0f - 1.0f) * spread_xz;
-			const float oy = (unit(h1 >> 8) * 2.0f - 1.0f) * spread_y;
-			const float oz = (unit(h1 >> 16) * 2.0f - 1.0f) * spread_xz;
-			pr.pos = to_world(ax + ox, ay + oy, az + oz);
-			pr.half_extents = Vec3(range(h2, min_s, max_s), range(h2 >> 8, min_s * 0.65f, max_s * 0.9f),
-					range(h2 >> 16, min_s, max_s));
+			const float o1 = (unit(h1) * 2.0f - 1.0f) * spread_t;
+			const float o2 = (unit(h1 >> 8) * 2.0f - 1.0f) * spread_t;
+			const float he_x = range(h2, min_s, max_s);
+			const float he_y = range(h2 >> 8, min_s * 0.55f, max_s * 0.78f);
+			const float he_z = range(h2 >> 16, min_s, max_s);
+			pr.half_extents = Vec3(he_x, he_y, he_z);
+			// Seat debris partway into the surface.
+			const float seat = std::min(he_x, std::min(he_y, he_z)) * 0.30f;
+			pr.pos = Vec3(
+					anchor_w.x + t1.x * o1 + t2.x * o2 + inward_w.x * seat,
+					anchor_w.y + t1.y * o1 + t2.y * o2 + inward_w.y * seat,
+					anchor_w.z + t1.z * o1 + t2.z * o2 + inward_w.z * seat);
 			pr.rot_axis = rand_axis(h3);
 			pr.rot_angle = (unit(h3 >> 12) * 2.0f - 1.0f) * max_tilt;
 			pr.material = (h1 & 1u) ? m1 : m0;
@@ -702,60 +958,110 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 		}
 	};
 
-	// Emit a blocky voxel tree / bush canopy (timber trunk + overlapping foliage blobs).
-	auto emit_tree = [&](int cid, float ax, float ay, float az) {
+	// Emit a grounded voxel tree (timber trunk rooted in flat ground + smooth-unioned leafy canopy).
+	auto emit_tree = [&](int cid, float ax, float start_y, float az, float max_drop = 14.0f) {
+		Vec3 base = to_world(ax, start_y, az);
+		if (!snap_down_top(base, max_drop)) return;
+		// Verify flat footing around the trunk base so trees never sprout off vertical cliff edges.
+		Nearest chk1, chk2;
+		eval_poi_macro(chk1, poi, Vec3(base.x + 1.4f, base.y - 0.6f, base.z), 2.0f);
+		eval_poi_macro(chk2, poi, Vec3(base.x - 1.4f, base.y - 0.6f, base.z), 2.0f);
+		if (chk1.sd > 0.5f || chk2.sd > 0.5f) return;
 		const uint32_t h = hash3(cid, 99, (int)poi.kind, base_s);
 		CityProp trunk;
 		trunk.shape = CityProp::CYLINDER;
-		trunk.pos = to_world(ax, ay + 1.4f, az);
-		trunk.half_extents = Vec3(0.75f, 1.8f, 0.75f);
-		trunk.rot_axis = rand_axis(h);
-		trunk.rot_angle = (unit(h >> 12) * 2.0f - 1.0f) * 0.25f;
+		trunk.pos = Vec3(base.x, base.y + 1.3f, base.z);
+		trunk.half_extents = Vec3(0.70f, 1.85f, 0.70f);
+		trunk.rot_axis = Vec3(unit(h) - 0.5f, 0.0f, unit(h >> 8) - 0.5f);
+		const float al = std::sqrt(trunk.rot_axis.x * trunk.rot_axis.x + trunk.rot_axis.z * trunk.rot_axis.z);
+		if (al > 1e-3f) trunk.rot_axis = Vec3(trunk.rot_axis.x / al, 0.0f, trunk.rot_axis.z / al);
+		else trunk.rot_axis = Vec3(1, 0, 0);
+		trunk.rot_angle = (unit(h >> 12) * 2.0f - 1.0f) * 0.16f;
 		trunk.material = CITY_TIMBER;
-		try_add(trunk);
-		emit_cluster(cid + 500, ax, ay + 3.4f, az, 4, 1.5f, 1.1f, 1.2f, 2.2f, CityProp::ROCK_BLOB,
-				CITY_FOLIAGE, CITY_OVERGROWTH, 0.35f, 0.6f);
+		if (!try_add(trunk, false, true)) return;
+		// Cohesive leafy canopy resting directly on the grounded trunk.
+		for (int j = 0; j < 5; j++) {
+			const uint32_t h1 = hash3(cid + 500, j * 3 + 1, (int)poi.kind, base_s);
+			const uint32_t h2 = hash3(cid + 500, j * 3 + 2, (int)poi.kind, base_s);
+			CityProp leaf;
+			leaf.shape = CityProp::ROCK_BLOB;
+			const float ang = j * (2.0f * PI_F / 4.0f) + unit(h1) * 0.6f;
+			const float rad = (j == 0) ? 0.0f : range(h1 >> 8, 0.85f, 1.45f);
+			const float dy = (j == 0) ? 3.5f : range(h1 >> 16, 2.6f, 3.4f);
+			leaf.pos = Vec3(base.x + std::cos(ang) * rad, base.y + dy, base.z + std::sin(ang) * rad);
+			leaf.half_extents = Vec3(range(h2, 1.3f, 2.0f), range(h2 >> 8, 1.0f, 1.5f), range(h2 >> 16, 1.3f, 2.0f));
+			leaf.material = (j & 1) ? CITY_OVERGROWTH : CITY_FOLIAGE;
+			leaf.noise_amp = 0.35f;
+			leaf.blend_k = 0.95f;
+			try_add(leaf, false, true);
+		}
 	};
 
 	const float hx = poi.size.x * 0.46f, hz = poi.size.z * 0.46f;
-	// Props keep their size; there are WORLD_SCALE^2 times as many, so the density on the grown faces stays.
 	const int K = (int)(WORLD_SCALE * WORLD_SCALE);
 	int cid = 0;
 
 	if (poi.kind == CityPOI::ISLAND) {
 		const float plaza_y = (4.5f + (float)(poi.id % 4)) * S;
-		// 1. Dense coastal cliff rock-blob ring around the island plinth (~12 clusters x 4 = 48 blobs).
-		for (int i = 0; i < 12 * K; i++) {
+		const float outer_y = plaza_y - 1.8f * S;
+		// 1. Large PEAK coastal cliff buttresses & sea outcrops rooted into the outer cliff wall (~28 x 6 = 168).
+		for (int i = 0; i < 28; i++) {
 			const uint32_t h = hash3(i, 11, 1, base_s);
-			const float ang = (i + unit(h) * 0.6f) * (2.0f * PI_F / (12.0f * K));
-			const float rx = std::cos(ang) * hx * range(h >> 8, 0.68f, 0.95f);
-			const float rz = std::sin(ang) * hz * range(h >> 16, 0.68f, 0.95f);
-			const float ry = range(h >> 4, 0.4f, plaza_y + 0.8f);
-			emit_cluster(cid++, rx, ry, rz, 4, 2.0f, 1.3f, 1.1f, 2.3f, CityProp::ROCK_BLOB,
-					CITY_CLIFF_ROCK, (i & 1) ? CITY_MOSS_STONE : CITY_ROCK, 0.45f);
+			const float ang = (i + unit(h) * 0.55f) * (2.0f * PI_F / 28.0f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			const float ry = range(h >> 4, 0.2f, outer_y - 1.5f);
+			const Vec3 start_w = to_world(ca * hx * 1.06f, ry, sa * hz * 1.06f);
+			const Vec3 in_w = dir_world(-ca, 0.0f, -sa);
+			const uint8_t mat = (i % 3 == 0) ? CITY_ROCK : CITY_CLIFF_ROCK;
+			emit_outcrop(cid++, start_w, in_w, 6,
+					range(h >> 8, 3.8f, 6.2f), range(h >> 12, 2.8f, 5.0f), range(h >> 16, 3.6f, 5.8f),
+					mat, 0.65f, 0.46f, true, hx * 0.55f);
 		}
-		// 2. Building-base rubble skirts & tilted concrete slabs/girders (~20 pieces).
-		for (int i = 0; i < 6 * K; i++) {
+		// 2. Medium stepped rock outcrops along both the outer cliff rim and the inner plaza step (~56 x 5 = 280).
+		for (int i = 0; i < 56; i++) {
+			const uint32_t h = hash3(i, 17, 1, base_s);
+			const float ang = (i + unit(h) * 0.65f) * (2.0f * PI_F / 56.0f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			const bool inner_step = (i & 1) != 0;
+			const float r_start = inner_step ? 0.82f : 1.02f;
+			const float ry = inner_step ? range(h >> 4, outer_y + 1.0f, plaza_y - 0.8f) : range(h >> 4, 0.5f, outer_y - 0.5f);
+			const Vec3 start_w = to_world(ca * hx * r_start, ry, sa * hz * r_start);
+			const Vec3 in_w = dir_world(-ca, 0.0f, -sa);
+			const uint8_t mat = (i % 3 == 0) ? CITY_ROCK : ((i % 5 == 0) ? CITY_RUBBLE : CITY_CLIFF_ROCK);
+			emit_outcrop(cid++, start_w, in_w, 5,
+					range(h >> 8, 2.2f, 3.8f), range(h >> 12, 1.5f, 2.7f), range(h >> 16, 2.1f, 3.6f),
+					mat, 0.52f, 0.48f, true, hx * 0.45f);
+		}
+		// 3. Grounded plaza/terrace boulders & broken concrete rubble skirts (~36 clusters).
+		for (int i = 0; i < 36; i++) {
 			const uint32_t h = hash3(i, 21, 1, base_s);
-			const float lx = range(h, -hx * 0.65f, hx * 0.65f);
-			const float lz = range(h >> 16, -hz * 0.65f, hz * 0.65f);
-			emit_cluster(cid++, lx, plaza_y + 1.0f, lz, 3, 1.8f, 1.2f, 1.0f, 2.2f, CityProp::OBB,
-					CITY_BROKEN_CONCRETE, (i & 1) ? CITY_RUSTED_STEEL : CITY_RUBBLE, 0.2f, 0.7f);
+			const float lx = range(h, -hx * 0.78f, hx * 0.78f);
+			const float lz = range(h >> 16, -hz * 0.78f, hz * 0.78f);
+			const Vec3 start_w = to_world(lx, plaza_y + 2.5f, lz);
+			if (i % 3 == 0) {
+				// Grounded natural rock outcrop nestled deeply into the grass terrace.
+				emit_outcrop(cid++, start_w, Vec3(0, -1, 0), 4,
+						range(h >> 4, 2.2f, 3.6f), range(h >> 8, 1.1f, 1.9f), range(h >> 12, 2.0f, 3.4f),
+						(i & 1) ? CITY_ROCK : CITY_CLIFF_ROCK, 0.45f, 0.52f, true, 14.0f);
+			} else {
+				emit_debris_cluster(cid++, start_w, Vec3(0, -1, 0), 3, 1.8f, 1.0f, 2.1f, CityProp::OBB,
+						CITY_BROKEN_CONCRETE, (i & 1) ? CITY_RUSTED_STEEL : CITY_RUBBLE, 0.18f, 0.55f, true, 14.0f);
+			}
 		}
-		// 3. Rooftop & plaza voxel trees/foliage canopies (~3 trees x 5 = 15 pieces).
-		for (int i = 0; i < 3 * K; i++) {
+		// 4. Grounded plaza, terrace & rooftop voxel trees with intact lush canopies (~20 trees).
+		for (int i = 0; i < 20; i++) {
 			const uint32_t h = hash3(i, 31, 1, base_s);
-			const float lx = range(h, -hx * 0.5f, hx * 0.5f);
-			const float lz = range(h >> 16, -hz * 0.5f, hz * 0.5f);
-			const float ly = (i == 0) ? (poi.roof_y - 1.0f) : (plaza_y + 0.5f);
-			emit_tree(cid++, lx, ly, lz);
+			const float lx = range(h, -hx * 0.72f, hx * 0.72f);
+			const float lz = range(h >> 16, -hz * 0.72f, hz * 0.72f);
+			const float start_y = (i < 4) ? (poi.roof_y + 2.0f) : (plaza_y + 2.5f);
+			emit_tree(cid++, lx, start_y, lz, (i < 4) ? 24.0f : 14.0f);
 		}
-		// 4. Corner crater carves (4 carves).
+		// 5. Scattered cliff/building crater carves.
 		for (int i = 0; i < 4 * K; i++) {
 			const uint32_t h = hash3(i, 41, 1, base_s);
+			const uint32_t hp = hash3(i, 47, 1, base_s);
 			CityProp pr;
 			pr.shape = CityProp::ROCK_BLOB;
-			const uint32_t hp = hash3(i, 47, 1, base_s);
 			pr.pos = to_world((i & 1 ? 1.0f : -1.0f) * hx * range(hp, 0.5f, 0.8f), range(h, 4.0f * S, poi.roof_y - 3.0f * S),
 					(i & 2 ? 1.0f : -1.0f) * hz * range(hp >> 16, 0.5f, 0.8f));
 			pr.half_extents = Vec3(2.2f, 2.0f, 2.2f);
@@ -764,46 +1070,65 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 			try_add(pr);
 		}
 	} else if (poi.kind == CityPOI::RUIN_CLUSTER) {
-		// 1. Dense waterline shattered-concrete rubble skirt around cluster base (~12 clusters x 4 = 48 blobs).
-		for (int i = 0; i < 12 * (int)WORLD_SCALE; i++) { // a waterline band: it grows with the perimeter only
+		// 1. Large waterline shattered-concrete & rubble cliff footings around cluster perimeter (~32 x 6 = 192).
+		for (int i = 0; i < 32; i++) {
 			const uint32_t h = hash3(i, 12, 2, base_s);
-			const float ang = (i + unit(h) * 0.5f) * (2.0f * PI_F / (12.0f * WORLD_SCALE));
-			const float rx = std::cos(ang) * hx * range(h >> 8, 0.55f, 0.92f);
-			const float rz = std::sin(ang) * hz * range(h >> 16, 0.55f, 0.92f);
+			const float ang = (i + unit(h) * 0.5f) * (2.0f * PI_F / 32.0f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
 			const float ry = range(h >> 4, 0.2f, 6.5f);
-			emit_cluster(cid++, rx, ry, rz, 4, 1.8f, 1.5f, 1.0f, 2.2f,
-					(i % 3 == 0) ? CityProp::OBB : CityProp::ROCK_BLOB,
-					CITY_BROKEN_CONCRETE, (i & 1) ? CITY_MOSS_STONE : CITY_RUBBLE, 0.4f);
+			const Vec3 start_w = to_world(ca * hx * 1.02f, ry, sa * hz * 1.02f);
+			const Vec3 in_w = dir_world(-ca, 0.0f, -sa);
+			const uint8_t mat = (i % 3 == 0) ? CITY_ROCK : ((i & 1) ? CITY_BROKEN_CONCRETE : CITY_RUBBLE);
+			emit_outcrop(cid++, start_w, in_w, 6,
+					range(h >> 8, 3.0f, 5.2f), range(h >> 12, 2.0f, 3.6f), range(h >> 16, 2.8f, 4.8f),
+					mat, 0.55f, 0.46f, true, hx * 0.65f);
 		}
-		// 2. Protruding steel girders & leaning concrete slabs on lower/mid flanks (~12 pieces).
-		for (int i = 0; i < 12 * K; i++) {
+		// 2. Medium rubble/rock buttress outcrops clinging to lower/mid tilted towers (~48 x 5 = 240).
+		for (int i = 0; i < 48; i++) {
+			const uint32_t h = hash3(i, 18, 2, base_s);
+			const float ang = (i + unit(h) * 0.6f) * (2.0f * PI_F / 48.0f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			const float ry = range(h >> 4, 6.0f, poi.roof_y * 0.62f);
+			const Vec3 start_w = to_world(ca * hx * 1.02f, ry, sa * hz * 1.02f);
+			const Vec3 in_w = dir_world(-ca, 0.0f, -sa);
+			const uint8_t mat = (i & 1) ? CITY_BROKEN_CONCRETE : CITY_RUBBLE;
+			emit_outcrop(cid++, start_w, in_w, 5,
+					range(h >> 8, 2.0f, 3.4f), range(h >> 12, 1.5f, 2.5f), range(h >> 16, 1.9f, 3.2f),
+					mat, 0.45f, 0.48f, true, hx * 0.80f);
+		}
+		// 3. Protruding steel girders & leaning concrete slabs snapped onto tilted flanks (~140 pieces).
+		for (int i = 0; i < 140; i++) {
 			const uint32_t h1 = hash3(i, 22, 2, base_s);
 			const uint32_t h2 = hash3(i, 23, 2, base_s);
+			const float ang = unit(h1) * 2.0f * PI_F;
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			Vec3 pos = to_world(ca * hx * 1.02f, range(h2, 4.0f * S, poi.roof_y - 5.0f * S), sa * hz * 1.02f);
+			const Vec3 in_w = dir_world(-ca, 0.0f, -sa);
+			if (!snap_to_surface(pos, in_w, hx * 0.85f)) continue;
 			CityProp pr;
 			pr.shape = CityProp::OBB;
-			pr.pos = to_world(range(h1, -hx * 0.72f, hx * 0.72f), range(h2, 4.0f * S, poi.roof_y - 5.0f * S),
-					range(h1 >> 16, -hz * 0.72f, hz * 0.72f));
 			pr.half_extents = (i & 1)
 					? Vec3(range(h2 >> 4, 2.0f, 3.4f), 0.7f, 0.7f)
 					: Vec3(range(h2 >> 4, 1.4f, 2.6f), 0.75f, range(h2 >> 10, 1.2f, 2.0f));
+			pr.pos = Vec3(pos.x + in_w.x * 0.5f, pos.y, pos.z + in_w.z * 0.5f);
 			pr.rot_axis = rand_axis(h2);
-			pr.rot_angle = (unit(h1 >> 8) * 2.0f - 1.0f) * 0.75f;
+			pr.rot_angle = (unit(h1 >> 8) * 2.0f - 1.0f) * 0.65f;
 			pr.material = (i & 1) ? CITY_RUSTED_STEEL : CITY_BROKEN_CONCRETE;
 			try_add(pr);
 		}
-		// 3. Rooftop foliage canopies (~3 clusters x 4 = 12 blobs).
-		for (int i = 0; i < 3 * K; i++) {
+		// 4. Grounded rooftop foliage mounds (~28 x 5 = 140 blobs).
+		for (int i = 0; i < 28; i++) {
 			const uint32_t h = hash3(i, 32, 2, base_s);
-			emit_cluster(cid++, range(h, -hx * 0.35f, hx * 0.35f), poi.roof_y - 1.5f,
-					range(h >> 16, -hz * 0.35f, hz * 0.35f), 4, 1.6f, 1.2f, 1.2f, 2.3f,
-					CityProp::ROCK_BLOB, CITY_FOLIAGE, CITY_OVERGROWTH, 0.35f);
+			const Vec3 start_w = to_world(range(h, -hx * 0.55f, hx * 0.55f), poi.roof_y + 2.0f,
+					range(h >> 16, -hz * 0.55f, hz * 0.55f));
+			emit_foliage_mound(cid++, start_w, 5, 1.3f, 2.4f, poi.roof_y * 0.55f);
 		}
-		// 4. Jagged corner/facade crater carves (5 carves).
+		// 5. Jagged corner/facade crater carves.
 		for (int i = 0; i < 5 * K; i++) {
 			const uint32_t h = hash3(i, 42, 2, base_s);
+			const uint32_t hp = hash3(i, 48, 2, base_s);
 			CityProp pr;
 			pr.shape = CityProp::ROCK_BLOB;
-			const uint32_t hp = hash3(i, 48, 2, base_s);
 			pr.pos = to_world((i & 1 ? 1.0f : -1.0f) * hx * range(hp, 0.5f, 0.8f), range(h, 8.0f * S, poi.roof_y - 4.0f * S),
 					(i & 2 ? 1.0f : -1.0f) * hz * range(hp >> 16, 0.5f, 0.8f));
 			pr.half_extents = Vec3(2.4f, 2.2f, 2.4f);
@@ -813,101 +1138,127 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 		}
 	} else if (poi.kind == CityPOI::SHIP) {
 		const float deck_y = (9.5f + (float)(poi.id % 3)) * S;
-		// 1. Stacked & askew shipping container clusters on deck (~8 clusters x 3 = 24 containers).
+		// 1. Stacked & askew shipping container clusters grounded on the actual listed deck (~72 stacks x 3 = 216).
 		const uint8_t cont_mats[4] = {CITY_RUSTED_STEEL, CITY_FOAM, CITY_RUBBER, CITY_STEEL};
-		for (int i = 0; i < 8 * K; i++) {
+		for (int i = 0; i < 72; i++) {
 			const uint32_t h = hash3(i, 13, 3, base_s);
 			const float lx = range(h, -hx * 0.35f, hx * 0.55f);
-			const float lz = range(h >> 16, -hz * 0.42f, hz * 0.42f);
+			const float lz = range(h >> 16, -hz * 0.45f, hz * 0.45f);
+			Vec3 deck_pt = to_world(lx, deck_y + 8.0f, lz);
+			if (!snap_down_top(deck_pt, 18.0f)) continue;
 			for (int stack = 0; stack < 3; stack++) {
 				const uint32_t hs = hash3(i, stack + 40, 3, base_s);
 				CityProp pr;
 				pr.shape = CityProp::OBB;
-				pr.pos = to_world(lx + (unit(hs) - 0.5f) * 1.4f, deck_y + 1.2f + stack * 2.1f,
-						lz + (unit(hs >> 8) - 0.5f) * 1.2f);
+				pr.pos = Vec3(deck_pt.x + (unit(hs) - 0.5f) * 1.1f, deck_pt.y + 0.95f + stack * 2.05f,
+						deck_pt.z + (unit(hs >> 8) - 0.5f) * 1.0f);
 				pr.half_extents = Vec3(2.4f, 1.05f, 1.15f);
 				pr.rot_axis = Vec3(0, 1, 0);
-				pr.rot_angle = (unit(hs >> 16) * 2.0f - 1.0f) * 0.42f;
+				pr.rot_angle = poi.yaw + (unit(hs >> 16) * 2.0f - 1.0f) * 0.35f;
 				pr.material = cont_mats[(hs >> 4) % 4u];
-				try_add(pr);
+				if (!try_add(pr, false, stack > 0)) break; // upper containers rest on the grounded lower container
 			}
 		}
-		// 2. Waterline rock/sludge barnacle crust clusters along both hull flanks (~10 clusters x 4 = 40 blobs).
-		for (int i = 0; i < 10 * K; i++) {
+		// 2. Waterline sea-rock & sludge barnacle crusts snapped to the actual tapered/listed hull flanks (~52 x 5 = 260).
+		for (int i = 0; i < 52; i++) {
 			const uint32_t h = hash3(i, 23, 3, base_s);
-			const float lx = range(h, -hx * 0.85f, hx * 0.65f);
+			const float lx = range(h, -hx * 0.88f, hx * 0.72f);
 			const float side = (i & 1) ? 1.0f : -1.0f;
-			emit_cluster(cid++, lx, range(h >> 8, 0.2f, 5.5f * S), side * hz * 0.85f, 4, 1.8f, 1.4f,
-					0.9f, 2.0f, CityProp::ROCK_BLOB, CITY_SLUDGE, CITY_MOSS_STONE, 0.4f);
+			const float ly = range(h >> 8, 0.0f, 6.5f);
+			const Vec3 start_w = to_world(lx, ly, side * (hz + 2.5f));
+			const Vec3 in_w = dir_world(0.0f, 0.0f, -side);
+			const uint8_t mat = (i % 3 == 0) ? CITY_ROCK : ((i & 2) ? CITY_SLUDGE : CITY_CLIFF_ROCK);
+			emit_outcrop(cid++, start_w, in_w, 5,
+					range(h >> 4, 2.2f, 3.8f), range(h >> 12, 1.4f, 2.4f), range(h >> 16, 1.8f, 3.0f),
+					mat, 0.45f, 0.50f, true, hz * 0.95f);
 		}
-		// 3. Leaning crane booms, steel beams & timber debris on deck (~10 pieces).
-		for (int i = 0; i < 10 * K; i++) {
+		// 3. Leaning crane booms, steel beams & timber debris grounded on deck (~96 pieces).
+		for (int i = 0; i < 96; i++) {
 			const uint32_t h1 = hash3(i, 33, 3, base_s);
 			const uint32_t h2 = hash3(i, 34, 3, base_s);
+			Vec3 deck_pt = to_world(range(h1, -hx * 0.65f, hx * 0.65f), deck_y + 8.0f,
+					range(h1 >> 16, -hz * 0.55f, hz * 0.55f));
+			if (!snap_down_top(deck_pt, 18.0f)) continue;
 			CityProp pr;
 			pr.shape = CityProp::OBB;
-			pr.pos = to_world(range(h1, -hx * 0.6f, hx * 0.6f), deck_y + range(h2, 1.0f, 3.8f),
-					range(h1 >> 16, -hz * 0.5f, hz * 0.5f));
+			pr.pos = Vec3(deck_pt.x, deck_pt.y + 0.65f, deck_pt.z);
 			pr.half_extents = Vec3(range(h2 >> 4, 1.8f, 3.2f), 0.65f, 0.8f);
 			pr.rot_axis = rand_axis(h2);
-			pr.rot_angle = (unit(h1 >> 8) * 2.0f - 1.0f) * 0.6f;
+			pr.rot_angle = (unit(h1 >> 8) * 2.0f - 1.0f) * 0.48f;
 			pr.material = (i & 1) ? CITY_TIMBER : CITY_STEEL;
 			try_add(pr);
 		}
-		// 4. Hull breach carves (4 carves).
+		// 4. Hull breach carves snapped onto hull sides.
 		for (int i = 0; i < 4 * K; i++) {
 			const uint32_t h = hash3(i, 43, 3, base_s);
+			const float side = (i & 1) ? 1.0f : -1.0f;
+			Vec3 pos = to_world(range(h, -hx * 0.6f, hx * 0.5f), range(h >> 8, 3.0f, deck_y - 3.0f), side * (hz + 1.5f));
+			if (!snap_to_surface(pos, dir_world(0.0f, 0.0f, -side), hz * 0.9f)) continue;
 			CityProp pr;
 			pr.shape = CityProp::ROCK_BLOB;
-			pr.pos = to_world(range(h, -hx * 0.6f, hx * 0.5f), range(h >> 8, 3.0f, deck_y - 3.0f), (i & 1 ? 1.0f : -1.0f) * hz * 0.85f);
+			pr.pos = pos;
 			pr.half_extents = Vec3(2.2f, 1.8f, 1.8f);
 			pr.carve = true;
 			pr.noise_amp = 0.35f;
 			try_add(pr);
 		}
 	} else if (poi.kind == CityPOI::WALL) {
-		// 1. Dense waterline rubble-cliff clusters along both wall feet (~16 clusters x 4 = 64 blobs).
-		for (int i = 0; i < 16 * K; i++) {
+		// 1. Large PEAK waterline cliff-rubble buttresses along both wall feet (~36 x 6 = 216).
+		for (int i = 0; i < 36; i++) {
 			const uint32_t h = hash3(i, 14, 4, base_s);
-			const float lx = range(h, -hx * 0.88f, hx * 0.88f);
+			const float lx = range(h, -hx * 0.90f, hx * 0.90f);
 			const float side = (i & 1) ? 1.0f : -1.0f;
-			emit_cluster(cid++, lx, range(h >> 8, 0.5f, 8.0f * S), side * (hz + 0.5f), 4, 2.4f, 2.0f,
-					1.2f, 2.6f, CityProp::ROCK_BLOB, CITY_CLIFF_ROCK,
-					(i % 3 == 0) ? CITY_MOSS_STONE : CITY_BROKEN_CONCRETE, 0.45f);
+			const float ly = range(h >> 8, 0.5f, 6.5f * S);
+			const Vec3 start_w = to_world(lx, ly, side * (hz + 2.5f));
+			const Vec3 in_w = dir_world(0.0f, 0.0f, -side);
+			const uint8_t mat = (i % 3 == 0) ? CITY_ROCK : ((i & 2) ? CITY_BROKEN_CONCRETE : CITY_CLIFF_ROCK);
+			emit_outcrop(cid++, start_w, in_w, 6,
+					range(h >> 4, 3.8f, 6.4f), range(h >> 12, 2.6f, 4.8f), range(h >> 16, 3.2f, 5.2f),
+					mat, 0.60f, 0.46f, true, hz * 0.9f);
 		}
-		// 2. Localized vertical climb-crust chains hugging buttresses (~10 clusters x 4 = 40 blobs).
-		for (int i = 0; i < 10 * K; i++) {
+		// 2. Medium stepped climb-crust outcrops hugging buttresses up the tapered wall faces (~56 x 5 = 280).
+		for (int i = 0; i < 56; i++) {
 			const uint32_t h = hash3(i, 24, 4, base_s);
-			const float rib = std::round(range(h, -hx * 0.8f, hx * 0.8f) / 15.0f) * 15.0f;
+			const float rib = std::round(range(h, -hx * 0.82f, hx * 0.82f) / 15.0f) * 15.0f;
 			const float side = (i & 1) ? 1.0f : -1.0f;
-			const float ly = range(h >> 8, 12.0f * S, poi.roof_y - 6.0f * S);
-			emit_cluster(cid++, rib, ly, side * (hz + 0.8f), 4, 1.8f, 2.4f, 1.0f, 2.1f,
-					(i & 2) ? CityProp::OBB : CityProp::ROCK_BLOB,
-					CITY_BROKEN_CONCRETE, (ly > poi.roof_y * 0.6f) ? CITY_OVERGROWTH : CITY_WEATHERED_STONE, 0.35f);
+			const float ly = range(h >> 8, 10.0f * S, poi.roof_y - 6.0f * S);
+			const Vec3 start_w = to_world(rib, ly, side * (hz + 3.0f));
+			const Vec3 in_w = dir_world(0.0f, 0.0f, -side);
+			const uint8_t mat = (ly > poi.roof_y * 0.65f && (i & 2)) ? CITY_ROCK
+					: ((i & 1) ? CITY_BROKEN_CONCRETE : CITY_WEATHERED_STONE);
+			emit_outcrop(cid++, start_w, in_w, 5,
+					range(h >> 4, 2.2f, 3.6f), range(h >> 12, 1.6f, 2.8f), range(h >> 16, 2.0f, 3.2f),
+					mat, 0.48f, 0.48f, true, hz * 0.9f);
 		}
-		// 3. Protruding steel catwalk/pipe stubs & upper slick ice/sludge patches (~16 pieces).
-		for (int i = 0; i < 16 * K; i++) {
+		// 3. Protruding steel catwalk/pipe stubs & upper slick ice/sludge patches snapped to wall (~140 pieces).
+		for (int i = 0; i < 140; i++) {
 			const uint32_t h1 = hash3(i, 34, 4, base_s);
 			const uint32_t h2 = hash3(i, 35, 4, base_s);
 			const float side = (i & 1) ? 1.0f : -1.0f;
+			const Vec3 in_w = dir_world(0.0f, 0.0f, -side);
+			Vec3 pos = to_world(range(h1, -hx * 0.84f, hx * 0.84f), range(h2, 10.0f * S, poi.roof_y - 4.0f * S),
+					side * (hz + 2.5f));
+			if (!snap_to_surface(pos, in_w, hz * 0.9f)) continue;
 			CityProp pr;
 			pr.shape = (i % 3 == 0) ? CityProp::CYLINDER : CityProp::OBB;
-			pr.pos = to_world(range(h1, -hx * 0.84f, hx * 0.84f), range(h2, 10.0f * S, poi.roof_y - 4.0f * S),
-					side * (hz + 0.6f));
 			pr.half_extents = (i % 3 == 0) ? Vec3(1.1f, 2.0f, 1.1f) : Vec3(2.2f, 0.75f, 1.4f);
+			pr.pos = Vec3(pos.x + in_w.x * 0.55f, pos.y, pos.z + in_w.z * 0.55f);
 			pr.rot_axis = rand_axis(h2);
-			pr.rot_angle = (unit(h1 >> 12) * 2.0f - 1.0f) * 0.45f;
+			pr.rot_angle = (unit(h1 >> 12) * 2.0f - 1.0f) * 0.40f;
 			pr.material = (i % 4 == 1) ? ((i & 8) ? CITY_ICE : CITY_SLUDGE) : CITY_STEEL;
 			try_add(pr);
 		}
-		// 4. Wall face scar carves (6 carves, kept away from center).
+		// 4. Wall face scar carves snapped to wall faces (kept away from center).
 		for (int i = 0; i < 6 * K; i++) {
 			const uint32_t h = hash3(i, 44, 4, base_s);
 			const float lx = range(h, -hx * 0.82f, hx * 0.82f);
 			const float clx = (lx >= 0.0f ? 1.0f : -1.0f) * std::max(10.0f * S, std::fabs(lx));
+			const float side = (i & 1) ? 1.0f : -1.0f;
+			Vec3 pos = to_world(clx, range(h >> 8, 12.0f * S, poi.roof_y - 5.0f * S), side * (hz + 1.5f));
+			if (!snap_to_surface(pos, dir_world(0.0f, 0.0f, -side), hz * 0.8f)) continue;
 			CityProp pr;
 			pr.shape = CityProp::ROCK_BLOB;
-			pr.pos = to_world(clx, range(h >> 8, 12.0f * S, poi.roof_y - 5.0f * S), (i & 1 ? 1.0f : -1.0f) * hz);
+			pr.pos = pos;
 			pr.half_extents = Vec3(2.5f, 2.2f, 1.8f);
 			pr.carve = true;
 			pr.noise_amp = 0.4f;
@@ -915,87 +1266,110 @@ void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 		}
 	} else if (poi.kind == CityPOI::FLOATING_ISLAND) {
 		const float top_y = poi.base_y + poi.size.y * 0.68f;
-		// 1. Dense overlapping rock/rubble blobs packing the tapered underside (~12 clusters x 4 = 48 blobs).
-		for (int i = 0; i < 12 * K; i++) {
+		// 1. Large & medium cohesive rock outcrops packing the tapered craggy underside (~64 x 5 = 320).
+		for (int i = 0; i < 64; i++) {
 			const uint32_t h = hash3(i, 15, 5, base_s);
-			const float t = range(h, 0.22f, 0.88f);
-			const float ang = (i + unit(h >> 8) * 0.5f) * (2.0f * PI_F / (12.0f * K));
-			const float rad_f = 0.20f + 0.52f * std::sqrt(t);
-			const float ax = std::cos(ang) * hx * rad_f;
-			const float az = std::sin(ang) * hz * rad_f;
-			const float ay = poi.base_y + t * (top_y - poi.base_y);
-			emit_cluster(cid++, ax, ay, az, 4, 1.6f, 1.3f, 0.9f, 2.0f, CityProp::ROCK_BLOB,
-					CITY_CLIFF_ROCK, (t < 0.45f) ? CITY_RUBBLE : CITY_ROCK, 0.4f);
+			const float t = range(h, 0.18f, 0.88f);
+			const float ang = (i + unit(h >> 8) * 0.55f) * (2.0f * PI_F / 64.0f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			const float rad_f = 0.25f + 0.68f * std::sqrt(t);
+			const Vec3 start_w = to_world(ca * hx * rad_f, poi.base_y + t * (top_y - poi.base_y), sa * hz * rad_f);
+			const Vec3 in_w = dir_world(-ca, 0.25f, -sa);
+			const bool large = (i % 3 == 0);
+			const uint8_t mat = (t < 0.42f) ? CITY_RUBBLE : ((i & 1) ? CITY_CLIFF_ROCK : CITY_ROCK);
+			emit_outcrop(cid++, start_w, in_w, 5,
+					large ? range(h >> 4, 3.0f, 4.8f) : range(h >> 4, 1.8f, 3.2f),
+					large ? range(h >> 12, 2.4f, 4.0f) : range(h >> 12, 1.4f, 2.4f),
+					large ? range(h >> 16, 2.8f, 4.5f) : range(h >> 16, 1.7f, 3.0f),
+					mat, 0.52f, 0.45f, true, hx * 0.55f, true);
 		}
-		// 2. Dangling steel girders/pipes underneath + tilted top rim slabs (~14 pieces).
-		for (int i = 0; i < 14 * K; i++) {
+		// 2. Dangling steel girders/pipes underneath + tilted top rim concrete slabs (~100 pieces).
+		for (int i = 0; i < 100; i++) {
 			const uint32_t h1 = hash3(i, 25, 5, base_s);
 			const uint32_t h2 = hash3(i, 26, 5, base_s);
 			CityProp pr;
 			pr.shape = CityProp::OBB;
 			if (i & 1) {
-				pr.pos = to_world(range(h1, -hx * 0.45f, hx * 0.45f), poi.base_y + range(h2, 2.5f, 5.0f) * S,
-						range(h1 >> 16, -hz * 0.45f, hz * 0.45f));
+				const float lx = range(h1, -hx * 0.45f, hx * 0.45f);
+				const float lz = range(h1 >> 16, -hz * 0.45f, hz * 0.45f);
+				Vec3 pos = to_world(lx, poi.base_y + range(h2, 1.5f, 4.5f) * S, lz);
+				if (!snap_to_surface(pos, Vec3(0, 1, 0), 16.0f)) continue;
+				pr.pos = Vec3(pos.x, pos.y - 0.6f, pos.z);
 				pr.half_extents = Vec3(0.65f, range(h2 >> 8, 1.6f, 2.8f), 0.65f);
 				pr.material = CITY_RUSTED_STEEL;
 			} else {
-				pr.pos = to_world(range(h1, -hx * 0.55f, hx * 0.55f), top_y + 0.8f,
+				Vec3 pos = to_world(range(h1, -hx * 0.55f, hx * 0.55f), top_y + 2.5f,
 						range(h1 >> 16, -hz * 0.55f, hz * 0.55f));
+				if (!snap_down_top(pos, 10.0f)) continue;
+				pr.pos = Vec3(pos.x, pos.y + 0.35f, pos.z);
 				pr.half_extents = Vec3(2.0f, 0.65f, 1.4f);
 				pr.material = CITY_BROKEN_CONCRETE;
 			}
 			pr.rot_axis = rand_axis(h2);
-			pr.rot_angle = (unit(h1 >> 8) * 2.0f - 1.0f) * 0.5f;
-			try_add(pr);
+			pr.rot_angle = (unit(h1 >> 8) * 2.0f - 1.0f) * 0.45f;
+			try_add(pr, false, true);
 		}
-		// 3. Rooftop foliage blobs + 4 small orbiting satellite floating rock chunks (~16 pieces).
-		for (int i = 0; i < 2 * K; i++) {
+		// 3. Lush rooftop foliage mounds (~26 x 5 = 130) + orbiting cohesive craggy rock satellites (~20 x 3 = 60).
+		for (int i = 0; i < 26; i++) {
 			const uint32_t h = hash3(i, 35, 5, base_s);
-			emit_cluster(cid++, range(h, -hx * 0.4f, hx * 0.4f), top_y + 2.0f,
-					range(h >> 16, -hz * 0.4f, hz * 0.4f), 4, 1.4f, 1.0f, 1.0f, 1.9f,
-					CityProp::ROCK_BLOB, CITY_FOLIAGE, CITY_OVERGROWTH, 0.35f);
+			emit_foliage_mound(cid++, to_world(range(h, -hx * 0.48f, hx * 0.48f), top_y + 2.5f,
+					range(h >> 16, -hz * 0.48f, hz * 0.48f)), 5, 1.2f, 2.1f, 10.0f);
 		}
-		for (int i = 0; i < 4 * K; i++) {
+		for (int i = 0; i < 20; i++) {
 			const uint32_t h = hash3(i, 45, 5, base_s);
-			const float ang = i * (2.0f * PI_F / (4.0f * K)) + unit(h) * 0.5f;
-			emit_cluster(cid++, std::cos(ang) * hx * 0.78f, top_y - range(h >> 8, 2.0f, 5.5f) * S,
-					std::sin(ang) * hz * 0.78f, 2, 0.9f, 0.8f, 0.9f, 1.5f,
-					CityProp::ROCK_BLOB, CITY_CLIFF_ROCK, CITY_ROCK, 0.35f);
+			const float ang = i * (2.0f * PI_F / 20.0f) + unit(h) * 0.45f;
+			const Vec3 sat_w = to_world(std::cos(ang) * hx * range(h >> 4, 0.72f, 0.84f),
+					top_y - range(h >> 8, 2.0f, 5.5f) * S,
+					std::sin(ang) * hz * range(h >> 16, 0.72f, 0.84f));
+			emit_outcrop(cid++, sat_w, Vec3(0, -1, 0), 3,
+					range(h >> 10, 1.4f, 2.4f), range(h >> 14, 1.2f, 2.0f), range(h >> 18, 1.4f, 2.3f),
+					(i & 1) ? CITY_CLIFF_ROCK : CITY_ROCK, 0.45f, 0.0f, false, 0.0f, true);
 		}
 	} else if (poi.kind == CityPOI::SPIRE) {
 		const float crown_y = poi.roof_y - 18.0f * S;
-		// The shaft's half-width at a height, as add_spire builds it: the props cling to its surface.
 		auto shaft_r = [&](float y) {
 			return (6.8f - 2.2f * std::clamp((y - BED) / std::max(1.0f, crown_y - BED), 0.0f, 1.0f)) * S;
 		};
-		// 1. Dense base rubble-cliff skirt ringing the spire waterline (~8 clusters x 4 = 32 blobs).
-		for (int i = 0; i < 8 * K; i++) {
+		// 1. Large base rubble-cliff buttresses ringing the spire waterline (~24 x 6 = 144).
+		for (int i = 0; i < 24; i++) {
 			const uint32_t h = hash3(i, 16, 6, base_s);
-			const float ang = (i + unit(h) * 0.5f) * (2.0f * PI_F / (8.0f * K));
-			const float ly = range(h >> 8, 0.5f, 8.0f * S), rad = shaft_r(ly) + 0.4f;
-			emit_cluster(cid++, std::cos(ang) * rad, ly, std::sin(ang) * rad,
-					4, 1.8f, 1.6f, 1.1f, 2.3f, CityProp::ROCK_BLOB,
-					CITY_CLIFF_ROCK, (i & 1) ? CITY_MOSS_STONE : CITY_BROKEN_CONCRETE, 0.45f);
+			const float ang = (i + unit(h) * 0.5f) * (2.0f * PI_F / 24.0f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			const float ly = range(h >> 8, 0.5f, 6.5f * S), rad = shaft_r(ly) + 3.0f;
+			const uint8_t mat = (i % 3 == 0) ? CITY_ROCK : ((i & 1) ? CITY_CLIFF_ROCK : CITY_BROKEN_CONCRETE);
+			emit_outcrop(cid++, to_world(ca * rad, ly, sa * rad), dir_world(-ca, 0.0f, -sa), 6,
+					range(h >> 4, 3.2f, 5.4f), range(h >> 12, 2.4f, 4.4f), range(h >> 16, 3.0f, 5.0f),
+					mat, 0.55f, 0.48f, true, 16.0f);
 		}
-		// 2. Clustered mechanical pods, steel struts & concrete climb-blobs up the lower/mid shaft (~10 clusters x 4 = 40 pieces).
-		for (int i = 0; i < 10 * K; i++) {
+		// 2. Localized mechanical pods, steel struts & concrete climb-outcrops up lower/mid shaft (~52 x 4 = 208).
+		for (int i = 0; i < 52; i++) {
 			const uint32_t h = hash3(i, 26, 6, base_s);
 			const float ly = range(h, 12.0f * S, 58.0f * S);
 			const float ang = unit(h >> 8) * 2.0f * PI_F;
-			const float rad = shaft_r(ly) + range(h >> 16, -1.0f, 1.2f);
-			const CityProp::Shape sh = (i % 3 == 0) ? CityProp::CYLINDER
-					: ((i % 3 == 1) ? CityProp::OBB : CityProp::ROCK_BLOB);
-			emit_cluster(cid++, std::cos(ang) * rad, ly, std::sin(ang) * rad, 4, 1.6f, 1.8f,
-					0.9f, 2.0f, sh, (i & 1) ? CITY_STEEL : CITY_RUSTED_STEEL, CITY_CONCRETE, 0.25f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			const float rad = shaft_r(ly) + 2.5f;
+			const Vec3 start_w = to_world(ca * rad, ly, sa * rad);
+			const Vec3 in_w = dir_world(-ca, 0.0f, -sa);
+			if (i % 3 == 2) {
+				emit_outcrop(cid++, start_w, in_w, 4,
+						range(h >> 4, 1.8f, 3.0f), range(h >> 12, 1.5f, 2.4f), range(h >> 16, 1.8f, 2.8f),
+						(i & 1) ? CITY_BROKEN_CONCRETE : CITY_CONCRETE, 0.35f, 0.50f, true, 14.0f);
+			} else {
+				const CityProp::Shape sh = (i % 3 == 0) ? CityProp::CYLINDER : CityProp::OBB;
+				emit_debris_cluster(cid++, start_w, in_w, 4, 1.5f, 0.9f, 1.9f, sh,
+						(i & 1) ? CITY_STEEL : CITY_RUSTED_STEEL, CITY_CONCRETE, 0.15f, 0.45f, true, 14.0f);
+			}
 		}
-		// 3. Dense upper-altitude ice & snow climb-crust clusters above y=55 (~7 clusters x 4 = 28 blobs).
-		for (int i = 0; i < 7 * K; i++) {
+		// 3. Cohesive upper-altitude wind-sculpted ice & snow formations above y=55*S (~40 x 5 = 200).
+		for (int i = 0; i < 40; i++) {
 			const uint32_t h = hash3(i, 36, 6, base_s);
 			const float ly = range(h, 56.0f * S, crown_y - 3.0f * S);
 			const float ang = unit(h >> 8) * 2.0f * PI_F;
-			const float rad = shaft_r(ly) + range(h >> 16, -0.6f, 1.6f);
-			emit_cluster(cid++, std::cos(ang) * rad, ly, std::sin(ang) * rad, 4, 1.5f, 1.8f,
-					1.0f, 2.1f, CityProp::ROCK_BLOB, CITY_ICE, CITY_SNOW, 0.4f);
+			const float ca = std::cos(ang), sa = std::sin(ang);
+			const float rad = shaft_r(ly) + 2.5f;
+			emit_outcrop(cid++, to_world(ca * rad, ly, sa * rad), dir_world(-ca, 0.0f, -sa), 5,
+					range(h >> 4, 2.2f, 4.0f), range(h >> 12, 1.6f, 3.0f), range(h >> 16, 2.0f, 3.6f),
+					(i & 1) ? CITY_SNOW : CITY_ICE, 0.45f, 0.48f, true, 14.0f);
 		}
 	}
 }
@@ -1029,7 +1403,7 @@ size_t gather_active(const std::vector<const CityPOI *> &near, float bx0, float 
 		ap.adds.clear();
 		for (const CityProp &pr : p->props) {
 			if (cell > 1.5f && !pr.far_visible) continue;
-			const float m = cell * 2.0f + pr.noise_amp;
+			const float m = prop_reach_margin(pr, cell);
 			if (bx1 < pr.bmin.x - m || bx0 > pr.bmax.x + m ||
 					by1 < pr.bmin.y - m || by0 > pr.bmax.y + m ||
 					bz1 < pr.bmin.z - m || bz0 > pr.bmax.z + m)
@@ -1069,6 +1443,28 @@ void eval_poi_macro(Nearest &local, const CityPOI &poi, const Vec3 &p, float cel
 	}
 }
 
+inline void eval_add_prop(Nearest &rocks, Nearest &foliage, Nearest &crisp, const CityProp &pr, const Vec3 &p, float cell) {
+	const float pd = eval_prop(pr, p, cell);
+	const float thresh = cell * 2.0f + (pr.blend_k > 0.0f ? (pr.blend_k + ROCK_GROUND_BLEND_MAX) : 0.0f);
+	if (pd >= thresh) return;
+	if (pr.blend_k > 0.01f) {
+		if (is_foliage_mat(pr.material)) foliage.add_smooth(pd, pr.material, pr.blend_k);
+		else rocks.add_smooth(pd, pr.material, pr.blend_k);
+	} else {
+		crisp.add(pd, pr.material);
+	}
+}
+
+inline void finish_poi_merge(Nearest &n, Nearest &local, const Nearest &rocks, const Nearest &foliage, const Nearest &crisp) {
+	if (rocks.sd < 1e8f) {
+		const float gk = macro_rock_blend_k(local.m);
+		local.add_smooth(rocks.sd, rocks.m, gk);
+	}
+	n.add(local.sd, local.m);
+	if (foliage.sd < 1e8f) n.add(foliage.sd, foliage.m);
+	if (crisp.sd < 1e8f) n.add(crisp.sd, crisp.m);
+}
+
 void add_poi(Nearest &n, const CityPOI &poi, const Vec3 &p, float cell) {
 	if (p.x < poi.bmin.x - cell || p.x > poi.bmax.x + cell ||
 			p.y < poi.bmin.y - cell || p.y > poi.bmax.y + cell ||
@@ -1078,22 +1474,23 @@ void add_poi(Nearest &n, const CityPOI &poi, const Vec3 &p, float cell) {
 	Nearest local;
 	eval_poi_macro(local, poi, p, cell);
 
-	// Apply subtractive PEAK carve props to the POI's macro monolith, then merge.
+	// Apply subtractive PEAK carve props to the POI's macro monolith.
 	for (const CityProp &pr : poi.props) {
 		if (!pr.carve) continue;
 		if (cell > 1.5f && !pr.far_visible) continue;
 		const float cd = eval_prop(pr, p, cell);
 		if (cd < cell * 2.0f) local.sd = std::max(local.sd, -cd);
 	}
-	n.add(local.sd, local.m);
 
-	// Apply additive PEAK scattered props.
+	// Apply additive PEAK scattered props: rock outcrops fuse smoothly with each other and root into
+	// natural macro terrain; foliage canopies fuse smoothly with each other; slabs/girders stay crisp.
+	Nearest rocks, foliage, crisp;
 	for (const CityProp &pr : poi.props) {
 		if (pr.carve) continue;
 		if (cell > 1.5f && !pr.far_visible) continue;
-		const float pd = eval_prop(pr, p, cell);
-		if (pd < cell * 1.5f) n.add(pd, pr.material);
+		eval_add_prop(rocks, foliage, crisp, pr, p, cell);
 	}
+	finish_poi_merge(n, local, rocks, foliage, crisp);
 }
 
 void add_poi_active(Nearest &n, const ActivePOI &ap, const Vec3 &p, float cell) {
@@ -1110,12 +1507,12 @@ void add_poi_active(Nearest &n, const ActivePOI &ap, const Vec3 &p, float cell) 
 		const float cd = eval_prop(*pr, p, cell);
 		if (cd < cell * 2.0f) local.sd = std::max(local.sd, -cd);
 	}
-	n.add(local.sd, local.m);
 
+	Nearest rocks, foliage, crisp;
 	for (const CityProp *pr : ap.adds) {
-		const float pd = eval_prop(*pr, p, cell);
-		if (pd < cell * 1.5f) n.add(pd, pr->material);
+		eval_add_prop(rocks, foliage, crisp, *pr, p, cell);
 	}
+	finish_poi_merge(n, local, rocks, foliage, crisp);
 }
 
 } // namespace

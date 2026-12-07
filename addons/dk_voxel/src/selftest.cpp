@@ -448,10 +448,12 @@ int main() {
 	{
 		// Thrown-on pieces touch what they are thrown on: a piece with air a metre out on all six sides floats. Floating
 		// islands keep their few orbiting rocks on purpose. Carves are spread out, not stacked in a few columns.
+		// Cohesive PEAK rock/foliage blobs always smooth-union (`blend_k > 0`), islands keep grounded tree canopies,
+		// and every non-skyline POI meets PEAK-density prop counts.
 		const char *names[] = {"island", "ship", "wall", "floating", "spire", "ruin"};
 		for (uint32_t seed : {7u, 1234u}) {
 			const CityTerrain g(seed);
-			int props[7] = {}, loose[7] = {}, crowded = 0;
+			int props[7] = {}, loose[7] = {}, crowded = 0, unblended_blobs = 0, island_foliage = 0;
 			for (const CityPOI &p : g.pois) {
 				std::vector<std::pair<int, int>> cols;
 				int carves = 0;
@@ -461,6 +463,11 @@ int main() {
 						const std::pair<int, int> col((int)std::floor(pr.pos.x / 2.0f), (int)std::floor(pr.pos.z / 2.0f));
 						if (std::find(cols.begin(), cols.end(), col) == cols.end()) cols.push_back(col);
 						continue;
+					}
+					if (pr.shape == CityProp::ROCK_BLOB) {
+						if (pr.blend_k <= 0.01f) unblended_blobs++;
+						if (p.kind == CityPOI::ISLAND && (pr.material == CITY_FOLIAGE || pr.material == CITY_OVERGROWTH))
+							island_foliage++;
 					}
 					const float r = std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z)) + 1.0f;
 					const Vec3 c = pr.pos;
@@ -478,6 +485,8 @@ int main() {
 						props[k], names[k]);
 			}
 			CHECK(crowded == 0, "seed %u: %d POIs pile their carves into a few columns", seed, crowded);
+			CHECK(unblended_blobs == 0, "seed %u: %d additive ROCK_BLOBs lack smooth-union blend_k", seed, unblended_blobs);
+			CHECK(island_foliage > 0, "seed %u: islands have no surviving tree/foliage canopies", seed);
 		}
 	}
 	{

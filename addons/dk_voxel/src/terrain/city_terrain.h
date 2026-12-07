@@ -48,6 +48,7 @@ struct CityProp {
 	float rot_angle = 0.0f;
 	uint8_t material = CITY_CONCRETE;
 	float noise_amp = 0.0f;
+	float blend_k = 0.0f; // > 0: smooth-union radius (m) so rock/foliage clusters fuse into cohesive formations
 	bool carve = false;
 	bool far_visible = false;
 	Vec3 bmin{0, 0, 0}, bmax{0, 0, 0};
