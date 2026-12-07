@@ -70,3 +70,22 @@ func _run() -> void:
 	check(bombs.size() == 1, "one time bomb (%d)" % bombs.size())
 	mode.ui.material_chosen.emit(Mat.TIMBER)
 	check(mode.item == &"" and mode.material == Mat.TIMBER, "and picking a material unpicks the item")
+
+	print("time scrub")
+	check(mode.clock == null and not mode.step_time(30.0), "without a RunClock, creative stays clean and step_time returns false")
+	var clock := RunClock.new()
+	clock.durations = {RunClock.DAY: 100.0, RunClock.DUSK: 40.0, RunClock.NIGHT: 80.0}
+	_root.add_child(clock)
+	clock.start()
+	mode.clock = clock
+	check(mode.step_time(60.0), "step_time advances when a RunClock is wired")
+	check(clock.phase == RunClock.DAY and is_equal_approx(clock.phase_progress(), 0.6),
+		"clock moved to DAY 60%% (phase=%d p=%.2f)" % [clock.phase, clock.phase_progress()])
+	check(mode.ui.get_node("Readout").text.contains("DAY 60%"), "readout displays current phase and progress (%s)" % mode.ui.get_node("Readout").text)
+	mode.step_time(60.0) # 60 + 60 = 120 -> DUSK 0.5
+	check(clock.phase == RunClock.DUSK and is_equal_approx(clock.phase_progress(), 0.5),
+		"step_time crosses into DUSK 50%% (phase=%d p=%.2f)" % [clock.phase, clock.phase_progress()])
+	mode.step_time(-500.0)
+	check(clock.phase == RunClock.DAY and is_equal_approx(clock.phase_progress(), 0.0),
+		"step_time clamps backward at DAY 0%%")
+	clock.queue_free()

@@ -14,6 +14,8 @@ const DIG_POWER := 255 ## enough for the foundation's hardness, so every materia
 const MIN_BRUSH := 0.6 ## m
 const MAX_BRUSH := 5.0 ## m
 const REPEAT := 0.07 ## seconds between held clicks
+const TIME_STEP := 30.0 ## seconds stepped by [ and ] while creative mode is on
+const PHASE_NAMES := ["DAY", "DUSK", "NIGHT", "DAWN"]
 const BUCKET := preload("res://game/items/bucket.tscn")
 
 var on := false
@@ -25,6 +27,7 @@ var camera: Camera3D
 var world: VoxelWorld
 var bridge: VoxelBridge
 var bonds: BondServer
+var clock: RunClock
 
 var _cooldown := 0.0
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
@@ -55,6 +58,12 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F1:
 		set_on(not on)
 		get_viewport().set_input_as_handled()
+	elif on and e is InputEventKey and e.pressed and e.keycode == KEY_BRACKETLEFT:
+		if step_time(-TIME_STEP):
+			get_viewport().set_input_as_handled()
+	elif on and e is InputEventKey and e.pressed and e.keycode == KEY_BRACKETRIGHT:
+		if step_time(TIME_STEP):
+			get_viewport().set_input_as_handled()
 	elif on and e is InputEventMouseButton and e.pressed:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
 			set_brush(brush + 0.2)
@@ -117,6 +126,15 @@ func set_item(name: StringName) -> void:
 	if items().has(name):
 		item = name
 		_refresh()
+
+
+## Steps the run clock backward or forward by `delta_seconds` when present. Returns whether a clock was stepped.
+func step_time(delta_seconds: float) -> bool:
+	if clock == null:
+		return false
+	clock.step_time(delta_seconds)
+	_refresh()
+	return true
 
 
 ## What RMB can spawn: a bucket and every device of the table.
@@ -200,7 +218,11 @@ func _refresh() -> void:
 		pick = String(item).replace("_", " ").capitalize()
 	elif world and world.material_set and material < world.material_set.materials.size():
 		pick = str(world.material_set.materials[material].name)
-	ui.set_readout(pick, brush)
+	var time_label := ""
+	if clock:
+		var pname: String = PHASE_NAMES[clampi(clock.phase, 0, PHASE_NAMES.size() - 1)]
+		time_label = "%s %d%%" % [pname, roundi(clock.phase_progress() * 100.0)]
+	ui.set_readout(pick, brush, time_label)
 
 
 ## Everything this mode plays with, looked up by type and group so nothing has to be wired to it.
@@ -209,12 +231,14 @@ func _wire() -> bool:
 		player = get_tree().get_first_node_in_group(&"player") as Player
 		if player:
 			camera = player.camera
-	if world == null or bridge == null:
+	if world == null or bridge == null or clock == null:
 		for n in get_tree().root.find_children("*", "", true, false):
 			if world == null and n is VoxelWorld:
 				world = n
 			elif bridge == null and n is VoxelBridge:
 				bridge = n
+			elif clock == null and n is RunClock:
+				clock = n
 	if bonds == null and bridge:
 		bonds = bridge.bonds if bridge.bonds else get_tree().get_first_node_in_group(&"bond_server") as BondServer
 	if camera == null:

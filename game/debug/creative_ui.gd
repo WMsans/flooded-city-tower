@@ -78,9 +78,13 @@ func set_on(on: bool) -> void:
 		_process(0.0)
 
 
-func set_readout(pick: String, brush: float) -> void:
-	_readout.text = "CREATIVE · %s · brush %.1f m\nEsc: mouse · LMB dig · RMB place/spawn · wheel: brush · F1: off" \
-			% [pick, brush]
+func set_readout(pick: String, brush: float, time_label := "") -> void:
+	var head := "CREATIVE · %s · brush %.1f m" % [pick, brush]
+	var tail := "Esc: mouse · LMB dig · RMB place/spawn · wheel: brush · F1: off"
+	if time_label != "":
+		head += " · %s" % time_label
+		tail += " · [/]: time"
+	_readout.text = "%s\n%s" % [head, tail]
 
 
 func _process(_dt: float) -> void:
