@@ -1,31 +1,256 @@
 extends Node
-## Dusk and night told without a timer: the light goes, the sky darkens, the swell rises.
+## Continuous day-night sky controller: orbits Sun and Moon across a tilted arc in sync with RunClock,
+## driving sky, fog, ambient, flood water reflections/swell, and CelEffect exposure/tint with no HUD clock.
 
 @export var city: CityWorld
 @export var clock: RunClock
 
-## phase: [sun energy, sky top, horizon, ambient energy, wave strength]
-const LOOKS := {
-	RunClock.DAY: [1.3, Color(0.36, 0.5, 0.72), Color(0.78, 0.82, 0.86), 1.15, 1.0],
-	RunClock.DUSK: [0.7, Color(0.36, 0.26, 0.42), Color(0.95, 0.55, 0.32), 0.8, 1.8],
-	RunClock.NIGHT: [0.12, Color(0.03, 0.04, 0.09), Color(0.12, 0.13, 0.2), 0.35, 2.6],
-	RunClock.DAWN: [1.0, Color(0.42, 0.5, 0.7), Color(0.98, 0.78, 0.6), 1.0, 1.2],
-}
-const TURN := 20.0 ## seconds a change of light takes
+## Orbital plane tilt off vertical (degrees). Keeps midday shadows angled and avoids zenith gimbal flips.
+const ORBIT_TILT := deg_to_rad(27.0)
+## Horizon fade band on sky direction Y: energy reaches 0 strictly above the horizon for pop-free shadow handoffs.
+const HORIZON_OFF := 0.015
+const HORIZON_FULL := 0.14
+
+## Keyframes along normalized cycle u in [0.0, 3.0]:
+##   DAY: 0.0..1.0 | DUSK: 1.0..2.0 (horizon crossing at 1.5) | NIGHT: 2.0..3.0 (pre-dawn crossing at 2.917) | DAWN: 3.0
+const KEYS: Array[Dictionary] = [
+	{ # Morning (DAY 0.0)
+		u = 0.0,
+		sun_e = 1.15, sun_c = Color(1.0, 0.90, 0.74),
+		moon_e = 0.0, moon_c = Color(0.68, 0.80, 1.0),
+		sky_top = Color(0.32, 0.50, 0.76), sky_hor = Color(0.95, 0.80, 0.66),
+		gnd_bot = Color(0.48, 0.58, 0.70), gnd_hor = Color(0.84, 0.76, 0.68),
+		amb_c = Color(0.58, 0.56, 0.58), amb_e = 1.0,
+		fog_c = Color(0.84, 0.78, 0.74),
+		water_c = Color(0.055, 0.26, 0.34), caustics = 0.9, waves = 1.0,
+		cel_gain = 1.05, cel_scale = 0.98,
+		cel_sh = Color(0.96, 0.95, 1.0), cel_hi = Color(1.0, 0.97, 0.92),
+	},
+	{ # Noon (DAY 0.5)
+		u = 0.5,
+		sun_e = 1.3, sun_c = Color(1.0, 0.95, 0.84),
+		moon_e = 0.0, moon_c = Color(0.68, 0.80, 1.0),
+		sky_top = Color(0.36, 0.50, 0.72), sky_hor = Color(0.78, 0.82, 0.86),
+		gnd_bot = Color(0.55, 0.66, 0.78), gnd_hor = Color(0.72, 0.82, 0.92),
+		amb_c = Color(0.60, 0.57, 0.55), amb_e = 1.15,
+		fog_c = Color(0.70, 0.80, 0.92),
+		water_c = Color(0.06, 0.28, 0.36), caustics = 1.0, waves = 1.0,
+		cel_gain = 1.0, cel_scale = 1.0,
+		cel_sh = Color.WHITE, cel_hi = Color.WHITE,
+	},
+	{ # Late Afternoon (DAY 0.9)
+		u = 0.9,
+		sun_e = 1.1, sun_c = Color(1.0, 0.82, 0.58),
+		moon_e = 0.0, moon_c = Color(0.68, 0.80, 1.0),
+		sky_top = Color(0.36, 0.44, 0.68), sky_hor = Color(0.94, 0.70, 0.48),
+		gnd_bot = Color(0.46, 0.50, 0.60), gnd_hor = Color(0.84, 0.66, 0.52),
+		amb_c = Color(0.56, 0.48, 0.48), amb_e = 0.95,
+		fog_c = Color(0.82, 0.68, 0.58),
+		water_c = Color(0.05, 0.22, 0.30), caustics = 0.8, waves = 1.25,
+		cel_gain = 1.15, cel_scale = 0.94,
+		cel_sh = Color(0.92, 0.88, 0.98), cel_hi = Color(1.0, 0.93, 0.84),
+	},
+	{ # Dusk (DUSK 0.25)
+		u = 1.25,
+		sun_e = 0.85, sun_c = Color(1.0, 0.56, 0.28),
+		moon_e = 0.0, moon_c = Color(0.68, 0.80, 1.0),
+		sky_top = Color(0.26, 0.20, 0.38), sky_hor = Color(0.96, 0.48, 0.26),
+		gnd_bot = Color(0.24, 0.18, 0.26), gnd_hor = Color(0.64, 0.36, 0.26),
+		amb_c = Color(0.44, 0.34, 0.46), amb_e = 0.70,
+		fog_c = Color(0.62, 0.40, 0.36),
+		water_c = Color(0.04, 0.16, 0.24), caustics = 0.55, waves = 1.75,
+		cel_gain = 1.45, cel_scale = 0.78,
+		cel_sh = Color(0.80, 0.74, 0.96), cel_hi = Color(1.0, 0.86, 0.72),
+	},
+	{ # Twilight handoff (DUSK 0.5)
+		u = 1.5,
+		sun_e = 0.40, sun_c = Color(1.0, 0.42, 0.22),
+		moon_e = 0.40, moon_c = Color(0.66, 0.78, 1.0),
+		sky_top = Color(0.10, 0.11, 0.24), sky_hor = Color(0.48, 0.28, 0.32),
+		gnd_bot = Color(0.08, 0.09, 0.16), gnd_hor = Color(0.28, 0.20, 0.26),
+		amb_c = Color(0.26, 0.24, 0.38), amb_e = 0.48,
+		fog_c = Color(0.22, 0.18, 0.28),
+		water_c = Color(0.025, 0.09, 0.15), caustics = 0.30, waves = 2.1,
+		cel_gain = 2.2, cel_scale = 0.52,
+		cel_sh = Color(0.68, 0.72, 0.95), cel_hi = Color(0.95, 0.82, 0.88),
+	},
+	{ # Early Moonlit Night (NIGHT 0.0)
+		u = 2.0,
+		sun_e = 0.0, sun_c = Color(1.0, 0.50, 0.28),
+		moon_e = 0.55, moon_c = Color(0.68, 0.80, 1.0),
+		sky_top = Color(0.03, 0.05, 0.12), sky_hor = Color(0.10, 0.14, 0.24),
+		gnd_bot = Color(0.02, 0.04, 0.08), gnd_hor = Color(0.07, 0.10, 0.18),
+		amb_c = Color(0.18, 0.24, 0.38), amb_e = 0.36,
+		fog_c = Color(0.08, 0.12, 0.22),
+		water_c = Color(0.015, 0.06, 0.11), caustics = 0.25, waves = 2.5,
+		cel_gain = 2.8, cel_scale = 0.36,
+		cel_sh = Color(0.62, 0.72, 0.98), cel_hi = Color(0.86, 0.92, 1.0),
+	},
+	{ # Midnight peak (NIGHT 0.45)
+		u = 2.45,
+		sun_e = 0.0, sun_c = Color(1.0, 0.50, 0.28),
+		moon_e = 0.65, moon_c = Color(0.72, 0.84, 1.0),
+		sky_top = Color(0.025, 0.045, 0.11), sky_hor = Color(0.09, 0.14, 0.25),
+		gnd_bot = Color(0.02, 0.035, 0.08), gnd_hor = Color(0.07, 0.10, 0.18),
+		amb_c = Color(0.18, 0.25, 0.40), amb_e = 0.38,
+		fog_c = Color(0.08, 0.12, 0.22),
+		water_c = Color(0.015, 0.06, 0.11), caustics = 0.28, waves = 2.6,
+		cel_gain = 2.6, cel_scale = 0.38,
+		cel_sh = Color(0.60, 0.72, 1.0), cel_hi = Color(0.88, 0.94, 1.0),
+	},
+	{ # Pre-Dawn crossing (NIGHT 0.917)
+		u = 2.917,
+		sun_e = 0.45, sun_c = Color(1.0, 0.62, 0.38),
+		moon_e = 0.40, moon_c = Color(0.66, 0.78, 1.0),
+		sky_top = Color(0.10, 0.14, 0.28), sky_hor = Color(0.58, 0.38, 0.42),
+		gnd_bot = Color(0.10, 0.12, 0.18), gnd_hor = Color(0.36, 0.26, 0.30),
+		amb_c = Color(0.30, 0.28, 0.40), amb_e = 0.52,
+		fog_c = Color(0.32, 0.26, 0.34),
+		water_c = Color(0.03, 0.12, 0.20), caustics = 0.35, waves = 1.9,
+		cel_gain = 2.0, cel_scale = 0.56,
+		cel_sh = Color(0.76, 0.76, 0.95), cel_hi = Color(1.0, 0.88, 0.82),
+	},
+	{ # Dawn (NIGHT 1.0 == DAWN)
+		u = 3.0,
+		sun_e = 1.05, sun_c = Color(1.0, 0.84, 0.66),
+		moon_e = 0.0, moon_c = Color(0.68, 0.80, 1.0),
+		sky_top = Color(0.34, 0.48, 0.72), sky_hor = Color(0.98, 0.74, 0.54),
+		gnd_bot = Color(0.46, 0.54, 0.66), gnd_hor = Color(0.86, 0.70, 0.58),
+		amb_c = Color(0.56, 0.52, 0.56), amb_e = 0.95,
+		fog_c = Color(0.84, 0.72, 0.66),
+		water_c = Color(0.05, 0.24, 0.32), caustics = 0.85, waves = 1.2,
+		cel_gain = 1.10, cel_scale = 0.94,
+		cel_sh = Color(0.94, 0.90, 0.98), cel_hi = Color(1.0, 0.94, 0.86),
+	},
+]
+
+var _cel: CelEffect
 
 
 func _ready() -> void:
-	clock.phase_changed.connect(_to)
+	_cel = _find_cel()
+	if city and clock:
+		apply_cycle(clock.phase, clock.phase_progress())
 
 
-func _to(phase: int) -> void:
-	var look: Array = LOOKS[phase]
-	var sky := city.environment.sky.sky_material as ProceduralSkyMaterial
-	var t := create_tween().set_parallel()
-	t.tween_property(city.sun, ^"light_energy", look[0], TURN)
-	if sky:
-		t.tween_property(sky, ^"sky_top_color", look[1], TURN)
-		t.tween_property(sky, ^"sky_horizon_color", look[2], TURN)
-	t.tween_property(city.environment, ^"ambient_light_energy", look[3], TURN)
-	t.tween_method(func(v: float) -> void: city.flood.material.set_shader_parameter(&"wave_strength", v),
-		city.flood.material.get_shader_parameter(&"wave_strength") if city.flood.material.get_shader_parameter(&"wave_strength") != null else 1.0, look[4], TURN)
+func _process(_dt: float) -> void:
+	if city and clock:
+		apply_cycle(clock.phase, clock.phase_progress())
+
+
+## Unit vector pointing from the world toward a celestial body at orbital angle `orbit_angle` (radians).
+## 0 = east (+X horizon), PI/2 = peak south (tilted ORBIT_TILT off zenith), PI = west (-X horizon).
+static func body_direction(orbit_angle: float) -> Vector3:
+	var s := sin(orbit_angle)
+	return Vector3(cos(orbit_angle), s * cos(ORBIT_TILT), s * sin(ORBIT_TILT)).normalized()
+
+
+## Applies sun/moon pose, lighting, sky, fog, water reflections/swell, and cel parameters for (phase, progress).
+func apply_cycle(phase: int, progress: float) -> void:
+	if not city:
+		return
+	var p := clampf(progress, 0.0, 1.0)
+	var u := _cycle_u(phase, p)
+	var sun_angle := _sun_angle(phase, p)
+	var sun_dir := body_direction(sun_angle)
+	var moon_dir := body_direction(sun_angle - PI)
+	var k := _sample_keys(u)
+
+	var sun_vis := smoothstep(HORIZON_OFF, HORIZON_FULL, sun_dir.y)
+	var moon_vis := smoothstep(HORIZON_OFF, HORIZON_FULL, moon_dir.y)
+	var sun_active := sun_dir.y >= moon_dir.y
+
+	if city.sun:
+		city.sun.global_basis = Basis.looking_at(-sun_dir, Vector3.UP)
+		city.sun.light_color = k.sun_c
+		city.sun.light_energy = float(k.sun_e) * sun_vis
+		city.sun.shadow_enabled = sun_active
+	if city.moon:
+		city.moon.global_basis = Basis.looking_at(-moon_dir, Vector3.UP)
+		city.moon.light_color = k.moon_c
+		city.moon.light_energy = float(k.moon_e) * moon_vis
+		city.moon.shadow_enabled = not sun_active
+
+	var env := city.environment
+	if env:
+		env.ambient_light_color = k.amb_c
+		env.ambient_light_energy = float(k.amb_e)
+		if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
+			var sky := env.sky.sky_material as ProceduralSkyMaterial
+			sky.sky_top_color = k.sky_top
+			sky.sky_horizon_color = k.sky_hor
+			sky.ground_bottom_color = k.gnd_bot
+			sky.ground_horizon_color = k.gnd_hor
+
+	if city.underwater:
+		city.underwater.set_air_fog_color(k.fog_c)
+	elif env:
+		env.fog_light_color = k.fog_c
+
+	if city.flood and city.flood.material:
+		var wm := city.flood.material
+		wm.set_shader_parameter(&"sky_color", k.sky_top)
+		wm.set_shader_parameter(&"sky_horizon_color", k.sky_hor)
+		wm.set_shader_parameter(&"water_color", k.water_c)
+		wm.set_shader_parameter(&"caustic_strength", float(k.caustics))
+		wm.set_shader_parameter(&"wave_strength", float(k.waves))
+
+	if _cel == null:
+		_cel = _find_cel()
+	if _cel:
+		_cel.lum_gain = float(k.cel_gain)
+		_cel.output_scale = float(k.cel_scale)
+		_cel.shadow_tint = k.cel_sh
+		_cel.highlight_tint = k.cel_hi
+
+
+static func _cycle_u(phase: int, p: float) -> float:
+	match phase:
+		RunClock.DAY:
+			return p
+		RunClock.DUSK:
+			return 1.0 + p
+		RunClock.NIGHT:
+			return 2.0 + p
+		_:
+			return 3.0
+
+
+static func _sun_angle(phase: int, p: float) -> float:
+	match phase:
+		RunClock.DAY:
+			return lerpf(deg_to_rad(15.0), deg_to_rad(165.0), p)
+		RunClock.DUSK:
+			return lerpf(deg_to_rad(165.0), deg_to_rad(195.0), p)
+		RunClock.NIGHT:
+			return lerpf(deg_to_rad(195.0), deg_to_rad(375.0), p)
+		_:
+			return deg_to_rad(375.0)
+
+
+static func _sample_keys(u: float) -> Dictionary:
+	var cu := clampf(u, float(KEYS[0].u), float(KEYS[-1].u))
+	for i in range(KEYS.size() - 1):
+		var a := KEYS[i]
+		var b := KEYS[i + 1]
+		if cu <= float(b.u) or i == KEYS.size() - 2:
+			var span := maxf(float(b.u) - float(a.u), 1e-5)
+			var t := clampf((cu - float(a.u)) / span, 0.0, 1.0)
+			var out := {}
+			for key: String in a:
+				if key == "u":
+					continue
+				var va: Variant = a[key]
+				var vb: Variant = b[key]
+				out[key] = va.lerp(vb, t) if va is Color else lerpf(float(va), float(vb), t)
+			return out
+	return KEYS[-1]
+
+
+func _find_cel() -> CelEffect:
+	if not city or not city.world_environment or not city.world_environment.compositor:
+		return null
+	for fx in city.world_environment.compositor.compositor_effects:
+		if fx is CelEffect:
+			return fx
+	return null

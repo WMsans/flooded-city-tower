@@ -79,6 +79,114 @@ func _run() -> void:
 		cel.shadow_tint = Color.WHITE
 		cel.highlight_tint = Color.WHITE
 
+	print("continuous day-night sky cycle")
+	var run_clock := RunClock.new()
+	run_clock.flood = c.flood
+	run_clock.durations = {RunClock.DAY: 300.0, RunClock.DUSK: 60.0, RunClock.NIGHT: 180.0}
+	_root.add_child(run_clock)
+	var sky: Node = load("res://game/look/sky.gd").new()
+	sky.city = c
+	sky.clock = run_clock
+	_root.add_child(sky)
+	await step(2)
+
+	# 1. Initial morning state on _ready() before clock.start()
+	check(c.sun.global_basis.z.x > 0.5 and c.sun.global_basis.z.y > 0.15,
+		"initial _ready() places Sun in eastern morning sky (%s)" % c.sun.global_basis.z)
+	check(c.sun.shadow_enabled and not c.moon.shadow_enabled and is_equal_approx(c.moon.light_energy, 0.0),
+		"initial _ready() has Sun shadowing and Moon off")
+
+	# 2. Sun arc across DAY
+	sky.apply_cycle(RunClock.DAY, 0.0)
+	check(c.sun.global_basis.z.x > 0.5, "DAY 0.0: Sun in east (%s)" % c.sun.global_basis.z)
+	sky.apply_cycle(RunClock.DAY, 0.5)
+	var noon_water_sky: Color = c.flood.material.get_shader_parameter(&"sky_color")
+	var noon_water_hor: Color = c.flood.material.get_shader_parameter(&"sky_horizon_color")
+	check(c.sun.global_basis.z.y > 0.8 and absf(c.sun.global_basis.z.x) < 0.1 and c.sun.global_basis.z.z > 0.25,
+		"DAY 0.5: Sun peaks high in tilted south sky (%s)" % c.sun.global_basis.z)
+	sky.apply_cycle(RunClock.DAY, 1.0)
+	check(c.sun.global_basis.z.x < -0.5, "DAY 1.0: Sun in west (%s)" % c.sun.global_basis.z)
+
+	# 3. Dense sweep invariants (no underground light, single shadow caster, pop-free handoff)
+	var samples: Array = []
+	for p in [RunClock.DAY, RunClock.DUSK, RunClock.NIGHT]:
+		for i in 40:
+			samples.append([p, float(i) / 40.0])
+	# Extra fine sampling across dusk twilight and pre-dawn crossings
+	for i in 21:
+		samples.append([RunClock.DUSK, 0.45 + 0.005 * float(i)])
+		samples.append([RunClock.NIGHT, 0.88 + 0.004 * float(i)])
+	samples.append([RunClock.DAWN, 1.0])
+	var underground_bad := 0
+	var double_shadow_bad := 0
+	var handoff_pop_bad := 0
+	var prev_sun_shadow := true
+	var prev_sun_energy := 0.0
+	var prev_moon_energy := 0.0
+	var first_sample := true
+	for s in samples:
+		sky.apply_cycle(s[0], s[1])
+		if c.sun.global_basis.z.y <= 0.0 and c.sun.light_energy > 0.0:
+			underground_bad += 1
+		if c.moon.global_basis.z.y <= 0.0 and c.moon.light_energy > 0.0:
+			underground_bad += 1
+		if c.sun.shadow_enabled and c.moon.shadow_enabled:
+			double_shadow_bad += 1
+		if not first_sample and s[0] != RunClock.DAWN and c.sun.shadow_enabled != prev_sun_shadow:
+			# Only check adjacent samples in continuous sweeps
+			if c.sun.light_energy > 0.01 and c.moon.light_energy > 0.01:
+				handoff_pop_bad += 1
+		prev_sun_shadow = c.sun.shadow_enabled
+		prev_sun_energy = c.sun.light_energy
+		prev_moon_energy = c.moon.light_energy
+		first_sample = false
+	# Explicit pop-free check right at both horizon crossings
+	sky.apply_cycle(RunClock.DUSK, 0.5)
+	if c.sun.light_energy > 0.01 or c.moon.light_energy > 0.01:
+		handoff_pop_bad += 1
+	sky.apply_cycle(RunClock.NIGHT, 165.0 / 180.0) # sun_angle = 360 deg, moon_angle = 180 deg
+	if c.sun.light_energy > 0.01 or c.moon.light_energy > 0.01:
+		handoff_pop_bad += 1
+	check(underground_bad == 0, "neither Sun nor Moon ever lights from below horizon (%d violations)" % underground_bad)
+	check(double_shadow_bad == 0, "never two active shadow casters (%d violations)" % double_shadow_bad)
+	check(handoff_pop_bad == 0, "twilight/pre-dawn shadow handoffs happen at zero energy (%d violations)" % handoff_pop_bad)
+
+	# 4. Moonlit Night
+	sky.apply_cycle(RunClock.NIGHT, 0.5)
+	var night_fog := c.environment.fog_light_color
+	var night_water_sky: Color = c.flood.material.get_shader_parameter(&"sky_color")
+	var night_water_hor: Color = c.flood.material.get_shader_parameter(&"sky_horizon_color")
+	check(c.moon.global_basis.z.y > 0.8 and c.moon.shadow_enabled and c.moon.light_energy >= 0.3 and is_equal_approx(c.sun.light_energy, 0.0),
+		"NIGHT 0.5: Moon high overhead casting shadows (dir=%s e=%.2f sun_e=%.2f)" % [c.moon.global_basis.z, c.moon.light_energy, c.sun.light_energy])
+	if cel != null:
+		check(cel.output_scale < 0.5 and cel.lum_gain > 1.5,
+			"NIGHT 0.5: CelEffect darkens output and lifts exposure (gain=%.2f scale=%.2f)" % [cel.lum_gain, cel.output_scale])
+	check(night_water_sky.get_luminance() < 0.35 and night_water_hor.get_luminance() < 0.35
+		and night_water_sky.get_luminance() < noon_water_sky.get_luminance() * 0.5
+		and night_water_hor.get_luminance() < noon_water_hor.get_luminance() * 0.5,
+		"NIGHT 0.5: water sky reflections darken far below noon (sky=%.3f hor=%.3f)" % [night_water_sky.get_luminance(), night_water_hor.get_luminance()])
+
+	# 5. Dawn
+	sky.apply_cycle(RunClock.DAWN, 1.0)
+	check(c.sun.global_basis.z.x > 0.5 and c.sun.global_basis.z.y > 0.15 and c.sun.shadow_enabled and is_equal_approx(c.moon.light_energy, 0.0),
+		"DAWN: Sun back in eastern sky casting shadows, Moon off (%s)" % c.sun.global_basis.z)
+
+	# 6. Underwater fog protection across phase transition
+	sky.set_process(false)
+	sky.apply_cycle(RunClock.DUSK, 0.5)
+	cam.position = Vector3(0, c.flood.level - 3.0, 0)
+	await step(3)
+	check(c.underwater.is_underwater(), "submerged at DUSK")
+	sky.apply_cycle(RunClock.NIGHT, 0.5)
+	check(c.environment.fog_light_color.is_equal_approx(FloodUnderwater.FOG_COLOR),
+		"advancing to NIGHT while underwater preserves underwater fog")
+	cam.position = Vector3(0, 6.0, 0)
+	await step(3)
+	check(not c.underwater.is_underwater() and c.environment.fog_light_color.is_equal_approx(night_fog),
+		"surfacing at NIGHT restores Night air fog color (%s vs %s)" % [c.environment.fog_light_color, night_fog])
+
+	sky.queue_free()
+	run_clock.queue_free()
 	cam.queue_free()
 	c.queue_free()
 	await step(2)
