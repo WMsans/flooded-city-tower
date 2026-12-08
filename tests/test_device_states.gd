@@ -85,24 +85,3 @@ func _run() -> void:
 	c.world.add_element_sphere(Vector3(-1, 2.5, 5), 0.6, {"charge": 1.0}, 1.5, 20.0)
 	check(await until(1.5, func() -> bool: return wd.active), "a fan at the end of a charged steel beam runs with its switch off")
 	wired.queue_free()
-
-	print("the Core")
-	var core: TowerCore = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = c
-	c.parts.add_child(core)
-	core.global_position = Vector3(0, 2.6, -3)
-	await wait(1.0)
-	var core_at := core.global_position
-	var ring: Array[RigidBody3D] = []
-	var i := 0
-	for n: StringName in DeviceTable.NAMES:
-		var a := TAU * i / DeviceTable.NAMES.size()
-		var p := device(n, core_at + Vector3(cos(a), 0.2, sin(a)) * 1.6, false)
-		p.look_at(core_at)
-		ring.append(p)
-		i += 1
-	await step(3)
-	for p in ring:
-		(p.get_node(^"Chem") as ChemBody).add(&"charged", 1.0)
-	await wait(3.0)
-	check(core.global_position.distance_to(core_at) < 0.01, "charging every device round the Core cannot move it (%.3f m)" % core.global_position.distance_to(core_at))

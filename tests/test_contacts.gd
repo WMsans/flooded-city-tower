@@ -102,30 +102,21 @@ func _run() -> void:
 	c.world.add_element_sphere(a.global_position + Vector3(0, 0.25, 0), 1.2, {"temperature": 200.0}, 6.0, 8.0)
 	check(await until(8.0, func() -> bool: return not c.bonds.get_bonds(a).has(b2)), "and let go when it thaws")
 
-	print("the Core")
+	print("frozen to a tower")
 	var tower := await piece(Mat.TIMBER, Vector3(-4, 2.3, -2.5), Vector3(1.5, 0.25, 1.5))
 	await rest([tower])
 	c.bridge.anchor(tower)
 	var raft := await piece(Mat.TIMBER, tower.global_position + Vector3(0, 0.55, 0), Vector3(1.0, 0.25, 1.0))
 	await rest([raft])
-	var core: TowerCore = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = c
-	c.parts.add_child(core)
-	core.global_position = raft.global_position + Vector3(0, 0.9, 0)
+	var weight := box(raft.global_position + Vector3(0, 0.9, 0), 1000000.0, Vector3(1.2, 1.2, 1.2)) # presses it to the tower
 	await wait(1.0)
-	var core_at: Vector3
 	c.world.add_element_sphere(raft.global_position + Vector3(0, -0.25, 0), 1.5, {"wetness": 1.0}, 1.0, 8.0)
 	await wait(1.2)
 	c.world.add_element_sphere(raft.global_position + Vector3(0, -0.25, 0), 1.5, {"temperature": -60.0}, 2.0, 8.0)
 	await wait(4.0)
 	check(c.bonds.get_bonds(raft).has(tower), "a wet raft frosted against the tower freezes to it")
-	core_at = core.global_position # settled, and frozen in
-	var rb := c.bonds.body_of(raft) if c.bonds.body_of(raft) else raft
-	rb.apply_central_impulse(Vector3(1, 0, 0) * rb.mass * 3.0)
-	await wait(1.0)
-	check(core.global_position.distance_to(core_at) < 0.05, "frozen to the tower, a raft's Core still cannot be moved (%.2f m)" % core.global_position.distance_to(core_at))
+	weight.queue_free()
 
-	core.queue_free()
 	print("smoke")
 	var player: Player = await player(c, Vector3(-1, 3, 3))
 	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()

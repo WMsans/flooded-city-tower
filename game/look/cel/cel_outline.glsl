@@ -131,7 +131,7 @@ void main() {
 
 	// Cel. The image is linear; incoming luminance is scaled by lum_gain into the ramp's sweet spot so dim dusk and
 	// moonlit scenes keep crisp multi-band shading, tinted by shadow/highlight tints and scaled by output_scale.
-	// High-luminance emissives (Core heart, mutant eyes, burning embers, sparks) pass past the ramp un-darkened.
+	// High-luminance emissives (mutant eyes, burning embers, sparks) pass past the ramp un-darkened.
 	vec3 col = color(m);
 	if (depth(m) > 0.0) { // sky stays smooth
 		float lum = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 1e-4);

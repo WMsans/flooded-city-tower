@@ -1,7 +1,7 @@
 class_name Magnet
 extends Node
 ## Charged steel is a magnet: a steel piece charged at least PULL pulls loose steel pieces within REACH toward it, and
-## lets go when its charge drops. Never anything in a build with the Core.
+## lets go when its charge drops.
 
 const PULL := 0.5
 const REACH := 4.0
@@ -60,6 +60,6 @@ func _find() -> void:
 			if p == m or p.global_position.distance_to(m.global_position) > REACH or city.bonds.is_anchored(p):
 				continue
 			var b := city.bonds.body_of(p)
-			if b == null or b.freeze or b == city.bonds.body_of(m) or city.bonds.build_has_meta(p, &"tk_unliftable"):
+			if b == null or b.freeze or b == city.bonds.body_of(m):
 				continue
 			_pulls.append([m, b, q])

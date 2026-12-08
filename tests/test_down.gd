@@ -1,10 +1,9 @@
 # tests/run.sh down
 # Going down: what is carried drops where you fell, once; what is held is let go; a stick loses its pilot; three
-# seconds later you wake by the Core, whole, with empty hands.
+# seconds later you wake, whole, with empty hands.
 extends TestLib
 
 var c: CityWorld
-var core: TowerCore
 
 
 func items() -> Array:
@@ -19,10 +18,6 @@ func _inventory_empty(inv: Inventory) -> bool:
 
 func _run() -> void:
 	c = await city()
-	core = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = c
-	c.parts.add_child(core)
-	core.global_position = Vector3(0, 2.7, 0)
 	await wait(0.5)
 
 	print("in the water")
@@ -45,23 +40,8 @@ func _run() -> void:
 	await wait(2.0)
 	check(dropped.all(func(n: Node3D) -> bool: return n.global_position.y > -1.0), "and float there")
 	check(await until(2.0, func() -> bool: return p.state != Player.DOWN), "3 s later, up again")
-	check(p.global_position.distance_to(core.global_position) < 4.0, "beside the Core (%.1f m)" % p.global_position.distance_to(core.global_position))
 	check(is_equal_approx(p.health, 100.0) and _inventory_empty(p.inventory) and p.is_in_group(&"tk_rider"), "whole, empty-handed, riding again")
 	c.flood.level = 0.0
-	p.queue_free()
-
-	print("holding the Core")
-	p = player(c, Vector3(-3, 2.1, 0))
-	await wait(0.5)
-	p.look_at_point(core.global_position)
-	await step(2)
-	check(p.hand.grab(), "the Core in hand")
-	p.hurt(100.0)
-	await step(2)
-	check(not p.hand.is_holding(), "going down lets it go")
-	await wait(0.5)
-	check(Vector2(core.linear_velocity.x, core.linear_velocity.z).length() < 0.5, "set down, not thrown")
-	await wait(3.5)
 	p.queue_free()
 
 	print("seated")
@@ -81,15 +61,3 @@ func _run() -> void:
 	check(not s.piloted, "down, the stick has no pilot")
 	await wait(3.5)
 	p.queue_free()
-
-	print("walled in")
-	for d in [Vector3(1.6, 0, 0), Vector3(-1.6, 0, 0), Vector3(0, 0, 1.6), Vector3(0, 0, -1.6)]:
-		c.world.build_box(Transform3D(Basis(), core.global_position + d + Vector3(0, 0.5, 0)), Vector3(0.5, 1.5, 2.0) if d.x != 0.0 else Vector3(2.0, 1.5, 0.5), Mat.CONCRETE, true)
-	await settle(c.world)
-	p = player(c, Vector3(-6, 2.1, -6))
-	await wait(0.5)
-	p.hurt(100.0)
-	check(await until(4.0, func() -> bool: return p.state == Player.WALK), "up again")
-	await wait(0.5)
-	check(p.global_position.distance_to(core.global_position) < 4.0 and p.global_position.distance_to(core.global_position) > 1.0, "at the nearest free spot (%.1f m)" % p.global_position.distance_to(core.global_position))
-	check(p.is_on_floor() and not p.test_move(p.global_transform, Vector3.UP * 0.1), "standing, not stuck in a wall")

@@ -27,9 +27,9 @@ func _ready() -> void:
 	player = get_parent() as Player
 
 
-## Whether `n` may be pocketed: a device, the bucket, or a small loose fragment, not welded or Core.
+## Whether `n` may be pocketed: a device, the bucket, or a small loose fragment, not welded.
 static func pocketable(city: CityWorld, n: Node) -> bool:
-	if not n is RigidBody3D or n is TowerCore or n.is_in_group(&"mutant") or n.is_in_group(&"loot"):
+	if not n is RigidBody3D or n.is_in_group(&"mutant") or n.is_in_group(&"loot"):
 		return false
 	if not city.bonds.get_bonds(n).is_empty():
 		return false

@@ -1,22 +1,18 @@
 class_name GameHand
 extends UltraHand
 ## The hand of one player. tk_build's UltraHand, with this game's rules on top:
-## - it never lifts what would move its player or the Core, however indirectly: what they stand on, what that rests on,
-##   and anything welded or hinged to those; and it lets go of something that shoves such a thing along;
-## - it carries the Core only while its player stands on anchored structure (the foundation, or a build pinned to the
-##   world), and drops it the moment they do not;
+## - it never lifts what would move a player, however indirectly: what they stand on, what that rests on, and
+##   anything welded or hinged to those; and it lets go of something that shoves such a thing along;
 ## - it throws.
 
 signal refused ## a grab it would not make, or a hold it let go of by these rules
 
-@export var push_limit := 0.1 ## metres the hand may move something that holds a player or the Core up before it lets go
+@export var push_limit := 0.1 ## metres the hand may move something that holds a player up before it lets go
 @export var push_forget := 0.1 ## m/s that tally fades at while nothing is being pushed
-@export var jump_grace := 0.5 ## seconds the Core stays in hand while its carrier is in the air
 @export var throw_speed := 14.0
 
 var player: Player
 var last_why := &"" ## why it last refused or let go
-var _airborne := 0.0
 var _shoved: RigidBody3D
 var _shoved_from := Vector3.ZERO
 var _moved := 0.0 ## metres the hand has moved such things lately
@@ -57,7 +53,6 @@ func grab() -> bool:
 		return false
 	_shoved = null
 	_moved = 0.0
-	_airborne = 0.0
 	return true
 
 
@@ -67,9 +62,6 @@ func let_go(why: StringName) -> void:
 	var held := body
 	_flash_build(held)
 	release()
-	if held and held.has_meta(&"tk_unliftable"):
-		held.linear_velocity = Vector3.ZERO # the Core is set down, never thrown
-		held.angular_velocity = Vector3.ZERO
 	refused.emit()
 	if OS.is_debug_build():
 		print_verbose("hand let go: ", why)
@@ -79,11 +71,9 @@ func throw() -> void:
 	if not is_holding():
 		return
 	var held := body
-	var core := held.has_meta(&"tk_unliftable")
 	release()
-	if not core:
-		held.sleeping = false
-		held.linear_velocity = -camera.global_basis.z.normalized() * throw_speed
+	held.sleeping = false
+	held.linear_velocity = -camera.global_basis.z.normalized() * throw_speed
 
 
 func _physics_process(dt: float) -> void:
@@ -102,24 +92,13 @@ func _physics_process(dt: float) -> void:
 ## Why the held build may not be held, or &"" when it may.
 func _why_not() -> StringName:
 	var held := _held_bodies()
-	var core_alone := part.has_meta(&"tk_unliftable") and bonds.get_parts(part).size() == 1
 	for p: Player in get_tree().get_nodes_in_group(&"player"):
 		if _holds_up(Support.chain(p, bonds), held):
 			return &"under a player"
-	for k: Node in get_tree().get_nodes_in_group(&"core"):
-		if k is RigidBody3D and not held.has(k) and _holds_up(Support.chain(k, bonds), held):
-			return &"under the Core"
-	if core_alone and not immovable:
-		if Support.anchored_footing(player, player.city):
-			_airborne = 0.0
-		elif not player.is_on_floor() and player.state == Player.WALK and _airborne < jump_grace:
-			_airborne += get_physics_process_delta_time()
-		else:
-			return &"Core off anchored footing"
 	return &""
 
 
-## Moving something that holds a player or the Core up: a whack, a steady push or a slow drag alike. Counted as the
+## Moving something that holds a player up: a whack, a steady push or a slow drag alike. Counted as the
 ## distance the hand has moved it (its speed beyond what it had when the push began), fading while nothing is pushed,
 ## so touching your own raft while gluing to it never adds up.
 func _shoving(dt: float) -> StringName:
@@ -135,7 +114,7 @@ func _shoving(dt: float) -> StringName:
 	return &"shoving" if _moved > push_limit else &""
 
 
-## A body the held build is pushing into from the side that holds a player or the Core up.
+## A body the held build is pushing into from the side that holds a player up.
 func _pushed_body() -> RigidBody3D:
 	if body.linear_velocity.length() < 0.05:
 		return null
@@ -147,10 +126,6 @@ func _pushed_body() -> RigidBody3D:
 	var chains := {}
 	for p: Player in get_tree().get_nodes_in_group(&"player"):
 		chains.merge(Support.chain(p, bonds))
-	for k: Node in get_tree().get_nodes_in_group(&"core"):
-		if k is RigidBody3D:
-			chains.merge(Support.chain(k, bonds))
-			chains[k] = true
 	for i in _motion_result.get_collision_count():
 		var other := _motion_result.get_collider(i) as RigidBody3D
 		if other and chains.has(other) and absf(_motion_result.get_collision_normal(i).y) < 0.5:

@@ -1,7 +1,7 @@
 class_name Climber
 extends RigidBody3D
 ## The mutant of the first night: it swims up out of the flood and crawls up any surface that is not slick, toward
-## the nearest player or Core, and bites. Slick walls shed it; what stops it long enough, it chews through, but never
+## the nearest player it can see, and bites. Slick walls shed it; what stops it long enough, it chews through, but never
 ## at or under the waterline. It is a rigid body, so springs, blasts, falling slabs and the hand all move it.
 
 signal died(climber: Climber)
@@ -18,7 +18,6 @@ const CHEW_EVERY := 2.0
 const CHEW_RADIUS := 0.6
 const CHEW_POWER := 3
 const BITE := 10.0 ## damage a second to a player, within BITE_REACH
-const GNAW_CORE := 4.0 ## the same, to the Core
 const BITE_REACH := 1.3
 const SLAM := 12.0 ## m/s of landing that hurts
 const BLOW := 5.0 ## m/s of a heavy body striking it that hurts
@@ -210,7 +209,7 @@ func _suffer(dt: float) -> void:
 		_timer = 0.0
 
 
-## Somewhere out in the flood, away from the Core: where a retreating one heads.
+## Somewhere out in the flood, away from the city's middle: where a retreating one heads.
 func _away() -> Node3D:
 	var marker := get_node_or_null(^"Away") as Node3D
 	if marker == null:
@@ -226,10 +225,10 @@ func _away() -> Node3D:
 func _nearest() -> Node3D:
 	var best: Node3D = null
 	var d := INF
-	for n in get_tree().get_nodes_in_group(&"player") + get_tree().get_nodes_in_group(&"core"):
-		var t := n as Node3D
-		if t == null or (t is Player and ((t as Player).state == Player.DOWN or Sight.blocked(global_position + Vector3.UP * 0.5, t.global_position + Vector3.UP))):
-			continue # the Core it knows where to find; a player it must see
+	for n in get_tree().get_nodes_in_group(&"player"):
+		var t := n as Player
+		if t == null or t.state == Player.DOWN or Sight.blocked(global_position + Vector3.UP * 0.5, t.global_position + Vector3.UP):
+			continue # a player it must see
 		var e := global_position.distance_to(t.global_position)
 		if e < d:
 			d = e
@@ -400,8 +399,6 @@ func _bite(dt: float) -> void:
 		return
 	if target is Player:
 		(target as Player).hurt(BITE * dt)
-	elif target is TowerCore:
-		(target as TowerCore).gnaw(self, GNAW_CORE * dt)
 
 
 func _wriggle_free() -> void:

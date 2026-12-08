@@ -225,23 +225,6 @@ func _run() -> void:
 		ripped_part.queue_free()
 	await step(2)
 
-	print("Review Focus #3: unpocketable slot-stow refusal")
-	var core: TowerCore = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = c
-	c.parts.add_child(core)
-	core.global_position = Vector3(0, 2.7, 0.5)
-	p.look_at_point(core.global_position)
-	await step(3)
-	inter.refresh_aim()
-	inter.handle_action(&"grab_rip", true)
-	inter.handle_action(&"grab_rip", false)
-	check(hand.is_holding() and hand.get_held() == core, "grab_rip grabs TowerCore while on anchored footing")
-	inter.handle_action(&"slot_2", true)
-	check(hand.is_holding() and hand.get_held() == core and is_instance_valid(core) and inv.hand_slots[0] == null and inv.hand_slots[1] == null,
-		"pressing slot_2 while holding TowerCore refuses stow and keeps holding it")
-	hand.release()
-	core.queue_free()
-	await step(2)
 
 	c.world.build_box(Transform3D(Basis(), Vector3(4.0, 3.0, 4.0)), Vector3(1.0, 1.0, 1.0), Mat.TIMBER, true)
 	await settle(c.world)

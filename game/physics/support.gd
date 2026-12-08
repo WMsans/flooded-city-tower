@@ -1,6 +1,6 @@
 class_name Support
 ## What holds a body up: every loose body under it, through contacts, welds and hinges, down to anchored structure or
-## terrain. The hand uses it to refuse lifting what would lift you or the Core; buoyancy uses it to never float the Core.
+## terrain. The hand uses it to refuse lifting what would lift you.
 
 const PROBE := 0.05 ## metres a body is tested down by
 const MAX := 64 ## bodies in one chain at most
@@ -61,16 +61,6 @@ static func chain(start: Node3D, bonds: BondServer) -> Dictionary:
 				seen[other] = true
 				todo.append_array(below(other, bonds))
 	return seen
-
-
-## Stands, or hangs, on any voxel terrain or on a build pinned to the world.
-static func anchored_footing(player: Player, city: CityWorld) -> bool:
-	var at := player.floor_contact()
-	if at.is_empty():
-		return false
-	if at.collider is RigidBody3D:
-		return city.bonds.is_anchored(at.collider)
-	return true
 
 
 static func _loose(b: RigidBody3D, bonds: BondServer) -> bool:

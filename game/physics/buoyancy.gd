@@ -1,8 +1,7 @@
 class_name Buoyancy
 extends Node
 ## The flood holds things up: each part in the water is lifted by the water it displaces, pushed back upright as a
-## floating hull is, and slowed by it. Nothing that holds the Core up gets either: the Core is infinitely heavy to everything but the tower and
-## terrain. A part's volume is its voxels' for a torn piece, its collision box's for anything else.
+## floating hull is, and slowed by it. A part's volume is its voxels' for a torn piece, its collision box's for anything else.
 
 const DENSITY := 1000.0 ## kg/m3
 const DRAG := 200.0 ## N per (m/s) per m3 under water, along the water: a hull slides
@@ -35,10 +34,6 @@ func _physics_process(_dt: float) -> void:
 	_level = level
 	_frame = (_frame + 1) % SLICES
 	var lift := DENSITY * float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)) # N per m3 under water
-	var no_lift := {}
-	for k in get_tree().get_nodes_in_group(&"core"):
-		if k is RigidBody3D:
-			no_lift.merge(Support.chain(k, city.bonds))
 	if _frame == 0 or risen: # who is in which slice, once a round: a body's parts are always in one slice together
 		_slices = []
 		for i in SLICES:
@@ -55,7 +50,7 @@ func _physics_process(_dt: float) -> void:
 			continue # freed since the round began
 		var part: RigidBody3D = e[0]
 		var body: RigidBody3D = e[1]
-		if body.freeze or (body.sleeping and not risen) or no_lift.has(body) or (body != part and city.bonds.build_has_meta(part, &"tk_unliftable")):
+		if body.freeze or (body.sleeping and not risen):
 			if not push.has(body):
 				push[body] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO] # nothing: clears what it had
 			continue

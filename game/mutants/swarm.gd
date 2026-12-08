@@ -1,11 +1,11 @@
 class_name Swarm
 extends Node
-## The night's climbers: 200 out of the flood round the Core in three swells, at most 60 alive at once and 90 in any
+## The night's climbers: 200 out of the flood round a player in three swells, at most 60 alive at once and 90 in any
 ## minute. Their times are the seed's. At dawn the survivors go back to the water.
 
 const TOTAL := 160
 const SPREAD := 0.1 ## of the night: how wide a swell is
-const OUT := Vector2(30.0, 45.0) ## metres from the Core they come up at
+const OUT := Vector2(30.0, 45.0) ## metres from the player they come up at
 
 @export var city: CityWorld
 @export var night := 180.0
@@ -59,8 +59,8 @@ func _physics_process(dt: float) -> void:
 
 
 func _spawn() -> void:
-	var cores := get_tree().get_nodes_in_group(&"core")
-	var centre: Vector3 = (cores[0] as Node3D).global_position if not cores.is_empty() else Vector3.ZERO
+	var players := get_tree().get_nodes_in_group(&"player")
+	var centre: Vector3 = (players[0] as Node3D).global_position if not players.is_empty() else Vector3.ZERO
 	var at := centre
 	for attempt in 8: # open water, not inside a ruin
 		var a := _rng.randf() * TAU

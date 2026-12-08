@@ -1,8 +1,7 @@
 class_name FreezeWeld
 extends Node
 ## Two frosted surfaces touching are one: their pieces bond, and let go when the frost melts. Looked for every CHECK
-## seconds among frosted pieces (pieces at rest sleep, and report no touches). A build with the Core in it is frozen
-## only to one that is anchored: ice never makes the Core carryable.
+## seconds among frosted pieces (pieces at rest sleep, and report no touches).
 
 const FROZEN := 0.5 ## frost that welds
 const THAWED := 0.3 ## and below which it lets go
@@ -46,7 +45,7 @@ func _physics_process(dt: float) -> void:
 func _try(a: RigidBody3D, b: RigidBody3D, reach: float) -> void:
 	if a.global_position.distance_to(b.global_position) > reach or welds.has(_key(a, b)):
 		return # too far apart for their boxes to meet, or welded already
-	if city.bonds.body_of(a) == city.bonds.body_of(b) or not _may(a, b) or not _may(b, a):
+	if city.bonds.body_of(a) == city.bonds.body_of(b):
 		return
 	if city.world.fragments_touch(city.bridge.fragment_of(a), city.bridge.fragment_of(b)):
 		welds[_key(a, b)] = [a, b]
@@ -72,15 +71,5 @@ func frost_of(p: RigidBody3D) -> float:
 		if most >= FROZEN:
 			break
 	return most
-
-
-## The Core's build freezes only to an anchored one.
-func _may(a: RigidBody3D, b: RigidBody3D) -> bool:
-	if not city.bonds.build_has_meta(a, &"tk_unliftable"):
-		return true
-	for p: RigidBody3D in city.bonds.get_parts(b):
-		if city.bonds.is_anchored(p):
-			return true
-	return false
 
 

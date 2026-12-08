@@ -1,5 +1,5 @@
 extends Node3D
-## One run: the city, its Core, whoever plays, the clock and what decides the end.
+## One run: the city, whoever plays, the clock and what decides the end.
 
 @onready var city: CityWorld = $City
 @onready var player: Player = $Player
@@ -7,18 +7,11 @@ extends Node3D
 @onready var state: RunState = $RunState
 @onready var swarm: Swarm = $Swarm
 
-var core: TowerCore
-
 
 func _ready() -> void:
 	clock.flood = city.flood
 	player.position = city.generator.get_spawn_points(&"player")[0]
 	player.city = city
-	core = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = city
-	core.position = city.generator.get_spawn_points(&"core")[0]
-	city.parts.add_child(core)
-	state.watch_core(core)
 	state.watch_player(player)
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)

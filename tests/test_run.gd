@@ -1,6 +1,5 @@
 # tests/run.sh run
-# A run: day, dusk, night, dawn; the flood up 6 m in the night; won at dawn if the Core stands; lost, once, to a
-# drowned or destroyed Core or a second fall before dawn; restarted on the same seed or a new one.
+# A run: day, dusk, night, dawn; the flood up 6 m in the night; won at dawn; lost, once, to a second fall before dawn; restarted on the same seed or a new one.
 extends TestLib
 
 const SHORT := {RunClock.DAY: 3.0, RunClock.DUSK: 1.0, RunClock.NIGHT: 3.0}
@@ -14,13 +13,6 @@ func game(run_seed := 7) -> Node:
 	await (main.get_node("City") as CityWorld).ready_to_play
 	await step(5)
 	return main
-
-
-## The Core up out of the night's reach, pinned, as a player's tower would hold it.
-func raise_core(main: Node) -> void:
-	var k: TowerCore = main.core
-	k.freeze = true
-	k.global_position = Vector3(0, 12, 0)
 
 
 func record(state: RunState) -> Array:
@@ -39,30 +31,13 @@ func _run() -> void:
 	var phases := []
 	clock.phase_changed.connect(func(p: int) -> void: phases.append(p))
 	var ends := record(state)
-	raise_core(main)
-	check(clock.phase == RunClock.DAY and get_nodes_in_group(&"core").size() == 1, "it starts by day, with a Core")
+	check(clock.phase == RunClock.DAY, "it starts by day")
 	var start_level := city.flood.level
 	check(await until(10.0, func() -> bool: return clock.phase == RunClock.DAWN), "and comes to dawn")
 	check(phases == [RunClock.DUSK, RunClock.NIGHT, RunClock.DAWN], "through dusk and night (%s)" % [phases])
 	check(is_equal_approx(city.flood.level, start_level + 6.0), "the flood rose 6 m in the night (%.2f)" % city.flood.level)
 	await step(3)
 	check(ends == [&"won"], "won, once (%s)" % [ends])
-	main.queue_free()
-	await step(3)
-
-	print("drowned")
-	main = await game()
-	state = main.get_node("RunState")
-	city = main.get_node("City")
-	ends = record(state)
-	city.flood.level = 4.0
-	check(await until(2.0, func() -> bool: return not ends.is_empty()), "a drowned Core ends it")
-	check(ends == [&"drowned"], "lost: drowned (%s)" % [ends])
-	city.flood.level = 0.0
-	clock = main.get_node("RunClock")
-	check(await until(10.0, func() -> bool: return clock.phase == RunClock.DAWN), "the clock runs on")
-	await step(3)
-	check(ends == [&"drowned"], "and a lost run is not won at dawn (%s)" % [ends])
 	main.queue_free()
 	await step(3)
 
@@ -85,7 +60,6 @@ func _run() -> void:
 	state = main.get_node("RunState")
 	clock = main.get_node("RunClock")
 	ends = record(state)
-	raise_core(main)
 	state.down(main.get_node("Player"))
 	check(await until(10.0, func() -> bool: return clock.phase == RunClock.DAWN), "dawn")
 	await step(3)

@@ -1,5 +1,5 @@
 # tests/run.sh support
-# What holds a player or the Core up: every loose body under them, and whether they stand on anchored structure.
+# What holds a player up: every loose body under them.
 extends TestLib
 
 var c: CityWorld
@@ -53,15 +53,12 @@ func _run() -> void:
 	await settle_bodies()
 	ch = Support.chain(p, bonds)
 	check(ch.has(on) and not ch.has(slab), "stops at anchored structure (%d)" % ch.size())
-	check(Support.anchored_footing(p, c) == false, "a loose plank on an anchored slab is not footing")
 	p.global_position = Vector3(-6.5, 2.75, -6.5)
 	await settle_bodies()
-	check(Support.anchored_footing(p, c), "the anchored slab is")
 	on.queue_free()
 	p.global_position = Vector3(-2, 2.1, 6)
 	await settle_bodies()
 	check(Support.chain(p, bonds).is_empty(), "on the foundation: nothing")
-	check(Support.anchored_footing(p, c), "and the foundation is footing")
 
 	print("welds and hinges")
 	var a := plank(Vector3(3, 2.3, -5), Vector3(2, 0.4, 2), 100.0)
@@ -79,11 +76,6 @@ func _run() -> void:
 	bonds.bond(hub, a)
 	await settle_bodies()
 	check(Support.chain(p, bonds).has(hub), "and a hinged hub (%s)" % bonds.is_hub(hub))
-	p.global_position = Vector3(14, 2.0, 0)
-	c.flood.level = 2.0
-	await settle_bodies()
-	check(not Support.anchored_footing(p, c), "swimming is not footing")
-	c.flood.level = 0.0
 
 	print("a rigid body")
 	var under := plank(Vector3(-5, 2.3, 5), Vector3(3, 0.4, 3), 300.0)
@@ -92,10 +84,3 @@ func _run() -> void:
 	check(Support.chain(core, bonds).has(under), "a body's chain starts under the body itself")
 	check(Support.below(core, bonds) == [under], "below() is the bodies it rests on")
 
-	print("voxel terrain above foundation")
-	c.world.build_box(Transform3D(Basis(), Vector3(0, 6.0, 0)), Vector3(1.5, 2.0, 1.5), Mat.CONCRETE, true)
-	await settle(c.world)
-	p.global_position = Vector3(0, 8.2, 0)
-	p.velocity = Vector3.ZERO
-	await settle_bodies()
-	check(Support.anchored_footing(p, c) == true, "voxel terrain well above foundation is footing")

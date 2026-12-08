@@ -8,10 +8,8 @@ var c: CityWorld
 
 func _run() -> void:
 	c = await city()
-	var core: TowerCore = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = c
-	c.parts.add_child(core)
-	core.global_position = Vector3(0, 2.7, 0)
+	var bait := player(c, Vector3(0, 2.1, 0)) # stands still on the foundation: what the swarm comes for
+	bait.active = false
 
 	print("the plan of a night")
 	var plan := Swarm.schedule(180.0, 7)
@@ -40,7 +38,7 @@ func _run() -> void:
 		most[0] = maxi(most[0], swarm.alive())
 		return false)
 	check(swarm.spawned > 0 and most[0] <= 12, "spawned %d, never more than 12 alive (%d)" % [swarm.spawned, most[0]])
-	check(get_nodes_in_group(&"mutant").all(func(m: Node3D) -> bool: return m.global_position.distance_to(core.global_position) > 20.0 or m.global_position.y > -1.0), "out of the water round the Core")
+	check(get_nodes_in_group(&"mutant").all(func(m: Node3D) -> bool: return m.global_position.distance_to(bait.global_position) > 20.0 or m.global_position.y > -1.0), "out of the water round the player")
 	swarm.retreat()
 	check(await until(20.0, func() -> bool: return swarm.alive() == 0), "at dawn they are gone within 20 s (%d left)" % swarm.alive())
 

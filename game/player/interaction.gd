@@ -441,7 +441,6 @@ func _grab_body(hand: GameHand, target: RigidBody3D, hit_dist := -1.0) -> bool:
 		return false
 	hand._shoved = null
 	hand._moved = 0.0
-	hand._airborne = 0.0
 	return true
 
 

@@ -1,5 +1,5 @@
 # tests/run.sh water
-# The flood: what floats and what sinks, a raft under way, nothing that lifts the Core, and a tower's drowned foot
+# The flood: what floats and what sinks, a raft under way, and a tower's drowned foot
 # culled without the rest of it moving.
 extends TestLib
 
@@ -75,26 +75,6 @@ func _run() -> void:
 	for b in balloons:
 		b.queue_free()
 	raft.queue_free()
-
-	print("the Core")
-	var float_raft := await piece(Mat.TIMBER, Vector3(1, 0.25, 1), SEA + Vector3(0, 1, 8))
-	await wait(3.0)
-	var core: TowerCore = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = c
-	_root.add_child(core)
-	core.global_position = float_raft.global_position + Vector3(0, 1.0, 0)
-	check(await until(10.0, func() -> bool: return core.global_position.y < -12.0), "set on a floating raft, the Core goes to the bed (%.1f)" % core.global_position.y)
-	check(float_raft.global_position.y < -10.0, "and the raft with it, holding nothing up (%.1f)" % float_raft.global_position.y)
-	core.queue_free()
-	var glued := await piece(Mat.TIMBER, Vector3(1, 0.25, 1), SEA + Vector3(0, 1, -8))
-	await wait(3.0)
-	core = load("res://game/core/tower_core.tscn").instantiate()
-	core.city = c
-	_root.add_child(core)
-	core.global_position = glued.global_position + Vector3(0, 0.85, 0)
-	c.bonds.bond(glued, core)
-	check(await until(10.0, func() -> bool: return c.bonds.get_part_transform(glued).origin.y < -10.0), "glued to a loose raft, both sink (%.1f)" % c.bonds.get_part_transform(glued).origin.y)
-	core.queue_free()
 
 	print("culling")
 	var tower: Array[RigidBody3D] = []
