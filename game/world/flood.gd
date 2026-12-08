@@ -34,6 +34,9 @@ func _ready() -> void:
 func rise_to(y: float, seconds: float) -> void:
 	if _tween:
 		_tween.kill()
+	if seconds <= 0.0:
+		level = y
+		return
 	_tween = create_tween()
 	_tween.tween_property(self, ^"level", y, seconds)
 

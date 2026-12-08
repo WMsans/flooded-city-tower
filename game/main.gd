@@ -13,6 +13,7 @@ func _ready() -> void:
 	player.position = city.generator.get_spawn_points(&"player")[0]
 	player.city = city
 	state.watch_player(player)
+	player.went_down.connect(_on_down)
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)
 	city.ready_to_play.connect(_start)
@@ -25,6 +26,14 @@ func _on_phase(phase: int) -> void:
 		swarm.begin()
 	elif phase == RunClock.DAWN:
 		swarm.retreat()
+		for p: Player in get_tree().get_nodes_in_group(&"player"):
+			p.wake()
+
+
+## Down at dusk or by night: the night is skipped, and its whole rise comes at once.
+func _on_down(_p: Player) -> void:
+	if clock.phase == RunClock.DUSK or clock.phase == RunClock.NIGHT:
+		clock.skip_to_dawn()
 
 
 func _start() -> void:

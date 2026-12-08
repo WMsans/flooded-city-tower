@@ -31,7 +31,8 @@ const DROWN := 10.0 ## health a second, drowning
 const SAFE_FALL := 14.0 ## m/s a landing may have and not hurt
 const FALL_HURT := 8.0 ## health per m/s beyond it
 const DEEP := 1.5 ## water this deep breaks a fall
-const WAKE := 3.0 ## seconds down before waking
+const WAKE := 30.0 ## seconds down by day before waking
+const WAKE_REACH := 60.0 ## metres round where it fell that footing to wake on is looked for
 
 @export var is_local := true ## driven by this machine's input
 
@@ -145,7 +146,8 @@ func hurt(amount: float) -> void:
 		_go_down()
 
 
-## Down: what is carried drops where the body fell, what is held is let go, nothing is ridden. Up again where it fell.
+## Down: what is carried drops where the body fell, what is held is let go, nothing is ridden. Up again on the nearest
+## dry footing.
 func _go_down() -> void:
 	state = DOWN
 	velocity = Vector3.ZERO
@@ -159,11 +161,15 @@ func _go_down() -> void:
 		inventory.drop_all(global_position + Vector3.UP * 0.5)
 	went_down.emit(self)
 	await get_tree().create_timer(WAKE).timeout
-	if is_inside_tree() and state == DOWN:
-		_wake()
+	if is_inside_tree():
+		wake()
 
 
-func _wake() -> void:
+## Up again, if down, at wake_spot.
+func wake() -> void:
+	if state != DOWN:
+		return
+	global_position = wake_spot(global_position)
 	velocity = Vector3.ZERO
 	health = 100.0
 	health_changed.emit(health)
@@ -172,6 +178,27 @@ func _wake() -> void:
 	_jump_was = false
 	state = WALK
 	add_to_group(&"tk_rider")
+
+
+## The nearest footing to `from`, within WAKE_REACH, that faces up, stands at least half a metre above the flood and
+## fits the body; `from` itself when there is none.
+func wake_spot(from: Vector3) -> Vector3:
+	var level := city.flood.level if city else -1000.0
+	var space := get_world_3d().direct_space_state
+	var r := 0.0
+	while r <= WAKE_REACH:
+		for i in 1 if r == 0.0 else 16:
+			var a := TAU * i / 16.0
+			_ray.from = Vector3(from.x + cos(a) * r, from.y + 40.0, from.z + sin(a) * r)
+			_ray.to = Vector3(_ray.from.x, level, _ray.from.z)
+			var hit := space.intersect_ray(_ray)
+			if hit.is_empty() or hit.normal.y < 0.7 or hit.position.y < level + 0.5:
+				continue
+			var stand := Transform3D(global_basis, hit.position + Vector3.UP * 0.05)
+			if not test_move(stand, Vector3.UP * 0.1):
+				return stand.origin
+		r += 1.5
+	return from
 
 
 func _physics_process(dt: float) -> void:

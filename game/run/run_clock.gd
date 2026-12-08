@@ -24,10 +24,12 @@ var phase := DAY:
 			return
 		_left = durations.get(v, 0.0)
 		if v == NIGHT and flood:
+			_night_from = flood.level
 			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(v)
 
 var night := 1 ## the cycle being played, 1..NIGHTS
+var _night_from := 0.0 ## the flood's level when this night's rise began
 var running := false
 var _left := 0.0
 var _silent := false
@@ -53,6 +55,15 @@ func _process(dt: float) -> void:
 ## This cycle's rise.
 func rise() -> float:
 	return RISES[night - 1]
+
+
+## Straight to dawn from dusk or night, with this night's whole rise at once.
+func skip_to_dawn() -> void:
+	if phase != DUSK and phase != NIGHT:
+		return
+	if flood:
+		flood.rise_to((_night_from if phase == NIGHT else flood.level) + rise(), 0.0)
+	_dawn()
 
 
 ## Dawn, and then the next day, or the rescue after the last night.
@@ -104,6 +115,7 @@ func set_phase_progress(target_phase: int, progress: float, silent := false) -> 
 	_left = new_left
 	if changed:
 		if phase == NIGHT and flood:
+			_night_from = flood.level
 			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(phase)
 

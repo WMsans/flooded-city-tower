@@ -78,6 +78,45 @@ func _run() -> void:
 	check(ends == [&"downed"], "two downs end the run, once (%s)" % [ends])
 	check(state.downs == 2, "downs are not reset at dawn")
 
+	print("down at night")
+	main.queue_free()
+	await step(3)
+	main = await game()
+	clock = main.get_node("RunClock")
+	state = main.get_node("RunState")
+	city = main.get_node("City")
+	p = main.get_node("Player")
+	p.active = false
+	ends = record(state)
+	start_level = city.flood.level
+	await until(10.0, func() -> bool: return clock.phase == RunClock.NIGHT)
+	await wait(0.5)
+	p.hurt(100.0)
+	await step(2)
+	check(clock.phase == RunClock.DAY and clock.night == 2, "skipped to the next day (%d, %d)" % [clock.phase, clock.night])
+	check(is_equal_approx(city.flood.level, start_level + 16.0), "with night 1's full rise (%.1f)" % (city.flood.level - start_level))
+	await wait(0.5)
+	check(is_equal_approx(city.flood.level, start_level + 16.0), "and no more (%.1f)" % (city.flood.level - start_level))
+	check(p.state != Player.DOWN, "and the player is up")
+	check(ends.is_empty() and state.downs == 1, "one down is not the end")
+	main.queue_free()
+	await step(3)
+
+	print("down at dusk")
+	main = await game()
+	clock = main.get_node("RunClock")
+	city = main.get_node("City")
+	p = main.get_node("Player")
+	p.active = false
+	start_level = city.flood.level
+	await until(10.0, func() -> bool: return clock.phase == RunClock.DUSK)
+	p.hurt(100.0)
+	await step(2)
+	check(clock.phase == RunClock.DAY and clock.night == 2 and is_equal_approx(city.flood.level, start_level + 16.0),
+		"a down at dusk still applies the night's whole rise, once (%.1f)" % (city.flood.level - start_level))
+	await wait(0.5)
+	check(is_equal_approx(city.flood.level, start_level + 16.0), "and no more (%.1f)" % (city.flood.level - start_level))
+
 	print("again")
 	var old_seed: int = (main.get_node("City") as CityWorld).run_seed
 	var next: Node = main.restart(true)
