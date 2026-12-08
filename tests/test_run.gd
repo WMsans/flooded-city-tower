@@ -1,8 +1,9 @@
 # tests/run.sh run
-# A run: day, dusk, night, dawn; the flood up 6 m in the night; won at dawn; lost, once, to a second fall before dawn; restarted on the same seed or a new one.
+# A run: five cycles of day, dusk, night and dawn, the flood up 16, 20, 24, 28 and 32 m in the nights; won at the fifth
+# dawn; lost, once, to a second fall in the run; restarted on the same seed or a new one.
 extends TestLib
 
-const SHORT := {RunClock.DAY: 3.0, RunClock.DUSK: 1.0, RunClock.NIGHT: 3.0}
+const SHORT := {RunClock.DAY: 2.0, RunClock.DUSK: 0.5, RunClock.NIGHT: 2.0}
 
 
 func game(run_seed := 7) -> Node:
@@ -23,50 +24,61 @@ func record(state: RunState) -> Array:
 
 
 func _run() -> void:
-	print("a run won")
+	print("five nights")
 	var main := await game()
 	var clock: RunClock = main.get_node("RunClock")
 	var state: RunState = main.get_node("RunState")
 	var city: CityWorld = main.get_node("City")
+	(main.get_node("Player") as Player).active = false
 	var phases := []
-	clock.phase_changed.connect(func(p: int) -> void: phases.append(p))
-	var ends := record(state)
-	check(clock.phase == RunClock.DAY, "it starts by day")
 	var start_level := city.flood.level
-	check(await until(10.0, func() -> bool: return clock.phase == RunClock.DAWN), "and comes to dawn")
-	check(phases == [RunClock.DUSK, RunClock.NIGHT, RunClock.DAWN], "through dusk and night (%s)" % [phases])
-	check(is_equal_approx(city.flood.level, start_level + 6.0), "the flood rose 6 m in the night (%.2f)" % city.flood.level)
+	var after_night_1 := [NAN]
+	clock.phase_changed.connect(func(p: int) -> void:
+		phases.append(p)
+		if p == RunClock.DAWN and is_nan(after_night_1[0]):
+			after_night_1[0] = city.flood.level)
+	var ends := record(state)
+	check(clock.phase == RunClock.DAY and clock.night == 1, "it starts by day, on night 1")
+	check(await until(40.0, func() -> bool: return not ends.is_empty()), "and comes to an end")
+	check(phases.count(RunClock.DAWN) == 5 and phases.count(RunClock.NIGHT) == 5, "five nights, five dawns (%s)" % [phases])
+	check(phases.slice(0, 4) == [RunClock.DUSK, RunClock.NIGHT, RunClock.DAWN, RunClock.DAY], "a dawn leads into the next day")
+	check(clock.night == 5, "the last cycle is night 5")
+	check(is_equal_approx(city.flood.level, start_level + 120.0), "the flood rose 120 m in all (%.1f)" % (city.flood.level - start_level))
 	await step(3)
-	check(ends == [&"won"], "won, once (%s)" % [ends])
+	check(ends == [&"won"], "won once, at the last dawn (%s)" % [ends])
+
+	print("one night's rise")
+	check(is_equal_approx(after_night_1[0] - start_level, 16.0), "night 1 rises 16 m (%.1f)" % (after_night_1[0] - start_level))
 	main.queue_free()
 	await step(3)
 
-	print("down")
+	print("lost once")
 	main = await game()
 	state = main.get_node("RunState")
 	var p: Player = main.get_node("Player")
 	ends = record(state)
-	p.hurt(100.0)
-	await step(3)
-	check(ends.is_empty(), "one fall is not the end")
-	main.get_node("RunClock").phase = RunClock.DUSK # still the same night
+	state.down(p)
 	state.down(p)
 	await step(3)
-	check(ends == [&"downed"], "a second before dawn is (%s)" % [ends])
+	check(ends == [&"downed"], "two downs in one frame end the run, once (%s)" % [ends])
 	main.queue_free()
 	await step(3)
 	main = await game()
 	var fresh := _count(_root) # what a fresh start holds
 	state = main.get_node("RunState")
 	clock = main.get_node("RunClock")
+	p = main.get_node("Player")
+	p.active = false
 	ends = record(state)
-	state.down(main.get_node("Player"))
-	check(await until(10.0, func() -> bool: return clock.phase == RunClock.DAWN), "dawn")
+	state.down(p)
+	check(await until(20.0, func() -> bool: return clock.night == 3), "night 3")
+	check(ends.is_empty(), "one fall is not the end")
+	state.down(p)
 	await step(3)
-	check(ends == [&"won"], "one fall and then dawn: won (%s)" % [ends])
-	check(state.downs == 0, "and the count starts again")
+	check(ends == [&"downed"], "two downs end the run, once (%s)" % [ends])
+	check(state.downs == 2, "downs are not reset at dawn")
 
-	print("restart")
+	print("again")
 	var old_seed: int = (main.get_node("City") as CityWorld).run_seed
 	var next: Node = main.restart(true)
 	await step(5)

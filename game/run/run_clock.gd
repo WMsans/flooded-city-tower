@@ -1,16 +1,19 @@
 class_name RunClock
 extends Node
-## The day of a run: day, dusk, night, then dawn, where the run ends. The flood rises 6 m through the night, and stays.
+## The days of a run: NIGHTS cycles of day, dusk, night and dawn; each dawn leads into the next day, and the last one is
+## the rescue. The flood rises through each night by that night's RISES, and stays.
 
 signal phase_changed(phase: int)
+signal rescued ## once, at the dawn after the last night
 
 enum { DAY, DUSK, NIGHT, DAWN }
 
-const RISE := 6.0 ## metres the flood rises in a night
-const RISE_SHARE := 150.0 / 180.0 ## of the night: the water is up before the night is over
+const NIGHTS := 5
+const RISES: Array[float] = [16.0, 20.0, 24.0, 28.0, 32.0] ## metres the flood rises in each night
+const RISE_SHARE := 125.0 / 150.0 ## of the night: the water is up before the night is over
 
 @export var flood: Flood
-@export var durations := {DAY: 300.0, DUSK: 60.0, NIGHT: 180.0}
+@export var durations := {DAY: 300.0, DUSK: 60.0, NIGHT: 150.0}
 
 var phase := DAY:
 	set(v):
@@ -21,9 +24,10 @@ var phase := DAY:
 			return
 		_left = durations.get(v, 0.0)
 		if v == NIGHT and flood:
-			flood.rise_to(flood.level + RISE, _left * RISE_SHARE)
+			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(v)
 
+var night := 1 ## the cycle being played, 1..NIGHTS
 var running := false
 var _left := 0.0
 var _silent := false
@@ -36,11 +40,30 @@ func start() -> void:
 
 
 func _process(dt: float) -> void:
-	if not running or phase == DAWN:
+	if not running:
 		return
 	_left -= dt
 	if _left <= 0.0:
-		phase = phase + 1
+		if phase < NIGHT:
+			phase = phase + 1
+		else:
+			_dawn()
+
+
+## This cycle's rise.
+func rise() -> float:
+	return RISES[night - 1]
+
+
+## Dawn, and then the next day, or the rescue after the last night.
+func _dawn() -> void:
+	phase = DAWN
+	if night < NIGHTS:
+		night += 1
+		phase = DAY
+	else:
+		running = false
+		rescued.emit()
 
 
 ## Seconds left in this phase.
@@ -81,7 +104,7 @@ func set_phase_progress(target_phase: int, progress: float, silent := false) -> 
 	_left = new_left
 	if changed:
 		if phase == NIGHT and flood:
-			flood.rise_to(flood.level + RISE, _left * RISE_SHARE)
+			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(phase)
 
 
