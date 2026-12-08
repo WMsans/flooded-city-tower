@@ -276,14 +276,14 @@ func _run() -> void:
 	p.velocity = Vector3.ZERO
 	await step(4)
 
-	print("holding: throw, push/pull, bond, detach, rotate")
+	print("holding: let go, push/pull, bond, detach, rotate")
 	var tbox := box(Vector3(0, 3.0, 0.5), 10.0, Vector3.ONE)
 	p.look_at_point(tbox.global_position)
 	await step(2)
 	inter.refresh_aim()
 	inter.handle_action(&"grab_rip", true)
 	inter.handle_action(&"grab_rip", false)
-	check(hand.is_holding(), "grabbed throwable box")
+	check(hand.is_holding(), "grabbed a box")
 	var d0 := hand.hold_distance
 	inter.handle_action(&"scroll_up", true)
 	check(is_equal_approx(hand.hold_distance, d0 + 0.5), "scroll_up pushes held object")
@@ -291,7 +291,7 @@ func _run() -> void:
 	check(is_equal_approx(hand.hold_distance, d0), "scroll_down pulls held object")
 	inter.handle_action(&"secondary", true)
 	inter.handle_action(&"secondary", false)
-	check(not hand.is_holding() and tbox.linear_velocity.length() > 5.0, "secondary throws held box")
+	check(not hand.is_holding() and tbox.linear_velocity.length() < 2.0, "secondary lets the held box go, unthrown (%.1f)" % tbox.linear_velocity.length())
 	tbox.queue_free()
 	await step(2)
 

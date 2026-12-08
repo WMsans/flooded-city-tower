@@ -6,7 +6,7 @@ extends RigidBody3D
 
 signal died(climber: Climber)
 
-enum { SWIM, CRAWL, LOOSE, STUNNED, HELD, DEAD }
+enum { SWIM, CRAWL, LOOSE, STUNNED, DEAD }
 
 const HEALTH := 30.0
 const SPEED := 6.0 ## m/s crawling
@@ -22,7 +22,6 @@ const BITE_REACH := 1.3
 const SLAM := 12.0 ## m/s of landing that hurts
 const BLOW := 5.0 ## m/s of a heavy body striking it that hurts
 const HEAVY := 80.0 ## kg a body must weigh to hurt by striking
-const STRUGGLE := 1.5 ## seconds in a hand before it wriggles free
 const STUN := 3.0
 const SINK_FOR := 5.0 ## seconds a dead one takes to go
 const BURN := 12.0 ## damage a second on fire, once dry
@@ -69,6 +68,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 func _ready() -> void:
 	add_to_group(&"mutant")
 	set_meta(&"tk_no_bond", true)
+	set_meta(&"tk_no_grab", true) # no hand takes hold of one
 	collision_layer = 4
 	collision_mask = 1 # not each other: a crowd that knocks itself off a wall never reaches anything, and costs more
 	mass = 80.0
@@ -120,7 +120,7 @@ func push(accel: Vector3) -> void:
 
 ## Knocked off whatever it clung to, for at least KNOCKED seconds.
 func knock() -> void:
-	if mode != DEAD and mode != HELD:
+	if mode != DEAD:
 		mode = LOOSE if not statue else STUNNED
 		_loose = KNOCKED
 
@@ -141,17 +141,6 @@ func inside_geometry() -> bool:
 func _physics_process(dt: float) -> void:
 	if mode == DEAD:
 		return
-	if has_meta(&"tk_held"): # in a hand
-		if mode != HELD:
-			mode = HELD
-			_timer = 0.0
-		_timer += dt
-		if _timer > STRUGGLE:
-			_wriggle_free()
-		return
-	if mode == HELD:
-		mode = LOOSE # let go, or thrown
-		_loose = KNOCKED
 	_loose -= dt
 	_retarget -= dt
 	if _retarget <= 0.0:
@@ -399,15 +388,6 @@ func _bite(dt: float) -> void:
 		return
 	if target is Player:
 		(target as Player).hurt(BITE * dt)
-
-
-func _wriggle_free() -> void:
-	for p in get_tree().get_nodes_in_group(&"player"):
-		var h := (p as Player).hand as GameHand
-		if h and h.is_holding() and h.get_held() == self:
-			h.let_go(&"wriggled free")
-	mode = LOOSE
-	_timer = 0.0
 
 
 func _on_hit(other: Node) -> void:

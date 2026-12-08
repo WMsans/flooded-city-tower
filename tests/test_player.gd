@@ -48,6 +48,7 @@ func _run() -> void:
 
 	print("mantling")
 	var p := await fresh(Vector3(-6, 2.1, 1.0))
+	check(not p.hand.has_method(&"throw"), "the hand does not throw")
 	p.intent = {"move": Vector2(0, -1), "jump": true}
 	check(await until(3.0, func() -> bool: return p.global_position.y > 3.4), "a 1.5 m ledge is mantled")
 	p.queue_free()

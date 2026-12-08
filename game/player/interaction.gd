@@ -184,7 +184,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.is_action_released(held_action):
 			handle_action(held_action, false)
 			return
-	for a: StringName in [&"detach", &"drop_slot", &"scroll_up", &"scroll_down",
+	for a: StringName in [&"shove", &"detach", &"drop_slot", &"scroll_up", &"scroll_down",
 			&"slot_1", &"slot_2",
 			&"move_left", &"move_right", &"move_forward", &"move_back"]:
 		if e.is_action_pressed(a):
@@ -204,6 +204,9 @@ func handle_action(action: StringName, pressed: bool = true) -> bool:
 		return false
 	if action == &"rotate_hold":
 		_rotating = true
+		return true
+	if action == &"shove":
+		(player.get_node(^"Shove") as Shove).shove()
 		return true
 
 	var hand := _hand()
@@ -284,7 +287,7 @@ func _handle_holding(action: StringName, hand: GameHand, inv: Inventory) -> bool
 			_set_held_hand_slot(-1)
 			return true
 		&"secondary":
-			hand.throw()
+			hand.release()
 			_set_held_hand_slot(-1)
 			return true
 		&"scroll_up":

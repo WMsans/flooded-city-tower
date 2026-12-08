@@ -147,3 +147,63 @@ func _run() -> void:
 		if m.inside_geometry():
 			bad += 1
 	check(bad == 0, "30 clinging when it fell: all falling, crawling or swimming, none in a wall (%d bad)" % bad)
+	for m in many:
+		if is_instance_valid(m):
+			m.queue_free()
+	for b in parts:
+		if is_instance_valid(b):
+			b.queue_free()
+	bait.global_position = Vector3(30, 6, 30)
+	await step(2)
+
+	print("the shove")
+	p = player(c, Vector3(7.4, 2.1, 0)) # on the pad's edge
+	p.active = false
+	k = climber(Vector3(8.7, -0.5, 0)) # comes up the pad's side for the player
+	check(await until(8.0, func() -> bool: return k.mode == Climber.CRAWL and k.global_position.distance_to(p.camera.global_position) < 2.3),
+		"it climbs the pad's side to within reach (%s)" % k.global_position.snappedf(0.1))
+	p.look_at_point(k.global_position)
+	var shove: Shove = p.get_node(^"Shove")
+	check(shove.shove() == 1, "one climber shoved")
+	check(await until(0.5, func() -> bool: return k.mode == Climber.LOOSE), "knocked off its wall")
+	check(shove.shove() == 0, "not again within 0.5 s")
+	k.queue_free()
+	p.queue_free()
+
+	print("from height")
+	pillar(Vector3(0, 17, 0), Vector3(1, 15, 1)) # 30 m above the pad
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1, -17)), Vector3(5, 1, 9), Mat.CONCRETE, true) # concrete beyond the pad's edge
+	await settle(c.world)
+	p = player(c, Vector3(0, 32.1, 0.5))
+	p.active = false
+	k = climber(Vector3(0, 32.7, -0.5), true)
+	await wait(0.5)
+	p.look_at_point(k.global_position)
+	await wait(0.6)
+	check(p.get_node(^"Shove").shove() == 1, "shoved off the top")
+	check(await until(6.0, func() -> bool: return not is_instance_valid(k) or k.mode == Climber.DEAD), "a 30 m fall onto concrete kills it")
+	if is_instance_valid(k):
+		k.queue_free()
+	k = climber(Vector3(0.5, 32.7, 0), true)
+	p.global_position = Vector3(-0.5, 32.1, 0)
+	await wait(0.6)
+	p.look_at_point(k.global_position)
+	check(p.get_node(^"Shove").shove() == 1, "shoved off the other side")
+	await wait(6.0)
+	check(is_instance_valid(k) and k.mode != Climber.DEAD and k.global_position.x > 8.0, "into deep water it lives (%s)" % k.global_position.snappedf(0.1))
+	k.queue_free()
+	p.queue_free()
+
+	print("no pushing")
+	p = player(c, Vector3(-4, 2.1, 4))
+	p.intent = {"move": Vector2.ZERO, "jump": false}
+	await wait(1.0)
+	var stood := p.global_position
+	k = climber(Vector3(-4, 2.7, 7), true)
+	await wait(0.3)
+	for i in 120:
+		k.linear_velocity = Vector3(0, k.linear_velocity.y, -6.0)
+		await physics_frame
+	check(p.global_position.distance_to(stood) < 0.05, "a climber never moves the player (%.2f m)" % p.global_position.distance_to(stood))
+	k.queue_free()
+	p.queue_free()

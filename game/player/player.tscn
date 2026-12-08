@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://game/player/sprayer.gd" id="spray"]
 [ext_resource type="Script" path="res://game/player/inventory.gd" id="inv"]
 [ext_resource type="Script" path="res://game/player/interaction.gd" id="inter"]
+[ext_resource type="Script" path="res://game/player/shove.gd" id="shove"]
 
 [sub_resource type="CapsuleShape3D" id="shape"]
 radius = 0.35
@@ -14,7 +15,7 @@ height = 1.8
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
-collision_mask = 5
+collision_mask = 1
 floor_max_angle = 0.872665
 floor_snap_length = 0.35
 script = ExtResource("player")
@@ -52,3 +53,6 @@ script = ExtResource("inv")
 
 [node name="Interaction" type="Node" parent="."]
 script = ExtResource("inter")
+
+[node name="Shove" type="Node" parent="."]
+script = ExtResource("shove")

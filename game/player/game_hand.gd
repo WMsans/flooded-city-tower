@@ -2,14 +2,12 @@ class_name GameHand
 extends UltraHand
 ## The hand of one player. tk_build's UltraHand, with this game's rules on top:
 ## - it never lifts what would move a player, however indirectly: what they stand on, what that rests on, and
-##   anything welded or hinged to those; and it lets go of something that shoves such a thing along;
-## - it throws.
+##   anything welded or hinged to those; and it lets go of something that shoves such a thing along.
 
 signal refused ## a grab it would not make, or a hold it let go of by these rules
 
 @export var push_limit := 0.1 ## metres the hand may move something that holds a player up before it lets go
 @export var push_forget := 0.1 ## m/s that tally fades at while nothing is being pushed
-@export var throw_speed := 14.0
 
 var player: Player
 var last_why := &"" ## why it last refused or let go
@@ -65,15 +63,6 @@ func let_go(why: StringName) -> void:
 	refused.emit()
 	if OS.is_debug_build():
 		print_verbose("hand let go: ", why)
-
-
-func throw() -> void:
-	if not is_holding():
-		return
-	var held := body
-	release()
-	held.sleeping = false
-	held.linear_velocity = -camera.global_basis.z.normalized() * throw_speed
 
 
 func _physics_process(dt: float) -> void:
