@@ -81,17 +81,29 @@ func rise_point(p: Player) -> Vector3:
 	var level := city.flood.level
 	var at := p.global_position
 	if city.world.raycast(at, Vector3.DOWN, maxf(at.y - level, 0.0) + 0.5).is_empty():
-		var a := _rng.randf() * TAU
-		var r := _rng.randf() * UNDER
-		return Vector3(at.x + cos(a) * r, level - 1.5, at.z + sin(a) * r)
+		for i in 8: # beneath them, if the water there is open (not a wall they are against, not the seabed)
+			var a := _rng.randf() * TAU
+			var r := _rng.randf() * UNDER
+			var q := Vector3(at.x + cos(a) * r, level - 1.5, at.z + sin(a) * r)
+			if _open(q):
+				return q
 	var found: Array[Vector3] = []
 	for i in 8:
 		var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
 		var d := 0.0
 		while d <= REACH:
 			var q := Vector3(at.x, level, at.z) + way * d
-			if not city.generator.is_solid(q + Vector3.UP * 0.5) and not city.generator.is_solid(q + Vector3.DOWN * 0.5):
+			if _open(q + Vector3.DOWN * 0.5):
 				found.append(q + Vector3.DOWN * 0.5)
 				break
 			d += 2.0
 	return found[_rng.randi() % found.size()] if not found.is_empty() else Vector3(at.x, level - 0.5, at.z)
+
+
+## Room for a climber at `q`: nothing of the city, as generated or as built, within half a metre up or down or a
+## metre round.
+func _open(q: Vector3) -> bool:
+	for o: Vector3 in [Vector3.ZERO, Vector3.UP * 0.5, Vector3.DOWN * 0.5, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		if city.generator.is_solid(q + o) or city.world.get_density(q + o) > 0.0:
+			return false
+	return true

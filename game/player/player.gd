@@ -33,6 +33,8 @@ const FALL_HURT := 8.0 ## health per m/s beyond it
 const DEEP := 1.5 ## water this deep breaks a fall
 const WAKE := 30.0 ## seconds down by day before waking
 const WAKE_REACH := 60.0 ## metres round where it fell that footing to wake on is looked for
+const WAKE_CLIMB := 3.0 ## metres above where it fell (or the flood) that footing may be: waking is no free climb
+const WAKE_DEPTH := 1.5 ## metres under the flood a swimmer's middle floats: no one wakes deeper
 
 @export var is_local := true ## driven by this machine's input
 
@@ -180,8 +182,9 @@ func wake() -> void:
 	add_to_group(&"tk_rider")
 
 
-## The nearest footing to `from`, within WAKE_REACH, that faces up, stands at least half a metre above the flood and
-## fits the body; `from` itself when there is none.
+## The nearest footing to `from`, within WAKE_REACH and no more than WAKE_CLIMB above it or the flood, that faces up,
+## stands at least half a metre above the flood and fits the body; where it fell, no deeper than a swimmer floats, when
+## there is none.
 func wake_spot(from: Vector3) -> Vector3:
 	var level := city.flood.level if city else -1000.0
 	var space := get_world_3d().direct_space_state
@@ -189,7 +192,7 @@ func wake_spot(from: Vector3) -> Vector3:
 	while r <= WAKE_REACH:
 		for i in 1 if r == 0.0 else 16:
 			var a := TAU * i / 16.0
-			_ray.from = Vector3(from.x + cos(a) * r, from.y + 40.0, from.z + sin(a) * r)
+			_ray.from = Vector3(from.x + cos(a) * r, maxf(from.y, level) + WAKE_CLIMB, from.z + sin(a) * r)
 			_ray.to = Vector3(_ray.from.x, level, _ray.from.z)
 			var hit := space.intersect_ray(_ray)
 			if hit.is_empty() or hit.normal.y < 0.7 or hit.position.y < level + 0.5:
@@ -198,7 +201,7 @@ func wake_spot(from: Vector3) -> Vector3:
 			if not test_move(stand, Vector3.UP * 0.1):
 				return stand.origin
 		r += 1.5
-	return from
+	return Vector3(from.x, maxf(from.y, level - WAKE_DEPTH), from.z)
 
 
 func _physics_process(dt: float) -> void:

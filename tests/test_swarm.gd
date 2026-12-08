@@ -31,7 +31,7 @@ func _run() -> void:
 	var ok := true
 	for i in 10:
 		var at := swarm.rise_point(bait)
-		ok = ok and at.y < c.flood.level + 0.5 and Vector2(at.x, at.z).length() < 8.0 + 6.0 and not c.generator.is_solid(at)
+		ok = ok and at.y < c.flood.level + 0.5 and Vector2(at.x, at.z).length() <= 8.0 * sqrt(2.0) + 3.0 and not c.generator.is_solid(at)
 	check(ok, "at the pad's waterline")
 
 	print("under a raft")
@@ -106,3 +106,23 @@ func _run() -> void:
 	check(await until(2.0, func() -> bool: return wet.mode == Climber.STUNNED), "a shock pulse stuns a wet one")
 	DeviceTable.device(shock).active = false
 	shock.queue_free()
+
+	print("by a wall, and by what was built")
+	var wall := Vector3(40, 0, -20)
+	check(not c.generator.is_solid(wall + Vector3(3, 0, 0)), "open water by the wall")
+	c.world.build_box(Transform3D(Basis(), wall), Vector3(2, 6, 2), Mat.CONCRETE, true)
+	await settle(c.world)
+	var hugger := player(c, wall + Vector3(2.4, 1.0, 0)) # against the face: nothing under its centre
+	hugger.active = false
+	ok = true
+	for i in 20:
+		var at := swarm.rise_point(hugger)
+		ok = ok and c.world.get_density(at) == 0.0 and not c.generator.is_solid(at)
+	check(ok, "for a player against a wall they come up in the open")
+	hugger.queue_free()
+	c.world.build_box(Transform3D(Basis(), Vector3.ZERO), Vector3(14, 1, 14), Mat.CONCRETE, true) # an apron at the waterline
+	await settle(c.world)
+	ok = true
+	for i in 10:
+		ok = ok and c.world.get_density(swarm.rise_point(bait)) == 0.0
+	check(ok, "not inside an apron sprayed round the ruin")

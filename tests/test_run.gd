@@ -117,6 +117,21 @@ func _run() -> void:
 	await wait(0.5)
 	check(is_equal_approx(city.flood.level, start_level + 16.0), "and no more (%.1f)" % (city.flood.level - start_level))
 
+	print("down on the last night")
+	main.queue_free()
+	await step(3)
+	main = await game()
+	clock = main.get_node("RunClock")
+	state = main.get_node("RunState")
+	p = main.get_node("Player")
+	p.active = false
+	ends = record(state)
+	clock.night = RunClock.NIGHTS
+	await until(10.0, func() -> bool: return clock.phase == RunClock.DUSK)
+	p.hurt(100.0)
+	await step(2)
+	check(ends == [&"last"], "a first down on the last night ends the run, unrescued (%s)" % [ends])
+
 	print("again")
 	var old_seed: int = (main.get_node("City") as CityWorld).run_seed
 	var next: Node = main.restart(true)

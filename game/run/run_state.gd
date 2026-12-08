@@ -1,7 +1,7 @@
 class_name RunState
 extends Node
-## Whether the run is won or lost. Lost, once, when a player goes down a second time in the run; won at the rescue
-## when it is not lost.
+## Whether the run is won or lost. Lost, once, when a player goes down a second time in the run, or at dusk or by
+## night on the last night (the rescue does not wait for one who is down); won at the rescue when it is not lost.
 
 signal won
 signal lost(reason: StringName)
@@ -26,6 +26,8 @@ func down(_p: Player) -> void:
 	downs += 1
 	if downs >= 2:
 		_lose(&"downed")
+	elif clock.night == RunClock.NIGHTS and clock.phase in [RunClock.DUSK, RunClock.NIGHT]:
+		_lose(&"last")
 
 
 func _win() -> void:

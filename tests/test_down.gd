@@ -64,9 +64,21 @@ func _run() -> void:
 	fell_at = p.global_position
 	p.hurt(100.0)
 	p.wake()
-	check(p.state == Player.WALK and p.global_position.distance_to(fell_at) < 1.0, "with nowhere to stand, it wakes where it fell (%s)" % p.global_position.snappedf(0.1))
+	check(p.state == Player.WALK and p.global_position.distance_to(fell_at) < 1.0, "with nowhere to stand, it wakes where it fell (%s, fell at %s)" % [p.global_position.snappedf(0.1), fell_at.snappedf(0.1)])
 	c.flood.level = 0.0
 	p.queue_free()
+
+	print("no free climb")
+	check(not c.generator.is_solid(Vector3(17.5, -0.5, 0)), "open water by the pillar")
+	c.world.build_box(Transform3D(Basis(), Vector3(14, 5, 0)), Vector3(2, 8, 2), Mat.CONCRETE, true) # 13 m up, 1.5 m off
+	await settle(c.world)
+	p = player(c, Vector3(17.5, 0.0, 0))
+	p.hurt(100.0)
+	p.wake()
+	check(p.global_position.y < 5.0, "it wakes on low footing, not on the roof of what it fell beside (%s)" % p.global_position.snappedf(0.1))
+	p.queue_free()
+	c.world.dig_box(Transform3D(Basis(), Vector3(14, 5, 0)), Vector3(2.5, 8.5, 2.5), 250, true)
+	await settle(c.world)
 
 	print("seated")
 	var base := box(Vector3(5, 2.3, 5), 300.0, Vector3(3, 0.3, 3))
