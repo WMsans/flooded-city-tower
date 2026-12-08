@@ -14,6 +14,7 @@ var _start_at: Vector3
 func _ready() -> void:
 	clock.flood = city.flood
 	_start_at = Start.find(city.generator)
+	city.ready_box = AABB(_start_at + Vector3(-8, -14, -8), Vector3(16, 16, 16)) # the pad can be out of the player's sight
 	player.position = _start_at + Vector3(0, 1.2, 0)
 	player.city = city
 	state.watch_player(player)

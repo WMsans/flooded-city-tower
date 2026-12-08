@@ -2,11 +2,12 @@ class_name CityWorld
 extends Node3D
 ## The city of one run: the voxel world, the bonds and bridge that make its pieces buildable, the flood, and the look.
 
-signal ready_to_play ## the foundation is meshed and solid
+signal ready_to_play ## ready_box is meshed and solid
 
 @export var run_seed := 0 ## -1: a new one, picked at random
 
 var generator := CityTerrainGenerator.new()
+var ready_box := AABB(Vector3(-8, -14, -8), Vector3(16, 16, 16)) ## what must be meshed before play: the foundation, or where a run starts
 
 @onready var world: VoxelWorld = $World
 @onready var bonds: BondServer = $Bonds
@@ -47,7 +48,7 @@ func foundation_aabb() -> AABB:
 
 
 func _wait_ready() -> void:
-	while not world.is_area_ready(foundation_aabb().grow(8.0), true):
+	while not world.is_area_ready(ready_box.grow(8.0), true):
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return

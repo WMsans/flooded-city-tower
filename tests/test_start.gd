@@ -37,3 +37,15 @@ func _run() -> void:
 	check(await until(5.0, func() -> bool: return p.floor_collider() is RigidBody3D), "the player stands on the wreck")
 	await wait(3.0) # a wreck with a rider on it bobs, and never sleeps
 	check(is_instance_valid(wreck) and wreck.global_position.y > -0.5, "the wreck floats (%.2f)" % wreck.global_position.y)
+	main.queue_free()
+	await step(5)
+
+	print("far out")
+	for s in [1, 2, 3]: # the start can be beyond the player's sight of the pad: the run waits on the start, not the pad
+		var far: Node = load("res://game/main.tscn").instantiate()
+		far.get_node("City").run_seed = s
+		_root.add_child(far)
+		var o: Vector3 = (far.get_node("Player") as Player).global_position
+		check(await until(30.0, func() -> bool: return far.wreck != null), "seed %d: the run starts %.0f m out" % [s, Vector2(o.x, o.z).length()])
+		far.queue_free()
+		await step(5)
