@@ -1,6 +1,8 @@
 class_name Sprayer
 extends Node
 ## Fires terrain pieces from Inventory's pouch as kinematic projectiles that fuse onto static voxel terrain on impact.
+## A piece that meets a living climber is spent on it: it is pushed, knocked loose and hurt by the piece's hardness.
+## A dead one the pieces pass through.
 
 const COOLDOWN := 0.08
 const SPEED := 26.0
@@ -9,12 +11,20 @@ const SPRAY_RADIUS := 0.75
 const SELF_GUARD := 1.3
 const MAX_LIFE := 2.5
 const SPREAD := 0.02
+const PUSH := 4.0 ## m/s a piece gives a climber it meets
 
 var player: Player
 var _cooldown := 0.0
 var _projectiles: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _shard_idx := 0
+
+
+## What a piece of `hardness` does to a climber.
+static func damage(hardness: int) -> float:
+	if hardness <= 1:
+		return 0.0
+	return [5.0, 15.0, 30.0][hardness - 2] if hardness < 5 else 60.0
 
 
 func _ready() -> void:
@@ -91,11 +101,21 @@ func _physics_process(dt: float) -> void:
 			continue
 		var vel: Vector3 = proj.vel + Vector3.DOWN * GRAVITY * dt
 		var next_pos := pos + vel * dt
-		var q := PhysicsRayQueryParameters3D.create(pos, next_pos, 1)
+		var q := PhysicsRayQueryParameters3D.create(pos, next_pos, 1 | 4)
 		q.exclude = exclude
 		var hit := space.intersect_ray(q)
+		while not hit.is_empty() and hit.collider is Climber and (hit.collider as Climber).mode == Climber.DEAD:
+			exclude.append((hit.collider as Climber).get_rid()) # through the dead
+			q.exclude = exclude
+			hit = space.intersect_ray(q)
 		if not hit.is_empty():
-			if not (hit.collider is RigidBody3D) and city.flood.depth_at(hit.position) <= 0.0:
+			if hit.collider is Climber:
+				var k := hit.collider as Climber
+				var d := Borrow.material_def(int(proj.mat))
+				k.hurt(damage(d.hardness if d else 0), &"spray")
+				k.knock()
+				k.linear_velocity += vel.normalized() * PUSH
+			elif not (hit.collider is RigidBody3D) and city.flood.depth_at(hit.position) <= 0.0:
 				var body_center := player.global_position + Vector3.UP * 0.9
 				if hit.position.distance_to(body_center) > SELF_GUARD:
 					city.world.build_sphere(hit.position + hit.normal * 0.25, SPRAY_RADIUS, int(proj.mat))

@@ -120,3 +120,43 @@ func _run() -> void:
 	await wait(0.4)
 	check(p.inventory.pouch_total() == pouch_mid - 1, "sprayer into flood water frees without refund")
 	c.flood.level = 0.0
+
+	print("spraying climbers")
+	check(Sprayer.damage(0) == 0.0 and Sprayer.damage(1) == 0.0 and Sprayer.damage(2) == 5.0 and Sprayer.damage(3) == 15.0
+		and Sprayer.damage(4) == 30.0 and Sprayer.damage(5) == 60.0, "damage by hardness")
+	var gunner := player(c, Vector3(-3, 2.1, -4))
+	gunner.active = false
+	gunner.inventory.add_piece(Mat.RUBBLE, 1)
+	gunner.inventory.add_piece(Mat.STEEL, 1)
+	c.world.build_box(Transform3D(Basis(), Vector3(4.8, 3.5, -4)), Vector3(0.3, 1.5, 2.0), Mat.CONCRETE, true) # it slides: a wall to stop it
+	await settle(c.world)
+	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
+	k.city = c
+	k.idle = true
+	_root.add_child(k)
+	k.global_position = Vector3(3, 2.7, -4)
+	await wait(1.0)
+	gunner.look_at_point(k.global_position + Vector3.UP * 0.3)
+	await step(2)
+	check(gunner.sprayer.fire_once(), "rubble away")
+	var fastest := [0.0]
+	await until(0.5, func() -> bool:
+		fastest[0] = maxf(fastest[0], Vector2(k.linear_velocity.x, k.linear_velocity.z).length())
+		return false)
+	check(k.health == Climber.HEALTH and fastest[0] > 2.0, "rubble pushes it and does not hurt (health %.0f, %.1f m/s)" % [k.health, fastest[0]])
+	await wait(1.0)
+	gunner.look_at_point(k.global_position + Vector3.UP * 0.3)
+	await step(2)
+	check(gunner.sprayer.fire_once(), "steel away")
+	check(await until(1.0, func() -> bool: return k.mode == Climber.DEAD), "one steel piece kills it (health %.0f)" % k.health)
+	check(gunner.inventory.pouch_total() == 0, "both pieces used up")
+
+	print("a dead one")
+	gunner.inventory.add_piece(Mat.STEEL, 3)
+	for i in 3:
+		gunner.look_at_point(k.global_position + Vector3.UP * 0.3)
+		gunner.sprayer.fire_once()
+		await wait(0.1)
+	await wait(0.5)
+	check(gunner.inventory.pouch_total() == 0, "spraying a dead climber is harmless")
+	gunner.queue_free()
