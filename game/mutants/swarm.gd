@@ -1,14 +1,16 @@
 class_name Swarm
 extends Node
-## The night's climbers: 200 out of the flood round a player in three swells, at most 60 alive at once and 90 in any
-## minute. Their times are the seed's. At dawn the survivors go back to the water.
+## The night's climbers: TOTALS of them, by night, in three swells, at most alive_cap alive at once, each out of the
+## water nearest a living player (beneath them, on a raft). Their times are the seed's. At dawn the survivors go back
+## to the water.
 
-const TOTAL := 160
+const TOTALS: Array[int] = [40, 70, 100, 130, 160]
 const SPREAD := 0.1 ## of the night: how wide a swell is
-const OUT := Vector2(30.0, 45.0) ## metres from the player they come up at
+const UNDER := 3.0 ## metres round a player off the ground that they come up within
+const REACH := 400.0 ## metres a ground-standing player's water is looked for along each way
 
 @export var city: CityWorld
-@export var night := 180.0
+@export var night := 150.0 ## seconds
 @export var alive_cap := 40
 
 var spawned := 0
@@ -18,12 +20,12 @@ var _running := false
 var _rng := RandomNumberGenerator.new()
 
 
-## Spawn times for a night of `length` seconds: three swells at its first, middle and last sixth.
-static func schedule(length: float, run_seed: int) -> Array[float]:
+## Spawn times for `total` in a night of `length` seconds: three swells at its first, middle and last sixth.
+static func schedule(length: float, run_seed: int, total: int) -> Array[float]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(["swarm", run_seed])
 	var out: Array[float] = []
-	for i in TOTAL:
+	for i in total:
 		var swell := i % 3
 		var t := rng.randfn(length * (1.0 + 2.0 * swell) / 6.0, length * SPREAD)
 		out.append(clampf(t, 0.0, length))
@@ -36,8 +38,9 @@ func alive() -> int:
 		return (m as Climber).mode != Climber.DEAD).size()
 
 
-func begin() -> void:
-	_plan = schedule(night, city.run_seed)
+## The night `n` begins.
+func begin(n: int = 1) -> void:
+	_plan = schedule(night, city.run_seed, TOTALS[clampi(n, 1, TOTALS.size()) - 1])
 	_rng.seed = hash(["swarm places", city.run_seed])
 	_t = 0.0
 	spawned = 0
@@ -55,21 +58,40 @@ func _physics_process(dt: float) -> void:
 		return
 	_t += dt
 	while spawned < _plan.size() and _plan[spawned] <= _t and alive() < alive_cap:
-		_spawn()
-
-
-func _spawn() -> void:
-	var players := get_tree().get_nodes_in_group(&"player")
-	var centre: Vector3 = (players[0] as Node3D).global_position if not players.is_empty() else Vector3.ZERO
-	var at := centre
-	for attempt in 8: # open water, not inside a ruin
-		var a := _rng.randf() * TAU
-		var r := _rng.randf_range(OUT.x, OUT.y)
-		at = Vector3(centre.x + cos(a) * r, city.flood.level - 0.5, centre.z + sin(a) * r)
-		if not city.generator.is_solid(at) and not city.generator.is_solid(at + Vector3.UP):
+		if not _spawn():
 			break
+
+
+## One more, if there is a living player to come for.
+func _spawn() -> bool:
+	var living := get_tree().get_nodes_in_group(&"player").filter(func(p: Player) -> bool: return p.state != Player.DOWN)
+	if living.is_empty():
+		return false # it waits
 	var k: Climber = preload("res://game/mutants/climber.tscn").instantiate()
 	k.city = city
 	city.add_child(k)
-	k.global_position = at
+	k.global_position = rise_point(living[_rng.randi() % living.size()])
 	spawned += 1
+	return true
+
+
+## Where a climber comes up for `p`: beneath them when nothing of the city is under them (a raft, a part, the water);
+## else in the open water nearest them, along one of eight ways.
+func rise_point(p: Player) -> Vector3:
+	var level := city.flood.level
+	var at := p.global_position
+	if city.world.raycast(at, Vector3.DOWN, maxf(at.y - level, 0.0) + 0.5).is_empty():
+		var a := _rng.randf() * TAU
+		var r := _rng.randf() * UNDER
+		return Vector3(at.x + cos(a) * r, level - 1.5, at.z + sin(a) * r)
+	var found: Array[Vector3] = []
+	for i in 8:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+		var d := 0.0
+		while d <= REACH:
+			var q := Vector3(at.x, level, at.z) + way * d
+			if not city.generator.is_solid(q + Vector3.UP * 0.5) and not city.generator.is_solid(q + Vector3.DOWN * 0.5):
+				found.append(q + Vector3.DOWN * 0.5)
+				break
+			d += 2.0
+	return found[_rng.randi() % found.size()] if not found.is_empty() else Vector3(at.x, level - 0.5, at.z)

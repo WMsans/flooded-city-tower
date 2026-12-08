@@ -9,7 +9,7 @@ signal died(climber: Climber)
 enum { SWIM, CRAWL, LOOSE, STUNNED, HELD, DEAD }
 
 const HEALTH := 30.0
-const SPEED := 3.0 ## m/s crawling
+const SPEED := 6.0 ## m/s crawling
 const SWIM_SPEED := 2.5
 const STAND := 0.45 ## metres from the body's middle to the surface it clings to
 const FEEL := 1.1 ## how far it feels for that surface

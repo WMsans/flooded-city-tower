@@ -27,7 +27,7 @@ func _ready() -> void:
 func _on_phase(phase: int) -> void:
 	if phase == RunClock.NIGHT:
 		swarm.night = clock.durations[RunClock.NIGHT]
-		swarm.begin()
+		swarm.begin(clock.night)
 	elif phase == RunClock.DAWN:
 		swarm.retreat()
 		for p: Player in get_tree().get_nodes_in_group(&"player"):
