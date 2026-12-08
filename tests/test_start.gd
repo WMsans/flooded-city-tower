@@ -1,0 +1,39 @@
+# tests/run.sh start
+# The start: on a floating timber wreck in open water, within 200 m of the nearest place, the same for a seed every time.
+extends TestLib
+
+
+## The XZ distance from `at` to the nearest place's box, floating islands and spires aside.
+func _nearest_poi_gap(g: CityTerrainGenerator, at: Vector3) -> float:
+	var best := INF
+	for poi: Dictionary in g.get_pois():
+		if poi.kind == &"floating_island" or poi.kind == &"spire":
+			continue
+		var box: AABB = poi.aabb
+		var dx := maxf(maxf(box.position.x - at.x, at.x - box.end.x), 0.0)
+		var dz := maxf(maxf(box.position.z - at.z, at.z - box.end.z), 0.0)
+		best = minf(best, Vector2(dx, dz).length())
+	return best
+
+
+func _run() -> void:
+	print("where")
+	for s in [1, 2, 3, 4, 5]:
+		var g := CityTerrainGenerator.new()
+		g.seed = s
+		var at := Start.find(g)
+		check(not g.is_solid(at + Vector3(0, -0.5, 0)) and not g.is_solid(at + Vector3(0, 0.5, 0)), "seed %d: open water (%s)" % [s, at])
+		check(_nearest_poi_gap(g, at) <= 200.0, "seed %d: within 200 m of a place (%.0f m)" % [s, _nearest_poi_gap(g, at)])
+		check(Start.find(g) == at, "seed %d: the same every time" % s)
+
+	print("on the wreck")
+	var main: Node = load("res://game/main.tscn").instantiate()
+	main.get_node("City").run_seed = 7
+	_root.add_child(main)
+	await (main.get_node("City") as CityWorld).ready_to_play
+	var p: Player = main.get_node("Player")
+	var wreck: RigidBody3D = main.wreck
+	check(wreck != null, "a wreck")
+	check(await until(5.0, func() -> bool: return p.floor_collider() is RigidBody3D), "the player stands on the wreck")
+	await wait(3.0) # a wreck with a rider on it bobs, and never sleeps
+	check(is_instance_valid(wreck) and wreck.global_position.y > -0.5, "the wreck floats (%.2f)" % wreck.global_position.y)

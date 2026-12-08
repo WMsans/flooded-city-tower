@@ -7,10 +7,14 @@ extends Node3D
 @onready var state: RunState = $RunState
 @onready var swarm: Swarm = $Swarm
 
+var wreck: RigidBody3D ## what the run starts on
+var _start_at: Vector3
+
 
 func _ready() -> void:
 	clock.flood = city.flood
-	player.position = city.generator.get_spawn_points(&"player")[0]
+	_start_at = Start.find(city.generator)
+	player.position = _start_at + Vector3(0, 1.2, 0)
 	player.city = city
 	state.watch_player(player)
 	player.went_down.connect(_on_down)
@@ -37,6 +41,7 @@ func _on_down(_p: Player) -> void:
 
 
 func _start() -> void:
+	wreck = Start.wreck(city, _start_at)
 	player.active = true
 	var loot := Loot.new()
 	loot.city = city
