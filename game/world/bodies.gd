@@ -15,7 +15,7 @@ signal touched(body: RigidBody3D, other: Node, point: Vector3, impulse: float) #
 var _fragment: Dictionary = {} ## RigidBody3D -> VoxelFragment
 var _body: Dictionary = {} ## VoxelFragment -> RigidBody3D
 var _mesh: Dictionary = {} ## RigidBody3D -> MeshInstance3D
-var _touched: Dictionary = {} ## [body id, other id] -> Vector2i(frame, hardest impulse)
+var _touched: Dictionary = {} ## [body id, other id] -> [frame: int, hardest impulse: float]
 var _brittle: float = INF
 
 
@@ -134,12 +134,12 @@ func _process_contacts(b: RigidBody3D, s: PhysicsDirectBodyState3D) -> void:
 func _on_contact(b: RigidBody3D, other: Node, point: Vector3, j: float) -> void:
 	var key := [b.get_instance_id(), other.get_instance_id()]
 	var now := Engine.get_physics_frames()
-	var was: Vector2i = _touched.get(key, Vector2i(-100, 0))
-	var fresh := now - was.x >= 6
+	var was: Array = _touched.get(key, [-100, 0.0])
+	var fresh := now - int(was[0]) >= 6
 	if _touched.size() > 4096:
 		_touched.clear()
-	_touched[key] = Vector2i(now, int(j) if fresh else maxi(was.y, int(j)))
-	if not fresh and j < was.y * 1.5:
+	_touched[key] = [now, j if fresh else maxf(float(was[1]), j)]
+	if not fresh and j <= float(was[1]) * 1.5:
 		return
 	touched.emit(b, other, point, j)
 	if _brittle == INF:

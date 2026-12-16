@@ -137,6 +137,43 @@ func _run() -> void:
 	pad.queue_free()
 	await step(2)
 
+	print("light contact debouncing")
+	var light_pad := StaticBody3D.new()
+	var light_cs := CollisionShape3D.new()
+	var light_box := BoxShape3D.new()
+	light_box.size = Vector3(8, 1, 8)
+	light_cs.shape = light_box
+	light_pad.add_child(light_cs)
+	light_pad.position = Vector3(24, 2, 48)
+	_root.add_child(light_pad)
+	var light := bodies.spawn(Vector3(24, 8, 48), 0.6, Mat.FOAM)
+	light.mass = 2.0
+	light.can_sleep = false
+	var light_ref: WeakRef = weakref(light)
+	var light_imp := [0.0]
+	var light_hits := [0]
+	var counting := [false]
+	var resting_hits := [0]
+	bodies.touched.connect(func(b: RigidBody3D, _other: Node, _point: Vector3, impulse: float) -> void:
+		if b == light_ref.get_ref():
+			light_hits[0] += 1
+			light_imp[0] = maxf(light_imp[0], impulse)
+			if counting[0]:
+				resting_hits[0] += 1)
+	var light_aabb := (light.get_node("VoxelMesh") as MeshInstance3D).get_aabb()
+	light.global_position = Vector3(24, 2.5 - light_aabb.position.y + 0.005, 48)
+	await step(10)
+	counting[0] = true
+	await step(20)
+	check(light_hits[0] > 0 and light_imp[0] < 1.0,
+		"light resting contact is below 1 N*s (hits=%d, max=%.3f)" % [light_hits[0], light_imp[0]])
+	check(resting_hits[0] == 0,
+		"sub-1 N*s resting contact does not re-emit touched while resting (%d)" % resting_hits[0])
+	if is_instance_valid(light):
+		light.queue_free()
+	light_pad.queue_free()
+	await step(2)
+
 	print("shatter terrain on contact")
 	world.build_box(Transform3D(Basis(), Vector3(12, 2, 48)), Vector3(4.0, 0.5, 4.0), Mat.GLASS, true)
 	world.build_box(Transform3D(Basis(), Vector3(12, 9, 48)), Vector3(0.5, 0.5, 0.5), Mat.STEEL, true)
