@@ -1,13 +1,13 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://db1vxt1j6fj8x"]
 
-[ext_resource type="Script" path="res://game/run/end_screen.gd" id="end"]
+[ext_resource type="Script" uid="uid://btfvxg2e0hi20" path="res://game/run/end_screen.gd" id="end"]
 
-[node name="EndScreen" type="CanvasLayer"]
+[node name="EndScreen" type="CanvasLayer" unique_id=209760890]
 layer = 10
 visible = false
 script = ExtResource("end")
 
-[node name="Panel" type="PanelContainer" parent="."]
+[node name="Panel" type="PanelContainer" parent="." unique_id=1263970284]
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
@@ -18,17 +18,22 @@ offset_top = -90.0
 offset_right = 160.0
 offset_bottom = 90.0
 
-[node name="Box" type="VBoxContainer" parent="Panel"]
+[node name="Box" type="VBoxContainer" parent="Panel" unique_id=1532018900]
+layout_mode = 2
 alignment = 1
 
-[node name="Title" type="Label" parent="Panel/Box"]
+[node name="Title" type="Label" parent="Panel/Box" unique_id=792784537]
+layout_mode = 2
 horizontal_alignment = 1
 
-[node name="Seed" type="Label" parent="Panel/Box"]
+[node name="Seed" type="Label" parent="Panel/Box" unique_id=1759500886]
+layout_mode = 2
 horizontal_alignment = 1
 
-[node name="Same" type="Button" parent="Panel/Box"]
+[node name="Same" type="Button" parent="Panel/Box" unique_id=12310015]
+layout_mode = 2
 text = "Again, same city"
 
-[node name="New" type="Button" parent="Panel/Box"]
+[node name="New" type="Button" parent="Panel/Box" unique_id=1976895132]
+layout_mode = 2
 text = "A new city"
