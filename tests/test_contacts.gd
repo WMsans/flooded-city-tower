@@ -49,6 +49,18 @@ func _run() -> void:
 		slab.queue_free()
 	check(lit[Mat.STEEL], "steel dragged along concrete at 4 m/s throws sparks that light the timber it passes")
 	check(not lit[Mat.TIMBER], "timber does not")
+	var coated := await piece(Mat.TIMBER, Vector3(-5, 3.85, 0.0), Vector3(0.5, 0.25, 0.5)) # timber that touched first, then steel
+	await rest([coated])
+	frag(coated).paint_sphere(coated.global_position, 1.5, Mat.STEEL, 1.0)
+	await step(3)
+	var coat_lit := false
+	for i in 120:
+		await physics_frame
+		coated.linear_velocity = Vector3(4, minf(coated.linear_velocity.y, 0.0), 0)
+		coated.apply_central_force(Vector3.DOWN * coated.mass * 10.0)
+		coat_lit = coat_lit or not c.world.get_burning_points(AABB(Vector3(-6, 3.1, 0.15), Vector3(12, 1.1, 0.7)), 1).is_empty()
+	check(coat_lit, "and so does timber sprayed over with steel after it was made")
+	coated.queue_free()
 
 	print("magnet")
 	var plate := await piece(Mat.STEEL, Vector3(4, 5.5, -2.5), Vector3(0.75, 0.25, 0.75))

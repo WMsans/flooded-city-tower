@@ -24,12 +24,24 @@ var sparks := 0 ## thrown so far
 
 func _ready() -> void:
 	city.bodies.touched.connect(_on_contact)
-	city.bodies.body_made.connect(func(p: RigidBody3D, f: VoxelFragment) -> void:
-		var m := f.get_materials()
-		if m.has(Mat.RUBBER):
-			_rubber.append(p)
-		if m.has(Mat.STEEL) or m.has(Mat.RUSTED_STEEL):
-			_steel.append(p))
+	city.bodies.body_made.connect(_read_kind)
+	city.world.fragment_changed.connect(func(f: VoxelFragment, _r: Dictionary) -> void: # sprayed or painted on since
+		var p := city.bodies.body_of(f)
+		if p:
+			_read_kind(p, f))
+
+
+## What `p` is made of, read again whenever it changes: rubber holds charge, steel sparks.
+func _read_kind(p: RigidBody3D, f: VoxelFragment) -> void:
+	var m := f.get_materials()
+	var rubber := m.has(Mat.RUBBER)
+	var steel := m.has(Mat.STEEL) or m.has(Mat.RUSTED_STEEL)
+	if rubber and not _rubber.has(p):
+		_rubber.append(p)
+	if steel and not _steel.has(p):
+		_steel.append(p)
+	if _kind.has(p):
+		_kind[p] = [rubber, steel]
 
 
 func _physics_process(dt: float) -> void:
@@ -72,7 +84,7 @@ func _on_contact(part: RigidBody3D, other: Node, point: Vector3, _impulse: float
 	var f: VoxelFragment = city.bodies.fragment_of(part)
 	if f == null:
 		return
-	if not _kind.has(part): # ponytail: read once; a piece dug down to other material keeps its first reading
+	if not _kind.has(part): # read once, and again after it changes
 		var m := f.get_materials()
 		_kind[part] = [m.has(Mat.RUBBER), m.has(Mat.STEEL) or m.has(Mat.RUSTED_STEEL)]
 		part.tree_exiting.connect(func() -> void: _kind.erase(part); _next_spark.erase(part), CONNECT_ONE_SHOT)
