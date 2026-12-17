@@ -52,8 +52,8 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 		var free: Array = spots.get(kind, [])
 		for item: Array in rows[kind]:
 			if not free.is_empty():
-				# the spire's go on the Beacon, the nearest one, while it has room
-				var i := 0 if kind == &"spire" else rng.randi() % free.size()
+				# the islands' are the early ones and the spire's go on the Beacon: both take the nearest the middle first
+				var i := 0 if kind in [&"island", &"spire"] else rng.randi() % free.size()
 				out.append({"what": item[0], "value": item[1], "at": free.pop_at(i)})
 
 	var strays := [[&"chamber", null], [&"pressure", 2], [&"pressure", 3], [&"pressure", 4]]

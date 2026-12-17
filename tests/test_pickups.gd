@@ -2,6 +2,9 @@
 # Upgrade pickups: where a seed deals them, what taking one does, and that they appear as their ground loads.
 extends TestLib
 
+const EARLY := 800.0 ## metres from the start every island upgrade must lie within
+const EARLY_MEDIAN := 350.0 ## and half of them within this
+
 var c: CityWorld
 
 
@@ -16,6 +19,8 @@ func _run() -> void:
 	var g := CityTerrainGenerator.new()
 	var missing: Array[String] = []
 	var misplaced: Array[String] = []
+	var early: Array[float] = []
+	var far_off: Array[String] = []
 	var jets := 0
 	for s in range(1, 21):
 		g.seed = s
@@ -34,9 +39,19 @@ func _run() -> void:
 				misplaced.append("seed %d %s" % [s, e.at])
 		if spots.size() != plan.size():
 			misplaced.append("seed %d two on one spot" % s)
+		var start := Start.find(g)
+		for e in plan.slice(0, 3): # the island row is dealt first
+			var d := Vector2(e.at.x - start.x, e.at.z - start.z).length()
+			early.append(d)
+			if d > EARLY:
+				far_off.append("seed %d %s %s %.0f m" % [s, e.what, e.value, d])
 		jets += int(have.count("nozzle jet") > 1)
 	check(missing.is_empty(), "seeds 1..20 all deal 3 nozzles, 2 chambers and pressures 2-5 (%s missing)" % [missing])
 	check(misplaced.is_empty(), "pressure 5 only on a floating island or a spire, one pickup a spot (%s)" % [misplaced])
+	early.sort()
+	var median := early[early.size() / 2]
+	check(far_off.is_empty() and median <= EARLY_MEDIAN,
+		"the island upgrades lie near the start (median %.0f m, beyond %.0f m: %s)" % [median, EARLY, far_off])
 	check(jets < 20, "not every seed has a second jet (%d do)" % jets)
 	g.seed = 7
 	check(Pickups.deal(g) == Pickups.deal(g), "one seed, one deal")
