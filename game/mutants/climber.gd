@@ -86,6 +86,8 @@ func _land() -> void:
 		mode = CRAWL
 
 
+## Toward the target on the water, and onto the first wall that way it can hold. Under a raft or a deck it goes out
+## from under it, away from them, to come back at its side.
 func _swim(depth: float) -> void:
 	gravity_scale = 0.0
 	if depth < 0.0:
@@ -94,15 +96,28 @@ func _swim(depth: float) -> void:
 	var to := (target.global_position - global_position) if target else Vector3.ZERO
 	to.y = 0.0
 	var dir := to.normalized()
+	var under := target != null and not _cast(global_position, global_position + Vector3.UP * 1.5).is_empty()
+	if under:
+		dir = -dir if dir != Vector3.ZERO else _way()
 	var v := dir * SWIM_SPEED + _drift()
 	v.y = clampf((city.flood.level - 0.4 - global_position.y) * 2.0, -2.0, 2.0)
 	linear_velocity = v
-	if dir != Vector3.ZERO:
-		var wall := _cast(global_position, global_position + dir * FEEL)
+	if dir == Vector3.ZERO or under:
+		return
+	for h: float in [0.0, 0.35, 0.6]: # at its middle, and at the waterline, where a raft's side is
+		var from := global_position + Vector3.UP * h
+		var wall := _cast(from, from + dir * FEEL)
 		if not wall.is_empty() and not _is_slick(wall):
+			global_position = wall.position + wall.normal * STAND
 			normal = wall.normal
 			_dir = Vector3.UP
 			mode = CRAWL
+			return
+
+
+## A way of its own, for when the target gives none (straight above it).
+func _way() -> Vector3:
+	return Vector3.FORWARD.rotated(Vector3.UP, get_instance_id() % 8 * TAU / 8.0)
 
 
 func _crawl(dt: float) -> void:
@@ -115,6 +130,9 @@ func _crawl(dt: float) -> void:
 			mode = LOOSE
 			return
 		global_position = under.position + under.normal * STAND # round onto it
+		_set_normal(under.normal)
+	elif under.normal.angle_to(normal) > deg_to_rad(35.0): # at an edge, on its rounding: onto that
+		global_position = under.position + under.normal * STAND
 		_set_normal(under.normal)
 	var gap: float = (under.position - global_position).length()
 	var hold: Vector3 = _carry(under) + _drift() - under.normal * (gap - STAND) * 6.0 # how it stays put to chew
@@ -163,6 +181,9 @@ func _crawl(dt: float) -> void:
 			mode = LOOSE # in the room with them, on a wall or the ceiling: drop
 			linear_velocity = Vector3.ZERO # it lets go, it does not leap
 			return
+	if normal.y < -0.3 and _out == Vector3.ZERO and to.y > 0.5: # it came up under this one, off no wall: any way out
+		var away := Vector3(-to.x, 0.0, -to.z)
+		_out = away.normalized() if away.length() > 0.1 else _way()
 	if normal.y < -0.3 and _out != Vector3.ZERO and (to.y > 0.5 or role != &"chewer"):
 		to = _out # under a ceiling with the target above it: the way is out to its edge
 	var dir := _along(to)

@@ -101,6 +101,69 @@ func chewing() -> void:
 	bait.global_position = Vector3(30, 6, 30)
 
 
+## A bite needs a clear way: a deck or a sprayed wall between keeps them off.
+func through_a_deck() -> void:
+	print("through a deck")
+	var at := Vector3(-30, 20, 0)
+	c.world.build_box(Transform3D(Basis(), at), Vector3(2, 0.25, 2), Mat.TIMBER, true)
+	await settle(c.world)
+	bait.health = 100.0
+	bait.state = Player.WALK
+	bait.global_position = at + Vector3(0, 0.25, 0)
+	var k := climber(at + Vector3(0, -0.75, 0), true)
+	k.freeze = true
+	k.set_physics_process(false)
+	await step(2)
+	k.target = bait
+	k._bite(1.0)
+	check(bait.health == 100.0, "none from under the deck they stand on (%.0f)" % bait.health)
+	k.global_position = bait.global_position + Vector3(1.0, 0.45, 0)
+	await step(2)
+	k._bite(1.0)
+	check(is_equal_approx(bait.health, 100.0 - Mutant.BITE), "and one from beside them on it (%.0f)" % bait.health)
+	k.queue_free()
+
+	print("out from under it")
+	bait.health = 100.0
+	bait.global_position = at + Vector3(0, 0.25, 0)
+	k = climber(at + Vector3(0.2, -0.7, 0))
+	k.normal = Vector3.DOWN # it came up under the deck, off no wall
+	k.mode = Climber.CRAWL
+	check(await until(8.0, func() -> bool: return k.global_position.y > at.y + 0.25 and near(k, bait.global_position, 1.5)),
+		"it finds the edge and comes up (%s)" % k.global_position.snappedf(0.1))
+	k.queue_free()
+	bait.health = 100.0
+	bait.global_position = Vector3(30, 6, 30)
+	c.world.dig_box(Transform3D(Basis(), at), Vector3(2.5, 0.75, 2.5), 250, true)
+
+
+## Up out of the water beneath a raft, as the swarm brings them: out to its side, up that, and onto the deck.
+func aboard() -> void:
+	print("aboard a raft")
+	var spot := Vector3(-20, 40, 20) # up in the air, clear of every other test's build
+	c.world.build_box(Transform3D(Basis(), spot), Vector3(1.75, 0.5, 1.75), Mat.TIMBER, true)
+	await settle(c.world)
+	var raft := c.bodies.tear_box(Transform3D(Basis(), spot), Vector3(1.5, 0.25, 1.5), 250)
+	c.world.dig_box(Transform3D(Basis(), spot), Vector3(2, 1, 2), 250, true)
+	raft.global_position = Vector3(40, 0.3, -20)
+	await wait(2.0)
+	var rider := player(c, raft.global_position + Vector3(0, 0.8, 0))
+	rider.intent = {"move": Vector2.ZERO, "jump": false}
+	await until(2.0, func() -> bool: return rider.floor_collider() == raft)
+	check(rider.floor_collider() == raft, "a player stands on a raft")
+	var k := climber(raft.global_position + Vector3(0.4, -1.5, 0.3)) # beneath it
+	var hurt_from := [INF, 0.0] # the deck's height when first bitten, and the climber's then
+	rider.health_changed.connect(func(_h: float) -> void:
+		if hurt_from[0] == INF:
+			hurt_from[0] = raft.global_position.y
+			hurt_from[1] = k.global_position.y, CONNECT_ONE_SHOT)
+	check(await until(30.0, func() -> bool: return rider.health < 100.0), "it gets to them within 30 s (%s, %s)" % [k.global_position.snappedf(0.1), k.mode])
+	check(hurt_from[1] > hurt_from[0], "biting from on the deck, not through it (%.1f over the raft's %.1f)" % [hurt_from[1], hurt_from[0]])
+	k.queue_free()
+	rider.queue_free()
+	raft.queue_free()
+
+
 func set_back() -> void:
 	var at := Vector3(30, 2, -30) # open floor standing out of the sea
 	c.world.build_box(Transform3D(Basis(), at - Vector3(0, 1.5, 0)), Vector3(9, 1.5, 9), Mat.CONCRETE, true)
@@ -358,3 +421,5 @@ func _run() -> void:
 	await tall_wall()
 	await no_way_through()
 	await kills_pay()
+	await through_a_deck()
+	await aboard()

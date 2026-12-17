@@ -1,8 +1,8 @@
 class_name Mutant
 extends RigidBody3D
 ## What every mutant is: a rigid body, so blasts and falling slabs all move it, with the states of a body, that hunts
-## the nearest player it can see and bites, can be hurt, stunned, knocked and blown, and pays fuel when it dies. How it
-## gets about is its kind's (_move).
+## the nearest player it can see and bites what nothing shields, can be hurt, stunned, knocked and blown, and pays fuel
+## when it dies. How it gets about is its kind's (_move).
 
 signal died(mutant: Mutant)
 
@@ -217,8 +217,15 @@ func _drift() -> Vector3:
 func _bite(dt: float) -> void:
 	if target == null or mode == STUNNED or global_position.distance_to(target.global_position) > BITE_REACH:
 		return
-	if target is Player:
+	if target is Player and _reaches(target as Player):
 		(target as Player).hurt(BITE * dt)
+
+
+## Whether nothing stands between its jaws and the nearest of `p`'s height: not a deck underfoot, nor a sprayed wall.
+func _reaches(p: Player) -> bool:
+	var at := p.global_position
+	at.y = clampf(global_position.y, at.y + 0.35, at.y + 1.45)
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(global_position, at, 1)).is_empty()
 
 
 func _on_hit(other: Node) -> void:
