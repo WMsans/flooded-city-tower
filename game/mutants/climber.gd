@@ -13,6 +13,7 @@ const FEEL := 1.1 ## how far it feels for that surface
 const CHEW_AFTER := 10.0 ## seconds without getting 0.5 m closer before a chewer bites what is not square in its way
 const CHEW_TIME: Array[float] = [0.5, 1.0, 4.0, 10.0, INF] ## seconds a bite takes, by hardness 1..5
 const CHEW_RADIUS := 0.6
+const DROP := 5.0 ## metres of floor below within which a chewer lets go: it lands slower than SLAM
 const CHEW_LOOSEN_MAX := 8.0 ## m3: a bite that would drop more than this is never taken
 const CHEW_LOOK := 4096 ## cells followed looking for the ground before what a bite cuts free is taken to be loose
 const BALK := 3.0 ## seconds a chewer leaves off after a bite it would not or could not take
@@ -156,7 +157,8 @@ func _crawl(dt: float) -> void:
 		return
 	_set_normal(under.normal)
 	var to := (target.global_position - global_position) if target else Vector3.ZERO
-	if role == &"chewer" and target and normal.y < 0.5 and to.y <= 0.0 and Vector2(to.x, to.z).length() < 1.5:
+	if role == &"chewer" and target and normal.y < 0.5 and to.y <= 0.0 and Vector2(to.x, to.z).length() < 1.5 \
+			and not _cast(global_position, global_position + Vector3.DOWN * DROP).is_empty():
 		var seen := _cast(global_position, target.global_position + Vector3.UP * 0.5)
 		if seen.is_empty() or seen.collider == target:
 			mode = LOOSE # in the room with them, on a wall or the ceiling: drop
@@ -193,14 +195,18 @@ func _bumps(motion: Vector3) -> Dictionary:
 
 
 ## `to` laid flat on the surface it clings to. On a wall with the target behind it, or straight at it, the way is up; for
-## a chewer well above them with the wall going on higher still, down to their level, to bite through there.
+## a chewer well above them with the wall going on higher still, down to their level, if it can bite through there.
 func _along(to: Vector3) -> Vector3:
 	var d := to - normal * to.dot(normal)
 	var wall := absf(normal.y) < 0.7
 	if wall and (to.dot(normal) < -0.3 * to.length() or d.length() < 0.2 * to.length()):
 		d = Vector3.UP - normal * normal.y # the target is behind the wall, or straight at it: up and over
-		if role == &"chewer" and to.y < -1.5 and _goes_on(Vector3(to.x, 0.0, to.z).normalized()):
-			d = -d
+		if role == &"chewer" and to.y < -1.5:
+			var toward := Vector3(to.x, 0.0, to.z).normalized()
+			var low := global_position + Vector3.UP * (to.y + 0.5) # the face at their level
+			var face := _cast(low, low + toward * FEEL)
+			if not face.is_empty() and _bite_time(face) < INF and _goes_on(toward):
+				d = -d
 	return d.normalized() if d.length() > 0.01 else _dir
 
 

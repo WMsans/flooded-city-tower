@@ -157,6 +157,37 @@ func tall_wall() -> void:
 	bait.global_position = Vector3(30, 6, 30)
 
 
+## Steel it cannot bite is gone over, and it only lets go from a height it survives.
+func no_way_through() -> void:
+	var at := Vector3(30, 2, 30) # open floor standing out of the sea
+	c.world.build_box(Transform3D(Basis(), at - Vector3(0, 1.5, 0)), Vector3(9, 1.5, 9), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 3, 0)), Vector3(0.5, 3, 4), Mat.STEEL, true) # 6 m, open top
+	await settle(c.world)
+	print("a steel wall in the way")
+	bait.health = 100.0
+	bait.state = Player.WALK
+	bait.global_position = at + Vector3(-3, 0, 0)
+	var k := climber(at + Vector3(3, 0.6, 0), false, &"chewer")
+	check(await until(20.0, func() -> bool: return near(k, bait.global_position, 1.3)), "a chewer goes over it (%s)" % k.global_position.snappedf(0.1))
+	k.queue_free()
+
+	print("high up")
+	c.world.dig_box(Transform3D(Basis(), at + Vector3(0, 3, 0)), Vector3(0.5, 3, 4), 250, true)
+	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 10, 0)), Vector3(1.5, 10, 1.5), Mat.CONCRETE, true)
+	await settle(c.world)
+	bait.health = 100.0
+	bait.state = Player.WALK
+	bait.global_position = at + Vector3(2.5, 0, 0) # at its foot
+	k = climber(at + Vector3(1.95, 18, 0), false, &"chewer")
+	k.normal = Vector3.RIGHT
+	k.mode = Climber.CRAWL
+	await until(20.0, func() -> bool: return near(k, bait.global_position, 1.3) or k.health < Climber.HEALTH)
+	await wait(1.0)
+	check(k.health == Climber.HEALTH and near(k, bait.global_position, 2.0), "a chewer 18 m up comes down unhurt (health %.0f, %s)" % [k.health, k.global_position.snappedf(0.1)])
+	k.queue_free()
+	bait.global_position = Vector3(30, 6, 30)
+
+
 func kills_pay() -> void:
 	print("kills pay")
 	for n in c.debris.get_children():
@@ -324,4 +355,5 @@ func _run() -> void:
 	await chewing()
 	await set_back()
 	await tall_wall()
+	await no_way_through()
 	await kills_pay()
