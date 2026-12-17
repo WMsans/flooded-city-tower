@@ -15,7 +15,6 @@ const CHEW_TIME: Array[float] = [0.5, 1.0, 4.0, 10.0, INF] ## seconds a bite tak
 const CHEW_RADIUS := 0.6
 const DROP := 3.5 ## metres of floor below within which a chewer lets go: from rest it lands unhurt even on steel
 const CHEW_LOOSEN_MAX := 8.0 ## m3: a bite that would drop more than this is never taken
-const CHEW_LOOK := 4096 ## cells followed looking for the ground before what a bite cuts free is taken to be loose
 const BALK := 3.0 ## seconds a chewer leaves off after a bite it would not or could not take
 const SENSE_EVERY := 0.25 ## seconds a surface's reading is kept
 
@@ -252,7 +251,7 @@ func _gnaw(hit: Dictionary, dt: float) -> bool:
 	var at: Vector3 = hit.position
 	var body := hit.collider as RigidBody3D
 	var f: VoxelFragment = city.bodies.fragment_of(body) if body else null
-	if f == null and _undermines(at):
+	if f == null and city.world.would_loosen(at, CHEW_RADIUS, CHEW_LOOSEN_MAX): # the dry run of dk_voxel's loosening
 		_balk = BALK
 		return false
 	var hardness := _hardness(hit)
@@ -260,57 +259,6 @@ func _gnaw(hit: Dictionary, dt: float) -> bool:
 	if not bite.get("changed", false):
 		_balk = BALK # what is read there is softer than what is there
 	return true
-
-
-## Whether a bite at `at` would drop more than CHEW_LOOSEN_MAX of the city: the dry run of dk_voxel's loosening. From
-## each solid cell beside the bite, the cells joined to it are followed to the edge of the loosening box; a lot that
-## never gets there would fall.
-# ponytail: takes every cell in the bite to go, whatever its hardness, so it can only refuse too much
-func _undermines(at: Vector3) -> bool:
-	var cell := city.world.cell_size
-	var lo := Vector3i(((at - Vector3.ONE * (CHEW_RADIUS + 6.0)) / cell).floor()) # 6 m: dk_voxel's LOOSEN_REACH
-	var hi := Vector3i(((at + Vector3.ONE * (CHEW_RADIUS + 6.0)) / cell).ceil())
-	var bitten := {}
-	var reach := ceili(CHEW_RADIUS / cell)
-	var mid := Vector3i((at / cell).round())
-	for x in range(-reach, reach + 1):
-		for y in range(-reach, reach + 1):
-			for z in range(-reach, reach + 1):
-				var p := mid + Vector3i(x, y, z)
-				if (Vector3(p) * cell).distance_to(at) <= CHEW_RADIUS:
-					bitten[p] = true
-	var flood_of := {} ## cell -> which search reached it
-	var loose := 0.0
-	var searches := 0
-	const ROUND: Array[Vector3i] = [Vector3i.UP, Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK, Vector3i.DOWN] # down last, so followed first
-	for gone: Vector3i in bitten:
-		for d in ROUND:
-			var start := gone + d
-			if bitten.has(start) or flood_of.has(start) or city.world.get_density(Vector3(start) * cell) <= 0.5:
-				continue
-			searches += 1
-			flood_of[start] = searches
-			var stack: Array[Vector3i] = [start]
-			var volume := 0.0
-			var held := false
-			var looked := 0
-			while not stack.is_empty() and not held and looked < CHEW_LOOK:
-				var p: Vector3i = stack.pop_back()
-				looked += 1
-				volume += city.world.get_density(Vector3(p) * cell)
-				held = p.x <= lo.x or p.y <= lo.y or p.z <= lo.z or p.x >= hi.x or p.y >= hi.y or p.z >= hi.z
-				for way in ROUND:
-					var q := p + way
-					if flood_of.has(q):
-						held = held or flood_of[q] != searches # an earlier search that got anywhere near is one that held
-					elif not bitten.has(q) and city.world.get_density(Vector3(q) * cell) > 0.5:
-						flood_of[q] = searches
-						stack.append(q)
-			if not held:
-				loose += volume * cell * cell * cell
-				if loose > CHEW_LOOSEN_MAX:
-					return true
-	return false
 
 
 func _is_slick(hit: Dictionary) -> bool:

@@ -504,6 +504,7 @@ void VoxelWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("dig_sphere", "center", "radius", "power"), &VoxelWorld::dig_sphere, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("build_sphere", "center", "radius", "material"), &VoxelWorld::build_sphere);
 	ClassDB::bind_method(D_METHOD("paint_sphere", "center", "radius", "material", "depth"), &VoxelWorld::paint_sphere, DEFVAL(0.5));
+	ClassDB::bind_method(D_METHOD("would_loosen", "center", "radius", "max_m3"), &VoxelWorld::would_loosen);
 	ClassDB::bind_method(D_METHOD("smooth_sphere", "center", "radius", "strength", "power"), &VoxelWorld::smooth_sphere, DEFVAL(1.0), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("build_box", "transform", "half_extents", "material", "sharp"), &VoxelWorld::build_box, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("dig_box", "transform", "half_extents", "power", "sharp"), &VoxelWorld::dig_box, DEFVAL(0), DEFVAL(true));
@@ -766,6 +767,15 @@ void VoxelWorld::publish_water_in_view() {
 
 Dictionary VoxelWorld::dig_sphere(Vector3 c, float r, int power) { return do_edit(dkv::SPHERE, dkv::ERASE, Transform3D(Basis(), c), Vector3(r, r, r), 0, power, 1, false); }
 Dictionary VoxelWorld::build_sphere(Vector3 c, float r, int mat) { return do_edit(dkv::SPHERE, dkv::BUILD, Transform3D(Basis(), c), Vector3(r, r, r), mat, 0, 1, false); }
+// Whether digging the ball at `c` of radius `r` would cut more than `max_m3` of terrain loose: the dry run of the
+// loosening that dig would start, every cell in the ball taken to go. Changes nothing.
+bool VoxelWorld::would_loosen(Vector3 c, float r, float max_m3) {
+	ensure_volume();
+	if (!st->vol || !c.is_finite()) return false;
+	const Vector3 l = gx().affine_inverse().xform(c);
+	return dkv::loosen_dry_run(*st->vol, {(float)l.x, (float)l.y, (float)l.z}, r) > max_m3;
+}
+
 Dictionary VoxelWorld::paint_sphere(Vector3 c, float r, int mat, float depth) {
 	ensure_volume();
 	Dictionary out;

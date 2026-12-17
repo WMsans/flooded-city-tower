@@ -1130,6 +1130,11 @@ int main() {
 		v.edit(BOX, BUILD, {8.0f, 3.0f, 16.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
 		v.edit(BOX, BUILD, {9.0f, 4.0f, 16.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
 		v.edit(BOX, BUILD, {11.5f, 4.0f, 16.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
+		const float dry1 = loosen_dry_run(v, {9.0f, 4.0f, 16.0f}, 0.8f); // a dry run first: it would drop the beam
+		CHECK(dry1 > 2.5f && dry1 < 6.0f, "dry run of the timber bite should find the ~4 m^3 beam (%.2f)", dry1);
+		CHECK(v.density({9.0f, 4.0f, 16.0f}) >= 127.5f, "the dry run changed the volume");
+		const float dry0 = loosen_dry_run(v, {8.0f, 4.75f, 16.0f}, 0.3f);
+		CHECK(dry0 < 0.5f, "a nibble off the pillar's top drops nothing (%.2f)", dry0);
 		const EditResult er1 = v.edit(BOX, ERASE, {9.0f, 4.0f, 16.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
 		CHECK(er1.solid_removed, "digging timber did not report solid_removed");
 		LoosenQueue lq;

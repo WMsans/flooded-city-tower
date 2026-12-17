@@ -140,4 +140,9 @@ private:
 	std::deque<LoosenJob> jobs;
 };
 
+// Dry run of the loosening a dig of the ball at `center` (volume metres) of `radius` would start: every cell in the
+// ball taken to go but the unbreakable, the m^3 of terrain left joined to neither the box's edge nor anything
+// unbreakable. Reads the volume, changes nothing.
+float loosen_dry_run(const Volume &vol, Vec3 center, float radius);
+
 } // namespace dkv

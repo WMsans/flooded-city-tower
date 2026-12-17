@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace dkv {
 
@@ -1022,6 +1023,50 @@ EditResult LoosenQueue::step(Volume &vol, int budget, std::vector<LoosenedPiece>
 		if (j.phase == LoosenJob::DONE) jobs.pop_front();
 	}
 	return total_res;
+}
+
+float loosen_dry_run(const Volume &vol, Vec3 center, float radius) {
+	const float cell = vol.cell;
+	if (!(cell > 0.0f) || !(radius >= 0.0f) || !std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z))
+		return 0.0f;
+	int b0[3], b1[3], bb0[3], nbb[3];
+	for (int a = 0; a < 3; a++) { // the box LoosenQueue::enqueue would scan for this dig
+		b0[a] = (int)std::floor((center[a] - radius - LOOSEN_REACH) / cell);
+		b1[a] = (int)std::ceil((center[a] + radius + LOOSEN_REACH) / cell);
+		bb0[a] = floordiv(b0[a], BLOCK);
+		nbb[a] = floordiv(b1[a], BLOCK) - bb0[a] + 1;
+	}
+	const int nx = b1[0] - b0[0] + 1, ny = b1[1] - b0[1] + 1, nz = b1[2] - b0[2] + 1;
+	std::vector<uint8_t> state((size_t)nx * ny * nz, 0);
+	std::vector<int32_t> queue, solids;
+	size_t cursor = 0;
+	vol.scan_loosen_slice(b0, b1, bb0, nbb, cursor, INT32_MAX, state, queue, solids);
+	const float r2 = radius * radius;
+	for (int z = 0; z < nz; z++) // the bite: gone, unless unbreakable (anchored; the box's edge is far off)
+		for (int y = 0; y < ny; y++)
+			for (int x = 0; x < nx; x++) {
+				const float dx = (b0[0] + x) * cell - center.x, dy = (b0[1] + y) * cell - center.y, dz = (b0[2] + z) * cell - center.z;
+				uint8_t &s = state[x + nx * (y + ny * z)];
+				if (dx * dx + dy * dy + dz * dz <= r2 && !(s & LOOSEN_ANCHORED)) s = 0;
+			}
+	for (size_t q = 0; q < queue.size(); q++) {
+		const int32_t k = queue[q];
+		const int x = k % nx, y = (k / nx) % ny, z = k / (nx * ny);
+		for (const auto &d : N6) {
+			const int qx = x + d[0], qy = y + d[1], qz = z + d[2];
+			if (qx < 0 || qx >= nx || qy < 0 || qy >= ny || qz < 0 || qz >= nz) continue;
+			const int32_t nb = qx + nx * (qy + ny * qz);
+			if ((state[nb] & (LOOSEN_SOLID | LOOSEN_ANCHORED)) == LOOSEN_SOLID) {
+				state[nb] |= LOOSEN_ANCHORED;
+				queue.push_back(nb);
+			}
+		}
+	}
+	float loose = 0.0f; // each cell left by its density, as the solid it holds
+	for (int32_t k : solids)
+		if ((state[k] & (LOOSEN_SOLID | LOOSEN_ANCHORED)) == LOOSEN_SOLID)
+			loose += vol.get(b0[0] + k % nx, b0[1] + (k / nx) % ny, b0[2] + k / (nx * ny)).d / 255.0f;
+	return loose * cell * cell * cell;
 }
 
 } // namespace dkv

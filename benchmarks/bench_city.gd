@@ -320,16 +320,11 @@ func chew_cost() -> void:
 	city.world.build_box(Transform3D(Basis(), at + Vector3(0, 4, 0)), Vector3(0.25, 4, 0.25), Mat.CONCRETE, true)
 	city.world.build_box(Transform3D(Basis(), at + Vector3(0, 10.75, 0)), Vector3(3, 3, 3), Mat.CONCRETE, true)
 	await settle()
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = city
-	city.add_child(k)
-	k.freeze = true
-	k.set_physics_process(false)
 	var ms := PackedFloat64Array()
 	var refused := true
 	for i in 11:
 		var t := Time.get_ticks_usec()
-		refused = k._undermines(bite) and refused
+		refused = city.world.would_loosen(bite, Climber.CHEW_RADIUS, Climber.CHEW_LOOSEN_MAX) and refused
 		ms.append((Time.get_ticks_usec() - t) / 1000.0)
 	rows["chew dry run"] = {"refused": refused, "ms_p50": percentile(ms, 50), "ms_max": percentile(ms, 100)}
-	print("chew dry run: refused %s, p50 %.1f ms, max %.1f ms" % [refused, percentile(ms, 50), percentile(ms, 100)])
+	print("chew dry run: refused %s, p50 %.2f ms, max %.2f ms" % [refused, percentile(ms, 50), percentile(ms, 100)])

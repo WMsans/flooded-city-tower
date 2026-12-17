@@ -151,6 +151,7 @@ public:
 	Dictionary dig_sphere(Vector3 c, float r, int power);
 	Dictionary build_sphere(Vector3 c, float r, int mat);
 	Dictionary paint_sphere(Vector3 c, float r, int mat, float depth = 0.5f);
+	bool would_loosen(Vector3 center, float radius, float max_m3);
 	Dictionary smooth_sphere(Vector3 c, float r, float strength, int power);
 	Dictionary build_box(const Transform3D &xf, Vector3 half, int mat, bool sharp);
 	Dictionary dig_box(const Transform3D &xf, Vector3 half, int power, bool sharp);
