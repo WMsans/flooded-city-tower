@@ -42,7 +42,7 @@ var city: CityWorld
 var active := false ## held still while false (the city is not ready)
 var state := WALK
 var health := 100.0
-var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": false}
+var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": false, "siphon": false, "spray": false}
 
 var _under := 0.0 ## seconds the head has been under water
 var _wall: Object ## what a climber hangs from
@@ -57,6 +57,7 @@ var _probe := PhysicsTestMotionParameters3D.new()
 var _probe_result := PhysicsTestMotionResult3D.new()
 
 @onready var camera: Camera3D = $Camera
+@onready var sprayer: SiphonSprayer = $Sprayer
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
 
 
@@ -85,6 +86,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled() # the click that takes the mouse does nothing else
 	elif e.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif active and state != DOWN and sprayer != null:
+		if _handle_sprayer_input(e):
+			get_viewport().set_input_as_handled()
 
 
 ## Turns body and head to look at a point.
@@ -183,9 +187,15 @@ func _physics_process(dt: float) -> void:
 		_jump_was = false
 		return
 	if is_local:
-		intent = {"move": Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
-			"jump": Input.is_action_pressed(&"jump"), "sprint": Input.is_action_pressed(&"sprint"),
-			"dive": Input.is_action_pressed(&"dive")}
+		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		intent = {
+			"move": Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
+			"jump": Input.is_action_pressed(&"jump"),
+			"sprint": Input.is_action_pressed(&"sprint"),
+			"dive": Input.is_action_pressed(&"dive"),
+			"siphon": captured and Input.is_action_pressed(&"siphon"),
+			"spray": captured and Input.is_action_pressed(&"spray"),
+		}
 	_relatch_cd = maxf(_relatch_cd - dt, 0.0)
 	_breathe(dt)
 	_suffer(dt)
@@ -199,6 +209,8 @@ func _physics_process(dt: float) -> void:
 				_swim(dt)
 			else:
 				_walk(dt)
+	if sprayer != null:
+		sprayer.step(dt, bool(intent.get("siphon", false)), bool(intent.get("spray", false)))
 	_jump_was = bool(intent.get("jump", false))
 
 
@@ -366,6 +378,30 @@ func _carry(wall: Dictionary) -> Vector3:
 		return Vector3.ZERO
 	var s := PhysicsServer3D.body_get_direct_state(body.get_rid())
 	return s.get_velocity_at_local_position(wall.position - body.global_position) if s else Vector3.ZERO
+
+
+const CHAMBER_ACTIONS: Array[StringName] = [&"chamber_1", &"chamber_2", &"chamber_3"]
+
+
+func _handle_sprayer_input(e: InputEvent) -> bool:
+	for i in CHAMBER_ACTIONS.size():
+		if e.is_action_pressed(CHAMBER_ACTIONS[i]):
+			sprayer.select(i)
+			return true
+	if e.is_action_pressed(&"nozzle_cycle"):
+		sprayer.cycle_nozzle()
+		return true
+	if e.is_action_pressed(&"vent"):
+		sprayer.vent()
+		return true
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if e.is_action_pressed(&"chamber_next"):
+			sprayer.select(posmod(sprayer.active + 1, sprayer.chambers.size()))
+			return true
+		if e.is_action_pressed(&"chamber_prev"):
+			sprayer.select(posmod(sprayer.active - 1, sprayer.chambers.size()))
+			return true
+	return false
 
 
 func _add_vignette() -> void:

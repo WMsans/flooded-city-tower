@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://bfskrg05h6bfi"]
 
 [ext_resource type="Script" uid="uid://blce8hpxlskr5" path="res://game/player/player.gd" id="player"]
+[ext_resource type="Script" path="res://game/player/siphon_sprayer.gd" id="sprayer"]
 
 [sub_resource type="CapsuleShape3D" id="shape"]
 radius = 0.35
@@ -25,3 +26,6 @@ far = 3000.0
 view_distance = 128.0
 chemistry_distance = 30.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+
+[node name="Sprayer" type="Node" parent="." unique_id=1942761994]
+script = ExtResource("sprayer")
