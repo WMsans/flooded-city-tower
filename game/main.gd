@@ -17,6 +17,12 @@ func _ready() -> void:
 	city.ready_box = AABB(_start_at + Vector3(-8, -14, -8), Vector3(16, 16, 16)) # the pad can be out of the player's sight
 	player.position = _start_at + Vector3(0, 1.2, 0)
 	player.city = city
+	var weather := Weather.new()
+	weather.name = &"Weather"
+	weather.city = city
+	weather.clock = clock
+	add_child(weather)
+	$Sky.weather = weather
 	state.watch_player(player)
 	player.went_down.connect(_on_down)
 	state.won.connect(_end.bind(&"won"))

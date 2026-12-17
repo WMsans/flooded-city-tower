@@ -7,12 +7,14 @@ const NEAR := 30.0 ## metres round a player whose fires smoke
 const SMOKE := 1.5 ## radius of a puff, over a burning point
 const LASTS := 1.0
 
+static var reach := INF ## metres anything is seen: a fog front shortens it
+
 var city: CityWorld
 var _clock := 0.0
 
 
 static func blocked(from: Vector3, to: Vector3) -> bool:
-	return Haze.blocks(from, to)
+	return from.distance_to(to) > reach or Haze.blocks(from, to)
 
 
 func _physics_process(dt: float) -> void:

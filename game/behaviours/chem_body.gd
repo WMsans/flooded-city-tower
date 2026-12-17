@@ -205,7 +205,8 @@ func _look_round(span: float) -> void:
 			add(&"wet", 0.2) # soaked timber puts a burning body out rather than catch from it
 		if s.charge > WRITE:
 			add(&"charged", s.charge)
-		if s.frost > 0.5 or s.temperature < -10.0:
+		# a surface chills what is on it when it is colder than the air: a cold snap alone freezes nobody
+		if s.frost > 0.5 or s.temperature < minf(-10.0, city.world.get_ambient_temperature() - 10.0):
 			add(&"frozen", 0.2)
 		var so: float = s.get("oil", 0.0)
 		if so > maxf(0.3, oiled + 0.05): # only absorb oil stronger than what the body already carries (prevents self-smear loop)

@@ -60,6 +60,8 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 @onready var camera: Camera3D = $Camera
 @onready var sprayer: SiphonSprayer = $Sprayer
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
+var _blown := Vector3.ZERO ## m/s^2 something blows it at
+var _blown_until := 0
 
 
 func _ready() -> void:
@@ -215,9 +217,15 @@ func _physics_process(dt: float) -> void:
 	_jump_was = bool(intent.get("jump", false))
 
 
-## Blown at `accel` (m/s^2) this physics frame.
+## Blown at `accel` (m/s^2) for this physics frame and the next: walking or swimming drifts with it.
 func push(accel: Vector3) -> void:
-	velocity += accel * get_physics_process_delta_time()
+	_blown = accel
+	_blown_until = Engine.get_physics_frames() + 2
+
+
+## What the wind does to where the body is heading: half a second's worth of the push, as for a climber.
+func _drift() -> Vector3:
+	return _blown * 0.5 if Engine.get_physics_frames() <= _blown_until else Vector3.ZERO
 
 
 ## What is on the body hurts it: fire, and charge; frost slows it (in _walk).
@@ -249,7 +257,7 @@ func _forward() -> Vector3:
 
 
 func _walk(dt: float) -> void:
-	var wish := _wish((SPRINT_SPEED if intent.get("sprint", false) else WALK_SPEED) * (1.0 - 0.5 * chem.frozen))
+	var wish := _wish((SPRINT_SPEED if intent.get("sprint", false) else WALK_SPEED) * (1.0 - 0.5 * chem.frozen)) + _drift()
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
 	velocity.y -= GRAVITY * dt
@@ -266,7 +274,7 @@ func _walk(dt: float) -> void:
 
 
 func _swim(dt: float) -> void:
-	var wish := _wish(SWIM_SPEED)
+	var wish := _wish(SWIM_SPEED) + _drift()
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * 0.5 * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * 0.5 * dt)
 	if intent.get("dive", false):

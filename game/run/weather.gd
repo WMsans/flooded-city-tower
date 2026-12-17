@@ -1,0 +1,263 @@
+class_name Weather
+extends Node
+## The night's weather fronts, seeded by the run. Each shows on the horizon from midday, blows from dusk to dawn, and
+## is stronger the higher above the flood. It works on the world round every player.
+
+const FRONTS: Array[StringName] = [&"rain", &"thunder", &"wind", &"cold", &"heat", &"fog", &"surge"]
+const CLASHES: Array = [[&"rain", &"thunder"], [&"cold", &"heat"]] ## never both in one night
+const ALTITUDE_FULL := 80.0 ## metres above the flood where a front is at full strength
+const TICK := 1.0 ## seconds in which the whole box round a player is worked over once
+const BOX := 40.0 ## metres a side of that box
+const STEP := 2.0 ## metres between the places rain and heat look down at
+const SIDE := int(BOX / STEP)
+const RAIN_RATE := 2.0 ## per second on each patch, for LIFE: about 0.2 of the way to soaked a tick at full strength
+const DRY_RATE := 8.0
+const LIFE := 0.1 ## seconds a patch of rain or heat lasts: one chemistry tick
+const STRIKE_EVERY := 12.0
+const STRIKE_REACH := 30.0 ## metres from a player lightning looks
+const STRIKE_STEP := 1.0
+const COLD := -15.0
+const HEAT := 45.0
+const FOG := 0.05 ## fog density added at full strength
+const FOG_SIGHT := 25.0 ## metres climbers see in it at full strength
+const GUST := 900.0 ## N on each square metre of a body's face at full strength (WindCone.strength)
+const SURGE := 1.5 ## times the night's rise
+
+static var _spots: PackedVector2Array ## every place round a player lightning looks down at
+
+var city: CityWorld
+var clock: RunClock
+var heading := Vector3.FORWARD ## the way tonight's front travels: it comes from the other side
+var tonight: Array[StringName] = []:
+	set(v):
+		tonight = v
+		if clock:
+			clock.rise_scale = SURGE if v.has(&"surge") else 1.0
+
+var _plan: Array = []
+var _night := 0
+var _cone := WindCone.new()
+var _ray := PhysicsRayQueryParameters3D.new()
+var _ambient := 20.0 ## the world's own, put back when the front has gone
+var _fog := 0.0
+var _due := 0.0
+var _spot := 0
+var _strike_in := STRIKE_EVERY
+var _scanned := 0
+var _best := {} ## {position}: the highest conductor the scan has found
+
+
+## For each night, 1..NIGHTS, its fronts: the first is clear, the next two bring one, the last two one or two.
+static func schedule(run_seed: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(["weather", run_seed])
+	var out := []
+	for n in range(1, RunClock.NIGHTS + 1):
+		var fronts: Array[StringName] = []
+		var pool := FRONTS.duplicate()
+		for i in (0 if n == 1 else (1 if n < 4 else rng.randi_range(1, 2))):
+			var f: StringName = pool[rng.randi() % pool.size()]
+			fronts.append(f)
+			pool = pool.filter(func(o: StringName) -> bool:
+				return o != f and not CLASHES.any(func(c: Array) -> bool: return c.has(f) and c.has(o)))
+		out.append(fronts)
+	return out
+
+
+func _ready() -> void:
+	_plan = schedule(city.run_seed)
+	_ambient = city.world.get_ambient_temperature()
+	_fog = city.environment.fog_density
+	_ray.collision_mask = 1
+	_ray.hit_back_faces = false
+	_cone.gust = strength_at
+	_cone.length = BOX
+	_cone.strength = GUST
+	add_child(_cone)
+	var sky := FrontSky.new()
+	sky.name = &"FrontSky"
+	sky.weather = self
+	add_child(sky)
+	if _spots.is_empty():
+		var reach := int(STRIKE_REACH / STRIKE_STEP)
+		for x in range(-reach, reach + 1):
+			for z in range(-reach, reach + 1):
+				if x * x + z * z <= reach * reach:
+					_spots.append(Vector2(x, z) * STRIKE_STEP)
+	_refresh()
+
+
+func _exit_tree() -> void:
+	Landmarks.heat_active = false # both are static: they would outlive the run
+	Sight.reach = INF
+	if is_instance_valid(city):
+		city.world.ambient_temperature = _ambient
+		city.underwater.set_air_fog_density(_fog)
+		clock.rise_scale = 1.0
+
+
+## A new night brings its own fronts.
+func _refresh() -> void:
+	if clock.night == _night:
+		return
+	_night = clock.night
+	var fronts: Array[StringName] = []
+	fronts.assign(_plan[_night - 1])
+	tonight = fronts
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(["front", city.run_seed, _night])
+	heading = Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU)
+
+
+## On the horizon: from midday of its day.
+func visible() -> bool:
+	return not tonight.is_empty() and clock.phase != RunClock.DAWN \
+		and (clock.phase != RunClock.DAY or clock.phase_progress() >= 0.5)
+
+
+## Blowing: from dusk to dawn.
+func active() -> bool:
+	return not tonight.is_empty() and (clock.phase == RunClock.DUSK or clock.phase == RunClock.NIGHT)
+
+
+func heat_active() -> bool:
+	return active() and tonight.has(&"heat")
+
+
+## 0.1 at the waterline, 1 from ALTITUDE_FULL above it.
+func strength_at(y: float) -> float:
+	return clampf((y - city.flood.level) / ALTITUDE_FULL, 0.1, 1.0)
+
+
+func _physics_process(dt: float) -> void:
+	_refresh()
+	var on := active()
+	var players := get_tree().get_nodes_in_group(&"player")
+	_world_wide(on, players)
+	_cone.blowing = on and tonight.has(&"wind")
+	if _cone.blowing:
+		_cone.global_basis = Basis.looking_at(heading)
+	if not on:
+		_best = {} # a scan does not outlast its night
+		_scanned = 0
+		_strike_in = STRIKE_EVERY
+		return
+	var rain := tonight.has(&"rain") or tonight.has(&"thunder")
+	if rain or tonight.has(&"heat"):
+		_due += SIDE * SIDE * dt / TICK # a share of the box each frame, the whole of it each TICK
+		while _due >= 1.0:
+			_due -= 1.0
+			_spot = (_spot + 1) % (SIDE * SIDE)
+			for p: Player in players:
+				_patch(p.global_position, rain)
+	if tonight.has(&"thunder"):
+		_scan(ceili(players.size() * _spots.size() * dt / STRIKE_EVERY), players)
+		_strike_in -= dt
+		if _strike_in <= 0.0:
+			strike()
+
+
+## What has no place: the air's temperature, the fog and the heat on the forges. As strong as the highest player is high.
+# ponytail: one temperature and one fog for the whole world; per-place would need them in the voxel core
+func _world_wide(on: bool, players: Array) -> void:
+	var high := city.flood.level
+	for p: Player in players:
+		high = maxf(high, p.global_position.y)
+	var s := strength_at(high)
+	var ambient := _ambient
+	if on and tonight.has(&"cold"):
+		ambient = roundf(lerpf(_ambient, COLD, s))
+	elif on and tonight.has(&"heat"):
+		ambient = roundf(lerpf(_ambient, HEAT, s))
+	if city.world.ambient_temperature != ambient: # in whole degrees: each change is sent to every chemistry sim
+		city.world.ambient_temperature = ambient
+	var fog := on and tonight.has(&"fog")
+	city.underwater.set_air_fog_density(_fog + (FOG * s if fog else 0.0))
+	Sight.reach = FOG_SIGHT / s if fog else INF
+	Landmarks.heat_active = heat_active()
+
+
+## The first thing a ray finds looking down at (x, z) from well over `y`, or {}.
+func _down(x: float, z: float, y: float) -> Dictionary:
+	_ray.from = Vector3(x, y + 60.0, z)
+	_ray.to = Vector3(x, maxf(y - BOX, city.flood.level), z)
+	return city.get_world_3d().direct_space_state.intersect_ray(_ray)
+
+
+## Rain wets, and heat dries, what the sky sees at one place in the box round `at`.
+func _patch(at: Vector3, rain: bool) -> void:
+	var x := snappedf(at.x, STEP) + (_spot % SIDE - SIDE / 2 + 0.5) * STEP
+	var z := snappedf(at.z, STEP) + (_spot / SIDE - SIDE / 2 + 0.5) * STEP
+	var hit := _down(x, z, at.y)
+	if hit.is_empty():
+		return
+	var s := strength_at(hit.position.y)
+	if rain: # the skin only
+		city.world.add_element_box(Transform3D(Basis(), hit.position - hit.normal * 0.25), Vector3(STEP / 2.0, 0.3, STEP / 2.0),
+			{"wetness": 1.0}, LIFE, RAIN_RATE * s)
+	if tonight.has(&"heat"): # deeper, or what has soaked in creeps straight back out
+		city.world.add_element_box(Transform3D(Basis(), hit.position - hit.normal * 0.75), Vector3(STEP / 2.0, 0.8, STEP / 2.0),
+			{"wetness": 0.0}, LIFE, DRY_RATE * s)
+
+
+## Looks at `n` more places for the highest steel within reach of a player.
+func _scan(n: int, players: Array) -> void:
+	var last := mini(_scanned + n, players.size() * _spots.size())
+	while _scanned < last:
+		var p: Player = players[_scanned / _spots.size()]
+		var o := _spots[_scanned % _spots.size()]
+		_scanned += 1
+		var hit := _down(p.global_position.x + o.x, p.global_position.z + o.y, p.global_position.y)
+		if hit.is_empty() or (not _best.is_empty() and hit.position.y <= _best.position.y):
+			continue
+		var m: int = Surface.read_hit(city, hit).material
+		if m == Mat.STEEL or m == Mat.RUSTED_STEEL:
+			_best = hit
+
+
+## Lightning, now: at the highest steel or wet body in the open near a player. Where it struck, or Vector3.INF.
+func strike() -> Vector3:
+	var players := get_tree().get_nodes_in_group(&"player")
+	_scan(players.size() * _spots.size(), players)
+	var at: Vector3 = _best.get("position", Vector3.INF)
+	var struck: ChemBody = null
+	for b: Node3D in players + get_tree().get_nodes_in_group(&"mutant"):
+		var chem: ChemBody = b.chem
+		var head := b.global_position + Vector3.UP
+		if chem.wet <= ChemBody.WRITE or (at != Vector3.INF and head.y <= at.y) or not _near(head, players):
+			continue
+		_ray.from = head + Vector3.UP * 60.0
+		_ray.to = head
+		if city.get_world_3d().direct_space_state.intersect_ray(_ray).is_empty(): # nothing over it
+			at = head
+			struck = chem
+	_best = {}
+	_scanned = 0
+	_strike_in = STRIKE_EVERY
+	if at == Vector3.INF:
+		return at
+	city.world.add_element_sphere(at, 1.5, {"charge": 1.0, "temperature": 600.0}, 0.3, 20.0)
+	if struck:
+		struck.add(&"charged", 1.0)
+	_bolt(at)
+	return at
+
+
+func _near(at: Vector3, players: Array) -> bool:
+	return players.any(func(p: Player) -> bool:
+		return Vector2(at.x - p.global_position.x, at.z - p.global_position.z).length() <= STRIKE_REACH)
+
+
+## The flash of a strike.
+func _bolt(at: Vector3) -> void:
+	var m := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.15, 60.0, 0.15)
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.albedo_color = Color(0.85, 0.9, 1.0)
+	mesh.material = look
+	m.mesh = mesh
+	m.position = at + Vector3.UP * 30.0
+	city.add_child(m)
+	get_tree().create_timer(0.15).timeout.connect(m.queue_free)

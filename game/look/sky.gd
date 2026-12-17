@@ -5,11 +5,14 @@ extends Node
 @export var city: CityWorld
 @export var clock: RunClock
 
+var weather: Weather ## the fronts that tint the horizon, if the run has any
+
 ## Orbital plane tilt off vertical (degrees). Keeps midday shadows angled and avoids zenith gimbal flips.
 const ORBIT_TILT := deg_to_rad(27.0)
 ## Horizon fade band on sky direction Y: energy reaches 0 strictly above the horizon for pop-free shadow handoffs.
 const HORIZON_OFF := 0.015
 const HORIZON_FULL := 0.14
+const FRONT_TINT := 0.35 ## how far each front on the horizon pulls its colour
 
 ## Keyframes along normalized cycle u in [0.0, 3.0]:
 ##   DAY: 0.0..1.0 | DUSK: 1.0..2.0 (horizon crossing at 1.5) | NIGHT: 2.0..3.0 (pre-dawn crossing at 2.917) | DAWN: 3.0
@@ -178,7 +181,12 @@ func apply_cycle(phase: int, progress: float) -> void:
 		if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
 			var sky := env.sky.sky_material as ProceduralSkyMaterial
 			sky.sky_top_color = k.sky_top
-			sky.sky_horizon_color = k.sky_hor
+			var horizon: Color = k.sky_hor
+			if weather and weather.visible():
+				for f in weather.tonight:
+					horizon = horizon.lerp(FrontSky.TINT[f] * horizon.get_luminance() * 1.5, FRONT_TINT)
+				horizon.a = 1.0
+			sky.sky_horizon_color = horizon
 			sky.ground_bottom_color = k.gnd_bot
 			sky.ground_horizon_color = k.gnd_hor
 

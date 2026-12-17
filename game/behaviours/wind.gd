@@ -2,7 +2,8 @@ class_name WindCone
 extends Node3D
 ## Wind along this node's -Z: a cone that pushes bodies by their face against their weight (foam flies, timber
 ## drifts, steel stays), dries what it blows over, carries `carry` (a spray, cold, ...) down its length, fans fire
-## downwind, and raises dust off rubble.
+## downwind, and raises dust off rubble. As a weather front (`gust`) it is city-wide: it pushes and fans in a box round
+## every player, and leaves the rest alone.
 
 const EVERY := 0.1 ## seconds between its work on the voxels
 const MOUTH := 1.0 ## metres: the cone's least half-width, at its mouth
@@ -14,6 +15,7 @@ const DUSTY: Array[int] = [Mat.RUBBLE, Mat.SAND, Mat.BROKEN_CONCRETE, Mat.CHAR]
 @export var angle := 20.0 ## half-angle, degrees
 
 var blowing := false
+var gust := Callable() ## set: a front, blowing in a box `length` a side round every player at gust.call(height) of its strength
 @export var carry := {} ## element values the wind carries with it
 
 var _clock := 0.0
@@ -31,8 +33,12 @@ func _physics_process(dt: float) -> void:
 	_clock -= dt
 	if _clock <= 0.0:
 		_clock = EVERY
-		_find_bodies(city)
-		_blow_voxels(city)
+		if gust.is_valid():
+			_gather(city)
+			_fan(city)
+		else:
+			_find_bodies(city)
+			_blow_voxels(city)
 	var dir := -global_basis.z.normalized()
 	for e: Array in _bodies:
 		if not is_instance_valid(e[0]):
@@ -47,6 +53,8 @@ func _physics_process(dt: float) -> void:
 
 
 func _falloff(p: Vector3) -> float:
+	if gust.is_valid():
+		return gust.call(p.y)
 	return clampf(1.0 - global_position.distance_to(p) / length, 0.0, 1.0)
 
 
@@ -71,6 +79,35 @@ func _find_bodies(city: CityWorld) -> void:
 			continue
 		seen[b] = true
 		_bodies.append([b, _face(city, b)])
+
+
+## A front's bodies: players, mutants and pieces within half of `length` of a player.
+func _gather(city: CityWorld) -> void:
+	_bodies.clear()
+	var players := get_tree().get_nodes_in_group(&"player")
+	for b: Node3D in players + get_tree().get_nodes_in_group(&"mutant") + city.bodies.all():
+		if players.any(func(p: Node3D) -> bool: return _boxed(p.global_position, b.global_position)):
+			_bodies.append([b, _face(city, b)])
+
+
+func _boxed(centre: Vector3, p: Vector3) -> bool:
+	var d := (p - centre).abs()
+	return maxf(d.x, maxf(d.y, d.z)) <= length * 0.5
+
+
+## A front's fire: what burns near a player leaps downwind, further the harder it blows.
+func _fan(city: CityWorld) -> void:
+	for p: Node3D in get_tree().get_nodes_in_group(&"player"):
+		var box := AABB(p.global_position - Vector3.ONE * length * 0.5, Vector3.ONE * length)
+		for at: Vector3 in city.world.get_burning_points(box, 32):
+			_leap(city.world, at, gust.call(at.y))
+
+
+## Fire at `p` carried downwind, as far as `reach` times a leap.
+func _leap(world: VoxelWorld, p: Vector3, reach := 1.0) -> void:
+	var dir := -global_basis.z.normalized()
+	for d in [0.6, 1.2, 2.0]:
+		world.add_element_sphere(p + dir * d * reach, 0.35, {"temperature": 450.0, "fire_strength": 1.0}, EVERY * 1.2)
 
 
 ## A body's face to the wind, square metres: a piece's from its voxels, anything else's from its shape.
@@ -118,8 +155,7 @@ func _blow_voxels(city: CityWorld) -> void:
 	var burning := world.get_burning_points(box, 256)
 	for p: Vector3 in burning: # the fire leaps downwind
 		if _in_cone(p, reach):
-			for d in [0.6, 1.2, 2.0]:
-				world.add_element_sphere(p + dir * d, 0.35, {"temperature": 450.0, "fire_strength": 1.0}, EVERY * 1.2)
+			_leap(world, p)
 			max_burn_along = maxf(max_burn_along, (p - global_position).dot(dir))
 	if max_burn_along > 0.0:
 		for s: Array in oil_srcs:

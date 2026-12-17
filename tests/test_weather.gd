@@ -1,0 +1,269 @@
+# tests/run.sh weather
+# Weather fronts: the seeded schedule, when a front shows and blows, strength by altitude, and each front's effect:
+# rain on what the sky sees, lightning on steel, cold, heat, fog, wind and surge; and all of it put back at dawn.
+extends TestLib
+
+var c: CityWorld
+var clock: RunClock
+var w: Weather
+var p: Player
+
+
+## The night `fronts` blow, with the flood so far under `y` that they are at full strength there.
+func night(fronts: Array, y: float) -> void:
+	var t: Array[StringName] = []
+	t.assign(fronts)
+	w.tonight = t
+	c.flood.level = y - Weather.ALTITUDE_FULL
+	clock.set_phase_progress(RunClock.NIGHT, 0.0, true)
+
+
+func day() -> void:
+	clock.set_phase_progress(RunClock.DAY, 0.0, true)
+	await step(3)
+
+
+func chem(at: Vector3) -> Dictionary:
+	return c.world.get_chemistry(at)
+
+
+func block(at: Vector3, material: int, half: Vector3) -> void:
+	c.world.build_box(Transform3D(Basis(), at), half, material, true)
+
+
+func _run() -> void:
+	_schedule()
+	c = await city()
+	clock = RunClock.new()
+	clock.flood = c.flood
+	clock.night = 2
+	_root.add_child(clock)
+	w = Weather.new()
+	w.city = c
+	w.clock = clock
+	_root.add_child(w)
+	_when()
+	p = player(c, Vector3(0, 2.1, 0))
+	await step(5)
+	await _rain()
+	await _thunder()
+	await _cold()
+	await _heat_and_fog()
+	await _wind()
+	_surge()
+	_horizon()
+
+
+func _schedule() -> void:
+	print("schedule")
+	var bad := []
+	var seen := {}
+	var pairs := 0
+	for s in 50:
+		var plan := Weather.schedule(s)
+		if plan != Weather.schedule(s):
+			bad.append([s, "not deterministic"])
+		if plan.size() != RunClock.NIGHTS or not plan[0].is_empty():
+			bad.append([s, "night 1", plan])
+		for n in range(1, 5):
+			var t: Array = plan[n]
+			if t.size() < 1 or t.size() > (1 if n < 3 else 2):
+				bad.append([s, n + 1, "count", t])
+			for f: StringName in t:
+				seen[f] = true
+				if not Weather.FRONTS.has(f) or t.count(f) > 1:
+					bad.append([s, n + 1, "front", t])
+			if (t.has(&"rain") and t.has(&"thunder")) or (t.has(&"cold") and t.has(&"heat")):
+				bad.append([s, n + 1, "pair", t])
+			pairs += int(t.size() == 2)
+	check(bad.is_empty(), "night 1 clear, one front on nights 2-3, one or two on 4-5, no bad pairs (%s)" % [bad.slice(0, 3)])
+	check(seen.size() == 7 and pairs > 0 and pairs < 100, "every front turns up, and some nights have two (%d, %d)" % [seen.size(), pairs])
+	check(Weather.schedule(1) != Weather.schedule(2) or Weather.schedule(3) != Weather.schedule(4), "seeds differ")
+
+
+func _when() -> void:
+	print("when and how hard")
+	var t: Array[StringName] = [&"rain"]
+	w.tonight = t
+	clock.set_phase_progress(RunClock.DAY, 0.49, true)
+	check(not w.visible() and not w.active(), "nothing on the horizon before midday")
+	clock.set_phase_progress(RunClock.DAY, 0.51, true)
+	check(w.visible() and not w.active(), "seen from midday, not yet here")
+	clock.set_phase_progress(RunClock.DUSK, 0.0, true)
+	check(w.visible() and w.active(), "here at dusk")
+	clock.set_phase_progress(RunClock.DAWN, 1.0, true)
+	check(not w.visible() and not w.active(), "gone at dawn")
+	check(w.strength_at(c.flood.level + 80.0) == 1.0 and w.strength_at(c.flood.level) == 0.1
+		and is_equal_approx(w.strength_at(c.flood.level + 40.0), 0.5) and w.strength_at(c.flood.level + 500.0) == 1.0,
+		"strength grows with height above the flood, 0.1 to 1")
+
+
+func _rain() -> void:
+	print("rain")
+	block(Vector3(0, 7, -4), Mat.CONCRETE, Vector3(3, 0.5, 3))
+	await settle(c.world)
+	night([&"rain"], 7.5)
+	await wait(20.0)
+	var roof := float(chem(Vector3(0, 7.25, -4)).wetness)
+	var under := float(chem(Vector3(0, 1.75, -4)).wetness)
+	check(roof > 0.3, "an open concrete roof gets wet (%.2f)" % roof)
+	check(under < 0.05, "the floor under it does not (%.2f)" % under)
+	check(float(chem(Vector3(5, 1.75, 4)).wetness) > 0.3, "open ground does")
+	await day()
+
+
+func _thunder() -> void:
+	print("thunder")
+	block(Vector3(5, 4, 4), Mat.STEEL, Vector3(0.5, 2, 0.5)) # top at y = 6
+	block(Vector3(3, 5, 4), Mat.CONCRETE, Vector3(0.5, 3, 0.5)) # taller: top at y = 8
+	await settle(c.world)
+	await wait(0.5)
+	p.chem.wet = 0.0
+	var at := w.strike()
+	check(Vector2(at.x - 5.0, at.z - 4.0).length() < 1.0 and at.y > 5.0, "lightning takes the steel pole, not the taller concrete (%s)" % at)
+	check(await until(1.0, func() -> bool: return float(chem(Vector3(5, 5.75, 4)).charge) > 0.3 or float(chem(Vector3(5, 5.75, 4)).temperature) > 200.0),
+		"and charges and heats it (%s)" % [chem(Vector3(5, 5.75, 4))])
+	check(float(chem(Vector3(3, 7.75, 4)).temperature) < 100.0, "the concrete beside is left alone")
+	c.world.dig_box(Transform3D(Basis(), Vector3(5, 4.5, 4)), Vector3(0.75, 2.4, 0.75), 250, true)
+	await settle(c.world)
+	p.chem.wet = 1.0
+	at = w.strike()
+	check(at.distance_to(p.global_position) < 2.0 and p.chem.charged > 0.5, "with no steel about, a wet player in the open is struck (%s)" % at)
+	p.chem.charged = 0.0
+	p.chem.wet = 0.0
+	p.health = 100.0
+	await day()
+
+
+func _cold() -> void:
+	print("cold")
+	block(Vector3(-5, 4, 4), Mat.RUBBLE, Vector3(1.5, 0.5, 1.5))
+	await settle(c.world)
+	c.world.add_element_sphere(Vector3(-5, 4.5, 4), 2.0, {"wetness": 0.7}, 1.0, 8.0)
+	await wait(1.2)
+	var swimmer := player(c, Vector3(20, c.flood.level, 20))
+	p.chem.frozen = 0.0
+	night([&"cold"], 4.5)
+	p.global_position = Vector3(0, 4.5, 0) # the cold is as deep as the highest player is high
+	block(Vector3(0, 3.0, 0), Mat.CONCRETE, Vector3(1, 1, 1))
+	swimmer.global_position = Vector3(20, c.flood.level - 0.6, 20)
+	await wait(6.0)
+	check(c.world.get_ambient_temperature() == -15.0, "the air is at -15 (%.1f)" % c.world.get_ambient_temperature())
+	var roof: int = c.world.raycast(Vector3(-5, 8, 4), Vector3.DOWN, 6.0).get("material", -1)
+	check(roof == Mat.PERMAFROST, "a wet rubble roof freezes to permafrost (%d, %.1f)" % [roof, chem(Vector3(-5, 4.25, 4)).frost])
+	check(p.chem.frozen == 0.0, "standing on dry ground in it does not freeze you (%.2f)" % p.chem.frozen)
+	swimmer.global_position = Vector3(20, c.flood.level - 0.6, 20)
+	swimmer.chem.frozen = 0.0
+	c.hazards.add(swimmer.global_position, Mat.FUEL, {})
+	await wait(0.5)
+	check(c.hazards.at(swimmer.global_position).temperature >= 0.0 and swimmer.chem.frozen == 0.0,
+		"nor does swimming through a slick (%.1f, %.2f)" % [c.hazards.at(swimmer.global_position).temperature, swimmer.chem.frozen])
+	c.hazards.add(swimmer.global_position, Mat.WATER, {"frost": 1.0})
+	check(c.hazards.at(swimmer.global_position).temperature < 0.0, "chilled water still does")
+	swimmer.queue_free()
+	c.world.dig_box(Transform3D(Basis(), Vector3(0, 3.1, 0)), Vector3(1.1, 1.1, 1.1), 250, true) # the perch goes
+	await day()
+	check(c.world.get_ambient_temperature() == 20.0, "and the air is warm again by day")
+
+
+func _heat_and_fog() -> void:
+	print("heat")
+	p.global_position = Vector3(0, 2.1, 0)
+	c.world.add_element_sphere(Vector3(5, 2, -3), 1.0, {"wetness": 0.9}, 0.5, 8.0)
+	await wait(0.7)
+	var before := float(chem(Vector3(5, 1.75, -3)).wetness)
+	night([&"heat"], 2.0)
+	var dried := await until(8.0, func() -> bool: return float(chem(Vector3(5, 1.75, -3)).wetness) < 0.1) # by itself, 40 s
+	check(before > 0.3 and dried, "wet ground dries fast (%.2f to %.2f)" % [before, chem(Vector3(5, 1.75, -3)).wetness])
+	check(c.world.get_ambient_temperature() == 45.0 and w.heat_active(), "the air is at 45")
+	check(Landmarks.refine_heat() == Mat.REFINE_HEAT - 200.0, "refining takes 200 less")
+	await day()
+	check(not w.heat_active() and Landmarks.refine_heat() == Mat.REFINE_HEAT and c.world.get_ambient_temperature() == 20.0,
+		"all put back")
+
+	print("fog")
+	var clear := c.environment.fog_density
+	var far := Vector3(40, 30, 0)
+	check(not Sight.blocked(Vector3(0, 30, 0), far), "40 m is seen on a clear night")
+	night([&"fog"], 2.0)
+	await step(3)
+	check(c.environment.fog_density > clear * 10.0, "the fog thickens (%.4f)" % c.environment.fog_density)
+	check(Sight.blocked(Vector3(0, 30, 0), far) and not Sight.blocked(Vector3(0, 30, 0), Vector3(20, 30, 0)),
+		"climbers see 25 m and no further")
+	await day()
+	check(is_equal_approx(c.environment.fog_density, clear) and not Sight.blocked(Vector3(0, 30, 0), far), "and clears")
+	night([&"fog", &"heat"], 2.0)
+	await step(3)
+	w.queue_free()
+	await step(3)
+	check(not Landmarks.heat_active and not Sight.blocked(Vector3(0, 30, 0), far) and c.world.get_ambient_temperature() == 20.0,
+		"leaving the run clears what outlives it")
+	w = Weather.new()
+	w.city = c
+	w.clock = clock
+	_root.add_child(w)
+
+
+func _wind() -> void:
+	print("wind")
+	night([&"wind"], 2.0)
+	var way := w.heading
+	check(is_zero_approx(way.y) and is_equal_approx(way.length(), 1.0), "it has a level direction (%s)" % way)
+	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
+	k.city = c
+	k.idle = true
+	_root.add_child(k)
+	k.global_position = Vector3(0, 6, 0)
+	k.knock()
+	p.global_position = Vector3(-6, 2.1, -6)
+	var from := p.global_position
+	await wait(1.0)
+	check((k.global_position - Vector3(0, 6, 0)).dot(way) > 0.5, "it blows a falling body downwind (%s)" % (k.global_position - Vector3(0, 6, 0)))
+	check((p.global_position - from).dot(way) > 0.5, "and a player (%s)" % (p.global_position - from))
+	k.queue_free()
+	await day()
+	p.global_position = Vector3(-4, 2.05, -4)
+	p.velocity = Vector3.ZERO
+	await step(3)
+	from = p.global_position
+	await wait(0.5)
+	check(p.global_position.distance_to(from) < 0.3, "and dies down by day")
+
+
+func _surge() -> void:
+	print("surge")
+	clock.night = 3
+	var t: Array[StringName] = [&"surge"]
+	w.tonight = t
+	clock.set_phase_progress(RunClock.DUSK, 0.0, true)
+	var level := c.flood.level
+	clock.skip_to_dawn()
+	check(is_equal_approx(c.flood.level - level, 1.5 * RunClock.RISES[2]), "a surge night rises half as far again (%.1f)" % (c.flood.level - level))
+	clock.night = 3
+	t = []
+	w.tonight = t
+	clock.set_phase_progress(RunClock.DUSK, 0.0, true)
+	level = c.flood.level
+	clock.skip_to_dawn()
+	check(is_equal_approx(c.flood.level - level, RunClock.RISES[2]), "and the next does not")
+
+
+func _horizon() -> void:
+	print("horizon")
+	var shapes := {}
+	for f in Weather.FRONTS:
+		shapes[FrontSky.outline(f)] = FrontSky.TINT[f]
+	check(shapes.size() == 7 and shapes.values().all(func(a: Color) -> bool: return shapes.values().count(a) == 1),
+		"each front has its own outline and tint")
+	var t: Array[StringName] = [&"thunder", &"cold"]
+	w.tonight = t
+	clock.set_phase_progress(RunClock.DAY, 0.2, true)
+	var sky := w.get_node(^"FrontSky") as FrontSky
+	sky.refresh()
+	check(not sky.visible, "no silhouette in the morning")
+	clock.set_phase_progress(RunClock.DAY, 0.8, true)
+	sky.refresh()
+	check(sky.visible and sky.get_child_count() == 2, "two on the horizon after midday (%d)" % sky.get_child_count())
+	var mid := (sky.get_child(0) as MeshInstance3D).get_aabb()
+	mid = (sky.get_child(0) as MeshInstance3D).transform * mid
+	check(mid.get_center().normalized().dot(-w.heading) > 0.5, "upwind, where the front comes from")

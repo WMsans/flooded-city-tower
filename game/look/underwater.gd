@@ -22,10 +22,19 @@ func is_underwater() -> bool:
 
 ## Updates the above-water fog color without clobbering underwater fog while submerged.
 func set_air_fog_color(c: Color) -> void:
+	_set_air(&"fog_light_color", c)
+
+
+## The same for how thick it is.
+func set_air_fog_density(d: float) -> void:
+	_set_air(&"fog_density", d)
+
+
+func _set_air(field: StringName, value: Variant) -> void:
 	if _under:
-		_saved[&"fog_light_color"] = c
+		_saved[field] = value
 	elif environment:
-		environment.fog_light_color = c
+		environment.set(field, value)
 
 
 func _exit_tree() -> void:

@@ -12,6 +12,7 @@ const FADE := 2.0 ## seconds a zone takes to fade out
 const MAX_ZONES := 32
 const HOT := 60.0 ## degrees C past which water scalds
 const CHILL := -30.0 ## degrees C of chilled water
+const MILD := 20.0 ## degrees C of water nothing has heated or chilled
 const DEPTH := 2.0 ## metres under the surface a zone is felt
 const ABOVE := 0.3 ## and over it
 const EVERY := 0.2 ## seconds between looks for fire and for hulls
@@ -26,7 +27,7 @@ class Zone extends MeshInstance3D:
 	var life := 0.0
 	var burning := false
 	var charge := 0.0
-	var temperature := 20.0
+	var temperature := MILD ## only hot and chill zones change it
 
 
 var zones: Array[Zone] = [] ## oldest first
@@ -80,15 +81,15 @@ func ignite(p: Vector3) -> void:
 			_light(z)
 
 
-## {oil, burning, charge, temperature} felt at `p`, a point on or in the water.
+## {oil, burning, charge, temperature} felt at `p`, a point on or in the water. The temperature is what hot and chill
+## zones make of a mild day: the air's is not felt through the water.
 func at(p: Vector3) -> Dictionary:
-	var ambient := city.world.get_ambient_temperature()
-	var out := {"oil": 0.0, "burning": false, "charge": 0.0, "temperature": ambient}
+	var out := {"oil": 0.0, "burning": false, "charge": 0.0, "temperature": MILD}
 	var depth := city.flood.depth_at(p)
 	if depth > DEPTH or depth < -ABOVE:
 		return out
-	var hottest := ambient
-	var coldest := ambient
+	var hottest := MILD
+	var coldest := MILD
 	for z in zones:
 		if not _over(z, p):
 			continue
@@ -98,7 +99,7 @@ func at(p: Vector3) -> Dictionary:
 		out.charge = maxf(out.charge, z.charge)
 		hottest = maxf(hottest, z.temperature)
 		coldest = minf(coldest, z.temperature)
-	out.temperature = hottest + coldest - ambient # hot and chilled together cancel
+	out.temperature = hottest + coldest - MILD # hot and chilled together cancel
 	return out
 
 
@@ -151,7 +152,6 @@ func _make(kind: StringName, p: Vector3) -> Zone:
 		_drop(0)
 	var z := Zone.new()
 	z.kind = kind
-	z.temperature = city.world.get_ambient_temperature()
 	z.mesh = _disc
 	z.material_override = _looks[kind]
 	z.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -29,6 +29,7 @@ var phase := DAY:
 		phase_changed.emit(v)
 
 var night := 1 ## the cycle being played, 1..NIGHTS
+var rise_scale := 1.0 ## tonight's rise is this many times its own: a surge front
 var _night_from := 0.0 ## the flood's level when this night's rise began
 var running := false
 var _left := 0.0
@@ -54,7 +55,7 @@ func _process(dt: float) -> void:
 
 ## This cycle's rise.
 func rise() -> float:
-	return RISES[night - 1]
+	return RISES[night - 1] * rise_scale
 
 
 ## Straight to dawn from dusk or night, with this night's whole rise at once.
