@@ -11,9 +11,10 @@ const SIPHON_RATE: Array[float] = [6.0, 8.0, 10.0, 12.0, 14.0]
 const UNIT_RADIUS := 0.5
 const SELF_GUARD := 1.3
 const UNIT_VOLUME := 0.52
-const SPRAY_COOLDOWN := 0.08
-const SPEED := 26.0
-const GRAVITY := 14.0
+const TAP := 0.15
+const CLOSE_RANGE := 1.5
+const CLOSE_PUSH := 6.0
+const PLAYER_MASS := 80.0
 const MAX_LIFE := 2.5
 const SPREAD := 0.02
 const PUSH := 4.0
@@ -31,6 +32,9 @@ var nozzle := &"stream"
 
 var _siphon_cd := 0.0
 var _spray_cd := 0.0
+var _spray_was := false
+var _spray_hold := 0.0
+var _tap_pending := false
 var _projectiles: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _shard_idx := 0
@@ -74,9 +78,23 @@ func step(dt: float, siphon_held: bool, spray_held: bool) -> void:
 				_siphon_cd = 0.0
 
 	_spray_cd = maxf(_spray_cd - dt, 0.0)
-	if spray_held and _spray_cd <= 0.0:
-		if spray_once():
-			_spray_cd = SPRAY_COOLDOWN
+	if spray_held:
+		if not _spray_was:
+			_spray_hold = 0.0
+			_tap_pending = _has_close_target()
+		_spray_hold += dt
+		if _tap_pending:
+			if _spray_hold >= TAP:
+				_tap_pending = false
+				_try_fire_spray()
+		else:
+			_try_fire_spray()
+	else:
+		if _spray_was and _tap_pending and _spray_hold < TAP:
+			close_blast()
+		_tap_pending = false
+		_spray_hold = 0.0
+	_spray_was = spray_held
 
 
 ## Pulls one siphon pulse along camera aim into the active or first empty chamber. Returns units gained.
@@ -116,40 +134,86 @@ func siphon_once() -> int:
 	return 0
 
 
-## Fires one shot from the active chamber along camera aim. Returns whether a shot was fired.
+## Fires one shot from the active chamber along camera aim using the equipped nozzle. Returns whether a shot was fired.
 func spray_once() -> bool:
 	if not _ready_to_act():
 		return false
+	var def := Nozzles.def(nozzle)
+	if def.is_empty():
+		return false
+	var cost := int(def.get("cost", 1))
 	var ch := active_chamber()
-	if ch == null or ch.empty():
+	if ch == null or ch.amount < cost:
 		return false
 	var mat := ch.material
 	var st := ch.state.duplicate()
-	if ch.take(1) <= 0:
+	if ch.take(cost) < cost:
 		return false
 	changed.emit()
 
 	var cam := player.camera
 	var origin := cam.global_position
 	var aim_basis := cam.global_basis
-	var dir := -aim_basis.z
-	if SPREAD > 0.0:
-		dir = (dir + aim_basis.x * _rng.randf_range(-SPREAD, SPREAD) + aim_basis.y * _rng.randf_range(-SPREAD, SPREAD)).normalized()
+	var aim := -aim_basis.z.normalized()
+	_apply_recoil(aim, float(def.get("recoil", 0.0)) * (1.0 if mat == Mat.WATER else 0.5))
+
+	var delivery: StringName = def.get("delivery", &"shot")
+	var radius := float(def.get("radius", UNIT_RADIUS))
+	if delivery == &"cone":
+		var space := player.get_world_3d().direct_space_state
+		Nozzles.deliver_cone(player.city, space, origin, aim, [player.get_rid()], radius, mat, st,
+			_stamp_state, _apply_chem)
+		return true
+
+	var dir := Nozzles.aim_dir(aim_basis, delivery, _rng, SPREAD)
+	var speed := float(def.get("speed", 26.0))
+	var grav := float(def.get("gravity", 14.0))
 	var mesh := MeshInstance3D.new()
 	mesh.top_level = true
 	mesh.mesh = player.city.debris.shard_mesh(_shard_idx)
 	_shard_idx += 1
 	mesh.material_override = player.city.debris.shard_material(mat)
+	mesh.scale = Vector3.ONE * (radius / UNIT_RADIUS)
 	add_child(mesh)
 	mesh.global_position = origin
 	_projectiles.append({
 		"node": mesh,
 		"pos": origin,
-		"vel": dir * SPEED,
+		"vel": dir * speed,
+		"gravity": grav,
+		"radius": radius,
+		"cost": cost,
 		"mat": mat,
 		"state": st,
 		"life": 0.0,
 	})
+	return true
+
+
+## Short-range close blast knocking clinging climbers loose and shoving loose bodies at the cost of 1 unit.
+func close_blast() -> bool:
+	if not _ready_to_act():
+		return false
+	var targets := _close_blast_targets()
+	if targets.is_empty():
+		return false
+	var ch := active_chamber()
+	if ch == null or ch.take(1) <= 0:
+		return false
+	changed.emit()
+	var eye := player.camera.global_position
+	var aim := -player.camera.global_basis.z.normalized()
+	for body in targets:
+		var away := body.global_position - eye
+		var horiz := Vector3(away.x, 0.0, away.z)
+		var dir := horiz.normalized() if horiz.length_squared() > 0.001 else aim
+		if body is Climber:
+			var c := body as Climber
+			c.knock()
+			c.linear_velocity = dir * CLOSE_PUSH + Vector3.UP * 1.5
+		else:
+			body.sleeping = false
+			body.apply_central_impulse(dir * CLOSE_PUSH * minf(body.mass, PLAYER_MASS))
 	return true
 
 
@@ -244,12 +308,14 @@ func _physics_process(dt: float) -> void:
 			_remove_projectile(i)
 			i -= 1
 			continue
-		var vel: Vector3 = proj.vel + Vector3.DOWN * GRAVITY * dt
+		var grav := float(proj.get("gravity", 14.0))
+		var vel: Vector3 = proj.vel + Vector3.DOWN * grav * dt
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
 		if not hit.is_empty():
 			if city.flood.depth_at(hit.position) <= 0.0:
-				_on_impact(hit, vel, int(proj.mat), proj.state as Dictionary)
+				_on_impact(hit, vel, int(proj.mat), proj.state as Dictionary,
+					float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
 			_remove_projectile(i)
 			i -= 1
 			continue
@@ -350,7 +416,7 @@ func _store_dig(target: Chamber, mat: int, st: Dictionary, res: Dictionary) -> i
 	return gained
 
 
-func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary) -> void:
+func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius := UNIT_RADIUS, cost := 1) -> void:
 	var col: Object = hit.collider
 	if col == null:
 		return
@@ -373,43 +439,128 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary) -> void
 
 	var body_center := player.global_position + Vector3.UP * 0.9
 	if (hit.position as Vector3).distance_to(body_center) <= SELF_GUARD:
-		_refund(mat, st)
+		_refund(mat, st, cost)
 		return
 
 	var city := player.city
+	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)
 		if frag != null:
 			if mat == Mat.WATER:
-				_stamp_state(hit.position, mat, st)
+				_stamp_state(hit.position, mat, st, stamp_r)
 				_push_rigid(body, vel)
 			else:
-				var res := frag.build_sphere(hit.position + hit.normal * 0.25, UNIT_RADIUS, mat)
+				var res := frag.build_sphere(hit.position + hit.normal * 0.25, radius, mat)
 				if res.get("changed", false):
-					_stamp_state(hit.position, mat, st)
+					_stamp_state(hit.position, mat, st, stamp_r)
 				else:
-					_refund(mat, st)
+					_refund(mat, st, cost)
 		elif mat == Mat.WATER:
 			_push_rigid(body, vel)
 		return
 
 	if col == city.world:
 		if mat != Mat.WATER:
-			city.world.build_sphere(hit.position + hit.normal * 0.25, UNIT_RADIUS, mat)
-		_stamp_state(hit.position, mat, st)
+			city.world.build_sphere(hit.position + hit.normal * 0.25, radius, mat)
+		_stamp_state(hit.position, mat, st, stamp_r)
 
 
-func _refund(mat: int, st: Dictionary) -> void:
+func _refund(mat: int, st: Dictionary, amount := 1) -> void:
 	var target := _target_chamber(mat)
-	if target != null and target.fill(mat, st, 1) > 0:
+	if target != null and target.fill(mat, st, amount) > 0:
 		changed.emit()
 
 
-func _stamp_state(at: Vector3, mat: int, st: Dictionary) -> void:
+func _stamp_state(at: Vector3, mat: int, st: Dictionary, radius := STAMP_RADIUS) -> void:
 	var values := _element_values(mat, st)
 	if not values.is_empty():
-		player.city.world.add_element_sphere(at, STAMP_RADIUS, values, STAMP_LIFETIME, STAMP_RATE)
+		player.city.world.add_element_sphere(at, radius, values, STAMP_LIFETIME, STAMP_RATE)
+
+
+func _try_fire_spray() -> void:
+	if _spray_cd > 0.0:
+		return
+	if spray_once():
+		var def := Nozzles.def(nozzle)
+		_spray_cd = float(def.get("cooldown", 0.08))
+
+
+func _apply_recoil(aim: Vector3, amount: float) -> void:
+	if amount <= 0.0:
+		return
+	var recoil_vec := -aim * amount
+	player.velocity += recoil_vec
+	var floor_col := player.floor_collider()
+	if floor_col is RigidBody3D:
+		var body := floor_col as RigidBody3D
+		if player.city.bodies.fragment_of(body) != null and not body.freeze:
+			body.sleeping = false
+			body.apply_central_impulse(recoil_vec * PLAYER_MASS)
+
+
+func _has_close_target() -> bool:
+	return not _close_blast_targets().is_empty()
+
+
+func _close_blast_targets() -> Array[RigidBody3D]:
+	var out: Array[RigidBody3D] = []
+	if not _ready_to_act():
+		return out
+	var space := player.get_world_3d().direct_space_state
+	var eye := player.camera.global_position
+	var body_center := player.global_position + Vector3.UP * 0.9
+	var aim := -player.camera.global_basis.z.normalized()
+	var standing_on := player.floor_collider()
+	var seen := {}
+
+	var ray_hit := _cast_live(space, eye, eye + aim * CLOSE_RANGE, 1 | 4 | TerrainDebris.DEBRIS_LAYER, [player.get_rid()], false)
+	if not ray_hit.is_empty():
+		var rb := ray_hit.collider as RigidBody3D
+		if _valid_blast_body(rb, standing_on):
+			seen[rb] = true
+			out.append(rb)
+
+	var q := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = CLOSE_RANGE + 0.3
+	q.shape = ball
+	q.transform = Transform3D(Basis(), body_center.lerp(eye, 0.5))
+	q.collision_mask = 1 | 4 | TerrainDebris.DEBRIS_LAYER
+	q.exclude = [player.get_rid()]
+	for hit in Steam.rigid_hits(space, q, false):
+		var rb := hit.collider as RigidBody3D
+		if seen.has(rb) or not _valid_blast_body(rb, standing_on):
+			continue
+		var d := minf(rb.global_position.distance_to(eye), rb.global_position.distance_to(body_center))
+		if d > CLOSE_RANGE:
+			continue
+		var to := rb.global_position - eye
+		if to.length_squared() > 0.001 and aim.dot(to.normalized()) <= 0.25:
+			continue
+		if _blast_occluded(space, eye, rb):
+			continue
+		seen[rb] = true
+		out.append(rb)
+	return out
+
+
+func _valid_blast_body(rb: RigidBody3D, standing_on: Object) -> bool:
+	if rb == null or rb == standing_on or rb.freeze or rb.is_queued_for_deletion():
+		return false
+	if rb is Climber and (rb as Climber).mode == Climber.DEAD:
+		return false
+	return true
+
+
+func _blast_occluded(space: PhysicsDirectSpaceState3D, eye: Vector3, target: RigidBody3D) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(eye, target.global_position, 1)
+	q.exclude = [player.get_rid(), target.get_rid()]
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return false
+	return (hit.position as Vector3).distance_to(eye) < eye.distance_to(target.global_position) - 0.35
 
 
 func _element_values(mat: int, st: Dictionary) -> Dictionary:
@@ -451,7 +602,7 @@ func _push_rigid(body: RigidBody3D, vel: Vector3) -> void:
 	if body.freeze:
 		return
 	body.sleeping = false
-	body.apply_central_impulse(vel.normalized() * PUSH * minf(body.mass, 80.0))
+	body.apply_central_impulse(vel.normalized() * PUSH * minf(body.mass, PLAYER_MASS))
 
 
 func _cast_live(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, mask: int,
