@@ -119,8 +119,8 @@ func run(s: int, which: String, nights: int) -> Dictionary:
 			print("    %s: %.0f s into night %d, health %.0f, %d alive, at %s, state %d" % [bot, NIGHT - clock.left(), clock.night, p.health, swarm.alive(), p.global_position.round(), p.state])
 		if bot != "idle":
 			act()
-		for m: Mutant in get_nodes_in_group(&"mutant"): # nothing but the sprayer knocks one loose here
-			var down := m._loose > Mutant.KNOCKED - 0.05
+		for m: Mutant in get_nodes_in_group(&"mutant"): # the sprayer's knocks: dawn's retreat knocks all of them too
+			var down := not m.fleeing and m._loose > Mutant.KNOCKED - 0.05
 			if down and not m.get_meta(&"down", false):
 				out.knocks += 1
 			m.set_meta(&"down", down)
