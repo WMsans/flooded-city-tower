@@ -100,7 +100,8 @@ func step(dt: float, siphon_held: bool, spray_held: bool) -> void:
 	_spray_was = spray_held
 
 
-## Pulls one siphon pulse along camera aim into the active or first empty chamber. Returns units gained.
+## Pulls one siphon pulse along camera aim into the active or first empty chamber, or infuses the active chamber at what
+## cannot be carved. Returns units gained, 1 for an infusion.
 func siphon_once() -> int:
 	if not _ready_to_act():
 		return 0
@@ -394,16 +395,40 @@ func _siphon_fragment(frag: VoxelFragment, point: Vector3, normal: Vector3) -> i
 func _siphon_terrain(terrain: Dictionary) -> int:
 	var mat := int(terrain.get("material", -1))
 	var def := _material_def(mat)
-	if def == null or def.hardness > pressure:
-		return 0
-	var target := _target_chamber(mat)
-	if target == null:
+	if def == null:
 		return 0
 	var point: Vector3 = terrain.position
 	var inside := point - (terrain.normal as Vector3) * 0.25
+	if def.hardness > pressure:
+		return _infuse_at(point, inside)
+	var target := _target_chamber(mat)
+	if target == null:
+		return 0
 	var st := player.city.world.get_chemistry(inside)
 	var res := player.city.world.dig_sphere(point, UNIT_RADIUS, pressure)
 	return _store_dig(target, mat, st, res)
+
+
+## Infuses the active chamber from the landmark by `point`, or else from the surface there if its chemistry is live.
+func _infuse_at(point: Vector3, inside: Vector3) -> int:
+	var ch := active_chamber()
+	if ch == null or ch.empty():
+		return 0
+	var source := {}
+	var mark := player.city.landmarks.source_at(point, Landmark.LIVE)
+	if mark != null:
+		source = mark.source()
+	elif player.city.flood.depth_at(point) <= 0.0: # a drowned surface gives nothing
+		var st := player.city.world.get_chemistry(inside)
+		if [&"fire_strength", &"frost", &"charge"].any(func(f: StringName) -> bool: return float(st.get(f, 0.0)) > 0.3):
+			source = st
+	if source.is_empty():
+		return 0
+	var out := Chamber.infuse(ch.material, ch.state, source)
+	ch.material = out[0]
+	ch.state = out[1]
+	changed.emit()
+	return 1
 
 
 func _siphon_flood() -> int:

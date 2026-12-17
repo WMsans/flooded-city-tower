@@ -11,6 +11,33 @@ var state := {}
 var amount := 0
 
 
+## [material, state] once `material` carrying `state` has sat in `source`, a state of the same fields: each field takes
+## the source's where that is stronger, and the material changes where the chemistry says so. Nothing in, nothing out.
+static func infuse(material: int, state: Dictionary, source: Dictionary) -> Array:
+	if material < 0:
+		return [material, state]
+	var out := state.duplicate()
+	for f: StringName in FIELDS:
+		var rest := _default_field(f)
+		var have := float(state.get(f, rest))
+		var give := float(source.get(f, rest))
+		if give > rest: # hotter, wetter, more charged...
+			out[f] = maxf(have, give)
+		elif give < rest: # colder
+			out[f] = minf(have, give)
+	var heat := float(source.get(&"temperature", 20.0))
+	if material == Mat.WATER:
+		out[&"fire_strength"] = 0.0 # water gets hot, it never burns
+		if float(source.get(&"frost", 0.0)) > 0.3:
+			material = Mat.ICE
+	elif heat >= Landmarks.refine_heat():
+		if material == Mat.SAND:
+			material = Mat.GLASS
+		elif material == Mat.RUSTED_STEEL:
+			material = Mat.STEEL
+	return [material, out]
+
+
 ## Whether this chamber can accept units of `m`: empty or holding `m` with space left.
 func accepts(m: int) -> bool:
 	return m >= 0 and (empty() or material == m) and amount < CAPACITY

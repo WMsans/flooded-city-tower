@@ -14,6 +14,7 @@ var ready_box := AABB(Vector3(-8, -14, -8), Vector3(16, 16, 16)) ## what must be
 @onready var debris: TerrainDebris = $Debris
 @onready var flood: Flood = $Flood
 @onready var hazards: FloodHazards = $FloodHazards
+@onready var landmarks: Landmarks = $Landmarks
 @onready var parts: Node3D = $Parts
 @onready var world_environment: WorldEnvironment = $WorldEnvironment
 @onready var environment: Environment = world_environment.environment
@@ -31,6 +32,7 @@ func _ready() -> void:
 	add_to_group(&"city")
 	world.reset()
 	flood.level = 0.0
+	landmarks.lay()
 	for rule in [ContactRules, Magnet, Sight, OilSplatter]: # what pieces do to each other where they touch
 		var n: Node = rule.new()
 		n.name = rule.get_global_name()
