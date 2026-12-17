@@ -79,12 +79,13 @@ Known gaps and tuning questions:
 |---|---|---|---|---|---|---|---|
 | idle (does nothing) | died at 12-13 s | | | | | dead | 0 |
 | claim a ruin (about 205 m up) | lived, hp 100 | lived, hp 100 | lived, hp 100 | lived, hp 100 | died at 26 s | blown off, drowned | 0 |
-| live on a raft | died at 32 s | | | | | dead | 2-3 |
-| migrate nightly to a low roof | died at 38 s | | | | | dead | 1 |
+| live on a raft | died at 25-32 s | | | | | dead | 1-3 |
+| migrate nightly to a low roof | died at 38-46 s | | | | | dead | 1-4 |
 
 Read these with the two findings above: the ruin's four free nights are the 40 m bug, not a strong strategy (on night 5 the
 thunder and wind front blew the bot off, it plunged tens of metres and drowned before it could surface), and the raft
-bot is bitten from under its own deck. One seed, two runs.
+bot is bitten from under its own deck. One seed; the times move by several seconds from run to run, so the raft and
+migrate bots are only asserted to knock climbers off with the spray (19 to 52 a run; none with it forced off).
 
 The bots aim well (a head that turns at 8 rad/s, leading the shot), travel by teleport, and use no pickup, landmark,
 pressure upgrade or nozzle but the Stream. They measure holding a place, not getting to it, and not what a player with

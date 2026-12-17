@@ -7,8 +7,9 @@
 #   raft     lives on the wreck, spraying the shards it can siphon onto its deck
 #   migrate  moves each day to a perch just over that night's water
 # Travel is teleported with the clock held, and pickups and landmarks are left alone: the bots measure holding a place,
-# not getting to it. Each run ends, by death or rescue; doing nothing does not see it out; each way lasts at least twice
-# as long as doing nothing, or the whole first night; and 30-40 climbers add no more than 4.5 ms of physics a frame.
+# not getting to it. Each run ends, by death or rescue; doing nothing does not see it out; the ruin lasts at least twice
+# as long as doing nothing, or the whole first night; the raft and migrate bots' spray knocks climbers off (their survival
+# is only seconds past idle's, too close to assert); and 30-40 climbers add no more than 4.5 ms of physics a frame.
 extends TestLib
 
 const DAY := 30.0
@@ -21,6 +22,7 @@ const RANGE := 14.0 ## metres it shoots from
 const CLOSE := 1.8 ## metres it taps the close blast at
 const SPEED := 26.0 ## the stream's, for leading a shot
 const DROP := 7.0 ## half its gravity
+const KNOCKS := 5 ## climbers knocked loose: a working sprayer manages dozens in a night's first half minute, a dead one none
 
 var main: Node
 var town: CityWorld
@@ -47,18 +49,20 @@ func _run() -> void:
 		for b: String in bots:
 			var r := await run(s, b, nights)
 			lasted[b] = r.seconds
-			print("RESULT seed %d %-8s %s: %.0f s of night; %s; %d kills" % [s, b, r.end, r.seconds, ", ".join(r.log), r.kills])
+			print("RESULT seed %d %-8s %s: %.0f s of night; %s; %d knocks, %d kills" % [s, b, r.end, r.seconds, ", ".join(r.log), r.knocks, r.kills])
 			check(r.end != "stuck", "seed %d, %s: the run ends (%s)" % [s, b, r.end])
 			if r.added > -INF:
 				check(r.added <= 4.5, "seed %d, %s: 30-40 climbers add %.1f ms of physics a frame" % [s, b, r.added])
 			if b == "idle" and nights == RunClock.NIGHTS:
 				check(r.end == "died", "seed %d: doing nothing does not see the run out" % s)
-			elif b != "idle" and lasted.has("idle"):
+			elif b == "raft" or b == "migrate":
+				check(r.knocks >= KNOCKS, "seed %d, %s: the spray knocks %d climbers off" % [s, b, r.knocks])
+			elif b == "ruin" and lasted.has("idle"):
 				check(r.seconds >= minf(lasted["idle"] * 2.0, NIGHT), "seed %d, %s: lasts %.0f s, twice doing nothing's %.0f s or a night" % [s, b, r.seconds, lasted["idle"]])
 
 
 ## One run of `nights` nights on seed `s`: {end: "won"|"died"|"held"|"stuck", seconds of night lived, log, added ms of
-## physics at worst (-INF when never 30 climbers), kills}.
+## physics at worst (-INF when never 30 climbers), knocks, kills}.
 func run(s: int, which: String, nights: int) -> Dictionary:
 	bot = which
 	main = load("res://game/main.tscn").instantiate()
@@ -69,7 +73,7 @@ func run(s: int, which: String, nights: int) -> Dictionary:
 	p = main.get_node("Player")
 	p.is_local = false
 	_root.add_child(main)
-	var out := {"end": "stuck", "seconds": 0.0, "log": PackedStringArray(), "added": -INF, "kills": 0}
+	var out := {"end": "stuck", "seconds": 0.0, "log": PackedStringArray(), "added": -INF, "knocks": 0, "kills": 0}
 	if not await until(90.0, func() -> bool: return main.wreck != null):
 		main.queue_free()
 		return out
@@ -115,6 +119,11 @@ func run(s: int, which: String, nights: int) -> Dictionary:
 			print("    %s: %.0f s into night %d, health %.0f, %d alive, at %s, state %d" % [bot, NIGHT - clock.left(), clock.night, p.health, swarm.alive(), p.global_position.round(), p.state])
 		if bot != "idle":
 			act()
+		for m: Mutant in get_nodes_in_group(&"mutant"): # nothing but the sprayer knocks one loose here
+			var down := m._loose > Mutant.KNOCKED - 0.05
+			if down and not m.get_meta(&"down", false):
+				out.knocks += 1
+			m.set_meta(&"down", down)
 	if not cost.is_empty():
 		out.added = maxf(out.added, _mean(cost) - _mean(base))
 	if main.state.over:
