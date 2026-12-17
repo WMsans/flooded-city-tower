@@ -51,7 +51,10 @@ func _run() -> void:
 	check(phases.count(RunClock.DAWN) == 5 and phases.count(RunClock.NIGHT) == 5, "five nights, five dawns (%s)" % [phases])
 	check(phases.slice(0, 4) == [RunClock.DUSK, RunClock.NIGHT, RunClock.DAWN, RunClock.DAY], "a dawn leads into the next day")
 	check(clock.night == 5, "the last cycle is night 5")
-	check(is_equal_approx(city.flood.level, start_level + 120.0), "the flood rose 120 m in all (%.1f)" % (city.flood.level - start_level))
+	var rise := 0.0 # 120 m, and half a night's again for each surge in the seed's weather
+	for n in RunClock.NIGHTS:
+		rise += RunClock.RISES[n] * (Weather.SURGE if Weather.schedule(city.run_seed)[n].has(&"surge") else 1.0)
+	check(is_equal_approx(city.flood.level, start_level + rise), "the flood rose %.0f m in all (%.1f)" % [rise, city.flood.level - start_level])
 	await step(3)
 	check(ends == [&"won"], "won once, at the last dawn (%s)" % [ends])
 
@@ -74,6 +77,15 @@ func _run() -> void:
 	check(washed.all(func(n: RigidBody3D) -> bool:
 		return Vector2(n.global_position.x - p.global_position.x, n.global_position.z - p.global_position.z).length() <= 60.5 \
 			and absf(n.global_position.y - city.flood.level) < 1.0), "on the waterline within 60 m of the player")
+	var once := func() -> Array: # one dawn's wash-up, where each piece lies and what it is
+		var had := city.debris.get_children()
+		clock._wash_up()
+		return city.debris.get_children().filter(func(n: Node) -> bool: return not had.has(n)).map(func(n: Node3D) -> Array:
+			return [n.global_position.snappedf(0.01), n.get_meta(&"material_id")])
+	seed(1)
+	var first: Array = once.call()
+	seed(2)
+	check(first.size() == 6 and once.call() == first, "the seed's own: the same dawn washes up the same, whatever else drew on chance")
 	while city.debris.piece_count() < TerrainDebris.MAX_PIECES - 2:
 		city.debris.spawn_piece(Vector3(0, 40, 0), Mat.TIMBER)
 	var oldest: Node = city.debris.get_child(0)

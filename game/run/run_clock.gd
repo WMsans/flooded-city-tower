@@ -75,16 +75,19 @@ func _dawn() -> void:
 
 ## Buoyant shards on open water round each player, while there is room for them: nothing is evicted.
 func _wash_up() -> void:
+	var rng := RandomNumberGenerator.new() # the seed's: the same dawn washes up the same
+	rng.seed = hash(["flotsam", city.run_seed, night])
 	for p: Player in get_tree().get_nodes_in_group(&"player"):
 		var left := FLOTSAM
 		for i in FLOTSAM * 5: # tries: some land in a building
 			if left == 0 or city.debris.piece_count() >= TerrainDebris.MAX_PIECES:
 				break
-			var at := p.global_position + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(4.0, FLOTSAM_REACH)
+			var at := p.global_position + Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(4.0, FLOTSAM_REACH)
 			at.y = city.flood.level + 0.25
 			if city.generator.is_solid(at) or city.world.get_density(at) > 0.0:
 				continue
-			city.debris.spawn_piece(at, SiphonSprayer.BUOYANT_RAFT_MATS.pick_random())
+			var mats := SiphonSprayer.BUOYANT_RAFT_MATS
+			city.debris.spawn_piece(at, mats[rng.randi() % mats.size()])
 			left -= 1
 
 
