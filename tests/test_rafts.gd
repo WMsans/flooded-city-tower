@@ -12,6 +12,13 @@ func _clear_bodies() -> void:
 	await step(3)
 
 
+## Freezes `b` for good. Keeper may have frozen a freshly torn body itself (its ground not meshed yet), and it
+## releases whatever carries its mark, so drop the mark too.
+func _pin(b: RigidBody3D) -> void:
+	b.remove_meta(&"kept_frozen")
+	b.freeze = true
+
+
 ## Sets `b` at `at`, square to the world.
 func _place(b: RigidBody3D, at: Vector3) -> void:
 	b.global_transform = Transform3D(Basis(), at)
@@ -195,7 +202,7 @@ func _run() -> void:
 	var seam_raft := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(0.9, 0.5, 0.9), 250)
 	c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(1.2, 0.7, 1.2), 250, true)
 	await settle(c.world)
-	seam_raft.freeze = true
+	_pin(seam_raft)
 	_place(seam_raft, Vector3(10.0, 0.6, 0.0))
 	await step(2)
 	seam_raft.global_position.x += 8.0 - _bounds(seam_raft).position.x # left face against the foundation's x = 8 side
@@ -236,7 +243,7 @@ func _run() -> void:
 		var r := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(0.9, 0.5, 0.9), 250)
 		c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(1.2, 0.7, 1.2), 250, true)
 		await settle(c.world)
-		r.freeze = true
+		_pin(r)
 		_place(r, Vector3(12.0 + 4.0 * i, 0.6, 0.0))
 		rafts.append(r)
 	await step(2)
@@ -274,7 +281,7 @@ func _run() -> void:
 	var awash := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 5.0, 0.0)), Vector3(1.6, 0.4, 1.6), 250)
 	c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 5.0, 0.0)), Vector3(2.0, 0.6, 2.0), 250, true)
 	await settle(c.world)
-	awash.freeze = true
+	_pin(awash)
 	_place(awash, Vector3(11.0, -0.6, 0.0))
 	await step(2)
 	awash.global_position.y += (c.flood.level - 0.4) - _top(awash)
@@ -283,10 +290,12 @@ func _run() -> void:
 	p.global_position = Vector3(7.7, 2.1, 0.0)
 	p.velocity = Vector3.ZERO
 	await step(2)
+	# read once: after the foam shot, _top is the bump it built, not the deck
+	var awash_y := awash.global_position.y
+	var deck_y := _top(awash)
 	for m: int in [Mat.FOAM, Mat.STEEL]:
-		var deck_y := _top(awash)
 		check(deck_y < c.flood.level, "deck is below water (%.2f)" % deck_y)
-		p.look_at_point(Vector3(11.0 if m == Mat.FOAM else 10.2, deck_y, 0.0))
+		p.look_at_point(Vector3(11.0, deck_y, 0.0 if m == Mat.FOAM else 1.0)) # steel: bare deck beside the foam
 		await step(2)
 		ch.take(Chamber.CAPACITY)
 		ch.fill(m, {}, 10)
@@ -298,7 +307,7 @@ func _run() -> void:
 		check(c.bodies.all().size() == n0 and awash_frag.get_volume() > v0,
 			"mat %d on an awash deck grows it (bodies %d==%d, vol %.2f->%.2f)" % [
 				m, c.bodies.all().size(), n0, v0, awash_frag.get_volume()])
-		awash.global_position.y += (c.flood.level - 0.4) - _top(awash)
+		awash.global_position.y = awash_y # building may have moved the body
 		await step(3)
 	await _clear_bodies()
 

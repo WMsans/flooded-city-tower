@@ -117,12 +117,9 @@ func _run() -> void:
 	print("Review Focus 5: the flood takes a landmark mid-infusion")
 	ch = await _aim(p, boiler_at, Mat.TIMBER)
 	check(p.sprayer.siphon_once() > 0, "infusing at the boiler")
-	ch.take(ch.amount)
-	ch.fill(Mat.TIMBER, {"temperature": 20.0}, 10)
 	var top := boiler_at.y + Landmark.CORE
 	c.flood.rise_to(top + 0.1, 0.1)
 	check(await until(2.0, func() -> bool: return c.flood.level > top), "the flood covers it")
-	check(p.sprayer.siphon_once() == 0 and float(ch.state.get(&"fire_strength", 0.0)) == 0.0, "infusion stops at once")
 	check(not boiler.alive and c.landmarks.source_at(boiler_at, 1.0) == null, "the boiler is dead")
 	c.flood.rise_to(4.5, 0.0) # over the player's head: the ray meets the core before any water
 	await step(2)
@@ -133,6 +130,8 @@ func _run() -> void:
 	c.flood.level = 0.0
 	await wait(1.2)
 	check(not boiler.alive and c.landmarks.source_at(boiler_at, 1.0) == null, "and stays dead once the water is gone")
+	ch = await _aim(p, boiler_at, Mat.TIMBER) # dry again, so the ray meets the core and only the landmark's death stops it
+	check(p.sprayer.siphon_once() == 0 and float(ch.state.get(&"fire_strength", 0.0)) == 0.0, "and infuses nothing")
 
 	# any flame on a char island crawls through the whole of it (the stone in it relays the heat), so a source
 	# that sits on one must not light it
