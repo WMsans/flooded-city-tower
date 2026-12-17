@@ -4,7 +4,6 @@
 #include "voxel_volume.h"
 
 #include <array>
-#include <deque>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -100,49 +99,5 @@ private:
 // distance along that axis is interpolated to 127.5 and stepped 0.25 cell further; the point is mapped into b
 // and accepted when its trilinear density is >= 127.5. `out` is the most solid of the 8 samples around it.
 bool probe_contact(const Volume &a, const Pose &pa, int x, int y, int z, const Volume &b, const Pose &pb, int out[3]);
-
-constexpr float LOOSEN_REACH = 6.0f; // metres grown around an edit's AABB on every side
-constexpr int LOOSEN_BUDGET = 4096; // cells processed per tick
-
-struct LoosenedPiece {
-	SdfGrid grid;
-	Vec3 pivot;
-	std::shared_ptr<FragmentCore> core;
-	MeshData mesh;
-	std::vector<LocalBox> boxes;
-};
-
-struct LoosenJob {
-	struct CellBox { int lo[3], hi[3]; };
-	int b0[3] = {0, 0, 0}, b1[3] = {-1, -1, -1}; // inclusive sample bounds, unclamped for boundary test
-	int nx = 0, ny = 0, nz = 0;
-	int bb0[3] = {0, 0, 0}, nbb[3] = {0, 0, 0};
-	enum Phase : uint8_t { SCAN, FLOOD, COLLECT, DONE } phase = SCAN;
-	size_t cursor = 0;
-	size_t qhead = 0;
-	std::vector<uint8_t> state;
-	std::vector<int32_t> queue;
-	std::vector<int32_t> solids;
-	std::vector<CellBox> built_after; // BUILD edits made after this job was enqueued
-};
-
-// Bounded 6-connected loosening queue: tears out terrain components inside edit_aabb +- LOOSEN_REACH
-// that are not 6-connected to the box boundary or to an unbreakable (hardness 255) cell.
-class LoosenQueue {
-public:
-	void enqueue(Vec3 min_m, Vec3 max_m, float cell);
-	void invalidate_box(Vec3 min_m, Vec3 max_m, float cell);
-	void clear();
-	bool empty() const { return jobs.empty(); }
-	EditResult step(Volume &vol, int budget, std::vector<LoosenedPiece> &out);
-
-private:
-	std::deque<LoosenJob> jobs;
-};
-
-// Dry run of the loosening a dig of the ball at `center` (volume metres) of `radius` would start: every cell in the
-// ball taken to go but the unbreakable, the m^3 of terrain left joined to neither the box's edge nor anything
-// unbreakable. Reads the volume, changes nothing.
-float loosen_dry_run(const Volume &vol, Vec3 center, float radius);
 
 } // namespace dkv

@@ -76,6 +76,17 @@ func _run() -> void:
 	check(foam_raft != null, "new foam raft body exists")
 	if foam_raft == null:
 		return
+	var ball_mesh := foam_raft.get_node_or_null(^"VoxelMesh") as MeshInstance3D
+	if ball_mesh and ball_mesh.mesh and ball_mesh.mesh.get_surface_count() > 0:
+		var verts: PackedVector3Array = ball_mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var dmin := INF
+		var dmax := 0.0
+		for v in verts:
+			var dv := v.length()
+			dmin = minf(dmin, dv)
+			dmax = maxf(dmax, dv)
+		check(dmin > 0.0 and dmax / dmin < 1.25,
+			"spawned foam ball is round, not a cube (ratio=%.3f, [%.3f, %.3f])" % [dmax / maxf(dmin, 0.001), dmin, dmax])
 	await wait(3.0)
 	var foam_mesh := foam_raft.get_node_or_null(^"VoxelMesh") as MeshInstance3D
 	var foam_bottom := (foam_raft.global_transform * foam_mesh.get_aabb()).position.y if foam_mesh else foam_raft.global_position.y
@@ -101,6 +112,27 @@ func _run() -> void:
 		"10 more foam shots keep bodies.all().size() unchanged (%d == %d)" % [c.bodies.all().size(), count_before_grow])
 	check(frag.get_volume() > vol0 + 1.0,
 		"10 foam shots grew the raft volume (%.2f -> %.2f)" % [vol0, frag.get_volume()])
+
+	# Rapid sweep across open water starting at the raft edge keeps fusing into the single raft.
+	await _clear_bodies()
+	p.global_position = Vector3(6.8, 2.5, 0.0)
+	p.velocity = Vector3.ZERO
+	ch.take(Chamber.CAPACITY)
+	ch.fill(Mat.FOAM, {}, 30)
+	await step(2)
+	for step_i in 6:
+		p.look_at_point(Vector3(12.5, 0.0, float(step_i) * 0.55))
+		await step(2)
+		p.sprayer.spray_once()
+		await wait(0.09)
+	await wait(1.0)
+	await settle(c.world)
+	check(c.bodies.all().size() == 1,
+		"rapid 0.55 m sweep across water glues into 1 raft (got %d)" % c.bodies.all().size())
+	if c.bodies.all().size() == 1:
+		var swept_frag := c.bodies.fragment_of(c.bodies.all()[0])
+		check(swept_frag.get_volume() > 3.0,
+			"swept raft accumulated volume (%.2f > 3.0)" % swept_frag.get_volume())
 
 	# Other buoyant raft solids (TIMBER, RUBBER, ICE) also spawn floating bodies on open water; FUEL, WATER, STEEL do not.
 	await _clear_bodies()

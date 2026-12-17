@@ -93,7 +93,6 @@ class VoxelWorld : public Node3D {
 	void apply_chem_changes();
 	void drain_chem_remesh();
 	void drain_explosions();
-	void drain_loosen();
 	// Follows each tracked fragment's body to its node and applies the snapshot (when `took` is true) to it;
 	// a freed node is dropped quietly. Emits fragment_burned_out once for a fragment chemistry emptied.
 	void process_fragments(bool took);
@@ -151,7 +150,6 @@ public:
 	Dictionary dig_sphere(Vector3 c, float r, int power);
 	Dictionary build_sphere(Vector3 c, float r, int mat);
 	Dictionary paint_sphere(Vector3 c, float r, int mat, float depth = 0.5f);
-	bool would_loosen(Vector3 center, float radius, float max_m3);
 	Dictionary smooth_sphere(Vector3 c, float r, float strength, int power);
 	Dictionary build_box(const Transform3D &xf, Vector3 half, int mat, bool sharp);
 	Dictionary dig_box(const Transform3D &xf, Vector3 half, int power, bool sharp);

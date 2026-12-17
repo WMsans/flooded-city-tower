@@ -15,10 +15,12 @@ const CLOSE_RANGE := 1.5
 const CLOSE_PUSH := 6.0
 const PLAYER_MASS := 80.0
 const MAX_LIFE := 2.5
-const SPREAD := 0.02
+const SPREAD := 0.005
 const PUSH := 4.0
 const MAX_RAFT_VOLUME := 120.0
 const AWASH_REACH := 1.0 ## m past the water surface a shot still finds a raft deck
+const RAFT_ATTACH_MARGIN := 0.35 ## m past shot radius an open-water buoyant shot still snaps into the nearest raft
+const PENDING_BUILD_TTL := 0.5 ## s a recorded spawn/build_sphere stays visible before async collision catches up
 const BUOYANT_RAFT_MATS: Array[int] = [Mat.FOAM, Mat.TIMBER, Mat.RUBBER, Mat.ICE]
 const STAMP_RADIUS := 0.6
 const STAMP_LIFETIME := 0.5
@@ -40,6 +42,7 @@ var _spray_was := false
 var _spray_hold := 0.0
 var _tap_pending := false
 var _projectiles: Array[Dictionary] = []
+var _pending_builds: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _shard_idx := 0
 
@@ -66,6 +69,7 @@ func _exit_tree() -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	_projectiles.clear()
+	_pending_builds.clear()
 
 
 ## Advances hold-to-siphon and hold-to-spray timers for one frame.
@@ -309,6 +313,7 @@ func _physics_process(dt: float) -> void:
 	var city := player.city
 	var space := player.get_world_3d().direct_space_state
 	var base_exclude: Array[RID] = [player.get_rid()]
+	_prune_pending()
 	var i := _projectiles.size() - 1
 	while i >= 0:
 		var proj: Dictionary = _projectiles[i]
@@ -323,6 +328,10 @@ func _physics_process(dt: float) -> void:
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
 		var end_pos: Vector3 = hit.position if not hit.is_empty() else next_pos
+		var pending_hit := _ray_pending_raft(pos, end_pos)
+		if not pending_hit.is_empty():
+			hit = pending_hit
+			end_pos = hit.position
 		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or city.bodies.fragment_of(hit.collider) == null):
 			var dy := pos.y - end_pos.y
 			var t := clampf((pos.y - city.flood.level) / dy, 0.0, 1.0) if dy > 0.0001 else 0.0
@@ -487,7 +496,7 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 
 	var city := player.city
 	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
-	var build_at: Vector3 = hit.position + hit.normal * 0.25
+	var build_at: Vector3 = hit.position + hit.normal * (radius * 0.5)
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)
@@ -496,17 +505,7 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 				_stamp_state(hit.position, mat, st, stamp_r)
 				_push_rigid(body, vel)
 				return
-			if _overlaps_player_capsule(build_at, radius):
-				_refund(mat, st, cost)
-				return
-			if frag.get_volume() >= MAX_RAFT_VOLUME:
-				_refund(mat, st, cost)
-				return
-			var res := frag.build_sphere(build_at, radius, mat)
-			if res.get("changed", false):
-				_stamp_state(hit.position, mat, st, stamp_r)
-			else:
-				_refund(mat, st, cost)
+			_grow_fragment(body, frag, build_at, hit.position, radius, mat, st, cost)
 		elif mat == Mat.WATER:
 			_push_rigid(body, vel)
 		return
@@ -527,6 +526,15 @@ func _on_flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, c
 	if not mat in BUOYANT_RAFT_MATS:
 		return
 	var spawn_at := point + Vector3.UP * 0.3
+	var space := player.get_world_3d().direct_space_state
+	var near := _find_nearby_raft(space, spawn_at, radius + RAFT_ATTACH_MARGIN)
+	if not near.is_empty():
+		var surf: Vector3 = near.point
+		var delta := spawn_at - surf
+		var d := delta.length()
+		var build_at := surf + delta * (radius * 0.5 / d) if d > radius * 0.5 else spawn_at
+		_grow_fragment(near.body as RigidBody3D, near.frag as VoxelFragment, build_at, surf, radius, mat, st, cost)
+		return
 	if _overlaps_player_capsule(spawn_at, radius):
 		_refund(mat, st, cost)
 		return
@@ -534,7 +542,128 @@ func _on_flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, c
 	if body == null:
 		_refund(mat, st, cost)
 		return
+	var frag := player.city.bodies.fragment_of(body)
+	if frag != null:
+		_record_build(body, frag, body.global_position, maxf(radius, 0.5))
 	_stamp_state(body.global_position, mat, st, maxf(STAMP_RADIUS, radius + 0.1))
+
+
+func _grow_fragment(body: RigidBody3D, frag: VoxelFragment, build_at: Vector3, stamp_at: Vector3,
+		radius: float, mat: int, st: Dictionary, cost: int) -> void:
+	if _overlaps_player_capsule(build_at, radius):
+		_refund(mat, st, cost)
+		return
+	if frag.get_volume() >= MAX_RAFT_VOLUME:
+		_refund(mat, st, cost)
+		return
+	var res := frag.build_sphere(build_at, radius, mat)
+	if res.get("changed", false):
+		_record_build(body, frag, build_at, radius)
+		_stamp_state(stamp_at, mat, st, maxf(STAMP_RADIUS, radius + 0.1))
+	else:
+		_refund(mat, st, cost)
+
+
+func _record_build(body: RigidBody3D, frag: VoxelFragment, world_pos: Vector3, radius: float) -> void:
+	var now := Time.get_ticks_msec() * 0.001
+	_pending_builds.append({
+		"body": weakref(body),
+		"frag": frag,
+		"local": body.to_local(world_pos),
+		"radius": radius,
+		"expires": now + PENDING_BUILD_TTL,
+	})
+
+
+func _prune_pending() -> void:
+	if _pending_builds.is_empty():
+		return
+	var now := Time.get_ticks_msec() * 0.001
+	var bodies := player.city.bodies
+	var write := 0
+	for i in _pending_builds.size():
+		var e: Dictionary = _pending_builds[i]
+		var b := (e.body as WeakRef).get_ref() as RigidBody3D
+		if float(e.expires) > now and b != null and not b.is_queued_for_deletion() \
+				and bodies.fragment_of(b) == e.frag:
+			_pending_builds[write] = e
+			write += 1
+	_pending_builds.resize(write)
+
+
+func _find_nearby_raft(space: PhysicsDirectSpaceState3D, center: Vector3, reach: float) -> Dictionary:
+	var city := player.city
+	var best := {}
+	var ball := SphereShape3D.new()
+	ball.radius = reach
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.transform = Transform3D(Basis(), center)
+	q.collision_mask = 1
+	var exclude: Array[RID] = [player.get_rid()]
+	q.exclude = exclude
+	for _attempt in 8:
+		var info := space.get_rest_info(q)
+		if info.is_empty():
+			break
+		var col := instance_from_id(int(info.get("collider_id", 0)))
+		if col is RigidBody3D and not (col as Node).is_queued_for_deletion():
+			var frag := city.bodies.fragment_of(col)
+			if frag != null:
+				var pt: Vector3 = info.point
+				var d := center.distance_to(pt)
+				if d <= reach:
+					best = {"body": col, "frag": frag, "point": pt, "dist": d}
+				break
+		var rid: RID = info.get("rid", RID())
+		if not rid.is_valid():
+			break
+		exclude.append(rid)
+		q.exclude = exclude
+	for e in _pending_builds:
+		var b := (e.body as WeakRef).get_ref() as RigidBody3D
+		if b == null or b.is_queued_for_deletion() or city.bodies.fragment_of(b) != e.frag:
+			continue
+		var wc := b.to_global(e.local as Vector3)
+		var er := float(e.radius)
+		var to := center - wc
+		var dist_c := to.length()
+		var d := maxf(dist_c - er, 0.0)
+		if d <= reach and (best.is_empty() or d < float(best.dist)):
+			var pt := wc + (to / dist_c) * er if dist_c > 0.0001 else center
+			best = {"body": b, "frag": e.frag, "point": pt, "dist": d}
+	return best
+
+
+func _ray_pending_raft(from: Vector3, to: Vector3) -> Dictionary:
+	if _pending_builds.is_empty():
+		return {}
+	var seg := to - from
+	var seg_len_sq := seg.length_squared()
+	if seg_len_sq < 1e-8:
+		return {}
+	var bodies := player.city.bodies
+	var best_t := 2.0
+	var best := {}
+	for e in _pending_builds:
+		var b := (e.body as WeakRef).get_ref() as RigidBody3D
+		if b == null or b.is_queued_for_deletion() or bodies.fragment_of(b) != e.frag:
+			continue
+		var wc := b.to_global(e.local as Vector3)
+		var r := float(e.radius)
+		var oc := from - wc
+		var b_coef := oc.dot(seg)
+		var c_coef := oc.dot(oc) - r * r
+		var disc := b_coef * b_coef - seg_len_sq * c_coef
+		if disc < 0.0:
+			continue
+		var t := (-b_coef - sqrt(disc)) / seg_len_sq
+		if t >= 0.0 and t <= 1.0 and t < best_t:
+			best_t = t
+			var pt := from + seg * t
+			var nrm := (pt - wc).normalized() if pt.distance_squared_to(wc) > 1e-8 else -seg.normalized()
+			best = {"collider": b, "position": pt, "normal": nrm}
+	return best
 
 
 func _overlaps_player_capsule(center: Vector3, radius: float) -> bool:

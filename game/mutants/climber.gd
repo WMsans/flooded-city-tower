@@ -2,8 +2,7 @@ class_name Climber
 extends Mutant
 ## The mutant of every night: it swims up out of the flood and crawls up any surface that is not slick, toward the
 ## nearest player it can see. Slick walls shed it. The chewers among them bite through what stands square in their way,
-## and through whatever else stops them long enough, but never steel, nothing at or under the waterline, and nothing that
-## holds much of the city up.
+## and through whatever else stops them long enough, but never steel and nothing at or under the waterline.
 
 const SPEED := 6.0 ## m/s crawling
 const CHEW_SPEED := 4.0 ## a chewer's: they are the slower ones
@@ -14,7 +13,6 @@ const CHEW_AFTER := 10.0 ## seconds without getting 0.5 m closer before a chewer
 const CHEW_TIME: Array[float] = [0.5, 1.0, 4.0, 10.0, INF] ## seconds a bite takes, by hardness 1..5
 const CHEW_RADIUS := 0.6
 const DROP := 3.5 ## metres of floor below within which a chewer lets go: from rest it lands unhurt even on steel
-const CHEW_LOOSEN_MAX := 8.0 ## m3: a bite that would drop more than this is never taken
 const BALK := 3.0 ## seconds a chewer leaves off after a bite it would not or could not take
 const SENSE_EVERY := 0.25 ## seconds a surface's reading is kept
 
@@ -272,9 +270,6 @@ func _gnaw(hit: Dictionary, dt: float) -> bool:
 	var at: Vector3 = hit.position
 	var body := hit.collider as RigidBody3D
 	var f: VoxelFragment = city.bodies.fragment_of(body) if body else null
-	if f == null and city.world.would_loosen(at, CHEW_RADIUS, CHEW_LOOSEN_MAX): # the dry run of dk_voxel's loosening
-		_balk = BALK
-		return false
 	var hardness := _hardness(hit)
 	var bite: Dictionary = f.dig_sphere(at, CHEW_RADIUS, hardness) if f else city.world.dig_sphere(at, CHEW_RADIUS, hardness)
 	if not bite.get("changed", false):

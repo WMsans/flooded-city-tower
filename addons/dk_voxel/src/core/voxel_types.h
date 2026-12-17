@@ -115,17 +115,7 @@ struct EditResult {
 	std::array<float, 256> removed{}; // solid volume removed per material, in voxels
 	float painted = 0.0f; // solid volume repainted, in voxels
 	int cmin[3] = {0, 0, 0}, cmax[3] = {-1, -1, -1}; // inclusive range of chunks to remesh
-	int rmin[3] = {0, 0, 0}, rmax[3] = {-1, -1, -1}; // inclusive sample box where solid became non-solid
 	bool changed = false;
-	bool solid_removed = false; // at least one solid voxel (d >= 128) became non-solid (< 128)
-};
-
-enum LoosenMask : uint8_t {
-	LOOSEN_SOLID = 1,
-	LOOSEN_ANCHORED = 2,
-	LOOSEN_VISITED = 4,
-	LOOSEN_REMOVED = 8,
-	LOOSEN_BUILT = 16,
 };
 
 struct RayHit {

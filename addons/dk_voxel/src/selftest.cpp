@@ -948,8 +948,16 @@ int main() {
 			const float vol = f->solid(com, per);
 			CHECK(vol > 0.5f && vol < 2.0f && std::fabs(per[9] - vol) < 1e-4f, "ball volume %.3f, %.3f of it material 9", vol, per[9]);
 			CHECK(com.len() < 0.05f, "ball centre of mass %.3f m off local 0", com.len());
-			const Soup soup = mesh_soup(f->mesh());
-			CHECK(!f->mesh().idx.empty() && soup.open_edges == 0 && soup.bad_normals == 0, "ball mesh invalid (%ld open, %ld flipped)", soup.open_edges, soup.bad_normals);
+			const MeshData bm = f->mesh();
+			const Soup soup = mesh_soup(bm);
+			CHECK(!bm.idx.empty() && soup.open_edges == 0 && soup.bad_normals == 0, "ball mesh invalid (%ld open, %ld flipped)", soup.open_edges, soup.bad_normals);
+			float dmin = 1e9f, dmax = 0.0f;
+			for (size_t i = 0; i < bm.pos.size(); i += 3) {
+				const float d = Vec3(bm.pos[i], bm.pos[i + 1], bm.pos[i + 2]).len();
+				dmin = std::min(dmin, d);
+				dmax = std::max(dmax, d);
+			}
+			CHECK(dmin > 0.0f && dmax / dmin < 1.25f, "ball r 0.5 should be round, not a cube (ratio %.3f, [%.3f, %.3f])", dmax / std::max(dmin, 1e-6f), dmin, dmax);
 			printf("  r 0.5: %.3f m^3, %d solid cells\n", vol, f->solid_cells());
 		}
 		CHECK(!FragmentCore::ball(0.0f, 9, rules) && !FragmentCore::ball(100.0f, 9, rules), "ball took a bad radius");
@@ -1102,153 +1110,6 @@ int main() {
 		}
 	}
 
-	printf("loosen\n");
-	{ // 1x1x4 m steel beam hanging off a 1 m timber block on a pillar; grounded and boundary-crossing structures stay
-		Volume v(4, 2, 4, 0.5f); // 32 x 16 x 32 m
-		constexpr uint8_t MAT_CONCRETE = 1, MAT_TIMBER = 2, MAT_STEEL = 3, MAT_WATER = 6, MAT_ICE = 4, MAT_FOUNDATION = 11;
-		v.hardness[MAT_FOUNDATION] = UNBREAKABLE;
-		v.hardness[MAT_CONCRETE] = 3;
-		v.hardness[MAT_TIMBER] = 1;
-		v.hardness[MAT_STEEL] = 5;
-		v.hardness[MAT_ICE] = 2;
-		v.water_id = MAT_WATER;
-		v.edit(BOX, BUILD, {16.0f, 1.0f, 16.0f}, {15.0f, 0.5f, 15.0f}, ID, MAT_FOUNDATION, 0, 1, false);
-
-		auto run_all = [&](LoosenQueue &q, int budget, std::vector<LoosenedPiece> &pieces) {
-			int steps = 0;
-			while (!q.empty()) {
-				std::vector<LoosenedPiece> batch;
-				q.step(v, budget, batch);
-				for (auto &p : batch) pieces.push_back(std::move(p));
-				steps++;
-				if (steps > 10000) break;
-			}
-			return steps;
-		};
-
-		// 1) Hanging 1x1x4 m steel beam off 1 m timber on a concrete pillar: digging timber loosens the beam
-		v.edit(BOX, BUILD, {8.0f, 3.0f, 16.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		v.edit(BOX, BUILD, {9.0f, 4.0f, 16.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
-		v.edit(BOX, BUILD, {11.5f, 4.0f, 16.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
-		const float dry1 = loosen_dry_run(v, {9.0f, 4.0f, 16.0f}, 0.8f); // a dry run first: it would drop the beam
-		CHECK(dry1 > 2.5f && dry1 < 6.0f, "dry run of the timber bite should find the ~4 m^3 beam (%.2f)", dry1);
-		CHECK(v.density({9.0f, 4.0f, 16.0f}) >= 127.5f, "the dry run changed the volume");
-		const float dry0 = loosen_dry_run(v, {8.0f, 4.75f, 16.0f}, 0.3f);
-		CHECK(dry0 < 0.5f, "a nibble off the pillar's top drops nothing (%.2f)", dry0);
-		const EditResult er1 = v.edit(BOX, ERASE, {9.0f, 4.0f, 16.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
-		CHECK(er1.solid_removed, "digging timber did not report solid_removed");
-		LoosenQueue lq;
-		lq.enqueue({8.5f, 3.5f, 15.5f}, {9.5f, 4.5f, 16.5f}, v.cell);
-		std::vector<LoosenedPiece> out1;
-		const int steps1 = run_all(lq, 256, out1);
-		CHECK(steps1 > 1, "small budget should take multiple ticks (%d)", steps1);
-		CHECK(out1.size() == 1, "hanging beam should produce 1 loosened piece, got %zu", out1.size());
-		if (out1.size() == 1) {
-			Vec3 com;
-			float per[256] = {};
-			const float vol_m3 = out1[0].core->solid(com, per);
-			CHECK(per[MAT_STEEL] > vol_m3 * 0.8f && vol_m3 > 2.5f && vol_m3 < 6.0f,
-					"loosened beam should be mostly steel ~4 m^3 (vol=%.2f, steel=%.2f)", vol_m3, per[MAT_STEEL]);
-			const Soup s = mesh_soup(out1[0].mesh);
-			CHECK(s.open_edges == 0 && s.bad_normals == 0, "loosened mesh invalid (%ld open, %ld flipped)", s.open_edges, s.bad_normals);
-			CHECK(!out1[0].boxes.empty(), "loosened piece has no collision boxes");
-		}
-		CHECK(v.density({11.5f, 4.0f, 16.0f}) < 127.5f, "loosened beam stayed in terrain");
-		CHECK(v.density({8.0f, 3.0f, 16.0f}) >= 127.5f, "pillar connected to foundation did not stay terrain");
-
-		// 2) Beam that also rests on the ground does NOT loosen
-		v.edit(BOX, BUILD, {8.0f, 3.0f, 22.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		v.edit(BOX, BUILD, {9.0f, 4.0f, 22.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
-		v.edit(BOX, BUILD, {11.5f, 4.0f, 22.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
-		v.edit(BOX, BUILD, {13.0f, 2.5f, 22.0f}, {0.5f, 1.0f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		v.edit(BOX, ERASE, {9.0f, 4.0f, 22.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
-		lq.enqueue({8.5f, 3.5f, 21.5f}, {9.5f, 4.5f, 22.5f}, v.cell);
-		std::vector<LoosenedPiece> out2;
-		run_all(lq, LOOSEN_BUDGET, out2);
-		CHECK(out2.empty(), "grounded beam should not loosen (got %zu pieces)", out2.size());
-		CHECK(v.density({11.5f, 4.0f, 22.0f}) >= 127.5f, "grounded beam vanished from terrain");
-
-		// 3) Structure crossing the LOOSEN_REACH box boundary is never loosened
-		v.edit(BOX, BUILD, {8.0f, 8.0f, 8.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
-		v.edit(BOX, BUILD, {13.0f, 8.0f, 8.0f}, {4.5f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true); // x = 8.5..17.5 (> 8.5 + 6.0)
-		v.edit(BOX, ERASE, {8.0f, 8.0f, 8.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
-		lq.enqueue({7.5f, 7.5f, 7.5f}, {8.5f, 8.5f, 8.5f}, v.cell);
-		std::vector<LoosenedPiece> out3;
-		run_all(lq, LOOSEN_BUDGET, out3);
-		CHECK(out3.empty(), "structure crossing box boundary should not loosen (got %zu pieces)", out3.size());
-		CHECK(v.density({13.0f, 8.0f, 8.0f}) >= 127.5f, "boundary-crossing beam vanished from terrain");
-
-		// 4) Chemistry removal (REMOVE and melting to_water) triggers solid_removed and loosens
-		v.edit(BOX, BUILD, {8.0f, 3.0f, 12.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		v.edit(BOX, BUILD, {9.0f, 4.0f, 12.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_ICE, 0, 1, true);
-		v.edit(BOX, BUILD, {11.5f, 4.0f, 12.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
-		std::vector<chem::CellChange> melt;
-		for (int z = 22; z <= 26; z++)
-			for (int y = 6; y <= 10; y++)
-				for (int x = 16; x <= 20; x++)
-					if (v.get(x, y, z).d >= 128 && mat_of(v.get(x, y, z)) == MAT_ICE)
-						melt.push_back({x, y, z, MAT_ICE, MAT_WATER});
-		const EditResult melt_r = v.apply_cells(melt);
-		CHECK(melt_r.solid_removed, "melting ice via apply_cells did not set solid_removed");
-		lq.enqueue({8.5f, 3.5f, 11.5f}, {9.5f, 4.5f, 12.5f}, v.cell);
-		std::vector<LoosenedPiece> out4;
-		run_all(lq, LOOSEN_BUDGET, out4);
-		CHECK(out4.size() == 1, "melted support should loosen beam (got %zu)", out4.size());
-
-		// 5) Build after enqueue protects newly built bridge/block and anchors connected beam
-		v.edit(BOX, BUILD, {18.0f, 3.0f, 16.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		v.edit(BOX, BUILD, {19.0f, 4.0f, 16.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
-		v.edit(BOX, BUILD, {21.5f, 4.0f, 16.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
-		v.edit(BOX, ERASE, {19.0f, 4.0f, 16.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
-		lq.enqueue({18.5f, 3.5f, 15.5f}, {19.5f, 4.5f, 16.5f}, v.cell);
-		// Mid-air floating build after enqueue is protected from the earlier ERASE
-		v.edit(BOX, BUILD, {20.0f, 8.0f, 16.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
-		lq.invalidate_box({19.5f, 7.5f, 15.5f}, {20.5f, 8.5f, 16.5f}, v.cell);
-		// Bridge connecting far end of beam to foundation saves the beam too
-		v.edit(BOX, BUILD, {23.0f, 2.5f, 16.0f}, {0.5f, 1.0f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		lq.invalidate_box({22.5f, 1.5f, 15.5f}, {23.5f, 3.5f, 16.5f}, v.cell);
-		std::vector<LoosenedPiece> out5;
-		run_all(lq, LOOSEN_BUDGET, out5);
-		CHECK(out5.empty(), "post-enqueue build and bridged beam should not loosen (got %zu)", out5.size());
-		CHECK(v.density({21.5f, 4.0f, 16.0f}) >= 127.5f, "bridged beam vanished");
-		CHECK(v.density({20.0f, 8.0f, 16.0f}) >= 127.5f, "post-enqueue build vanished");
-
-		// 6) Water BUILD leaves solid rbox empty so callers do not invalidate pending loosen jobs
-		v.edit(BOX, BUILD, {24.0f, 3.0f, 25.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		v.edit(BOX, BUILD, {25.0f, 4.0f, 25.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
-		v.edit(BOX, BUILD, {27.5f, 4.0f, 25.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
-		v.edit(BOX, ERASE, {25.0f, 4.0f, 25.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
-		lq.enqueue({24.5f, 3.5f, 24.5f}, {25.5f, 4.5f, 25.5f}, v.cell);
-		const EditResult wr = v.edit(SPHERE, BUILD, {27.5f, 4.0f, 25.0f}, {2.2f, 0.0f, 0.0f}, ID, MAT_WATER, 0, 1, false);
-		CHECK(wr.changed && !wr.solid_removed && wr.rmax[0] < wr.rmin[0],
-				"water BUILD should report changed without solid rbox (changed=%d solid_removed=%d rmin=%d rmax=%d)",
-				wr.changed, wr.solid_removed, wr.rmin[0], wr.rmax[0]);
-		if (wr.rmax[0] >= wr.rmin[0]) {
-			lq.invalidate_box({wr.rmin[0] * v.cell, wr.rmin[1] * v.cell, wr.rmin[2] * v.cell},
-					{wr.rmax[0] * v.cell, wr.rmax[1] * v.cell, wr.rmax[2] * v.cell}, v.cell);
-		}
-		std::vector<LoosenedPiece> out6;
-		run_all(lq, LOOSEN_BUDGET, out6);
-		CHECK(out6.size() == 1, "water BUILD inside loosen box should not block loosening (got %zu)", out6.size());
-		CHECK(v.density({27.5f, 4.0f, 25.0f}) < 127.5f, "beam with water BUILD around it stayed in terrain");
-
-		// 7) ERASE -> BUILD -> same-box ERASE before step() must not drop the second ERASE
-		v.edit(BOX, BUILD, {24.0f, 3.0f, 6.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
-		v.edit(BOX, BUILD, {25.0f, 4.0f, 6.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
-		v.edit(BOX, ERASE, {25.0f, 4.0f, 6.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
-		lq.enqueue({24.5f, 3.5f, 5.5f}, {25.5f, 4.5f, 6.5f}, v.cell);
-		const EditResult br7 = v.edit(BOX, BUILD, {26.5f, 4.0f, 6.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
-		CHECK(br7.rmax[0] >= br7.rmin[0], "solid BUILD did not set rmin/rmax");
-		lq.invalidate_box({br7.rmin[0] * v.cell, br7.rmin[1] * v.cell, br7.rmin[2] * v.cell},
-				{br7.rmax[0] * v.cell, br7.rmax[1] * v.cell, br7.rmax[2] * v.cell}, v.cell);
-		v.edit(BOX, ERASE, {25.0f, 4.0f, 6.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
-		lq.enqueue({24.5f, 3.5f, 5.5f}, {25.5f, 4.5f, 6.5f}, v.cell);
-		std::vector<LoosenedPiece> out7;
-		run_all(lq, LOOSEN_BUDGET, out7);
-		CHECK(out7.size() == 1, "ERASE -> BUILD -> same-box ERASE should loosen disconnected beam (got %zu)", out7.size());
-		CHECK(v.density({27.0f, 4.0f, 6.0f}) < 127.5f, "rebuilt disconnected beam stayed in terrain");
-	}
-
 	printf("paint\n");
 	{
 		constexpr uint8_t MAT_CONCRETE = 1, MAT_WATER = 6, MAT_FOUNDATION = 11, MAT_GLASS = 24;
@@ -1259,9 +1120,15 @@ int main() {
 
 		// 1) Grid-aligned thick concrete wall (x in [10, 14], front face at x = 14.0)
 		v.edit(BOX, BUILD, {12.0f, 8.0f, 12.0f}, {2.0f, 2.0f, 2.0f}, ID, MAT_CONCRETE, 0, 1, true);
-		std::vector<Voxel> pre_vox;
 		const int box_lo[3] = {18, 10, 18}, box_hi[3] = {30, 22, 30};
-		v.read_box(box_lo, box_hi, pre_vox);
+		auto snap_box = [&](std::vector<Voxel> &out) {
+			out.clear();
+			for (int z = box_lo[2]; z <= box_hi[2]; z++)
+				for (int y = box_lo[1]; y <= box_hi[1]; y++)
+					for (int x = box_lo[0]; x <= box_hi[0]; x++) out.push_back(v.get(x, y, z));
+		};
+		std::vector<Voxel> pre_vox;
+		snap_box(pre_vox);
 		const Soup pre_soup = mesh_all(v, lod0);
 		const float pre_dens_surf = v.density({14.0f, 8.0f, 12.0f});
 		const float pre_dens_in = v.density({13.75f, 8.0f, 12.0f});
@@ -1270,7 +1137,7 @@ int main() {
 		CHECK(pr.changed && pr.painted > 0.0f, "paint_sphere on concrete wall changed=%d painted=%.2f", pr.changed, pr.painted);
 
 		std::vector<Voxel> post_vox;
-		v.read_box(box_lo, box_hi, post_vox);
+		snap_box(post_vox);
 		int dens_diff = 0;
 		for (size_t i = 0; i < pre_vox.size(); i++)
 			if (pre_vox[i].d != post_vox[i].d) dens_diff++;

@@ -34,8 +34,9 @@ struct Qef {
 		return x.dot(ax) - 2 * (x.x * b[0] + x.y * b[1] + x.z * b[2]) + c;
 	}
 	// Minimiser clamped to [lo, hi]; returns the residual. Jacobi eigen-decomposition of AtA (5 sweeps),
-	// pseudo-inverse dropping eigenvalues under 0.1, solved about the mass point.
-	float solve(Vec3 lo, Vec3 hi, Vec3 &x, uint8_t &rank) const {
+	// pseudo-inverse dropping eigenvalues under 0.1, solved about the mass point. `bias` adds Tikhonov
+	// regularisation toward the mass point so small density-only (non-Hermite) shapes do not blow out into cubes.
+	float solve(Vec3 lo, Vec3 hi, Vec3 &x, uint8_t &rank, float bias = 0.0f) const {
 		float A[3][3] = {{a[0], a[1], a[2]}, {a[1], a[3], a[4]}, {a[2], a[4], a[5]}};
 		float V[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
 		static const int P[3] = {0, 0, 1}, Q[3] = {1, 2, 2};
@@ -67,7 +68,7 @@ struct Qef {
 		for (int i = 0; i < 3; i++) {
 			if (std::fabs(A[i][i]) < 0.1f) continue;
 			rank++;
-			float d = (V[0][i] * r[0] + V[1][i] * r[1] + V[2][i] * r[2]) / A[i][i];
+			float d = (V[0][i] * r[0] + V[1][i] * r[1] + V[2][i] * r[2]) / (std::max(0.0f, A[i][i]) + bias);
 			x.x += V[0][i] * d; x.y += V[1][i] * d; x.z += V[2][i] * d;
 		}
 		for (int i = 0; i < 3; i++) x[i] = std::clamp(x[i], lo[i], hi[i]);
@@ -110,6 +111,7 @@ struct CellVert {
 	Vec3 p() const { return Vec3(o[0] + f.x, o[1] + f.y, o[2] + f.z); }
 	uint8_t rank = 0, m[2] = {0, 0};
 	float w[2] = {0, 0}, ao = 1;
+	bool sharp = false;
 };
 
 constexpr int P = MESH_PAD, G = CHUNK + 2 * P, CN = CHUNK + 1, HN = CHUNK + 2; // samples -P..CHUNK+P-1 (the terrain reads -2..17), cells -1..15, Hermite corners -1..16
@@ -254,6 +256,7 @@ bool Volume::mesh_chunk(int ccx, int ccy, int ccz, int lod, MeshData &out) const
 						Vec3 nr;
 						const uint8_t *h = has_h ? &S.H[HI(c0[0], c0[1], c0[2]) + a * 3] : nullptr;
 						if (h && h[0] >= 2) { // authored Hermite sample: exact crossing + normal
+							cv.sharp = true;
 							t = ((h[0] >> 1) - 1) / 126.0f;
 							nr.x = (int8_t)h[1] / 127.0f; nr.y = (int8_t)h[2] / 127.0f;
 							nr.z = std::sqrt(std::max(0.0f, 1 - nr.x * nr.x - nr.y * nr.y)) * (h[0] & 1 ? -1.0f : 1.0f);
@@ -270,7 +273,7 @@ bool Volume::mesh_chunk(int ccx, int ccy, int ccz, int lod, MeshData &out) const
 						cv.n = cv.n + nr;
 					}
 				}
-				cv.q.solve(Vec3(0.05f, 0.05f, 0.05f), Vec3(0.95f, 0.95f, 0.95f), cv.f, cv.rank);
+				cv.q.solve(Vec3(0.05f, 0.05f, 0.05f), Vec3(0.95f, 0.95f, 0.95f), cv.f, cv.rank, (smooth_density && !cv.sharp) ? 2.5f : 0.0f);
 				// Materials: trilinear corner weights x corner density, keep the two heaviest.
 				float fx = cv.f.x, fy = cv.f.y, fz = cv.f.z;
 				MatAcc acc;
@@ -321,6 +324,7 @@ bool Volume::mesh_chunk(int ccx, int ccy, int ccz, int lod, MeshData &out) const
 					for (int q = 0; q < nk; q++) {
 						const CellVert &k = S.verts[kids[q]];
 						cv.q.add(k.q, Vec3((float)(k.o[0] - cv.o[0]), (float)(k.o[1] - cv.o[1]), (float)(k.o[2] - cv.o[2])));
+						cv.sharp |= k.sharp;
 						cv.n = cv.n + k.n.norm();
 						acc.add(k.m[0], k.w[0]); acc.add(k.m[1], k.w[1]);
 						cv.ao += k.ao / nk;
@@ -329,7 +333,7 @@ bool Volume::mesh_chunk(int ccx, int ccy, int ccz, int lod, MeshData &out) const
 					bool sheets = false; // two surfaces facing each other must not be welded together
 					for (int q = 0; q < nk; q++) sheets |= S.verts[kids[q]].n.norm().dot(navg) < 0.35f;
 					if (sheets) continue;
-					if (cv.q.solve(Vec3(0.05f, 0.05f, 0.05f), Vec3(size - 0.05f, size - 0.05f, size - 0.05f), cv.f, cv.rank) > lod_error[lod] * cv.q.n) continue;
+					if (cv.q.solve(Vec3(0.05f, 0.05f, 0.05f), Vec3(size - 0.05f, size - 0.05f, size - 0.05f), cv.f, cv.rank, (smooth_density && !cv.sharp) ? 2.5f : 0.0f) > lod_error[lod] * cv.q.n) continue;
 					acc.top2(cv.m, cv.w);
 					st = (int32_t)S.verts.size();
 					S.verts.push_back(cv);
@@ -346,7 +350,7 @@ bool Volume::mesh_chunk(int ccx, int ccy, int ccz, int lod, MeshData &out) const
 		const CellVert &v = S.verts[r];
 		Vec3 n = v.n.norm();
 		uint64_t key = (uint64_t)r | (uint64_t)ma << 20 | (uint64_t)mb << 28;
-		if (v.rank >= 2 && n.dot(face_n) < 0.92f) { // sharp feature: split the vertex, shade it flat
+		if ((!smooth_density || v.sharp) && v.rank >= 2 && n.dot(face_n) < 0.92f) { // sharp feature: split the vertex, shade it flat
 			n = face_n;
 			key |= (uint64_t)(1 + ((int)((n.x + 1) * 31.5f) | (int)((n.y + 1) * 31.5f) << 6 | (int)((n.z + 1) * 31.5f) << 12)) << 36;
 		}

@@ -214,7 +214,6 @@ struct WorldState {
 	std::vector<std::pair<int8_t, ChunkKey>> water_chunks;
 	int64_t stat_water_tris = 0;
 	double stat_ms = 0;
-	LoosenQueue loosen_queue;
 
 	int thread_count() const { return threads > 0 ? threads : MAX(1, (int)std::thread::hardware_concurrency() - 2); }
 	// The wanted LOD for a distance, the one definition scan() and is_area_ready() share.

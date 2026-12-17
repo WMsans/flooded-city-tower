@@ -401,7 +401,6 @@ EditResult Volume::edit(Shape shape, Mode mode, Vec3 c, Vec3 half, const float B
 	std::vector<std::array<int, 3>> paint;
 	int cl[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, ch[3] = {INT32_MIN, INT32_MIN, INT32_MIN}; // voxels actually written
 	bool dug = false; // the shape itself wrote something: a drain alone repaints nothing
-	bool have_rbox = false;
 	auto grow = [&](int x, int y, int z) {
 		const int v[3] = {x, y, z};
 		for (int i = 0; i < 3; i++) {
@@ -454,15 +453,6 @@ EditResult Volume::edit(Shape shape, Mode mode, Vec3 c, Vec3 half, const float B
 				Voxel *dst = writable(x, y, z, &ch_ptr);
 				if (!dst) continue; // endless: the chunk is not loaded
 				if (nv.d < v.d) res.removed[mat_of(v)] += (v.d - nv.d) / 255.0f;
-				if ((v.d >= 128 && nv.d < 128) || (mode == BUILD && nv.d >= 128)) {
-					const int rp[3] = {x, y, z};
-					for (int i = 0; i < 3; i++) {
-						res.rmin[i] = have_rbox ? std::min(res.rmin[i], rp[i]) : rp[i];
-						res.rmax[i] = have_rbox ? std::max(res.rmax[i], rp[i]) : rp[i];
-					}
-					have_rbox = true;
-					if (v.d >= 128 && nv.d < 128) res.solid_removed = true;
-				}
 				*dst = nv;
 				ch_ptr->track_water(v, nv);
 				if (mode == BUILD && water_id >= 0 && material == water_id) { // water fill: density and Hermite data are as they were
@@ -536,7 +526,7 @@ EditResult Volume::edit(Shape shape, Mode mode, Vec3 c, Vec3 half, const float B
 	return res;
 }
 
-EditResult Volume::apply_cells(const std::vector<chem::CellChange> &changes, std::vector<std::array<int, 3>> *solid_removed_cells) {
+EditResult Volume::apply_cells(const std::vector<chem::CellChange> &changes) {
 	EditResult res;
 	if (changes.empty()) return res;
 	int cl[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, ch[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
@@ -568,15 +558,6 @@ EditResult Volume::apply_cells(const std::vector<chem::CellChange> &changes, std
 			dst->m = (uint8_t)c.to;
 			moved = false;
 		}
-		if (v.d >= 128 && dst->d < 128) {
-			const int rp[3] = {c.x, c.y, c.z};
-			for (int i = 0; i < 3; i++) {
-				res.rmin[i] = res.solid_removed ? std::min(res.rmin[i], rp[i]) : rp[i];
-				res.rmax[i] = res.solid_removed ? std::max(res.rmax[i], rp[i]) : rp[i];
-			}
-			res.solid_removed = true;
-			if (solid_removed_cells) solid_removed_cells->push_back({c.x, c.y, c.z});
-		}
 		ch_ptr->track_water(v, *dst);
 		const int p[3] = {c.x, c.y, c.z};
 		for (int i = 0; i < 3; i++) {
@@ -597,47 +578,6 @@ EditResult Volume::apply_cells(const std::vector<chem::CellChange> &changes, std
 	if (!res.changed) return res;
 	const int pad = water_id >= 0 ? MESH_PAD : 2;
 	for (int i = 0; i < 3; i++) { // as edit(): a written voxel moves the mesh of the chunks that read it
-		res.cmin[i] = floordiv(cl[i] - 2 - pad, CHUNK);
-		res.cmax[i] = floordiv(ch[i] + pad, CHUNK);
-		if (bounded) {
-			res.cmin[i] = std::max(res.cmin[i], bmin[i]);
-			res.cmax[i] = std::min(res.cmax[i], bmax[i] - 1);
-		}
-	}
-	return res;
-}
-
-EditResult Volume::erase_cells(const std::vector<std::array<int, 3>> &cells) {
-	EditResult res;
-	if (cells.empty()) return res;
-	int cl[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, ch[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
-	std::unique_lock lk(mtx);
-	for (const auto &p : cells) {
-		if (!in_world(p[0], p[1], p[2])) continue;
-		Chunk *ch_ptr = nullptr;
-		Voxel *dst = writable(p[0], p[1], p[2], &ch_ptr);
-		if (!dst) continue;
-		const Voxel old = *dst;
-		if (old.d == 0) continue;
-		if (old.d >= 128) res.solid_removed = true;
-		res.removed[mat_of(old)] += old.d / 255.0f;
-		dst->d = 0;
-		ch_ptr->track_water(old, *dst);
-		for (int i = 0; i < 3; i++) {
-			cl[i] = std::min(cl[i], p[i]);
-			ch[i] = std::max(ch[i], p[i]);
-		}
-		for (int a = 0; a < 3; a++)
-			for (int back = 0; back < 2; back++) {
-				int e[3] = {p[0], p[1], p[2]};
-				e[a] -= back;
-				if (uint8_t *hd = hermite_at(e[0], e[1], e[2], false)) hd[a * 3] = 0;
-			}
-		res.changed = true;
-	}
-	if (!res.changed) return res;
-	const int pad = water_id >= 0 ? MESH_PAD : 2;
-	for (int i = 0; i < 3; i++) {
 		res.cmin[i] = floordiv(cl[i] - 2 - pad, CHUNK);
 		res.cmax[i] = floordiv(ch[i] + pad, CHUNK);
 		if (bounded) {
@@ -856,61 +796,6 @@ EditResult Volume::paint_sphere(Vec3 center, float radius, uint8_t material, flo
 	return res;
 }
 
-int Volume::scan_loosen_slice(const int b0[3], const int b1[3], const int bb0[3], const int nbb[3],
-		size_t &cursor, int budget, std::vector<uint8_t> &state, std::vector<int32_t> &queue, std::vector<int32_t> &solids) const {
-	const int nx = b1[0] - b0[0] + 1;
-	const int ny = b1[1] - b0[1] + 1;
-	const size_t total_blocks = (size_t)nbb[0] * (size_t)nbb[1] * (size_t)nbb[2];
-	int used = 0;
-	std::shared_lock lk(mtx);
-	while (cursor < total_blocks && used < budget) {
-		const size_t bi_global = cursor++;
-		const int bx = bb0[0] + (int)(bi_global % (size_t)nbb[0]);
-		const int by = bb0[1] + (int)((bi_global / (size_t)nbb[0]) % (size_t)nbb[1]);
-		const int bz = bb0[2] + (int)(bi_global / ((size_t)nbb[0] * (size_t)nbb[1]));
-		const int cx = floordiv(bx, 2), cy = floordiv(by, 2), cz = floordiv(bz, 2);
-		if (bounded && !in_bounds(cx, cy, cz)) { used += 1; continue; }
-		const Chunk *c = chunk_at(cx, cy, cz);
-		if (!c) { used += 1; continue; }
-		const int bi = ((bz & 1) << 2) | ((by & 1) << 1) | (bx & 1);
-		const Block *blk = c->b[bi].get();
-		const Voxel u = c->uniform[bi];
-		if (!blk && u.d < 128) { used += 1; continue; }
-		const int x0 = std::max(b0[0], bx * BLOCK), x1 = std::min(b1[0], bx * BLOCK + BLOCK - 1);
-		const int y0 = std::max(b0[1], by * BLOCK), y1 = std::min(b1[1], by * BLOCK + BLOCK - 1);
-		const int z0 = std::max(b0[2], bz * BLOCK), z1 = std::min(b1[2], bz * BLOCK + BLOCK - 1);
-		for (int z = z0; z <= z1; z++)
-			for (int y = y0; y <= y1; y++)
-				for (int x = x0; x <= x1; x++) {
-					used++;
-					if (!in_world(x, y, z)) continue;
-					const Voxel v = blk ? blk->v[vidx(x, y, z)] : u;
-					if (v.d < 128) continue;
-					const int32_t k = (x - b0[0]) + nx * ((y - b0[1]) + ny * (z - b0[2]));
-					const bool boundary = x == b0[0] || x == b1[0] || y == b0[1] || y == b1[1] || z == b0[2] || z == b1[2];
-					const bool anchored = boundary || hardness[mat_of(v)] == UNBREAKABLE;
-					state[k] |= LOOSEN_SOLID | (anchored ? LOOSEN_ANCHORED : 0);
-					solids.push_back(k);
-					if (anchored) queue.push_back(k);
-				}
-	}
-	return used;
-}
-
-void Volume::read_box(const int lo[3], const int hi[3], std::vector<Voxel> &out) const {
-	const int nx = hi[0] - lo[0] + 1;
-	const int ny = hi[1] - lo[1] + 1;
-	const int nz = hi[2] - lo[2] + 1;
-	if (nx <= 0 || ny <= 0 || nz <= 0) { out.clear(); return; }
-	out.resize((size_t)nx * ny * nz);
-	std::shared_lock lk(mtx);
-	size_t k = 0;
-	for (int z = lo[2]; z <= hi[2]; z++)
-		for (int y = lo[1]; y <= hi[1]; y++)
-			for (int x = lo[0]; x <= hi[0]; x++, k++)
-				out[k] = get_unlocked(x, y, z);
-}
-
 SdfGrid Volume::capture(const SdfGrid &shape, int power) const {
 	SdfGrid out = shape;
 	out.mat.resize(out.sd.size());
@@ -942,6 +827,7 @@ MeshData mesh_grid(const SdfGrid &g, Vec3 pivot) {
 		nc[a] = (g.n[a] + 3 + CHUNK - 1) / CHUNK;
 	}
 	Volume v(nc[0], nc[1], nc[2], g.cell);
+	v.smooth_density = true;
 	v.edit(MESH, BUILD, Vec3(at.origin[0], at.origin[1], at.origin[2]) + half, half, ID, 0, 0, 1, false, &at);
 	const Vec3 shift = Vec3(g.origin[0] - g.cell, g.origin[1] - g.cell, g.origin[2] - g.cell) - pivot;
 	MeshData m;

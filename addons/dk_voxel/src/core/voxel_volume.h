@@ -31,6 +31,7 @@ public:
 	// advance one step per dig over the same voxels.
 	uint8_t inner[256];
 	bool expose_inner = true; // false while authoring (ruins, level dressing): carve without the broken look
+	bool smooth_density = false; // fragments: bias density-only QEF toward the mass point and keep smooth normals
 
 	bool in_bounds(int cx, int cy, int cz) const; // always true when endless
 	bool has_chunk(int cx, int cy, int cz) const;
@@ -63,19 +64,10 @@ public:
 	// water id empties to water ({0, LIQUID_BIT | its material}). A cell whose material or solidity no longer
 	// matches `from` is skipped, so a dig or build the transition raced never gets undone. Hermite edges
 	// touching a voxel whose density changed are cleared, as edit() does for a non-sharp write.
-	EditResult apply_cells(const std::vector<chem::CellChange> &changes, std::vector<std::array<int, 3>> *solid_removed_cells = nullptr);
-	// Zeroes density on the listed cells without draining water or repainting inner materials, and clears
-	// touching Hermite edges. Used by loosening to tear detached terrain out cleanly.
-	EditResult erase_cells(const std::vector<std::array<int, 3>> &cells);
+	EditResult apply_cells(const std::vector<chem::CellChange> &changes);
 	// Paints solid cells within `radius` of `center` and within `depth` of the surface with `material`, leaving
 	// density, shape, Hermite data and unbreakable (hardness 255) cells untouched.
 	EditResult paint_sphere(Vec3 center, float radius, uint8_t material, float depth);
-	// Scans up to `budget` voxels in block order inside [b0, b1], skipping missing chunks and uniform-air
-	// blocks, populating loosening state/queue/solids. Returns budget units consumed.
-	int scan_loosen_slice(const int b0[3], const int b1[3], const int bb0[3], const int nbb[3],
-			size_t &cursor, int budget, std::vector<uint8_t> &state, std::vector<int32_t> &queue, std::vector<int32_t> &solids) const;
-	// Copies [lo, hi] inclusive into `out` (index (x - lo[0]) + nx * ((y - lo[1]) + ny * (z - lo[2]))) under one lock.
-	void read_box(const int lo[3], const int hi[3], std::vector<Voxel> &out) const;
 	// What an ERASE with `shape` at `power` would take, as a grid with materials. Changes nothing. Voxels
 	// within 2 cells of the cut take their inner material, like the wall the erase leaves behind.
 	SdfGrid capture(const SdfGrid &shape, int power) const;

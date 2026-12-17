@@ -1,7 +1,7 @@
 # tests/run.sh climbers
 # Climbers: up any wall that is not slick, round overhangs, moved by everything that moves things, never held by the
 # hand, and never left inside a wall. The chewers among them bite through what stands in their way (never steel, never
-# the drowned foot of a tower, never what holds much up). A dead one leaves floating fuel.
+# the drowned foot of a tower). A dead one leaves floating fuel.
 extends TestLib
 
 var c: CityWorld
@@ -42,12 +42,6 @@ func solid(at: Vector3, half: Vector3) -> int:
 	return n
 
 
-## A one-cell rubble neck on the ground at `at` holding a steel block of `half`, the bait beyond it.
-func neck(at: Vector3, half: Vector3) -> void:
-	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 0.75, 0)), Vector3(0.25, 0.75, 0.25), Mat.RUBBLE, true)
-	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 1.5 + half.y, 0)), half, Mat.STEEL, true)
-
-
 func chewing() -> void:
 	var at := Vector3(-30, 3, -30) # the top of a block standing out of the sea
 	c.world.build_box(Transform3D(Basis(), at - Vector3(0, 7.5, 0)), Vector3(6, 7.5, 6), Mat.CONCRETE, true)
@@ -85,19 +79,6 @@ func chewing() -> void:
 	k.queue_free()
 	c.world.dig_box(Transform3D(Basis(), centre), half + Vector3(0, 0.1, 0), 250, true)
 
-	print("what holds much up")
-	for big: bool in [false, true]:
-		var by := at + Vector3(0, 0, 4.0 if big else -4.0)
-		neck(by, Vector3(1.5, 1.25, 1.5) if big else Vector3(0.5, 0.5, 0.5))
-		await settle(c.world)
-		bait.global_position = by + Vector3(-2.5, 0, 0)
-		k = climber(by + Vector3(0.9, 0.6, 0), false, &"chewer")
-		var bitten := await until(6.0, func() -> bool: return c.world.get_density(by + Vector3(0, 0.5, 0)) < 0.5)
-		if big:
-			check(not bitten, "never the one cell holding a 20 m3 build up")
-		else:
-			check(bitten, "but it does bite through the neck under 1 m3")
-		k.queue_free()
 	bait.global_position = Vector3(30, 6, 30)
 
 

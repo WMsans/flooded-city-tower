@@ -92,7 +92,6 @@ func _initialize() -> void:
 		for m in get_nodes_in_group(&"mutant"):
 			m.queue_free()
 	await bodies_cost()
-	await chew_cost()
 	if not "--no-climbers" in OS.get_cmdline_user_args():
 		await perch_cost()
 	var worst := 0.0
@@ -312,25 +311,6 @@ func bodies_cost() -> void:
 		city.bodies.spawn(RAFT_AT + Vector3(i % 8 * 2.0, 0.3, 8.0 + i / 8 * 2.0), 0.6, Mat.FOAM)
 	print("%d fragment bodies" % city.bodies.all().size())
 	await steady("%d bodies" % city.bodies.all().size(), DECK_EYE, RAFT_AT + Vector3(7, 0, 14))
-
-
-## The worst bite to refuse: the stalk under a 6 m cube of concrete, all of it inside the loosening box, so the dry run
-## follows the whole cube before it says no.
-func chew_cost() -> void:
-	var at := Vector3(-30, 0, -30)
-	var bite := at + Vector3(0, 7, 0)
-	await loaded(at + Vector3(14, 14, 14), bite)
-	city.world.build_box(Transform3D(Basis(), at + Vector3(0, 4, 0)), Vector3(0.25, 4, 0.25), Mat.CONCRETE, true)
-	city.world.build_box(Transform3D(Basis(), at + Vector3(0, 10.75, 0)), Vector3(3, 3, 3), Mat.CONCRETE, true)
-	await settle()
-	var ms := PackedFloat64Array()
-	var refused := true
-	for i in 11:
-		var t := Time.get_ticks_usec()
-		refused = city.world.would_loosen(bite, Climber.CHEW_RADIUS, Climber.CHEW_LOOSEN_MAX) and refused
-		ms.append((Time.get_ticks_usec() - t) / 1000.0)
-	rows["chew dry run"] = {"refused": refused, "ms_p50": percentile(ms, 50), "ms_max": percentile(ms, 100)}
-	print("chew dry run: refused %s, p50 %.2f ms, max %.2f ms" % [refused, percentile(ms, 50), percentile(ms, 100)])
 
 
 ## The player on a wall 200 m over the water and 40 climbers coming up it from the water, all but the last few

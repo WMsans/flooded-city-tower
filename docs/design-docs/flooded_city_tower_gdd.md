@@ -28,7 +28,7 @@
 
 * Any TotK-style building system: no `UltraHand`, no rigid-body gluing/welding, no `BondServer`, no Zonai/mechanical devices (fans, wheels, rockets, balloons, cannons, turrets, emitters, steering sticks), and no blueprint/autobuild pasting.
 * Separate handheld side-tools (no pickaxes, tear tools, water buckets, or melee shove items—harvesting, water handling, and close push live inside the Siphon-Sprayer) *(Proposed Call)*.
-* Voxel structural-stress, weight-sagging, or fluid-flow simulation (`dk_voxel` stays strictly edits, bounded connectivity loosening, and per-cell chemistry transforms) *(Proposed Call)*.
+* Voxel structural-stress, weight-sagging, or fluid-flow simulation (`dk_voxel` stays strictly edits and per-cell chemistry transforms; terrain flood-fill loosening is disabled/removed for performance) *(Proposed Call)*.
 * Survival micromanagement meters (hunger, thirst, sleep) or meta-progression unlocks between runs.
 * Flying mutants, enterable skyscraper interiors, crafting menus, or persistent multi-session saves.
 
@@ -63,7 +63,7 @@ Three ways to rebuild the project around the pure Siphon-Sprayer on Godot 4.7 an
 
 * Godot 4.7 + Jolt Physics; game logic in GDScript; C++ extensions live strictly in the project's local `addons/dk_voxel` copy (tracked in `ENGINE_VERSIONS.md`, never editing upstream engine repos).
 * Performance target: 60 fps at 1080p on Apple M1 (with dynamic resolution), within `dk_voxel`'s measured limits (10 Hz chemistry tick, bounded fragment/debris budgets, 32-material cap).
-* No voxel structural physics or fluid simulation; bounded 6-connected loosening runs in a fixed `6 m` local box after solid-removing edits (same rule for ruins and player-sprayed builds—no separate `PLAYER_PLACED` structural graph) *(Proposed Call)*.
+* No voxel structural physics, fluid simulation, or terrain flood-fill connectivity loosening (removed for performance; only per-fragment `split()` on dig/chemistry remains) *(Proposed Call)*.
 * Raft persistence: sprayed `VoxelFragment` rafts must survive when all players move far away (replacing the old `keeper.gd` issue so rafts never fall through unloaded seabed/terrain) *(Proposed Call)*.
 
 ---
@@ -81,7 +81,7 @@ Every player carries one tool: the **Siphon-Sprayer**. There is no ability wheel
   * *Intake Pressure (Absolute Tiers 1–5 by POI Risk):* Determines the maximum intact-terrain hardness the siphon can directly carve, plus siphon reach and pull rate. Pressure pickups are **absolute tiers** (finding Pressure 5 on the Beacon Spire on Day 1 jumps straight from 1 → 5).
     * **Base Intake (Pressure 1):** Draws sea water, loose debris shards of *any* material, weak terrain (hardness ≤ 1: **foam**, rubble, sand, sludge, char, snow, overgrowth), and infuses live elemental states into the active chamber's carrier.
     * **Upgraded Intake (Pressures 2–5, found at POIs):** Directly carves harder intact materials (2: timber/rubber/ice/glass/fuel; 3: concrete/brick/permafrost; 4: rusted steel/rock; 5: steel).
-  * *Chemistry-First Bypass:* Players never *have* to wait for a Pressure upgrade to obtain strong materials. Using chemistry to weaken or free matter lets base intake harvest early (e.g., wetting + frosting concrete cracks it to rubble; burning timber supports triggers bounded loosening so supported steel beams drop as loose shards; heating sand produces glass).
+  * *Chemistry-First Bypass:* Players never *have* to wait for a Pressure upgrade to obtain strong materials. Using chemistry to weaken or transform matter lets base intake harvest early (e.g., wetting + frosting concrete cracks it to rubble; heating sand produces glass).
 
 * **Spray (`RMB` hold):** Ejects the active Tank Chamber's `(material, chem_state)` into the world shaped by the equipped **Nozzle**.
   * *On Static Terrain (`VoxelWorld`):* Fuses new voxels (`build_sphere`) and stamps the chamber's carried chemistry state (`add_element_sphere`), growing pillars, stairs, walls, bridges, and roofs—or painting thin functional skins via Wide Coat.
@@ -162,7 +162,7 @@ The city uses `city_materials.tres`'s full natural palette for visual richness, 
 | **Sea Water** | — | — | Infinite propellant (baseline recoil on Stream, high-thrust on Jet), knockback wash, dousing. | Wets surfaces (conducts charge, turns rubble/sand to slick sludge, primes concrete for frost-crack), freezes to Ice when infused with frost or in cold. |
 | **Rubble / Sand / Snow / Char** | 1 (Weak) | Sinks | Free emergency stairs/patch stock; soft landing cushion; chewed very fast. | Rubble/sand + wet → slick **Sludge** (dries back); sand + intense heat → **Glass**; rubble/sand + frost → hard **Permafrost** (3); burnt char crumbles away. |
 | **Foam** *(Proposed Call: Hardness 1)* | 1 | **Floats** | Immediate Day-1 **sprayed raft** stock and light sea stepping-stones; soft landing, chewed fast. | Resists water soak, maximizes buoyant lift, non-flammable. |
-| **Timber** | 2 | **Floats** | Sturdier **sprayed raft** hulls, light bridges, and hearth fuel. | Burns cleanly into char (fueling camp hearths and loosening supported structures). |
+| **Timber** | 2 | **Floats** | Sturdier **sprayed raft** hulls, light bridges, and hearth fuel. | Burns cleanly into char (fueling camp hearths). |
 | **Rubber** | 2 | **Floats** | **High-restitution bounce surface** (launch pads, mutant bumpers, cushioned rafts) *(Proposed Call)*. | Electrical insulator (protects against Thunderstorm lightning and charged floors); holds and discharges static charge on contact. |
 | **Ice / Glass** | 2 | Ice floats / Glass sinks | **Slick surfaces** (sheds climbers; fast downhill slides for players). | Ice melts near heat and shatters on heavy impact; brittle glass shatters under thermal shock or blasts. |
 | **Fuel / Oil** | 2 | **Floats** | Sticky flammable trails, floating sea firebombs, explosive traps. | Floats and burns hot even on wet surfaces and open water (`22_oil.cpp`); evaporates cleanly when spent. |
