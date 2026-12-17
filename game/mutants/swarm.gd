@@ -1,14 +1,17 @@
 class_name Swarm
 extends Node
 ## The night's mutants: TOTALS of them, by night, in three swells, at most alive_cap alive at once, each out of the
-## water nearest a living player (beneath them, on a raft). All climbers the first night; from the second a tenth are
-## chewers and a tenth swimmers. Their times and order are the seed's. At dawn the survivors go back to the water.
+## water nearest a living player (beneath them, on a raft), or, for one high on a perch, climbers on its walls below
+## them. All climbers the first night; from the second a tenth are chewers and a tenth swimmers. Their times and order
+## are the seed's. At dawn the survivors go back to the water.
 
 const TOTALS: Array[int] = [40, 70, 100, 130, 160]
 const SHARE := 0.1 ## of a night from the second: chewers, and again swimmers
 const SPREAD := 0.1 ## of the night: how wide a swell is
 const UNDER := 3.0 ## metres round a player off the ground that they come up within
 const REACH := 400.0 ## metres a ground-standing player's water is looked for along each way
+const PERCH := 40.0 ## metres over the water past which climbers come up the perch's own walls, below the player
+const PERCH_BELOW := Vector2(25.0, 35.0) ## metres under the player they come up there: inside the player's collision
 
 @export var city: CityWorld
 @export var night := 150.0 ## seconds
@@ -93,9 +96,34 @@ func _spawn() -> bool:
 		(k as Climber).role = kind
 	k.city = city
 	city.add_child(k)
-	k.global_position = rise_point(living[_rng.randi() % living.size()])
+	var p: Player = living[_rng.randi() % living.size()]
+	var wall := _on_walls(p) if k is Climber else {}
+	if wall.is_empty():
+		k.global_position = rise_point(p)
+	else: # it comes up clinging to the perch
+		k.global_position = wall.position
+		(k as Climber).normal = wall.normal
+		k.mode = Mutant.CRAWL
 	spawned += 1
 	return true
+
+
+## For a player more than PERCH over the water: a place on a wall within 40 m of them, PERCH_BELOW under them, where a
+## climber clings, as {position, normal}; empty when they are lower or none is found.
+func _on_walls(p: Player) -> Dictionary:
+	var at := p.global_position
+	if at.y - city.flood.level <= PERCH:
+		return {}
+	for i in 12:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU)
+		var from := Vector3(at.x, at.y - _rng.randf_range(PERCH_BELOW.x, PERCH_BELOW.y), at.z) + way * 40.0
+		var hit := city.world.raycast(from, -way, 40.0) # in from 40 m out: the first face toward them
+		if hit.is_empty() or absf((hit.normal as Vector3).y) > 0.5 or from.distance_to(hit.position) < 1.0:
+			continue # none, a ledge, or it began inside something
+		var q: Vector3 = hit.position + hit.normal * Climber.STAND
+		if city.world.get_density(q) < 0.5 and city.world.get_density(q + Vector3.UP * 0.5) < 0.5:
+			return {"position": q, "normal": hit.normal}
+	return {}
 
 
 ## Where a mutant comes up for `p`: beneath them when nothing of the city is under them (a raft, a part, the water);

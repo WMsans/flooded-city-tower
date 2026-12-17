@@ -149,8 +149,24 @@ func _run() -> void:
 	check(await until(90.0, func() -> bool: return percher.health < 100.0),
 		"they get up to them within 90 s (%d alive, highest at %.1f)" % [swarm.alive(), _highest()])
 	swarm.retreat()
-	bait.state = Player.WALK
 	percher.queue_free()
+
+	print("the roof of seed 7's tallest ruin, 205 m up")
+	await until(20.0, func() -> bool: return swarm.alive() == 0)
+	var roof := Vector3(121, 205, -351) # the balance test's ruin bot's
+	var top := player(c, roof + Vector3(0, 1, 0))
+	top.active = false
+	await until(90.0, func() -> bool: return c.world.is_area_ready(AABB(roof - Vector3(8, 6, 8), Vector3(16, 12, 16)), true))
+	top.global_position = roof + Vector3(0, 0.5, 0)
+	await wait(2.0)
+	swarm.night = 150.0
+	swarm.alive_cap = 40
+	swarm.begin(1)
+	check(await until(150.0, func() -> bool: return top.health < 100.0),
+		"a night's first swarm gets up to them (%d alive, highest at %.1f)" % [swarm.alive(), _highest()])
+	swarm.retreat()
+	bait.state = Player.WALK
+	top.queue_free()
 
 
 func _highest() -> float:

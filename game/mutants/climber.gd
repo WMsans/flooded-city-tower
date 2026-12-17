@@ -95,10 +95,10 @@ func _swim(depth: float) -> void:
 		return
 	var to := (target.global_position - global_position) if target else Vector3.ZERO
 	to.y = 0.0
-	var dir := to.normalized()
+	var dir := to.normalized() if to.length() > 0.5 or target == null else _way() # straight below them: any way
 	var under := target != null and not _cast(global_position, global_position + Vector3.UP * 1.5).is_empty()
 	if under:
-		dir = -dir if dir != Vector3.ZERO else _way()
+		dir = -dir
 	var v := dir * SWIM_SPEED + _drift()
 	v.y = clampf((city.flood.level - 0.4 - global_position.y) * 2.0, -2.0, 2.0)
 	linear_velocity = v
