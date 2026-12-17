@@ -2,7 +2,7 @@ class_name Budget
 ## How many chain effects may start each second, of each kind. A request past the cap waits for the next second; none
 ## is dropped. Keeps a chain reaction from costing a frame everything at once.
 
-const CAPS := {&"blast": 20, &"body": 30, &"weld": 20, &"steam": 20}
+const CAPS := {&"blast": 20, &"body": 30, &"steam": 20}
 
 static var _since := -1.0 ## when this second's count began
 static var _used := {}

@@ -1,6 +1,6 @@
 # tests/run.sh contacts
-# Physics that joins pieces: sparks off scraped steel, magnets of charged steel, rubber's static, ice welds, smoke
-# that hides the player, and the budget that keeps a chain from running away.
+# What happens where pieces touch: sparks off scraped steel, magnets of charged steel, rubber's static, smoke that
+# hides the player, and the budget that keeps a chain from running away.
 extends TestLib
 
 var c: CityWorld

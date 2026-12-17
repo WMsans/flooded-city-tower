@@ -251,9 +251,7 @@ func _die() -> void:
 	collision_mask = 1
 	died.emit(self)
 	_drop.call_deferred() # a death can come out of a contact, where no body may be added
-	await get_tree().create_timer(SINK_FOR).timeout
-	if is_instance_valid(self):
-		queue_free()
+	get_tree().create_timer(SINK_FOR).timeout.connect(queue_free) # no await: one freed first takes the connection with it
 
 
 ## Kills pay: it bursts into floating fuel.
