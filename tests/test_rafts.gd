@@ -433,8 +433,8 @@ func _run() -> void:
 		await wait(1.0) # the stamp outlives the raft; let it expire before the next one
 
 	print("raft cap: a spray that would make one raft too many is refunded")
-	for i in Bodies.MAX_BODIES:
-		var b := c.bodies.spawn(Vector3(-30.0 + 2.0 * (i % 8), 20.0, -10.0 + 2.0 * floori(i / 8.0)), 0.5, Mat.FOAM)
+	for i in Bodies.MAX_BODIES: # all within Bodies.ROOM of the player, so none is retired to make room
+		var b := c.bodies.spawn(Vector3(-24.0 + 2.0 * (i % 8), 20.0, -10.0 + 2.0 * floori(i / 8.0)), 0.5, Mat.FOAM)
 		if b != null:
 			b.freeze = true
 	check(c.bodies.all().size() == Bodies.MAX_BODIES, "filled to the cap (%d)" % c.bodies.all().size())
