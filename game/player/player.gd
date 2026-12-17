@@ -135,6 +135,8 @@ func hurt(amount: float) -> void:
 	if health == 0.0:
 		state = DEAD
 		velocity = Vector3.ZERO
+		if _mantle:
+			_mantle.kill() # a pull-up half done would carry the body on
 		died.emit(self)
 
 
@@ -155,6 +157,8 @@ func _physics_process(dt: float) -> void:
 	_relatch_cd = maxf(_relatch_cd - dt, 0.0)
 	_breathe(dt)
 	_suffer(dt)
+	if state == DEAD:
+		return # drowned or burned just now: nothing left to swim, walk or spray
 	if not (_mantle and _mantle.is_running()):
 		if state == CLIMB:
 			_climb(dt)
@@ -165,7 +169,7 @@ func _physics_process(dt: float) -> void:
 				_swim(dt)
 			else:
 				_walk(dt)
-	if sprayer != null:
+	if sprayer != null and state != DEAD: # a landing may have killed
 		sprayer.step(dt, bool(intent.get("siphon", false)), bool(intent.get("spray", false)))
 	_jump_was = bool(intent.get("jump", false))
 

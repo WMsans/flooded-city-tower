@@ -32,6 +32,28 @@ func dropped_climber(floor_at: Vector3) -> float:
 	return left
 
 
+## A live, active player at `at`, walking on and spraying, killed by what `kill` does to it: dead is dead. It lies still,
+## sprays no more and dies once.
+func dies_of(what: String, at: Vector3, kill: Callable, dive := false) -> void:
+	var p := player(c, at)
+	var deaths := [0, 0] # how often it died, and what the tank held the first time
+	p.died.connect(func(_p: Player) -> void:
+		if deaths[0] == 0:
+			deaths[1] = p.sprayer.chambers[0].amount
+		deaths[0] += 1)
+	p.sprayer.chambers[0].fill(Mat.FOAM, {}, Chamber.CAPACITY)
+	p.health = 1.0
+	p.intent = {"move": Vector2(0, -1), "jump": false, "dive": dive, "spray": true}
+	kill.call(p)
+	await until(4.0, func() -> bool: return deaths[0] > 0)
+	var lay := p.global_position
+	await wait(1.0)
+	check(p.state == Player.DEAD and deaths[0] == 1, "%s kills once and for good (state %d, died %d times)" % [what, p.state, deaths[0]])
+	check(p.global_position == lay and p.sprayer.chambers[0].amount == deaths[1],
+		"and the body neither moves nor sprays (%.2f m, %d units)" % [p.global_position.distance_to(lay), deaths[1] - p.sprayer.chambers[0].amount])
+	p.queue_free()
+
+
 func _run() -> void:
 	print("the rule")
 	check(Fall.hurt(20.0, 1, false) < Fall.hurt(20.0, 5, false), "soft ground hurts less than hard")
@@ -62,6 +84,24 @@ func _run() -> void:
 	await wait(1.0)
 	check(p.state == Player.DEAD and p.health == 0.0 and p.global_position == fell_at and ends.size() == 1,
 		"it stays dead where it fell, and is lost once")
+	p.queue_free()
+
+	print("every way of dying")
+	await dies_of("drowning", Vector3(20, -3, 20), func(p: Player) -> void: p._under = Player.BREATH, true)
+	await dies_of("fire", Vector3(0, 2.1, -4), func(p: Player) -> void: p.chem.add(&"burning", 1.0))
+	await dies_of("charge", Vector3(4, 2.1, -4), func(p: Player) -> void: p.chem.add(&"charged", 1.0))
+	await dies_of("a fall", STEEL + Vector3.UP * 20.0, func(_p: Player) -> void: pass)
+
+	print("mid-mantle")
+	c.world.build_box(Transform3D(Basis(), Vector3(-6, 2.75, -3)), Vector3(1.5, 0.75, 1), Mat.CONCRETE, true) # a 1.5 m ledge
+	await settle(c.world)
+	p = player(c, Vector3(-6, 2.1, 0))
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	await until(3.0, func() -> bool: return p._mantle != null and p._mantle.is_running())
+	p.hurt(100.0)
+	var caught := p.global_position
+	await wait(0.6)
+	check(caught.y < 3.4 and p.global_position == caught, "a body killed pulling itself up stays where it was (%.2f m on)" % p.global_position.distance_to(caught))
 	p.queue_free()
 
 	print("by the surface")
