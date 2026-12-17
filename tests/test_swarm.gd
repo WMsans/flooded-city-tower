@@ -23,6 +23,15 @@ func _run() -> void:
 	check(swells.all(func(n: int) -> bool: return n > 30), "three swells (%s)" % [swells])
 	check(Swarm.schedule(150.0, 7, 160) == plan and Swarm.schedule(150.0, 8, 160) != plan, "a seed's night is its own")
 
+	var kinds := func(night: int) -> Dictionary:
+		var out := {&"climber": 0, &"chewer": 0, &"swimmer": 0}
+		for kind in Swarm.roster(7, night):
+			out[kind] += 1
+		return out
+	check(kinds.call(1) == {&"climber": 40, &"chewer": 0, &"swimmer": 0}, "night 1 is all climbers (%s)" % [kinds.call(1)])
+	check(kinds.call(3) == {&"climber": 80, &"chewer": 10, &"swimmer": 10}, "night 3 has 10 chewers and 10 swimmers (%s)" % [kinds.call(3)])
+	check(Swarm.roster(7, 3) == Swarm.roster(7, 3) and Swarm.roster(7, 3) != Swarm.roster(8, 3), "in a seed's own order")
+
 	var swarm: Swarm = load("res://game/mutants/swarm.gd").new()
 	swarm.city = c
 	c.add_child(swarm)
@@ -59,14 +68,17 @@ func _run() -> void:
 	swarm.begin(2)
 	var most := [0]
 	var inside := [0]
+	var seen := {}
 	await until(22.0, func() -> bool:
 		most[0] = maxi(most[0], swarm.alive())
-		for m: Climber in get_nodes_in_group(&"mutant"):
+		for m: Mutant in get_nodes_in_group(&"mutant"):
+			seen[&"swimmer" if m is Swimmer else (m as Climber).role] = true
 			if m.inside_geometry():
 				inside[0] += 1
 		return false)
 	check(swarm.spawned > 0 and most[0] <= 12, "spawned %d, never more than 12 alive (%d)" % [swarm.spawned, most[0]])
 	check(inside[0] == 0, "never inside a ruin (%d)" % inside[0])
+	check(seen.size() == 3, "climbers, chewers and swimmers among them (%s)" % [seen.keys()])
 	bait.state = Player.DOWN
 	swarm.begin(5)
 	await wait(6.0) # into the first swell

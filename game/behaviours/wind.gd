@@ -45,8 +45,8 @@ func _physics_process(dt: float) -> void:
 			continue
 		var b: Node3D = e[0]
 		var push: Vector3 = dir * strength * e[1] * _falloff(b.global_position)
-		if b is Climber or b is Player:
-			b.push(push / (b.mass if b is Climber else 80.0))
+		if b is Mutant or b is Player:
+			b.push(push / (b.mass if b is Mutant else 80.0))
 		elif b is RigidBody3D and not (b as RigidBody3D).freeze:
 			(b as RigidBody3D).sleeping = false
 			(b as RigidBody3D).apply_central_force(push)
@@ -115,7 +115,7 @@ func _face(city: CityWorld, b: Node3D) -> float:
 	var f := city.bodies.fragment_of(b as RigidBody3D) if b is RigidBody3D else null
 	if f:
 		return pow(f.get_volume(), 2.0 / 3.0)
-	if b is CharacterBody3D or b is Climber:
+	if b is CharacterBody3D or b is Mutant:
 		return 0.7
 	var box := AABB()
 	for o in (b as CollisionObject3D).get_shape_owners():

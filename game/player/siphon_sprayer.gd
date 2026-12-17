@@ -211,8 +211,8 @@ func close_blast() -> bool:
 		var away := body.global_position - eye
 		var horiz := Vector3(away.x, 0.0, away.z)
 		var dir := horiz.normalized() if horiz.length_squared() > 0.001 else aim
-		if body is Climber:
-			var c := body as Climber
+		if body is Mutant:
+			var c := body as Mutant
 			c.knock()
 			c.linear_velocity = dir * CLOSE_PUSH + Vector3.UP * 1.5
 		else:
@@ -626,7 +626,7 @@ func _close_blast_targets() -> Array[RigidBody3D]:
 func _valid_blast_body(rb: RigidBody3D, standing_on: Object) -> bool:
 	if rb == null or rb == standing_on or rb.freeze or rb.is_queued_for_deletion():
 		return false
-	if rb is Climber and (rb as Climber).mode == Climber.DEAD:
+	if rb is Mutant and (rb as Mutant).mode == Mutant.DEAD:
 		return false
 	return true
 
@@ -694,7 +694,7 @@ func _cast_live(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, ma
 		var col: Object = hit.collider
 		var skip := (skip_world and col == player.city.world) \
 			or (col is Node and (col as Node).is_queued_for_deletion()) \
-			or (col is Climber and (col as Climber).mode == Climber.DEAD) \
+			or (col is Mutant and (col as Mutant).mode == Mutant.DEAD) \
 			or (col is Player and (col as Player).state == Player.DOWN)
 		if not skip:
 			return hit

@@ -1,166 +1,47 @@
 class_name Climber
-extends RigidBody3D
-## The mutant of the first night: it swims up out of the flood and crawls up any surface that is not slick, toward
-## the nearest player it can see, and bites. Slick walls shed it; what stops it long enough, it chews through, but never
-## at or under the waterline. It is a rigid body, so blasts and falling slabs all move it.
+extends Mutant
+## The mutant of every night: it swims up out of the flood and crawls up any surface that is not slick, toward the
+## nearest player it can see. Slick walls shed it. The chewers among them bite through what stands square in their way,
+## and through whatever else stops them long enough, but never steel, nothing at or under the waterline, and nothing that
+## holds much of the city up.
 
-signal died(climber: Climber)
-
-enum { SWIM, CRAWL, LOOSE, STUNNED, DEAD }
-
-const HEALTH := 30.0
 const SPEED := 6.0 ## m/s crawling
 const SWIM_SPEED := 2.5
 const STAND := 0.45 ## metres from the body's middle to the surface it clings to
 const FEEL := 1.1 ## how far it feels for that surface
-const CHEW_AFTER := 10.0 ## seconds without getting 0.5 m closer before it chews what is in its way
-const CHEW_EVERY := 2.0
+const CHEW_AFTER := 10.0 ## seconds without getting 0.5 m closer before a chewer bites what is not square in its way
+const CHEW_TIME: Array[float] = [0.5, 1.0, 4.0, 10.0, INF] ## seconds a bite takes, by hardness 1..5
 const CHEW_RADIUS := 0.6
-const CHEW_POWER := 3
-const BITE := 10.0 ## damage a second to a player, within BITE_REACH
-const BITE_REACH := 1.3
-const SLAM := 12.0 ## m/s of landing that hurts
-const BLOW := 5.0 ## m/s of a heavy body striking it that hurts
-const HEAVY := 80.0 ## kg a body must weigh to hurt by striking
-const STUN := 3.0
-const SINK_FOR := 5.0 ## seconds a dead one takes to go
-const BURN := 12.0 ## damage a second on fire, once dry
-const SHATTER := 200.0 ## N*s of a blow that breaks a frozen one
-const SHOCK := 10.0 ## damage of each stun by charge: a charged floor kills a wet climber in three
+const CHEW_LOOSEN_MAX := 8.0 ## m3: a bite that would drop more than this is never taken
+const CHEW_LOOK := 4096 ## cells followed looking for the ground before what a bite cuts free is taken to be loose
+const BALK := 3.0 ## seconds a chewer leaves off after a bite it would not or could not take
 const SENSE_EVERY := 0.25 ## seconds a surface's reading is kept
-const FLEE_FOR := 15.0 ## seconds a retreating one has to reach the water before it simply goes
-const KNOCKED := 0.4 ## seconds a blow, a blast or a throw keeps it loose: the impulse lands on the next physics step
 
-@export var city: CityWorld
-@export var idle := false ## seeks nothing: it clings, falls, swims and fights as ever, but stays where it is
-
-var mode := LOOSE
-var health := HEALTH
+var role: StringName = &"climber" ## or &"chewer"
 var normal := Vector3.UP ## of the surface it clings to
-var target: Node3D
 
 var _dir := Vector3.FORWARD
 var _out := Vector3.ZERO ## on a ceiling: the way out from under it (the face it came from faces this way)
-var _best := INF
-var _stalled := 0.0
-var _chew := 0.0
-var _timer := 0.0
-var _retarget := 0.0
+var _best := INF ## the nearest it has been to its target
+var _stalled := 0.0 ## seconds since it got nearer
+var _chew := 0.0 ## seconds into the bite
+var _balk := 0.0
 var _seen := {} ## a surface's reading by where it is (0.5 m cells of the touched point), for SENSE_EVERY seconds
 var _seen_at := 0.0
-var _last_v := Vector3.ZERO
-var _loose := 0.0 ## seconds it must stay loose
-var chem: ChemBody ## its burning, wet, charged and frozen; they come out of the flood wet
-var wet: bool: ## wet enough to carry charge and to need drying before it burns
-	get:
-		return chem != null and chem.wet > ChemBody.WRITE
-	set(v):
-		if chem:
-			chem.wet = 1.0 if v else 0.0
-var statue := false ## frozen through: it stands still, and a blow breaks it
-var _wind := Vector3.ZERO ## m/s^2 something blows it at
-var _wind_until := 0
-var fleeing := false
-var _flee := 0.0
 var _ray := PhysicsRayQueryParameters3D.new()
 
 
 func _ready() -> void:
-	add_to_group(&"mutant")
-	collision_layer = 4
-	collision_mask = 1 # not each other: a crowd that knocks itself off a wall never reaches anything, and costs more
-	mass = 80.0
-	lock_rotation = true
-	continuous_cd = false # costly over dense terrain, and a climber is slow except when thrown
-	var slip := PhysicsMaterial.new() # it moves itself every frame: friction would only pin it to what it presses on
-	slip.friction = 0.0
-	physics_material_override = slip
-	contact_monitor = true
-	max_contacts_reported = 4
-	body_entered.connect(_on_hit)
+	super()
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
-	chem = ChemBody.new()
-	chem.name = &"Chem"
-	chem.city = city
-	add_child(chem)
-	chem.wet = 1.0
-	if city:
-		city.world.exploded.connect(_on_blast)
 
 
-func hurt(amount: float, _kind: StringName) -> void:
-	if mode == DEAD or amount <= 0.0:
-		return
-	health = maxf(health - amount, 0.0)
-	if health == 0.0:
-		_die()
-
-
-func stun() -> void:
-	if mode != DEAD:
-		mode = STUNNED
-		_timer = STUN
-
-
-## Dawn: back to the water, and gone.
-func retreat() -> void:
-	fleeing = true
-	idle = false
-	knock()
-
-
-## Blown at `accel` (m/s^2) for this physics frame and the next: a clinging climber drifts with it, a loose one flies.
-func push(accel: Vector3) -> void:
-	_wind = accel
-	_wind_until = Engine.get_physics_frames() + 2
-
-
-## Knocked off whatever it clung to, for at least KNOCKED seconds.
-func knock() -> void:
-	if mode != DEAD:
-		mode = LOOSE if not statue else STUNNED
-		_loose = KNOCKED
-
-
-## Whether it is inside something solid (it should never be).
-func inside_geometry() -> bool:
-	var q := PhysicsShapeQueryParameters3D.new()
-	var shape := (get_node(^"Shape") as CollisionShape3D).shape.duplicate() as CapsuleShape3D
-	shape.radius *= 0.6
-	shape.height *= 0.6
-	q.shape = shape
-	q.transform = global_transform
-	q.exclude = [get_rid()]
-	q.collision_mask = 1
-	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
-
-
-func _physics_process(dt: float) -> void:
-	if mode == DEAD:
-		return
-	_loose -= dt
-	_retarget -= dt
-	if _retarget <= 0.0:
-		_retarget = 0.5
-		target = null if idle else (_away() if fleeing else _nearest())
-	if fleeing:
-		_flee += dt
-		if mode == SWIM or _flee > FLEE_FOR:
-			queue_free()
-			return
-	_suffer(dt)
-	if statue:
-		_last_v = linear_velocity # for the blow that breaks it
-		return
+func _move(dt: float) -> void:
+	_balk -= dt
 	_progress(dt)
 	var depth := city.flood.depth_at(global_position) if city else -1.0
 	match mode:
-		STUNNED:
-			gravity_scale = 1.0
-			_timer -= dt
-			if _timer <= 0.0:
-				mode = LOOSE
 		LOOSE:
 			gravity_scale = 1.0
 			if depth > 0.3:
@@ -173,54 +54,6 @@ func _physics_process(dt: float) -> void:
 		CRAWL:
 			if (Engine.get_physics_frames() + get_instance_id()) % 2 == 0: # 30 Hz, half of them each frame: it keeps its velocity between
 				_crawl(dt * 2.0)
-	if mode == LOOSE and Engine.get_physics_frames() <= _wind_until:
-		linear_velocity += _wind * dt
-	_bite(dt)
-	_last_v = linear_velocity
-
-
-## What its states do to it: fire burns it once it is dry, charge stuns it while wet, frost through makes it a statue.
-func _suffer(dt: float) -> void:
-	if chem.burning > ChemBody.WRITE and (not wet or chem.oiled > 0.2):
-		hurt(BURN * dt, &"fire")
-	if chem.charged > ChemBody.WRITE and wet and mode != STUNNED and mode != DEAD:
-		hurt(SHOCK, &"shock")
-		stun()
-	if chem.frozen >= 0.99 and not statue:
-		statue = true
-		mode = STUNNED
-		gravity_scale = 1.0
-		_timer = INF
-	elif statue and chem.frozen < 0.5:
-		statue = false
-		_timer = 0.0
-
-
-## Somewhere out in the flood, away from the city's middle: where a retreating one heads.
-func _away() -> Node3D:
-	var marker := get_node_or_null(^"Away") as Node3D
-	if marker == null:
-		marker = Node3D.new()
-		marker.name = &"Away"
-		marker.top_level = true
-		add_child(marker)
-		var out := Vector3(global_position.x, 0.0, global_position.z)
-		marker.global_position = out.normalized() * (out.length() + 60.0) + Vector3(0, city.flood.level - 2.0, 0)
-	return marker
-
-
-func _nearest() -> Node3D:
-	var best: Node3D = null
-	var d := INF
-	for n in get_tree().get_nodes_in_group(&"player"):
-		var t := n as Player
-		if t == null or t.state == Player.DOWN or Sight.blocked(global_position + Vector3.UP * 0.5, t.global_position + Vector3.UP):
-			continue # a player it must see
-		var e := global_position.distance_to(t.global_position)
-		if e < d:
-			d = e
-			best = t
-	return best
 
 
 ## Getting closer, or for how long it has not.
@@ -280,12 +113,22 @@ func _crawl(dt: float) -> void:
 			return
 		global_position = under.position + under.normal * STAND # round onto it
 		_set_normal(under.normal)
+	var gap: float = (under.position - global_position).length()
+	var hold: Vector3 = _carry(under) + _drift() - under.normal * (gap - STAND) * 6.0 # how it stays put to chew
+	if role == &"chewer" and target:
+		var aim := target.global_position + Vector3.UP * 0.5 - global_position
+		var way := _cast(global_position, global_position + aim.limit_length(FEEL))
+		# a wall or a roof square in the way; not the lip it is about to climb over, nor a ceiling it can go round
+		if not way.is_empty() and way.normal.y > -0.7 and way.normal.dot(aim.normalized()) < -0.6 and _gnaw(way, dt):
+			linear_velocity = hold
+			return
 	if under.normal.y < 0.7 and _is_slick(under): # a slick wall or underside: it cannot hold on
-		if _stalled > CHEW_AFTER:
-			var up := under.duplicate()
-			up.position = (under.position as Vector3) + Vector3.UP * CHEW_RADIUS * 0.5 # a bite up into it, not along it
-			_gnaw(up)
-		mode = LOOSE
+		var up := under.duplicate()
+		up.position = (under.position as Vector3) + Vector3.UP * CHEW_RADIUS * 0.5 # a bite up into it, not along it
+		if _stalled > CHEW_AFTER and _gnaw(up, dt):
+			linear_velocity = hold # its jaws are in it
+		else:
+			mode = LOOSE
 		return
 	_set_normal(under.normal)
 	var to := (target.global_position - global_position) if target else Vector3.ZERO
@@ -293,23 +136,15 @@ func _crawl(dt: float) -> void:
 		to = _out # under a ceiling the target is above it: the way is out to its edge
 	var dir := _along(to)
 	var ahead := _cast(global_position, global_position + dir * 0.8)
-	if not ahead.is_empty() and ahead.normal.angle_to(normal) > deg_to_rad(35.0):
-		if _is_slick(ahead) and ahead.normal.y < 0.7:
-			if _stalled > CHEW_AFTER:
-				_chew -= dt
-				if _chew <= 0.0:
-					_chew = CHEW_EVERY
-					_gnaw(ahead)
-		else:
-			_set_normal(ahead.normal) # a wall ahead: up it
-			dir = _along(to)
-	elif not ahead.is_empty() and _stalled > CHEW_AFTER:
-		_chew -= dt
-		if _chew <= 0.0:
-			_chew = CHEW_EVERY
-			_gnaw(ahead)
+	var turns: bool = not ahead.is_empty() and ahead.normal.angle_to(normal) > deg_to_rad(35.0)
+	var shut: bool = turns and _is_slick(ahead) and ahead.normal.y < 0.7
+	if not ahead.is_empty() and (shut or not turns) and _stalled > CHEW_AFTER and _gnaw(ahead, dt):
+		linear_velocity = hold
+		return
+	if turns and not shut:
+		_set_normal(ahead.normal) # a wall ahead: up it
+		dir = _along(to)
 	_dir = dir
-	var gap: float = (under.position - global_position).length()
 	var go := SPEED if target else 0.0
 	linear_velocity = dir * go - normal * (gap - STAND) * 6.0 + _carry(under) + _drift()
 
@@ -332,23 +167,91 @@ func _set_normal(n: Vector3) -> void:
 	normal = n
 
 
-## Chews what is at `hit`: terrain or a part, but nothing at or under the waterline.
-func _gnaw(hit: Dictionary) -> void:
+## A chewer's jaws on `hit`, terrain or a part: true while there is something there to chew, which it hangs on to
+## until the bite is through, CHEW_TIME by hardness.
+func _gnaw(hit: Dictionary, dt: float) -> bool:
+	if role != &"chewer" or _balk > 0.0:
+		return false
 	var at: Vector3 = hit.position
-	if at.y < city.flood.level + 0.5:
-		return
+	if at.y - CHEW_RADIUS <= city.flood.level:
+		return false
+	var f: VoxelFragment = null
 	var body := hit.collider as RigidBody3D
 	if body:
-		var f := city.bodies.fragment_of(body)
+		f = city.bodies.fragment_of(body)
 		if f == null:
-			return
+			return false
 		var low := body.get_node_or_null(^"VoxelMesh") as MeshInstance3D
 		if low and (body.global_transform * low.get_aabb()).position.y < city.flood.level:
-			return # the drowned foot of a tower: never
-		f.dig_sphere(at, CHEW_RADIUS, CHEW_POWER)
-	else:
-		city.world.dig_sphere(at, CHEW_RADIUS, CHEW_POWER)
-	_best = INF # give the new way a chance
+			return false # the drowned foot of a tower: never
+	var material: int = _read(hit).material
+	if material < 0:
+		return false
+	var hardness: int = city.world.material_set.materials[material].hardness
+	if hardness < 1 or hardness > CHEW_TIME.size() or CHEW_TIME[hardness - 1] == INF:
+		return false
+	_chew += dt
+	if _chew < CHEW_TIME[hardness - 1]:
+		return true
+	_chew = 0.0
+	if f == null and _undermines(at):
+		_balk = BALK
+		return false
+	var bite: Dictionary = f.dig_sphere(at, CHEW_RADIUS, hardness) if f else city.world.dig_sphere(at, CHEW_RADIUS, hardness)
+	if not bite.get("changed", false):
+		_balk = BALK # what is read there is softer than what is there
+	return true
+
+
+## Whether a bite at `at` would drop more than CHEW_LOOSEN_MAX of the city: the dry run of dk_voxel's loosening. From
+## each solid cell beside the bite, the cells joined to it are followed to the edge of the loosening box; a lot that
+## never gets there would fall.
+# ponytail: takes every cell in the bite to go, whatever its hardness, so it can only refuse too much
+func _undermines(at: Vector3) -> bool:
+	var cell := city.world.cell_size
+	var lo := Vector3i(((at - Vector3.ONE * (CHEW_RADIUS + 6.0)) / cell).floor()) # 6 m: dk_voxel's LOOSEN_REACH
+	var hi := Vector3i(((at + Vector3.ONE * (CHEW_RADIUS + 6.0)) / cell).ceil())
+	var bitten := {}
+	var reach := ceili(CHEW_RADIUS / cell)
+	var mid := Vector3i((at / cell).round())
+	for x in range(-reach, reach + 1):
+		for y in range(-reach, reach + 1):
+			for z in range(-reach, reach + 1):
+				var p := mid + Vector3i(x, y, z)
+				if (Vector3(p) * cell).distance_to(at) <= CHEW_RADIUS:
+					bitten[p] = true
+	var flood_of := {} ## cell -> which search reached it
+	var loose := 0.0
+	var searches := 0
+	const ROUND: Array[Vector3i] = [Vector3i.UP, Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK, Vector3i.DOWN] # down last, so followed first
+	for gone: Vector3i in bitten:
+		for d in ROUND:
+			var start := gone + d
+			if bitten.has(start) or flood_of.has(start) or city.world.get_density(Vector3(start) * cell) <= 0.5:
+				continue
+			searches += 1
+			flood_of[start] = searches
+			var stack: Array[Vector3i] = [start]
+			var volume := 0.0
+			var held := false
+			var looked := 0
+			while not stack.is_empty() and not held and looked < CHEW_LOOK:
+				var p: Vector3i = stack.pop_back()
+				looked += 1
+				volume += city.world.get_density(Vector3(p) * cell)
+				held = p.x <= lo.x or p.y <= lo.y or p.z <= lo.z or p.x >= hi.x or p.y >= hi.y or p.z >= hi.z
+				for way in ROUND:
+					var q := p + way
+					if flood_of.has(q):
+						held = held or flood_of[q] != searches # an earlier search that got anywhere near is one that held
+					elif not bitten.has(q) and city.world.get_density(Vector3(q) * cell) > 0.5:
+						flood_of[q] = searches
+						stack.append(q)
+			if not held:
+				loose += volume * cell * cell * cell
+				if loose > CHEW_LOOSEN_MAX:
+					return true
+	return false
 
 
 func _is_slick(hit: Dictionary) -> bool:
@@ -367,53 +270,9 @@ func _read(hit: Dictionary) -> Dictionary:
 	return _seen[key]
 
 
-## What the wind does to a clinging or swimming climber: it slides along at half a second's worth of the push.
-func _drift() -> Vector3:
-	return _wind * 0.5 if Engine.get_physics_frames() <= _wind_until else Vector3.ZERO
-
-
 func _carry(hit: Dictionary) -> Vector3:
 	var b := hit.collider as RigidBody3D
 	if b == null:
 		return Vector3.ZERO
 	var s := PhysicsServer3D.body_get_direct_state(b.get_rid())
 	return s.get_velocity_at_local_position(hit.position - b.global_position) if s else Vector3.ZERO
-
-
-func _bite(dt: float) -> void:
-	if target == null or mode == STUNNED or global_position.distance_to(target.global_position) > BITE_REACH:
-		return
-	if target is Player:
-		(target as Player).hurt(BITE * dt)
-
-
-func _on_hit(other: Node) -> void:
-	if mode == DEAD:
-		return
-	var impact := _last_v.length()
-	if statue and (impact * mass >= SHATTER or (other is RigidBody3D and (other as RigidBody3D).linear_velocity.length() * (other as RigidBody3D).mass >= SHATTER)):
-		_die() # frozen through, it breaks
-		return
-	if mode == LOOSE and impact > SLAM and city.flood.depth_at(global_position) < 0.5:
-		hurt((impact - SLAM) * 5.0, &"fall")
-	var b := other as RigidBody3D
-	if b and b.mass >= HEAVY and not b.is_in_group(&"mutant") and (b.linear_velocity - _last_v).length() >= BLOW:
-		hurt((b.linear_velocity - _last_v).length() * 2.0, &"blow")
-		knock()
-
-
-func _on_blast(at: Vector3, radius: float, _result: Dictionary) -> void:
-	var d := global_position.distance_to(at)
-	if d < radius * 1.5:
-		hurt(HEALTH * (1.0 - d / (radius * 1.5)) * 1.5, &"blast")
-		knock()
-
-
-func _die() -> void:
-	mode = DEAD
-	gravity_scale = 1.0
-	collision_mask = 1
-	died.emit(self)
-	await get_tree().create_timer(SINK_FOR).timeout
-	if is_instance_valid(self):
-		queue_free()

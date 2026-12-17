@@ -1,16 +1,18 @@
 # tests/run.sh climbers
-# Climbers: up any wall that is not slick, round overhangs, chewing through what stops them (never the drowned foot
-# of a tower), moved by everything that moves things, never held by the hand, and never left inside a wall.
+# Climbers: up any wall that is not slick, round overhangs, moved by everything that moves things, never held by the
+# hand, and never left inside a wall. The chewers among them bite through what stands in their way (never steel, never
+# the drowned foot of a tower, never what holds much up). A dead one leaves floating fuel.
 extends TestLib
 
 var c: CityWorld
 var bait: Player ## a player that stands still where it is put: what the climbers seek
 
 
-func climber(at: Vector3, idle := false) -> Climber:
+func climber(at: Vector3, idle := false, role: StringName = &"climber") -> Climber:
 	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
 	k.city = c
 	k.idle = idle
+	k.role = role
 	_root.add_child(k)
 	k.global_position = at
 	return k
@@ -18,6 +20,93 @@ func climber(at: Vector3, idle := false) -> Climber:
 
 func pillar(at: Vector3, half: Vector3, material := Mat.CONCRETE) -> void:
 	c.world.build_box(Transform3D(Basis(), at), half, material, true)
+
+
+## A closed box round the bait's feet at `at`: inside 3 x 2.5 x 3 m, walls half a metre of `material`.
+func seal(at: Vector3, material: int) -> void:
+	c.world.dig_box(Transform3D(Basis(), at + Vector3(0, 1.75, 0)), Vector3(2.25, 1.5, 2.25), 250, true)
+	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 1.5, 0)), Vector3(2, 1.5, 2), material, true)
+	c.world.dig_box(Transform3D(Basis(), at + Vector3(0, 1.25, 0)), Vector3(1.5, 1.25, 1.5), 250, true)
+
+
+## Solid grid points in the box of `half` round `at`: what a bite takes from, a count goes down.
+func solid(at: Vector3, half: Vector3) -> int:
+	var n := 0
+	var lo := Vector3i(((at - half) / 0.5).floor())
+	var hi := Vector3i(((at + half) / 0.5).ceil())
+	for x in range(lo.x, hi.x + 1):
+		for y in range(lo.y, hi.y + 1):
+			for z in range(lo.z, hi.z + 1):
+				if c.world.get_density(Vector3(x, y, z) * 0.5) > 0.5:
+					n += 1
+	return n
+
+
+## A one-cell rubble neck on the ground at `at` holding a steel block of `half`, the bait beyond it.
+func neck(at: Vector3, half: Vector3) -> void:
+	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 0.75, 0)), Vector3(0.25, 0.75, 0.25), Mat.RUBBLE, true)
+	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 1.5 + half.y, 0)), half, Mat.STEEL, true)
+
+
+func chewing() -> void:
+	var at := Vector3(-30, 3, -30) # the top of a block standing out of the sea
+	c.world.build_box(Transform3D(Basis(), at - Vector3(0, 7.5, 0)), Vector3(6, 7.5, 6), Mat.CONCRETE, true)
+	seal(at, Mat.RUBBLE)
+	await settle(c.world)
+	bait.global_position = at
+	var centre := at + Vector3(0, 1.75, 0)
+	var half := Vector3(2.25, 1.5, 2.25)
+
+	print("a climber never chews")
+	var whole := solid(centre, half)
+	var k := climber(at + Vector3(2.7, 0.6, 0))
+	await wait(14.0)
+	check(solid(centre, half) == whole, "14 s stalled at a rubble wall, nothing bitten (%d of %d)" % [solid(centre, half), whole])
+	k.queue_free()
+
+	print("a chewer")
+	k = climber(at + Vector3(2.7, 0.6, 0), false, &"chewer")
+	check(await until(2.0, func() -> bool: return solid(centre, half) < whole), "it chews rubble within 2 s (%d of %d)" % [solid(centre, half), whole])
+	k.queue_free()
+
+	print("steel")
+	seal(at, Mat.STEEL)
+	await settle(c.world)
+	whole = solid(centre, half)
+	k = climber(at + Vector3(2.7, 0.6, 0), false, &"chewer")
+	await wait(30.0)
+	check(solid(centre, half) == whole, "a steel wall never, in 30 s (%d of %d)" % [solid(centre, half), whole])
+	k.queue_free()
+	c.world.dig_box(Transform3D(Basis(), centre), half + Vector3(0, 0.1, 0), 250, true)
+
+	print("what holds much up")
+	for big: bool in [false, true]:
+		var by := at + Vector3(0, 0, 4.0 if big else -4.0)
+		neck(by, Vector3(1.5, 1.25, 1.5) if big else Vector3(0.5, 0.5, 0.5))
+		await settle(c.world)
+		bait.global_position = by + Vector3(-2.5, 0, 0)
+		k = climber(by + Vector3(0.9, 0.6, 0), false, &"chewer")
+		var bitten := await until(6.0, func() -> bool: return c.world.get_density(by + Vector3(0, 0.5, 0)) < 0.5)
+		if big:
+			check(not bitten, "never the one cell holding a 20 m3 build up")
+		else:
+			check(bitten, "but it does bite through the neck under 1 m3")
+		k.queue_free()
+	bait.global_position = Vector3(30, 6, 30)
+
+
+func kills_pay() -> void:
+	print("kills pay")
+	for n in c.debris.get_children():
+		n.free()
+	var k := climber(Vector3(20, -0.5, 20), true)
+	await wait(0.5)
+	k.hurt(Climber.HEALTH, &"blow")
+	await wait(3.0)
+	var fuel := c.debris.get_children().filter(func(n: Node) -> bool: return n.get_meta(&"material_id", -1) == Mat.FUEL)
+	check(fuel.size() == 3, "a dead climber leaves 3 fuel shards (%d)" % fuel.size())
+	check(fuel.all(func(n: RigidBody3D) -> bool: return absf(n.global_position.y - c.flood.level) < 0.6),
+		"and they float (%s)" % [fuel.map(func(n: RigidBody3D) -> float: return snappedf(n.global_position.y, 0.01))])
 
 
 func near(k: Climber, to: Vector3, d: float) -> bool:
@@ -53,12 +142,8 @@ func _run() -> void:
 	skirt(c.world, Vector3(0, 5, -6), 1.5, 1.2)
 	await settle(c.world)
 	bait.global_position = Vector3(0, 10.0, -6)
-	k = climber(Vector3(0, 2.6, -2.5))
-	var fell := [false]
-	check(await until(60.0, func() -> bool:
-		fell[0] = fell[0] or k.mode == Climber.LOOSE
-		return near(k, bait.global_position, 2.0)), "it falls off the glass, then chews through within a minute (%s)" % k.global_position.snappedf(0.1))
-	check(fell[0], "it did fall off")
+	k = climber(Vector3(0, 2.6, -2.5), false, &"chewer")
+	check(await until(60.0, func() -> bool: return near(k, bait.global_position, 2.0)), "a chewer gets through the glass within a minute (%s)" % k.global_position.snappedf(0.1))
 	k.queue_free()
 
 	print("another climber")
@@ -81,7 +166,7 @@ func _run() -> void:
 	foot.freeze = true
 	var gnaw: Array[Climber] = []
 	for i in 4:
-		gnaw.append(climber(Vector3(14 + i, -0.3, 9)))
+		gnaw.append(climber(Vector3(14 + i, -0.3, 9), false, &"chewer"))
 	var chewed := [0]
 	c.world.terrain_edited.connect(func(aabb: AABB, _r: Dictionary) -> void:
 		if aabb.position.y < 0.5: chewed[0] += 1)
@@ -173,3 +258,6 @@ func _run() -> void:
 	check(p.global_position.distance_to(stood) < 0.05, "a climber never moves the player (%.2f m)" % p.global_position.distance_to(stood))
 	k.queue_free()
 	p.queue_free()
+
+	await chewing()
+	await kills_pay()

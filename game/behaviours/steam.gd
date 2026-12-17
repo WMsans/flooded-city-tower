@@ -28,8 +28,8 @@ static func _burst(city: CityWorld, at: Vector3, strength: float) -> void:
 		var near := 1.0 - clampf(b.global_position.distance_to(at) / REACH, 0.0, 1.0)
 		b.sleeping = false
 		b.apply_central_impulse(Vector3.UP * minf(b.mass * LIFT, 400.0) * near * strength)
-		if b is Climber:
-			(b as Climber).hurt(SCALD * near * strength, &"steam")
+		if b is Mutant:
+			(b as Mutant).hurt(SCALD * near * strength, &"steam")
 	for p in city.get_tree().get_nodes_in_group(&"player"):
 		var d: float = (p as Node3D).global_position.distance_to(at)
 		if d < REACH:

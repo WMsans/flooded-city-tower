@@ -1,0 +1,48 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/mutants/swimmer.gd" id="swimmer"]
+
+[sub_resource type="CapsuleShape3D" id="shape"]
+radius = 0.3
+height = 1.4
+
+[sub_resource type="StandardMaterial3D" id="skin"]
+albedo_color = Color(0.14, 0.2, 0.27, 1)
+roughness = 0.2
+
+[sub_resource type="CapsuleMesh" id="body"]
+material = SubResource("skin")
+radius = 0.3
+height = 1.4
+
+[sub_resource type="StandardMaterial3D" id="eye"]
+albedo_color = Color(0.5, 1, 0.8, 1)
+emission_enabled = true
+emission = Color(0.2, 1, 0.65, 1)
+emission_energy_multiplier = 3.0
+
+[sub_resource type="SphereMesh" id="eye_mesh"]
+material = SubResource("eye")
+radius = 0.05
+height = 0.1
+
+[node name="Swimmer" type="RigidBody3D"]
+mass = 80.0
+linear_damp = 2.0
+script = ExtResource("swimmer")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0)
+shape = SubResource("shape")
+
+[node name="Body" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0)
+mesh = SubResource("body")
+
+[node name="EyeL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.11, 0.18, -0.58)
+mesh = SubResource("eye_mesh")
+
+[node name="EyeR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.11, 0.18, -0.58)
+mesh = SubResource("eye_mesh")

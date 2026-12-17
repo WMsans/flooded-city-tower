@@ -218,8 +218,8 @@ func _look_round(span: float) -> void:
 func _scald(damage: float) -> void:
 	if body is Player:
 		(body as Player).hurt(damage)
-	elif body is Climber:
-		(body as Climber).hurt(damage, &"scald")
+	elif body is Mutant:
+		(body as Mutant).hurt(damage, &"scald")
 
 
 func _to_neighbours() -> void:

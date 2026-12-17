@@ -62,6 +62,8 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
 var _blown := Vector3.ZERO ## m/s^2 something blows it at
 var _blown_until := 0
+var _dragged := 0.0 ## m/s something drags it under at
+var _dragged_until := 0
 
 
 func _ready() -> void:
@@ -223,6 +225,12 @@ func push(accel: Vector3) -> void:
 	_blown_until = Engine.get_physics_frames() + 2
 
 
+## Dragged under at `speed` m/s for this physics frame and the next: only in the water.
+func drag(speed: float) -> void:
+	_dragged = speed
+	_dragged_until = Engine.get_physics_frames() + 2
+
+
 ## What the wind does to where the body is heading: half a second's worth of the push, as for a climber.
 func _drift() -> Vector3:
 	return _blown * 0.5 if Engine.get_physics_frames() <= _blown_until else Vector3.ZERO
@@ -282,6 +290,8 @@ func _swim(dt: float) -> void:
 	else: # float with the head above water
 		var to := city.flood.level - (camera.position.y - 0.35)
 		velocity.y = move_toward(velocity.y, clampf((to - global_position.y) * 3.0, -DIVE_SPEED, DIVE_SPEED), ACCEL * 0.5 * dt)
+	if Engine.get_physics_frames() <= _dragged_until:
+		velocity.y = -_dragged # no stroke beats the grip
 	if _try_latch():
 		return
 	move_and_slide()
