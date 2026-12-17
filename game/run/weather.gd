@@ -12,12 +12,17 @@ const STEP := 2.0 ## metres between the places rain and heat look down at
 const SIDE := int(BOX / STEP)
 const RAIN_RATE := 2.0 ## per second on each patch, for LIFE: about 0.2 of the way to soaked a tick at full strength
 const DRY_RATE := 8.0
-const LIFE := 0.1 ## seconds a patch of rain or heat lasts: one chemistry tick
+const LIFE := 0.1 ## seconds a patch of rain, heat or cold lasts: one chemistry tick
 const STRIKE_EVERY := 12.0
 const STRIKE_REACH := 30.0 ## metres from a player lightning looks
 const STRIKE_STEP := 1.0
-const COLD := -15.0
-const HEAT := 45.0
+const COLD := -15.0 ## what cold pulls the wet the sky sees toward
+const HEAT := 45.0 ## what heat pulls everything the sky sees toward
+const COLD_RATE := 12.0 ## per second on each patch, like RAIN_RATE: enough to freeze the wet, slowly, at the waterline
+const HEAT_RATE := 4.0 ## less, and a waterline pull is under the half degree the chemistry drops as rest
+const DAMP := 0.3 ## wetter than this, or already frosted, cold works on it
+const DEEP := 0.75 ## metres: the middle of the layer heat and cold work on, from just over the surface to 1.5 m in
+const QUARTERS: Array[Vector3] = [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5)] ## of STEP
 const FOG := 0.05 ## fog density added at full strength
 const FOG_SIGHT := 25.0 ## metres climbers see in it at full strength
 const GUST := 900.0 ## N on each square metre of a body's face at full strength (WindCone.strength)
@@ -38,7 +43,6 @@ var _plan: Array = []
 var _night := 0
 var _cone := WindCone.new()
 var _ray := PhysicsRayQueryParameters3D.new()
-var _ambient := 20.0 ## the world's own, put back when the front has gone
 var _fog := 0.0
 var _due := 0.0
 var _spot := 0
@@ -66,7 +70,6 @@ static func schedule(run_seed: int) -> Array:
 
 func _ready() -> void:
 	_plan = schedule(city.run_seed)
-	_ambient = city.world.get_ambient_temperature()
 	_fog = city.environment.fog_density
 	_ray.collision_mask = 1
 	_ray.hit_back_faces = false
@@ -91,7 +94,6 @@ func _exit_tree() -> void:
 	Landmarks.heat_active = false # both are static: they would outlive the run
 	Sight.reach = INF
 	if is_instance_valid(city):
-		city.world.ambient_temperature = _ambient
 		city.underwater.set_air_fog_density(_fog)
 		clock.rise_scale = 1.0
 
@@ -143,7 +145,7 @@ func _physics_process(dt: float) -> void:
 		_strike_in = STRIKE_EVERY
 		return
 	var rain := tonight.has(&"rain") or tonight.has(&"thunder")
-	if rain or tonight.has(&"heat"):
+	if rain or tonight.has(&"heat") or tonight.has(&"cold"):
 		_due += SIDE * SIDE * dt / TICK # a share of the box each frame, the whole of it each TICK
 		while _due >= 1.0:
 			_due -= 1.0
@@ -157,20 +159,13 @@ func _physics_process(dt: float) -> void:
 			strike()
 
 
-## What has no place: the air's temperature, the fog and the heat on the forges. As strong as the highest player is high.
-# ponytail: one temperature and one fog for the whole world; per-place would need them in the voxel core
+## What has no place: the fog and the heat on the forges. The fog is as thick as the highest player is high.
+# ponytail: one fog for the whole world; per-place would need it in the look and in Sight
 func _world_wide(on: bool, players: Array) -> void:
 	var high := city.flood.level
 	for p: Player in players:
 		high = maxf(high, p.global_position.y)
 	var s := strength_at(high)
-	var ambient := _ambient
-	if on and tonight.has(&"cold"):
-		ambient = roundf(lerpf(_ambient, COLD, s))
-	elif on and tonight.has(&"heat"):
-		ambient = roundf(lerpf(_ambient, HEAT, s))
-	if city.world.ambient_temperature != ambient: # in whole degrees: each change is sent to every chemistry sim
-		city.world.ambient_temperature = ambient
 	var fog := on and tonight.has(&"fog")
 	city.underwater.set_air_fog_density(_fog + (FOG * s if fog else 0.0))
 	Sight.reach = FOG_SIGHT / s if fog else INF
@@ -184,7 +179,8 @@ func _down(x: float, z: float, y: float) -> Dictionary:
 	return city.get_world_3d().direct_space_state.intersect_ray(_ray)
 
 
-## Rain wets, and heat dries, what the sky sees at one place in the box round `at`.
+## Rain wets, heat dries and warms, and cold chills the wet, of what the sky sees at one place in the box round `at`,
+## each as hard as that place is high.
 func _patch(at: Vector3, rain: bool) -> void:
 	var x := snappedf(at.x, STEP) + (_spot % SIDE - SIDE / 2 + 0.5) * STEP
 	var z := snappedf(at.z, STEP) + (_spot / SIDE - SIDE / 2 + 0.5) * STEP
@@ -195,9 +191,24 @@ func _patch(at: Vector3, rain: bool) -> void:
 	if rain: # the skin only
 		city.world.add_element_box(Transform3D(Basis(), hit.position - hit.normal * 0.25), Vector3(STEP / 2.0, 0.3, STEP / 2.0),
 			{"wetness": 1.0}, LIFE, RAIN_RATE * s)
-	if tonight.has(&"heat"): # deeper, or what has soaked in creeps straight back out
-		city.world.add_element_box(Transform3D(Basis(), hit.position - hit.normal * 0.75), Vector3(STEP / 2.0, 0.8, STEP / 2.0),
-			{"wetness": 0.0}, LIFE, DRY_RATE * s)
+	if tonight.has(&"heat"): # deeper: what has soaked in creeps straight back out, and warmth below leaks into the skin
+		var deep := Transform3D(Basis(), hit.position - hit.normal * DEEP)
+		var half := Vector3(STEP / 2.0, DEEP + 0.05, STEP / 2.0)
+		city.world.add_element_box(deep, half, {"wetness": 0.0}, LIFE, DRY_RATE * s)
+		city.world.add_element_box(deep, half, {"temperature": HEAT}, LIFE, HEAT_RATE * s)
+	if tonight.has(&"cold"):
+		_chill(hit, s)
+
+
+## Cold on the wet quarters of a patch only: frost grows on anything below zero, and would ice every dry roof.
+func _chill(hit: Dictionary, s: float) -> void:
+	for q in QUARTERS:
+		var spot := hit.duplicate()
+		spot.position = hit.position + q * (STEP / 2.0) # ponytail: taken to be as high as the middle; a step in it is missed
+		var skin := Surface.read_hit(city, spot, false)
+		if skin.wetness > DAMP or skin.frost > 0.1:
+			city.world.add_element_box(Transform3D(Basis(), spot.position - hit.normal * DEEP), Vector3(STEP / 4.0, DEEP + 0.05, STEP / 4.0),
+				{"temperature": COLD}, LIFE, COLD_RATE * s)
 
 
 ## Looks at `n` more places for the highest steel within reach of a player.

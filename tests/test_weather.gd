@@ -48,6 +48,7 @@ func _run() -> void:
 	await _rain()
 	await _thunder()
 	await _cold()
+	await _by_height()
 	await _heat_and_fog()
 	await _wind()
 	_surge()
@@ -148,38 +149,88 @@ func _cold() -> void:
 	block(Vector3(0, 3.0, 0), Mat.CONCRETE, Vector3(1, 1, 1))
 	swimmer.global_position = Vector3(20, c.flood.level - 0.6, 20)
 	await wait(6.0)
-	check(c.world.get_ambient_temperature() == -15.0, "the air is at -15 (%.1f)" % c.world.get_ambient_temperature())
-	var roof: int = c.world.raycast(Vector3(-5, 8, 4), Vector3.DOWN, 6.0).get("material", -1)
-	check(roof == Mat.PERMAFROST, "a wet rubble roof freezes to permafrost (%d, %.1f)" % [roof, chem(Vector3(-5, 4.25, 4)).frost])
+	check(c.world.get_ambient_temperature() == 20.0, "the cold is in the places, not the world's air (%.1f)" % c.world.get_ambient_temperature())
+	var solid := inside_material(c.world, Vector3(-5, 4.25, 4)) # a ray reads the air over it, which stays what was built
+	check(solid == Mat.PERMAFROST, "a wet rubble roof freezes to permafrost (%d)" % solid)
 	check(p.chem.frozen == 0.0, "standing on dry ground in it does not freeze you (%.2f)" % p.chem.frozen)
 	swimmer.global_position = Vector3(20, c.flood.level - 0.6, 20)
 	swimmer.chem.frozen = 0.0
+	c.world.ambient_temperature = -15.0 # were the air cold, the water still would not feel it
 	c.hazards.add(swimmer.global_position, Mat.FUEL, {})
 	await wait(0.5)
 	check(c.hazards.at(swimmer.global_position).temperature >= 0.0 and swimmer.chem.frozen == 0.0,
 		"nor does swimming through a slick (%.1f, %.2f)" % [c.hazards.at(swimmer.global_position).temperature, swimmer.chem.frozen])
 	c.hazards.add(swimmer.global_position, Mat.WATER, {"frost": 1.0})
 	check(c.hazards.at(swimmer.global_position).temperature < 0.0, "chilled water still does")
+	c.world.ambient_temperature = 20.0
 	swimmer.queue_free()
 	c.world.dig_box(Transform3D(Basis(), Vector3(0, 3.1, 0)), Vector3(1.1, 1.1, 1.1), 250, true) # the perch goes
 	await day()
-	check(c.world.get_ambient_temperature() == 20.0, "and the air is warm again by day")
+
+
+## The top cell of a concrete roof built with its middle at `at`.
+func roof(at: Vector3) -> Vector3:
+	block(at, Mat.CONCRETE, Vector3(2, 0.5, 2))
+	return at + Vector3(0, 0.25, 0)
+
+
+## One front over two roofs 24 m apart in height, the flood at 0: about 0.1 and 0.35 of its strength.
+func _by_height() -> void:
+	print("by height")
+	p.global_position = Vector3(0, 2.1, 0)
+	var warm_low := roof(Vector3(-12, 4, -12))
+	var warm_high := roof(Vector3(-12, 28, 0))
+	var cold_low := roof(Vector3(12, 4, -12))
+	var cold_high := roof(Vector3(12, 28, 0))
+	await settle(c.world)
+	night([&"heat"], 2.0)
+	c.flood.level = 0.0
+	await wait(10.0)
+	var low := float(chem(warm_low).temperature)
+	var high := float(chem(warm_high).temperature)
+	check(low > 21.0 and high > low + 3.0 and high < 45.0, "heat warms a low roof a little, a high one more (%.1f, %.1f)" % [low, high])
+	check(c.world.get_ambient_temperature() == 20.0, "and leaves the world's air alone (%.1f)" % c.world.get_ambient_temperature())
+	await day()
+
+	for at: Vector3 in [cold_low, cold_high]:
+		c.world.add_element_sphere(at, 2.0, {"wetness": 0.8}, 1.0, 8.0)
+	await wait(1.2)
+	night([&"cold"], 2.0)
+	c.flood.level = 0.0
+	var froze := [INF, INF] # seconds until each is frosted through half
+	var t0 := Time.get_ticks_msec()
+	await until(40.0, func() -> bool:
+		for i in 2:
+			if froze[i] == INF and float(chem([cold_low, cold_high][i]).frost) > 0.5:
+				froze[i] = (Time.get_ticks_msec() - t0) / 1000.0
+		return froze[0] < INF and froze[1] < INF)
+	check(froze[1] < 15.0, "a wet roof part way up freezes (%.1f s)" % froze[1])
+	check(froze[0] < 40.0, "so does one at the waterline (%.1f s)" % froze[0])
+	check(froze[0] > froze[1] * 1.5, "gently: it takes longer low down (%.1f s)" % froze[0])
+	p.global_position = Vector3(0, 2.1, 0)
+	await wait(3.0)
+	check(float(chem(cold_high).frost) > 0.5, "the high ice stays with the player low (%.2f)" % chem(cold_high).frost)
+	await day()
 
 
 func _heat_and_fog() -> void:
 	print("heat")
 	p.global_position = Vector3(0, 2.1, 0)
-	c.world.add_element_sphere(Vector3(5, 2, -3), 1.0, {"wetness": 0.9}, 0.5, 8.0)
+	var deck := roof(Vector3(5, 4, -6)) # fresh: the ground still has the cold's ice on it
+	await settle(c.world)
+	c.world.add_element_sphere(deck, 1.0, {"wetness": 0.9}, 0.5, 8.0)
 	await wait(0.7)
-	var before := float(chem(Vector3(5, 1.75, -3)).wetness)
-	night([&"heat"], 2.0)
-	var dried := await until(8.0, func() -> bool: return float(chem(Vector3(5, 1.75, -3)).wetness) < 0.1) # by itself, 40 s
-	check(before > 0.3 and dried, "wet ground dries fast (%.2f to %.2f)" % [before, chem(Vector3(5, 1.75, -3)).wetness])
-	check(c.world.get_ambient_temperature() == 45.0 and w.heat_active(), "the air is at 45")
+	var before := float(chem(deck).wetness)
+	night([&"heat"], deck.y)
+	await step(3)
+	var dried := await until(8.0, func() -> bool: return float(chem(deck).wetness) < 0.1) # by itself, 40 s
+	check(before > 0.3 and dried, "a wet roof dries fast (%.2f to %.2f)" % [before, chem(deck).wetness])
+	await wait(3.0)
+	check(w.heat_active() and float(chem(deck).temperature) > 30.0 and c.world.get_ambient_temperature() == 20.0,
+		"at full strength it is hot, the air left alone (%.1f)" % chem(deck).temperature)
 	check(Landmarks.refine_heat() == Mat.REFINE_HEAT - 200.0, "refining takes 200 less")
 	await day()
-	check(not w.heat_active() and Landmarks.refine_heat() == Mat.REFINE_HEAT and c.world.get_ambient_temperature() == 20.0,
-		"all put back")
+	check(not w.heat_active() and Landmarks.refine_heat() == Mat.REFINE_HEAT, "all put back")
 
 	print("fog")
 	var clear := c.environment.fog_density
@@ -196,7 +247,7 @@ func _heat_and_fog() -> void:
 	await step(3)
 	w.queue_free()
 	await step(3)
-	check(not Landmarks.heat_active and not Sight.blocked(Vector3(0, 30, 0), far) and c.world.get_ambient_temperature() == 20.0,
+	check(not Landmarks.heat_active and not Sight.blocked(Vector3(0, 30, 0), far),
 		"leaving the run clears what outlives it")
 	w = Weather.new()
 	w.city = c
