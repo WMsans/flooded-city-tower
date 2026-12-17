@@ -4,7 +4,7 @@ extends Node
 ## is stronger the higher above the flood. It works on the world round every player.
 
 const FRONTS: Array[StringName] = [&"rain", &"thunder", &"wind", &"cold", &"heat", &"fog", &"surge"]
-const CLASHES: Array = [[&"rain", &"thunder"], [&"cold", &"heat"]] ## never both in one night
+const CLASHES: Array = [[&"rain", &"thunder"], [&"cold", &"heat"], [&"rain", &"heat"], [&"thunder", &"heat"]] ## never both in one night: heat dries what rain wets
 const ALTITUDE_FULL := 80.0 ## metres above the flood where a front is at full strength
 const TICK := 1.0 ## seconds in which the whole box round a player is worked over once
 const BOX := 40.0 ## metres a side of that box
@@ -174,9 +174,20 @@ func _world_wide(on: bool, players: Array) -> void:
 
 ## The first thing a ray finds looking down at (x, z) from well over `y`, or {}.
 func _down(x: float, z: float, y: float) -> Dictionary:
-	_ray.from = Vector3(x, y + 60.0, z)
-	_ray.to = Vector3(x, maxf(y - BOX, city.flood.level), z)
-	return city.get_world_3d().direct_space_state.intersect_ray(_ray)
+	return _drop(Vector3(x, y + 60.0, z), Vector3(x, maxf(y - BOX, city.flood.level), z))
+
+
+## The first thing straight down from `from` to `to`, or {}: a raft or a part by physics, the city by its voxels, which
+## have no collision past 40 m from a viewer.
+func _drop(from: Vector3, to: Vector3) -> Dictionary:
+	_ray.from = from
+	_ray.to = to
+	var hit := city.get_world_3d().direct_space_state.intersect_ray(_ray)
+	var ground: Dictionary = city.world.raycast(from, Vector3.DOWN, from.y - to.y)
+	if not ground.is_empty() and (hit.is_empty() or ground.position.y > hit.position.y):
+		ground.collider = city.world
+		return ground
+	return hit
 
 
 ## Rain wets, heat dries and warms, and cold chills the wet, of what the sky sees at one place in the box round `at`,
@@ -237,9 +248,7 @@ func strike() -> Vector3:
 		var head := b.global_position + Vector3.UP
 		if chem.wet <= ChemBody.WRITE or (at != Vector3.INF and head.y <= at.y) or not _near(head, players):
 			continue
-		_ray.from = head + Vector3.UP * 60.0
-		_ray.to = head
-		if city.get_world_3d().direct_space_state.intersect_ray(_ray).is_empty(): # nothing over it
+		if _drop(head + Vector3.UP * 60.0, head).is_empty(): # nothing over it
 			at = head
 			struck = chem
 	_best = {}

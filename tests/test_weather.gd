@@ -27,6 +27,12 @@ func chem(at: Vector3) -> Dictionary:
 	return c.world.get_chemistry(at)
 
 
+## Whether the physics world has the terrain straight down onto `at`.
+func far_collides(at: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 5.0, at + Vector3.DOWN)
+	return not c.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
 func block(at: Vector3, material: int, half: Vector3) -> void:
 	c.world.build_box(Transform3D(Basis(), at), half, material, true)
 
@@ -75,8 +81,9 @@ func _schedule() -> void:
 				seen[f] = true
 				if not Weather.FRONTS.has(f) or t.count(f) > 1:
 					bad.append([s, n + 1, "front", t])
-			if (t.has(&"rain") and t.has(&"thunder")) or (t.has(&"cold") and t.has(&"heat")):
-				bad.append([s, n + 1, "pair", t])
+			for pair: Array in [[&"rain", &"thunder"], [&"cold", &"heat"], [&"rain", &"heat"], [&"thunder", &"heat"]]:
+				if t.has(pair[0]) and t.has(pair[1]): # heat dries what rain wets: the rain would never show
+					bad.append([s, n + 1, "pair", t])
 			pairs += int(t.size() == 2)
 	check(bad.is_empty(), "night 1 clear, one front on nights 2-3, one or two on 4-5, no bad pairs (%s)" % [bad.slice(0, 3)])
 	check(seen.size() == 7 and pairs > 0 and pairs < 100, "every front turns up, and some nights have two (%d, %d)" % [seen.size(), pairs])
@@ -103,12 +110,16 @@ func _when() -> void:
 func _rain() -> void:
 	print("rain")
 	block(Vector3(0, 7, -4), Mat.CONCRETE, Vector3(3, 0.5, 3))
+	block(Vector3(-4, 49, 4), Mat.CONCRETE, Vector3(3, 0.5, 3)) # 45 m from the viewer: past where terrain collides
 	await settle(c.world)
+	check(not far_collides(Vector3(-4, 49, 4)), "a roof 45 m up has no collision")
 	night([&"rain"], 7.5)
 	await wait(20.0)
 	var roof := float(chem(Vector3(0, 7.25, -4)).wetness)
 	var under := float(chem(Vector3(0, 1.75, -4)).wetness)
 	check(roof > 0.3, "an open concrete roof gets wet (%.2f)" % roof)
+	check(float(chem(Vector3(-4, 1.75, 4)).wetness) < 0.05, "nor does the ground under a roof 45 m up (%.2f)" % chem(Vector3(-4, 1.75, 4)).wetness)
+	c.world.dig_box(Transform3D(Basis(), Vector3(-4, 49, 4)), Vector3(3.5, 1, 3.5), 250, true)
 	check(under < 0.05, "the floor under it does not (%.2f)" % under)
 	check(float(chem(Vector3(5, 1.75, 4)).wetness) > 0.3, "open ground does")
 	await day()
@@ -127,8 +138,13 @@ func _thunder() -> void:
 		"and charges and heats it (%s)" % [chem(Vector3(5, 5.75, 4))])
 	check(float(chem(Vector3(3, 7.75, 4)).temperature) < 100.0, "the concrete beside is left alone")
 	c.world.dig_box(Transform3D(Basis(), Vector3(5, 4.5, 4)), Vector3(0.75, 2.4, 0.75), 250, true)
+	block(Vector3(0, 48, 0), Mat.CONCRETE, Vector3(3, 0.5, 3)) # over them, past where terrain collides
 	await settle(c.world)
 	p.chem.wet = 1.0
+	at = w.strike()
+	check(at == Vector3.INF and p.chem.charged == 0.0, "a wet player under a roof 45 m up is not struck (%s)" % at)
+	c.world.dig_box(Transform3D(Basis(), Vector3(0, 48, 0)), Vector3(3.5, 1, 3.5), 250, true)
+	await settle(c.world)
 	at = w.strike()
 	check(at.distance_to(p.global_position) < 2.0 and p.chem.charged > 0.5, "with no steel about, a wet player in the open is struck (%s)" % at)
 	p.chem.charged = 0.0
