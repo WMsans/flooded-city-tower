@@ -117,6 +117,8 @@ public:
 	Dictionary dig_box(const Transform3D &global_xf, Vector3 half, int power = 0, bool sharp = false);
 	// Builds a sphere of `material` in global space, growing the core if needed (refused past MAX_FRAGMENT_CELLS).
 	Dictionary build_sphere(Vector3 global_center, float radius, int material);
+	// Paints solid cells within `radius` and within `depth` of the surface with `material`, keeping density and shape.
+	Dictionary paint_sphere(Vector3 global_center, float radius, int material, float depth = 0.5f);
 	// A blow of `impulse` N*s at a global point: material whose shatter_impulse it reaches breaks away there.
 	// Returns the dig dictionary (changed = false when it held).
 	Dictionary impact(Vector3 global_pos, float impulse);

@@ -648,6 +648,214 @@ EditResult Volume::erase_cells(const std::vector<std::array<int, 3>> &cells) {
 	return res;
 }
 
+EditResult Volume::paint_sphere(Vec3 center, float radius, uint8_t material, float depth) {
+	EditResult res;
+	if (!(radius > 0.0f) || !std::isfinite(radius) || !(depth > 0.0f) || !std::isfinite(depth) ||
+			!std::isfinite(center.x) || !std::isfinite(center.y) || !std::isfinite(center.z))
+		return res;
+	if (water_id >= 0 && material == water_id) return res;
+
+	int smin[3], smax[3];
+	for (int i = 0; i < 3; i++) {
+		smin[i] = (int)std::floor((center[i] - radius) / cell);
+		smax[i] = (int)std::ceil((center[i] + radius) / cell);
+		if (bounded) {
+			smin[i] = std::max(smin[i], bmin[i] * CHUNK + 1);
+			smax[i] = std::min(smax[i], bmax[i] * CHUNK - 2);
+		}
+		if (smin[i] > smax[i]) return res;
+	}
+
+	std::unique_lock lk(mtx);
+	int cmin_loaded[3] = {0, 0, 0}, cmax_loaded[3] = {-1, -1, -1};
+	if (!bounded) {
+		if (chunks.empty()) return res;
+		bool first = true;
+		for (const auto &kv : chunks) {
+			const int ck[3] = {kv.first.x, kv.first.y, kv.first.z};
+			for (int i = 0; i < 3; i++) {
+				cmin_loaded[i] = first ? ck[i] : std::min(cmin_loaded[i], ck[i]);
+				cmax_loaded[i] = first ? ck[i] : std::max(cmax_loaded[i], ck[i]);
+			}
+			first = false;
+		}
+		for (int i = 0; i < 3; i++) {
+			smin[i] = std::max(smin[i], cmin_loaded[i] * CHUNK);
+			smax[i] = std::min(smax[i], cmax_loaded[i] * CHUNK + CHUNK - 1);
+			if (smin[i] > smax[i]) return res;
+		}
+	}
+
+	const int reach_cells = std::min((int)std::ceil(depth / cell) + 2, 64);
+	int lo[3], hi[3];
+	for (int i = 0; i < 3; i++) {
+		lo[i] = smin[i] - reach_cells;
+		hi[i] = smax[i] + reach_cells;
+		if (bounded) {
+			lo[i] = std::max(lo[i], bmin[i] * CHUNK);
+			hi[i] = std::min(hi[i], bmax[i] * CHUNK - 1);
+		} else {
+			lo[i] = std::max(lo[i], cmin_loaded[i] * CHUNK - 1);
+			hi[i] = std::min(hi[i], cmax_loaded[i] * CHUNK + CHUNK);
+		}
+	}
+	const int nx = hi[0] - lo[0] + 1, ny = hi[1] - lo[1] + 1, nz = hi[2] - lo[2] + 1;
+	const size_t total = (size_t)nx * (size_t)ny * (size_t)nz;
+	auto gi = [&](int x, int y, int z) -> size_t {
+		return ((size_t)(z - lo[2]) * (size_t)ny + (size_t)(y - lo[1])) * (size_t)nx + (size_t)(x - lo[0]);
+	};
+	auto in_box = [&](int x, int y, int z) -> bool {
+		return x >= lo[0] && x <= hi[0] && y >= lo[1] && y <= hi[1] && z >= lo[2] && z <= hi[2];
+	};
+
+	std::vector<Voxel> vox(total);
+	for (int z = lo[2]; z <= hi[2]; z++)
+		for (int y = lo[1]; y <= hi[1]; y++)
+			for (int x = lo[0]; x <= hi[0]; x++)
+				vox[gi(x, y, z)] = get_unlocked(x, y, z);
+
+	static const int N6[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+	std::vector<Vec3> surf(total);
+	std::vector<float> dist2(total, 1e30f);
+	std::vector<uint8_t> surface_solid(total, 0);
+
+	for (int z = lo[2]; z <= hi[2]; z++)
+		for (int y = lo[1]; y <= hi[1]; y++)
+			for (int x = lo[0]; x <= hi[0]; x++) {
+				const size_t ai = gi(x, y, z);
+				const uint8_t da = vox[ai].d;
+				if (da < 128) continue;
+				const Vec3 pa(x * cell, y * cell, z * cell);
+				for (const auto &d : N6) {
+					const int bx = x + d[0], by = y + d[1], bz = z + d[2];
+					const uint8_t db = in_box(bx, by, bz) ? vox[gi(bx, by, bz)].d : get_unlocked(bx, by, bz).d;
+					if (db >= 128) continue;
+					surface_solid[ai] = 1;
+					const float t = ((float)da - 127.5f) / (float)(da - db);
+					const Vec3 cpt((x + d[0] * t) * cell, (y + d[1] * t) * cell, (z + d[2] * t) * cell);
+					const float da2 = (pa - cpt).dot(pa - cpt);
+					if (da2 < dist2[ai]) {
+						dist2[ai] = da2;
+						surf[ai] = cpt;
+					}
+					if (in_box(bx, by, bz)) {
+						const size_t bi = gi(bx, by, bz);
+						const Vec3 pb(bx * cell, by * cell, bz * cell);
+						const float db2 = (pb - cpt).dot(pb - cpt);
+						if (db2 < dist2[bi]) {
+							dist2[bi] = db2;
+							surf[bi] = cpt;
+						}
+					}
+				}
+			}
+
+	// Propagate nearest iso-surface crossing across the local box via 8 causal octant sweeps.
+	for (int sz : {-1, 1})
+		for (int sy : {-1, 1})
+			for (int sx : {-1, 1}) {
+				const int z0 = sz > 0 ? 0 : nz - 1, z1 = sz > 0 ? nz : -1;
+				const int y0 = sy > 0 ? 0 : ny - 1, y1 = sy > 0 ? ny : -1;
+				const int x0 = sx > 0 ? 0 : nx - 1, x1 = sx > 0 ? nx : -1;
+				for (int z = z0; z != z1; z += sz)
+					for (int y = y0; y != y1; y += sy)
+						for (int x = x0; x != x1; x += sx) {
+							const size_t pi = ((size_t)z * (size_t)ny + (size_t)y) * (size_t)nx + (size_t)x;
+							const Vec3 wp((lo[0] + x) * cell, (lo[1] + y) * cell, (lo[2] + z) * cell);
+							for (int dz = 0; dz <= 1; dz++) {
+								const int qz = z - dz * sz;
+								if ((unsigned)qz >= (unsigned)nz) continue;
+								for (int dy = 0; dy <= 1; dy++) {
+									const int qy = y - dy * sy;
+									if ((unsigned)qy >= (unsigned)ny) continue;
+									for (int dx = 0; dx <= 1; dx++) {
+										if (!dx && !dy && !dz) continue;
+										const int qx = x - dx * sx;
+										if ((unsigned)qx >= (unsigned)nx) continue;
+										const size_t qi = ((size_t)qz * (size_t)ny + (size_t)qy) * (size_t)nx + (size_t)qx;
+										if (dist2[qi] >= 1e29f) continue;
+										const Vec3 diff = wp - surf[qi];
+										const float d2 = diff.dot(diff);
+										if (d2 < dist2[pi]) {
+											dist2[pi] = d2;
+											surf[pi] = surf[qi];
+										}
+									}
+								}
+							}
+						}
+			}
+
+	const float r2 = radius * radius;
+	const float max_d = depth + 0.02f * cell;
+	const float max_d2 = max_d * max_d;
+	std::vector<uint8_t> painted_solid(total, 0);
+	int cl[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, ch[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+	auto grow = [&](int x, int y, int z) {
+		const int v[3] = {x, y, z};
+		for (int i = 0; i < 3; i++) {
+			cl[i] = std::min(cl[i], v[i]);
+			ch[i] = std::max(ch[i], v[i]);
+		}
+	};
+
+	for (int z = smin[2]; z <= smax[2]; z++)
+		for (int y = smin[1]; y <= smax[1]; y++)
+			for (int x = smin[0]; x <= smax[0]; x++) {
+				const Vec3 p(x * cell, y * cell, z * cell);
+				const Vec3 d = p - center;
+				if (d.dot(d) > r2) continue;
+				const size_t id = gi(x, y, z);
+				const Voxel v = vox[id];
+				if (v.d < 128) continue;
+				if (hardness[mat_of(v)] == UNBREAKABLE) continue;
+				if (!surface_solid[id] && dist2[id] > max_d2) continue;
+				if (mat_of(v) == material) continue;
+				Voxel *dst = writable(x, y, z);
+				if (!dst) continue;
+				dst->m = material;
+				painted_solid[id] = 1;
+				res.painted += v.d / 255.0f;
+				res.changed = true;
+				grow(x, y, z);
+			}
+
+	if (!res.changed) return res;
+
+	// Repaint non-water outer density-band corners (0 < d < 128) of surface cells whose solid corner changed,
+	// so dual-contouring corner blending does not bleed the old material onto off-grid surfaces.
+	for (int z = smin[2]; z <= smax[2]; z++)
+		for (int y = smin[1]; y <= smax[1]; y++)
+			for (int x = smin[0]; x <= smax[0]; x++) {
+				if (!painted_solid[gi(x, y, z)]) continue;
+				for (int dz = -1; dz <= 1; dz++)
+					for (int dy = -1; dy <= 1; dy++)
+						for (int dx = -1; dx <= 1; dx++) {
+							if (!dx && !dy && !dz) continue;
+							const int qx = x + dx, qy = y + dy, qz = z + dz;
+							if (bounded && !in_world(qx, qy, qz)) continue;
+							const Voxel nv = get_unlocked(qx, qy, qz);
+							if (nv.d == 0 || nv.d >= 128 || has_liquid_bit(nv)) continue;
+							if (hardness[mat_of(nv)] == UNBREAKABLE || mat_of(nv) == material) continue;
+							Voxel *dst = writable(qx, qy, qz);
+							if (!dst) continue;
+							dst->m = material;
+							grow(qx, qy, qz);
+						}
+			}
+
+	const int pad = water_id >= 0 ? MESH_PAD : 2;
+	for (int i = 0; i < 3; i++) {
+		res.cmin[i] = floordiv(cl[i] - 2 - pad, CHUNK);
+		res.cmax[i] = floordiv(ch[i] + pad, CHUNK);
+		if (bounded) {
+			res.cmin[i] = std::max(res.cmin[i], bmin[i]);
+			res.cmax[i] = std::min(res.cmax[i], bmax[i] - 1);
+		}
+	}
+	return res;
+}
+
 int Volume::scan_loosen_slice(const int b0[3], const int b1[3], const int bb0[3], const int nbb[3],
 		size_t &cursor, int budget, std::vector<uint8_t> &state, std::vector<int32_t> &queue, std::vector<int32_t> &solids) const {
 	const int nx = b1[0] - b0[0] + 1;

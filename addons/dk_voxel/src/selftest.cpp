@@ -1226,6 +1226,115 @@ int main() {
 		CHECK(v.density({27.0f, 4.0f, 6.0f}) < 127.5f, "rebuilt disconnected beam stayed in terrain");
 	}
 
+	printf("paint\n");
+	{
+		constexpr uint8_t MAT_CONCRETE = 1, MAT_WATER = 6, MAT_FOUNDATION = 11, MAT_GLASS = 24;
+		Volume v(4, 2, 4, 0.5f); // 32 x 16 x 32 m
+		v.hardness[MAT_FOUNDATION] = UNBREAKABLE;
+		v.hardness[MAT_CONCRETE] = 3;
+		v.water_id = MAT_WATER;
+
+		// 1) Grid-aligned thick concrete wall (x in [10, 14], front face at x = 14.0)
+		v.edit(BOX, BUILD, {12.0f, 8.0f, 12.0f}, {2.0f, 2.0f, 2.0f}, ID, MAT_CONCRETE, 0, 1, true);
+		std::vector<Voxel> pre_vox;
+		const int box_lo[3] = {18, 10, 18}, box_hi[3] = {30, 22, 30};
+		v.read_box(box_lo, box_hi, pre_vox);
+		const Soup pre_soup = mesh_all(v, lod0);
+		const float pre_dens_surf = v.density({14.0f, 8.0f, 12.0f});
+		const float pre_dens_in = v.density({13.75f, 8.0f, 12.0f});
+
+		const EditResult pr = v.paint_sphere({14.0f, 8.0f, 12.0f}, 1.5f, MAT_GLASS, 0.5f);
+		CHECK(pr.changed && pr.painted > 0.0f, "paint_sphere on concrete wall changed=%d painted=%.2f", pr.changed, pr.painted);
+
+		std::vector<Voxel> post_vox;
+		v.read_box(box_lo, box_hi, post_vox);
+		int dens_diff = 0;
+		for (size_t i = 0; i < pre_vox.size(); i++)
+			if (pre_vox[i].d != post_vox[i].d) dens_diff++;
+		CHECK(dens_diff == 0, "paint_sphere altered %d voxel densities", dens_diff);
+		CHECK(std::fabs(v.density({14.0f, 8.0f, 12.0f}) - pre_dens_surf) < 1e-6f &&
+				std::fabs(v.density({13.75f, 8.0f, 12.0f}) - pre_dens_in) < 1e-6f,
+				"trilinear density changed after paint_sphere");
+
+		const Soup post_soup = mesh_all(v, lod0);
+		CHECK(post_soup.open_edges == 0 && post_soup.bad_normals == 0 &&
+				post_soup.tris == pre_soup.tris && std::fabs(post_soup.volume - pre_soup.volume) < 1e-4,
+				"paint_sphere changed mesh shape (tris %ld vs %ld, vol %.3f vs %.3f)",
+				post_soup.tris, pre_soup.tris, post_soup.volume, pre_soup.volume);
+
+		const RayHit rh = v.raycast({16.0f, 8.0f, 12.0f}, {-1, 0, 0}, 5.0f);
+		CHECK(rh.hit && rh.material == MAT_GLASS && std::fabs(rh.pos.x - 14.0f) < 0.02f,
+				"raycast after paint: hit=%d mat=%d x=%.3f", rh.hit, rh.material, rh.pos.x);
+		CHECK(mat_of(v.get(28, 16, 24)) == MAT_GLASS && mat_of(v.get(27, 16, 24)) == MAT_GLASS,
+				"surface veneer at 0 m and 0.5 m not painted glass (%d, %d)",
+				mat_of(v.get(28, 16, 24)), mat_of(v.get(27, 16, 24)));
+		CHECK(mat_of(v.get(26, 16, 24)) == MAT_CONCRETE && mat_of(v.get(25, 16, 24)) == MAT_CONCRETE,
+				"1 m deep painted beyond depth (%d, %d)",
+				mat_of(v.get(26, 16, 24)), mat_of(v.get(25, 16, 24)));
+		CHECK(mat_of(v.get(28, 20, 24)) == MAT_CONCRETE,
+				"outside radius painted (%d)", mat_of(v.get(28, 20, 24)));
+
+		const EditResult pr_dup = v.paint_sphere({14.0f, 8.0f, 12.0f}, 1.5f, MAT_GLASS, 0.5f);
+		CHECK(!pr_dup.changed && pr_dup.painted == 0.0f, "re-painting same material should be no-op");
+
+		// 2) Off-grid wall (x_face = 22.4 -> 0.4 mod 0.5, D_solid=230, D_air=102) with depth=0.3
+		v.edit(BOX, BUILD, {20.4f, 8.0f, 12.0f}, {2.0f, 2.0f, 2.0f}, ID, MAT_CONCRETE, 0, 1, true);
+		const EditResult pr2 = v.paint_sphere({22.4f, 8.0f, 12.0f}, 1.5f, MAT_GLASS, 0.3f);
+		CHECK(pr2.changed && pr2.painted > 0.0f, "off-grid depth=0.3 paint failed");
+		const RayHit rh2 = v.raycast({25.0f, 8.0f, 12.0f}, {-1, 0, 0}, 5.0f);
+		CHECK(rh2.hit && rh2.material == MAT_GLASS, "off-grid raycast mat=%d", rh2.material);
+		CHECK(mat_of(v.get(44, 16, 24)) == MAT_GLASS && mat_of(v.get(43, 16, 24)) == MAT_CONCRETE,
+				"off-grid depth=0.3 veneer vs deep (%d, %d)",
+				mat_of(v.get(44, 16, 24)), mat_of(v.get(43, 16, 24)));
+		MeshData md2;
+		CHECK(v.mesh_chunk(2, 1, 1, 0, md2), "off-grid wall chunk did not mesh");
+		const Vec3 c1_orig = v.chunk_origin(2, 1, 1);
+		int glass_verts = 0, bad_verts = 0;
+		for (size_t i = 0; i < md2.pos.size() / 3; i++) {
+			const Vec3 wp = Vec3(md2.pos[i * 3], md2.pos[i * 3 + 1], md2.pos[i * 3 + 2]) + c1_orig;
+			if ((wp - Vec3(22.4f, 8.0f, 12.0f)).len() < 0.5f) {
+				if (md2.col[i * 4] == MAT_GLASS && md2.col[i * 4 + 1] == MAT_GLASS) glass_verts++;
+				else bad_verts++;
+			}
+		}
+		CHECK(glass_verts > 0 && bad_verts == 0,
+				"off-grid mesh vertices near paint center bled old material (glass=%d bad=%d)", glass_verts, bad_verts);
+
+		// 3) Unbreakable foundation skipped; water skipped
+		v.edit(BOX, BUILD, {8.0f, 2.0f, 20.0f}, {2.0f, 1.0f, 2.0f}, ID, MAT_FOUNDATION, 0, 1, true);
+		const EditResult pr_found = v.paint_sphere({8.0f, 3.0f, 20.0f}, 1.5f, MAT_GLASS, 0.5f);
+		CHECK(!pr_found.changed && pr_found.painted == 0.0f, "foundation paint should be no-op");
+		CHECK(mat_of(v.get(16, 6, 40)) == MAT_FOUNDATION, "foundation material changed");
+		CHECK(!v.paint_sphere({14.0f, 8.0f, 12.0f}, 1.5f, MAT_WATER, 0.5f).changed, "water material paint should be no-op");
+
+		// 4) FragmentCore paint_sphere preserves shape/density, bumps bounds version, skips unbreakable
+		auto fc = FragmentCore::make(box_grid({2.5f, 2.0f, 2.0f}, 0.5f, MAT_CONCRETE), {1.25f, 1.0f, 1.0f}, v);
+		Vec3 fcom0;
+		float fper0[256] = {};
+		const float fvol0 = fc->solid(fcom0, fper0);
+		const uint64_t fver0 = fc->bounds().version;
+		const Soup fsoup0 = mesh_soup(fc->mesh());
+		const EditResult fpr = fc->paint_sphere({1.25f, 0.0f, 0.0f}, 1.5f, MAT_GLASS, 0.5f);
+		CHECK(fpr.changed && fpr.painted > 0.0f, "FragmentCore::paint_sphere failed");
+		CHECK(fc->bounds().version > fver0, "FragmentCore::paint_sphere did not bump bounds version");
+		Vec3 fcom1;
+		float fper1[256] = {};
+		const float fvol1 = fc->solid(fcom1, fper1);
+		CHECK(std::fabs(fvol1 - fvol0) < 1e-5f && (fcom1 - fcom0).len() < 1e-5f,
+				"FragmentCore::paint_sphere changed solid volume/COM (%.4f vs %.4f)", fvol1, fvol0);
+		CHECK(fper1[MAT_GLASS] > 0.0f && fper1[MAT_CONCRETE] > 0.0f,
+				"FragmentCore::paint_sphere should mix painted glass (%.3f) and deep concrete (%.3f)",
+				fper1[MAT_GLASS], fper1[MAT_CONCRETE]);
+		const Soup fsoup1 = mesh_soup(fc->mesh());
+		CHECK(fsoup1.open_edges == 0 && fsoup1.bad_normals == 0 &&
+				fsoup1.tris == fsoup0.tris && std::fabs(fsoup1.volume - fsoup0.volume) < 1e-4,
+				"FragmentCore::paint_sphere changed mesh geometry");
+
+		auto uf = FragmentCore::make(box_grid({1.5f, 1.5f, 1.5f}, 0.5f, MAT_FOUNDATION), {0.75f, 0.75f, 0.75f}, v);
+		CHECK(!uf->paint_sphere({0.75f, 0.0f, 0.0f}, 1.5f, MAT_GLASS, 0.5f).changed,
+				"unbreakable FragmentCore should skip paint_sphere");
+	}
+
 	printf("water voxels\n");
 	{ // water is a bit on air: the terrain mesh and every density stay as they were, with it and after draining it
 		Volume v(2, 2, 2, 0.5f); // 16 m cube, 32 cells a side

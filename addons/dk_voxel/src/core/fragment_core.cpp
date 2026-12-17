@@ -258,6 +258,18 @@ EditResult FragmentCore::build_sphere(Vec3 local_center, float radius, uint8_t m
 	return edit_sphere(local_center, radius, material);
 }
 
+EditResult FragmentCore::paint_sphere(Vec3 local_center, float radius, uint8_t material, float depth) {
+	if (!(radius > 0.0f) || !std::isfinite(radius) || !(depth > 0.0f) || !std::isfinite(depth) ||
+			!std::isfinite(local_center.x) || !std::isfinite(local_center.y) || !std::isfinite(local_center.z))
+		return {};
+	const EditResult r = vol.paint_sphere(local_center - origin, radius, material, depth);
+	if (r.changed) {
+		std::unique_lock lk(mtx);
+		b.version++;
+	}
+	return r;
+}
+
 EditResult FragmentCore::apply(const std::vector<chem::CellChange> &changes) {
 	const EditResult r = vol.apply_cells(changes);
 	if (r.changed) rebuild_bounds();

@@ -58,6 +58,7 @@ public:
 	// Edits a sphere within the current volume bounds without growing; pair with sphere_grow()/grown().
 	EditResult edit_sphere(Vec3 local_center, float radius, uint8_t material);
 	EditResult build_sphere(Vec3 local_center, float radius, uint8_t material);
+	EditResult paint_sphere(Vec3 local_center, float radius, uint8_t material, float depth);
 	EditResult apply(const std::vector<chem::CellChange> &changes);
 	// Reads bounds().version before copying voxels [0, size), so a racing write is copied again next tick.
 	uint64_t copy(std::vector<Voxel> &out, int size[3], Bounds *bounds_out = nullptr) const;

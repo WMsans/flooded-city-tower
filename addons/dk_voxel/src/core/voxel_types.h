@@ -113,6 +113,7 @@ inline float shape_sdf(Shape s, Vec3 w, Vec3 c, Vec3 half, const float B[9]) {
 
 struct EditResult {
 	std::array<float, 256> removed{}; // solid volume removed per material, in voxels
+	float painted = 0.0f; // solid volume repainted, in voxels
 	int cmin[3] = {0, 0, 0}, cmax[3] = {-1, -1, -1}; // inclusive range of chunks to remesh
 	int rmin[3] = {0, 0, 0}, rmax[3] = {-1, -1, -1}; // inclusive sample box where solid became non-solid
 	bool changed = false;

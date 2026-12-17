@@ -503,6 +503,7 @@ void VoxelWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("save"), &VoxelWorld::save);
 	ClassDB::bind_method(D_METHOD("dig_sphere", "center", "radius", "power"), &VoxelWorld::dig_sphere, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("build_sphere", "center", "radius", "material"), &VoxelWorld::build_sphere);
+	ClassDB::bind_method(D_METHOD("paint_sphere", "center", "radius", "material", "depth"), &VoxelWorld::paint_sphere, DEFVAL(0.5));
 	ClassDB::bind_method(D_METHOD("smooth_sphere", "center", "radius", "strength", "power"), &VoxelWorld::smooth_sphere, DEFVAL(1.0), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("build_box", "transform", "half_extents", "material", "sharp"), &VoxelWorld::build_box, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("dig_box", "transform", "half_extents", "power", "sharp"), &VoxelWorld::dig_box, DEFVAL(0), DEFVAL(true));
@@ -764,6 +765,51 @@ void VoxelWorld::publish_water_in_view() {
 
 Dictionary VoxelWorld::dig_sphere(Vector3 c, float r, int power) { return do_edit(dkv::SPHERE, dkv::ERASE, Transform3D(Basis(), c), Vector3(r, r, r), 0, power, 1, false); }
 Dictionary VoxelWorld::build_sphere(Vector3 c, float r, int mat) { return do_edit(dkv::SPHERE, dkv::BUILD, Transform3D(Basis(), c), Vector3(r, r, r), mat, 0, 1, false); }
+Dictionary VoxelWorld::paint_sphere(Vector3 c, float r, int mat, float depth) {
+	ensure_volume();
+	Dictionary out;
+	out["changed"] = false;
+	out["volume"] = 0.0;
+	if (!st->vol) return out;
+	if (!(r > 0.0f) || !std::isfinite(r) || !(depth > 0.0f) || !std::isfinite(depth) ||
+			!c.is_finite() || mat < 0 || mat > 255 ||
+			(st->water_id >= 0 && mat == st->water_id)) {
+		return out;
+	}
+	const Vector3 l = gx().affine_inverse().xform(c);
+	const dkv::EditResult res = st->vol->paint_sphere({(float)l.x, (float)l.y, (float)l.z}, r, (uint8_t)mat, depth);
+	if (!res.changed) return out;
+	for (int z = res.cmin[2]; z <= res.cmax[2]; z++)
+		for (int y = res.cmin[1]; y <= res.cmax[1]; y++)
+			for (int x = res.cmin[0]; x <= res.cmax[0]; x++)
+				if (dkv::WorldState::Chunk *ch = find_chunk(x, y, z)) {
+					ch->version++;
+					st->rescan.push_back(dkv::ChunkKey(x, y, z));
+				}
+	st->need_scan = true;
+	std::vector<dkv::WorldState::Job> jobs;
+	for (int k = 1; k <= (int)st->far.size(); k++) {
+		dkv::WorldState::FarLevel &L = st->far[k - 1];
+		if (L.vol->cell > r) break;
+		memcpy(L.vol->hardness, st->vol->hardness, sizeof L.vol->hardness);
+		const dkv::EditResult fr = L.vol->paint_sphere({(float)l.x, (float)l.y, (float)l.z}, r, (uint8_t)mat, depth);
+		for (int z = fr.cmin[2]; z <= fr.cmax[2]; z++)
+			for (int y = fr.cmin[1]; y <= fr.cmax[1]; y++)
+				for (int x = fr.cmin[0]; x <= fr.cmax[0]; x++) {
+					auto it = L.chunks.find(dkv::ChunkKey(x, y, z));
+					if (it == L.chunks.end()) continue;
+					it->second.version++;
+					dkv::queue_far_mesh(*st, k, it->first, jobs);
+				}
+	}
+	dkv::push_jobs(*st, jobs);
+	const float cell = st->vol->cell;
+	out["changed"] = true;
+	out["volume"] = res.painted * (cell * cell * cell);
+	const Vector3 half(r, r, r);
+	emit_signal("terrain_edited", AABB(c - half, half * 2.0f), out);
+	return out;
+}
 Dictionary VoxelWorld::smooth_sphere(Vector3 c, float r, float strength, int power) { return do_edit(dkv::SPHERE, dkv::SMOOTH, Transform3D(Basis(), c), Vector3(r, r, r), 0, power, strength, false); }
 Dictionary VoxelWorld::build_box(const Transform3D &xf, Vector3 half, int mat, bool sharp) { return do_edit(dkv::BOX, dkv::BUILD, xf, half, mat, 0, 1, sharp); }
 Dictionary VoxelWorld::dig_box(const Transform3D &xf, Vector3 half, int power, bool sharp) { return do_edit(dkv::BOX, dkv::ERASE, xf, half, 0, power, 1, sharp); }

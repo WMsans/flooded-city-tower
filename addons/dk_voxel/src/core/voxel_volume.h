@@ -67,6 +67,9 @@ public:
 	// Zeroes density on the listed cells without draining water or repainting inner materials, and clears
 	// touching Hermite edges. Used by loosening to tear detached terrain out cleanly.
 	EditResult erase_cells(const std::vector<std::array<int, 3>> &cells);
+	// Paints solid cells within `radius` of `center` and within `depth` of the surface with `material`, leaving
+	// density, shape, Hermite data and unbreakable (hardness 255) cells untouched.
+	EditResult paint_sphere(Vec3 center, float radius, uint8_t material, float depth);
 	// Scans up to `budget` voxels in block order inside [b0, b1], skipping missing chunks and uniform-air
 	// blocks, populating loosening state/queue/solids. Returns budget units consumed.
 	int scan_loosen_slice(const int b0[3], const int b1[3], const int bb0[3], const int nbb[3],

@@ -82,6 +82,7 @@ void VoxelFragment::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("dig_sphere", "global_center", "radius", "power"), &VoxelFragment::dig_sphere, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("dig_box", "global_xf", "half", "power", "sharp"), &VoxelFragment::dig_box, DEFVAL(0), DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("build_sphere", "global_center", "radius", "material"), &VoxelFragment::build_sphere);
+	ClassDB::bind_method(D_METHOD("paint_sphere", "global_center", "radius", "material", "depth"), &VoxelFragment::paint_sphere, DEFVAL(0.5));
 	ClassDB::bind_method(D_METHOD("impact", "global_pos", "impulse"), &VoxelFragment::impact);
 	ClassDB::bind_method(D_METHOD("get_mass"), &VoxelFragment::get_mass);
 	ClassDB::bind_method(D_METHOD("get_friction"), &VoxelFragment::get_friction);
@@ -384,6 +385,34 @@ Dictionary VoxelFragment::build_sphere(Vector3 global_center, float radius, int 
 	const float added = std::max(0.0f, volume - start);
 	out["changed"] = true;
 	out["volume"] = added;
+	world->queue_fragment_job(Ref<VoxelFragment>(this), out, {});
+	return out;
+}
+
+Dictionary VoxelFragment::paint_sphere(Vector3 global_center, float radius, int material, float depth) {
+	Dictionary out;
+	out["changed"] = false;
+	out["volume"] = 0.0;
+	Node3D *n = node3d();
+	if (!core || !world || !n) {
+		UtilityFunctions::push_error("VoxelFragment: paint_sphere needs a fragment tracked to a body in a VoxelWorld");
+		return out;
+	}
+	if (!(radius > 0.0f) || !std::isfinite(radius) || !(depth > 0.0f) || !std::isfinite(depth) ||
+			!global_center.is_finite() || material < 0 || material > 255 ||
+			(world->st->water_id >= 0 && material == world->st->water_id)) {
+		return out;
+	}
+	const Vector3 l = to_local().xform(global_center);
+	const dkv::Vec3 lc((float)l.x, (float)l.y, (float)l.z);
+	const dkv::EditResult r = core->paint_sphere(lc, radius, (uint8_t)material, depth);
+	if (!r.changed) return out;
+
+	version++;
+	refresh_state();
+	const float cell = core->vol.cell;
+	out["changed"] = true;
+	out["volume"] = r.painted * (cell * cell * cell);
 	world->queue_fragment_job(Ref<VoxelFragment>(this), out, {});
 	return out;
 }
