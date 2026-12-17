@@ -6,6 +6,7 @@ extends Mutant
 ## holds much of the city up.
 
 const SPEED := 6.0 ## m/s crawling
+const CHEW_SPEED := 4.0 ## a chewer's: they are the slower ones
 const SWIM_SPEED := 2.5
 const STAND := 0.45 ## metres from the body's middle to the surface it clings to
 const FEEL := 1.1 ## how far it feels for that surface
@@ -118,8 +119,10 @@ func _crawl(dt: float) -> void:
 	if role == &"chewer" and target:
 		var aim := target.global_position + Vector3.UP * 0.5 - global_position
 		var way := _cast(global_position, global_position + aim.limit_length(FEEL))
-		# a wall or a roof square in the way; not the lip it is about to climb over, nor a ceiling it can go round
-		if not way.is_empty() and way.normal.y > -0.7 and way.normal.dot(aim.normalized()) < -0.6 and _gnaw(way, dt):
+		# What shuts it off: a wall or a roof square between, with the target not up above (that it climbs to). The face
+		# it holds is its road, unless that is the roof over the target.
+		if aim.y < 1.0 and not way.is_empty() and way.normal.y > -0.7 and way.normal.dot(aim.normalized()) < -0.6 \
+				and (way.normal.dot(under.normal) < 0.8 or (under.normal.y > 0.7 and aim.y < 0.0)) and _gnaw(way, dt):
 			linear_velocity = hold
 			return
 	if under.normal.y < 0.7 and _is_slick(under): # a slick wall or underside: it cannot hold on
@@ -145,7 +148,7 @@ func _crawl(dt: float) -> void:
 		_set_normal(ahead.normal) # a wall ahead: up it
 		dir = _along(to)
 	_dir = dir
-	var go := SPEED if target else 0.0
+	var go := (CHEW_SPEED if role == &"chewer" else SPEED) if target else 0.0
 	linear_velocity = dir * go - normal * (gap - STAND) * 6.0 + _carry(under) + _drift()
 
 

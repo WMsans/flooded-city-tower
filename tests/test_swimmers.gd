@@ -14,6 +14,15 @@ func swimmer(at: Vector3) -> Swimmer:
 	return k
 
 
+## Where `b` rides: its highest over 3 s, as a sleeping hull dips 0.12 m of its own accord now and then.
+func rides(b: RigidBody3D) -> float:
+	var top := [-INF]
+	await until(3.0, func() -> bool:
+		top[0] = maxf(top[0], b.global_position.y)
+		return false)
+	return top[0]
+
+
 func _run() -> void:
 	c = await city()
 
@@ -86,6 +95,23 @@ func _run() -> void:
 	check(await until(8.0, func() -> bool:
 		sank[0] = maxf(sank[0], was - raft.global_position.y)
 		return sank[0] >= 0.2), "it gets under and hauls it down 0.2 m (%.2f)" % sank[0])
+
+	print("a slick underside")
+	var mesh := raft.get_node(^"VoxelMesh") as MeshInstance3D
+	var bottom := raft.global_transform * mesh.get_aabb()
+	var f := c.bodies.fragment_of(raft)
+	f.paint_sphere(Vector3(bottom.get_center().x, bottom.position.y, bottom.get_center().z), 1.0, Mat.ICE, 0.3)
+	await wait(4.0)
+	bottom = raft.global_transform * mesh.get_aabb()
+	check(k.global_position.y < bottom.position.y - 1.0, "coated while it hangs there, it lets go (%.2f under %.2f)" % [k.global_position.y, bottom.position.y])
+	var held := await rides(raft)
+	k.queue_free()
+	var free := await rides(raft)
+	check(absf(free - held) < 0.05, "and was not pulling (%.2f, %.2f without it)" % [held, free])
+	k = swimmer(Vector3(46, -2.5, 20))
+	await wait(4.0)
+	var under := await rides(raft)
+	check(free - under < 0.1, "nor can another latch on (%.2f m)" % (free - under))
 
 	print("dead")
 	for n in c.debris.get_children():

@@ -69,6 +69,12 @@ func chewing() -> void:
 	check(await until(2.0, func() -> bool: return solid(centre, half) < whole), "it chews rubble within 2 s (%d of %d)" % [solid(centre, half), whole])
 	k.queue_free()
 
+	print("on the roof over them")
+	k = climber(at + Vector3(0, 3.6, 0), false, &"chewer")
+	whole = solid(centre, half)
+	check(await until(2.0, func() -> bool: return solid(centre, half) < whole), "it chews down through the roof (%d of %d)" % [solid(centre, half), whole])
+	k.queue_free()
+
 	print("steel")
 	seal(at, Mat.STEEL)
 	await settle(c.world)
@@ -92,6 +98,40 @@ func chewing() -> void:
 		else:
 			check(bitten, "but it does bite through the neck under 1 m3")
 		k.queue_free()
+	bait.global_position = Vector3(30, 6, 30)
+
+
+func set_back() -> void:
+	var at := Vector3(30, 2, -30) # open floor standing out of the sea
+	c.world.build_box(Transform3D(Basis(), at - Vector3(0, 1.5, 0)), Vector3(9, 1.5, 9), Mat.CONCRETE, true)
+	await settle(c.world)
+	bait.health = 100.0
+	bait.state = Player.WALK
+
+	print("slower")
+	bait.global_position = at + Vector3(-8, 0, 0)
+	var quick := climber(at + Vector3(8, 0.6, -2))
+	var slow := climber(at + Vector3(8, 0.6, 2), false, &"chewer")
+	await wait(0.5)
+	var from := [quick.global_position, slow.global_position]
+	await wait(1.0)
+	var ran: float = quick.global_position.distance_to(from[0])
+	var went: float = slow.global_position.distance_to(from[1])
+	check(went > 2.0 and went < ran * 0.8, "a chewer crawls slower than a climber (%.1f m to %.1f m in 1 s)" % [went, ran])
+	quick.queue_free()
+	slow.queue_free()
+
+	print("a roof set back")
+	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 2, 0)), Vector3(5, 2, 5), Mat.CONCRETE, true)
+	await settle(c.world)
+	bait.global_position = at + Vector3(0, 4, 0)
+	var centre := at + Vector3(0, 2.25, 0)
+	var half := Vector3(5.25, 2, 5.25)
+	var whole := solid(centre, half)
+	var k := climber(at + Vector3(6.5, 0.6, 0), false, &"chewer")
+	var there := await until(8.0, func() -> bool: return near(k, bait.global_position, 2.0))
+	check(there and solid(centre, half) == whole, "up to them without a bite (%s, %d of %d)" % [k.global_position.snappedf(0.1), solid(centre, half), whole])
+	k.queue_free()
 	bait.global_position = Vector3(30, 6, 30)
 
 
@@ -260,4 +300,5 @@ func _run() -> void:
 	p.queue_free()
 
 	await chewing()
+	await set_back()
 	await kills_pay()

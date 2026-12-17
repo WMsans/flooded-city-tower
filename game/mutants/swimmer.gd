@@ -1,7 +1,7 @@
 class_name Swimmer
 extends Mutant
 ## The hunter in the water, from the second night: it never climbs. It takes a swimmer and drags them under, or gets
-## under a hull with someone on it and hauls it down.
+## under a hull with someone on it and hauls it down, unless its underside is slick.
 
 const SPEED := 4.5 ## m/s: faster than a player swims
 const DRAG_SPEED := 2.0 ## m/s a player in its grip goes down at
@@ -46,7 +46,9 @@ func _move(dt: float) -> void:
 			add_collision_exception_with(raft)
 		var box := raft.global_transform * mesh.get_aabb()
 		var under := Vector3(box.get_center().x, box.position.y - HANG, box.get_center().z)
-		if global_position.distance_to(under) < LATCH:
+		if _slips_off(raft, box):
+			_make_for(under + Vector3.DOWN * 1.5) # nothing to hold: it waits below
+		elif global_position.distance_to(under) < LATCH:
 			raft.sleeping = false
 			raft.apply_central_force(Vector3.DOWN * SINK_PULL)
 			linear_velocity = (under - global_position) * 8.0 + raft.linear_velocity
@@ -60,6 +62,14 @@ func _move(dt: float) -> void:
 		_make_for(target.global_position)
 	else:
 		linear_velocity = _drift()
+
+
+## Whether a hull is too slick to hold where it would grip, the middle of its underside: the rule that sheds climbers.
+func _slips_off(raft: RigidBody3D, box: AABB) -> bool:
+	var mid := box.get_center()
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(mid.x, box.position.y - 0.5, mid.z), mid, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.get("collider") == raft and Surface.is_slick(Surface.read_hit(city, hit))
 
 
 ## Swims at `to`, never out of the water.
