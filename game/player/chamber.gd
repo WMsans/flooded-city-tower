@@ -9,6 +9,7 @@ const FIELDS: Array[StringName] = [&"temperature", &"wetness", &"oil", &"fire_st
 var material := -1
 var state := {}
 var amount := 0
+var part := 0.0 ## the fraction of a unit siphoned toward the next, carried from dig to dig
 
 
 ## [material, state] once `material` carrying `state` has sat in `source`, a state of the same fields: each field takes
@@ -79,6 +80,7 @@ func take(n: int) -> int:
 		amount = 0
 		material = -1
 		state = {}
+		part = 0.0
 	return taken
 
 

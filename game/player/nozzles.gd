@@ -4,6 +4,7 @@ class_name Nozzles
 const ALL: Array[StringName] = [&"stream", &"wide_coat", &"mortar", &"jet"]
 const WIDE_COAT_RANGE := 3.0
 const WIDE_COAT_DEPTH := 0.3
+const WIDE_COAT_PULSE := 14 ## units a chamber must hold to fire it: the most one pulse can paint, half its ball (7.1 m3)
 
 const DEFS := {
 	&"stream": {"cost": 1, "cooldown": 0.08, "speed": 26.0, "gravity": 14.0, "radius": 0.5, "recoil": 0.6, "delivery": &"shot"},
@@ -27,9 +28,10 @@ static func aim_dir(aim_basis: Basis, delivery: StringName, rng: RandomNumberGen
 
 
 ## Delivers a Wide Coat cone within WIDE_COAT_RANGE: paints terrain/fragments, applies carried state only to bodies,
-## and leaves what a liquid leaves on open water.
+## and leaves what a liquid leaves on open water. Returns the m3 it painted.
 static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3,
-		exclude: Array[RID], radius: float, mat: int, state: Dictionary, stamp_fn: Callable, chem_fn: Callable) -> void:
+		exclude: Array[RID], radius: float, mat: int, state: Dictionary, stamp_fn: Callable, chem_fn: Callable) -> float:
+	var painted := 0.0
 	var terrain := _cone_nearest(origin, dir, func(d: Vector3) -> Dictionary: return city.world.raycast(origin, d, WIDE_COAT_RANGE))
 	var frag_hit := _cone_nearest(origin, dir, func(d: Vector3) -> Dictionary: return _cast_fragment(city, space, origin, origin + d * WIDE_COAT_RANGE, exclude))
 	var d_terr := origin.distance_to(terrain.position) if not terrain.is_empty() else INF
@@ -45,11 +47,11 @@ static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, orig
 		var frag := city.bodies.fragment_of(frag_hit.collider)
 		if frag != null:
 			if mat != Mat.WATER:
-				frag.paint_sphere(frag_hit.position, radius, mat, WIDE_COAT_DEPTH)
+				painted = float(frag.paint_sphere(frag_hit.position, radius, mat, WIDE_COAT_DEPTH).get("volume", 0.0))
 			stamp_fn.call(frag_hit.position, mat, state, radius)
 	elif not terrain.is_empty():
 		if mat != Mat.WATER:
-			city.world.paint_sphere(terrain.position, radius, mat, WIDE_COAT_DEPTH)
+			painted = float(city.world.paint_sphere(terrain.position, radius, mat, WIDE_COAT_DEPTH).get("volume", 0.0))
 		stamp_fn.call(terrain.position, mat, state, radius)
 
 	var ball := SphereShape3D.new()
@@ -78,6 +80,7 @@ static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, orig
 		var chem := body.get(&"chem") as ChemBody
 		if chem != null:
 			chem_fn.call(chem, mat, state)
+	return painted
 
 
 static func _cone_nearest(origin: Vector3, dir: Vector3, ray_fn: Callable) -> Dictionary:

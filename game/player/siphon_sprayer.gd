@@ -34,6 +34,7 @@ var nozzles: Array[StringName] = [&"stream"]
 var nozzle := &"stream"
 
 var _siphon_cd := 0.0
+var _dug := false ## the last siphon dug something, whether or not it came to a whole unit
 var _spray_cd := 0.0
 var _spray_was := false
 var _spray_hold := 0.0
@@ -74,7 +75,8 @@ func step(dt: float, siphon_held: bool, spray_held: bool) -> void:
 	else:
 		_siphon_cd -= dt
 		if _siphon_cd <= 0.0:
-			if siphon_once() > 0:
+			_dug = false
+			if siphon_once() > 0 or _dug: # a dig worth less than a unit is a pulse too
 				var rate := SIPHON_RATE[clampi(pressure - 1, 0, SIPHON_RATE.size() - 1)]
 				_siphon_cd = maxf(_siphon_cd + 1.0 / rate, 0.0)
 			else:
@@ -146,14 +148,16 @@ func spray_once() -> bool:
 	if def.is_empty():
 		return false
 	var cost := int(def.get("cost", 1))
+	var delivery: StringName = def.get("delivery", &"shot")
+	var pulse := Nozzles.WIDE_COAT_PULSE if delivery == &"cone" else cost # what the chamber must hold to fire
 	var ch := active_chamber()
-	if ch == null or ch.amount < cost:
+	if ch == null or ch.amount < pulse:
 		return false
 	var mat := ch.material
 	var st := ch.state.duplicate()
-	if ch.take(cost) < cost:
-		return false
-	changed.emit()
+	if delivery != &"cone": # a cone is paid for by what it painted, below
+		ch.take(cost)
+		changed.emit()
 
 	var cam := player.camera
 	var origin := cam.global_position
@@ -161,12 +165,13 @@ func spray_once() -> bool:
 	var aim := -aim_basis.z.normalized()
 	_apply_recoil(aim, float(def.get("recoil", 0.0)) * (1.0 if mat == Mat.WATER else 0.5))
 
-	var delivery: StringName = def.get("delivery", &"shot")
 	var radius := float(def.get("radius", UNIT_RADIUS))
 	if delivery == &"cone":
 		var space := player.get_world_3d().direct_space_state
-		Nozzles.deliver_cone(player.city, space, origin, aim, [player.get_rid()], radius, mat, st,
+		var painted := Nozzles.deliver_cone(player.city, space, origin, aim, [player.get_rid()], radius, mat, st,
 			_stamp_state, _apply_chem)
+		ch.take(clampi(ceili(painted / UNIT_VOLUME), cost, pulse)) # what it painted, its cost at least; the rest stays
+		changed.emit()
 		return true
 
 	var dir := Nozzles.aim_dir(aim_basis, delivery, _rng, SPREAD)
@@ -444,11 +449,15 @@ func _siphon_flood() -> int:
 	return gained
 
 
+## Whole units of what a dig took, the fraction of one carried in the chamber to the next.
 func _store_dig(target: Chamber, mat: int, st: Dictionary, res: Dictionary) -> int:
 	var vol := float(res.get("volume", 0.0))
 	if not res.get("changed", false) or vol <= 0.0:
 		return 0
-	var units := maxi(1, int(ceil(vol / UNIT_VOLUME)))
+	_dug = true
+	var whole := target.part + vol / UNIT_VOLUME
+	var units := floori(whole)
+	target.part = whole - units
 	var gained := target.fill(mat, st, units)
 	if gained > 0:
 		changed.emit()

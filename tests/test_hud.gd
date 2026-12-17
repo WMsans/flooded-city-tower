@@ -29,7 +29,7 @@ func _run() -> void:
 	c.world.build_box(Transform3D(Basis(), Vector3(0, 3.5, 0)), Vector3(1, 1.5, 0.5), Mat.FOAM, true)
 	await settle(c.world)
 	p.look_at_point(Vector3(0, 3.6, 0.5))
-	check(p.sprayer.siphon_once() > 0, "a siphon draws")
+	check(p.sprayer.siphon_once() + p.sprayer.siphon_once() > 0, "a siphon draws")
 	await step(2)
 	var full := p.sprayer.chambers[0]
 	check(shown.call()[0] == "> Foam %d" % full.amount, "shows the material and amount (%s)" % [shown.call()])

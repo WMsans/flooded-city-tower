@@ -61,7 +61,7 @@ func _run() -> void:
 	var foam_hit: Dictionary = c.world.raycast(p.camera.global_position, -p.camera.global_basis.z, SiphonSprayer.REACH[0])
 	check(not foam_hit.is_empty(), "foam wall is within pressure 1 reach")
 	var foam_dens_before: float = c.world.get_density(foam_hit.position)
-	var gained := p.sprayer.siphon_once()
+	var gained := p.sprayer.siphon_once() + p.sprayer.siphon_once() # a dig is less than a unit: two make one
 	check(gained > 0 and p.sprayer.chambers[0].material == Mat.FOAM and p.sprayer.chambers[0].amount > 0,
 		"siphoning foam fills chamber 0 (gained=%d, amt=%d)" % [gained, p.sprayer.chambers[0].amount])
 	check(c.world.get_density(foam_hit.position) < foam_dens_before, "foam density at hit drops")
@@ -81,7 +81,8 @@ func _run() -> void:
 	check(p.sprayer.pressure == 3, "raise_pressure(3) sets pressure to 3")
 	p.sprayer.raise_pressure(2)
 	check(p.sprayer.pressure == 3, "raise_pressure(2) does not lower pressure")
-	check(p.sprayer.siphon_once() > 0 and p.sprayer.chambers[0].material == Mat.CONCRETE, "at pressure 3 siphons concrete")
+	check(p.sprayer.siphon_once() + p.sprayer.siphon_once() + p.sprayer.siphon_once() > 0 and p.sprayer.chambers[0].material in [Mat.CONCRETE, Mat.BROKEN_CONCRETE],
+		"at pressure 3 siphons concrete (or, once into it, the broken concrete inside)")
 	p.sprayer.vent()
 	await step(2)
 
@@ -110,9 +111,11 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(burn_at)
 	await step(2)
-	p.sprayer.step(0.0, true, false)
-	p.sprayer.step(0.3, true, false)
-	p.sprayer.step(0.3, true, false)
+	for spot: Vector3 in [burn_at, burn_at + Vector3(0, 0.6, 0.6)]: # a dig is under a unit: two holes' worth
+		p.look_at_point(spot)
+		await step(2)
+		for i in 4:
+			p.sprayer.step(0.3, true, false)
 	check(p.sprayer.chambers[0].amount >= 3 and p.sprayer.chambers[0].material == Mat.TIMBER, "siphoned burning timber (%d)" % p.sprayer.chambers[0].amount)
 	check(float(p.sprayer.chambers[0].state.get(&"fire_strength", 0.0)) > 0.3,
 		"burning timber carries fire_strength > 0.3 (%.2f)" % float(p.sprayer.chambers[0].state.get(&"fire_strength", 0.0)))
@@ -264,14 +267,16 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(Vector3(2.0, 3.6, 1.5))
 	await step(2)
+	p.sprayer.chambers[0].fill(Mat.FOAM, {}, 1)
+	var drawn := func() -> float: return p.sprayer.chambers[0].amount + p.sprayer.chambers[0].part # a dig is under a unit
 	p.sprayer.step(0.0, true, false)
-	var amt_after_a := p.sprayer.chambers[0].amount
-	check(amt_after_a > 0 and p.sprayer.chambers[0].material == Mat.FOAM, "first step siphoned frag_a (%d)" % amt_after_a)
+	var amt_after_a: float = drawn.call()
+	check(amt_after_a > 1.0 and p.sprayer.chambers[0].material == Mat.FOAM, "first step siphoned frag_a (%.2f)" % amt_after_a)
 	if is_instance_valid(frag_a):
 		frag_a.queue_free()
 	p.sprayer.step(0.25, true, false)
-	check(p.sprayer.chambers[0].amount > amt_after_a,
-		"second step after queue_free keeps working on frag_b (%d -> %d)" % [amt_after_a, p.sprayer.chambers[0].amount])
+	check(drawn.call() > amt_after_a,
+		"second step after queue_free keeps working on frag_b (%.2f -> %.2f)" % [amt_after_a, drawn.call()])
 	if is_instance_valid(frag_b):
 		frag_b.queue_free()
 
@@ -320,7 +325,7 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(Vector3(5.0, 3.2, -4.0))
 	await step(2)
-	check(p.sprayer.siphon_once() > 0 and p.sprayer.chambers[1].material == Mat.TIMBER and p.sprayer.chambers[0].material == Mat.FOAM,
+	check(p.sprayer.siphon_once() + p.sprayer.siphon_once() > 0 and p.sprayer.chambers[1].material == Mat.TIMBER and p.sprayer.chambers[0].material == Mat.FOAM,
 		"siphoning different material targets first empty chamber when active cannot accept")
 	p.sprayer.select(2)
 	check(p.sprayer.active == 2, "select(2) sets active chamber")

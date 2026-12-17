@@ -40,7 +40,7 @@ func _shooter(at: Vector3, target: Vector3, mat: int, state: Dictionary, units :
 
 func _reload(p: Player, mat: int, state: Dictionary) -> void:
 	p.sprayer.chambers[0].take(Chamber.CAPACITY)
-	p.sprayer.chambers[0].fill(mat, state, 5)
+	p.sprayer.chambers[0].fill(mat, state, Nozzles.WIDE_COAT_PULSE) # enough to fire a wide coat
 
 
 func _run() -> void:

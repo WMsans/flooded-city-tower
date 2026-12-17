@@ -80,7 +80,7 @@ func _run() -> void:
 
 	print("wide_coat repaints concrete wall to glass without changing density")
 	ch.take(Chamber.CAPACITY)
-	ch.fill(Mat.GLASS, {}, 10)
+	ch.fill(Mat.GLASS, {}, Nozzles.WIDE_COAT_PULSE)
 	while p.sprayer.nozzle != &"wide_coat":
 		p.sprayer.cycle_nozzle()
 	p.global_position = Vector3(-4.0, 2.1, -1.8)
@@ -116,7 +116,7 @@ func _run() -> void:
 	p.look_at_point(frag_body.global_position)
 	await step(2)
 	ch.take(Chamber.CAPACITY)
-	ch.fill(Mat.GLASS, {}, 5)
+	ch.fill(Mat.GLASS, {}, Nozzles.WIDE_COAT_PULSE)
 	check(p.sprayer.spray_once(), "wide_coat fired at concrete fragment")
 	await settle(c.world)
 	check(is_equal_approx(frag.get_volume(), frag_vol0), "wide_coat on fragment keeps volume unchanged")
@@ -132,7 +132,7 @@ func _run() -> void:
 	p.look_at_point(target_k.global_position)
 	await step(2)
 	ch.take(Chamber.CAPACITY)
-	ch.fill(Mat.STEEL, {"oil": 1.0}, 5)
+	ch.fill(Mat.STEEL, {"oil": 1.0}, Nozzles.WIDE_COAT_PULSE)
 	check(p.sprayer.spray_once(), "wide_coat steel+oil fired at climber")
 	await step(4)
 	check(is_equal_approx(target_k.health, Climber.HEALTH), "wide_coat on climber deals no kinetic damage (hp=%.1f)" % target_k.health)
@@ -319,4 +319,36 @@ func _run() -> void:
 	await step(2)
 	check(ch.amount == 4, "hold >= TAP fires normal mortar (cost 4 -> amt=%d)" % ch.amount)
 	crate2.queue_free()
+
+	print("wide_coat is priced by what it paints, and siphoning it back gives no more")
+	p.global_position = Vector3(-5.0, 2.1, 2.4) # facing the concrete wall the climber was on, 1.6 m off
+	p.velocity = Vector3.ZERO
+	while p.sprayer.nozzle != &"wide_coat":
+		p.sprayer.cycle_nozzle()
+	ch.take(Chamber.CAPACITY)
+	ch.fill(Mat.FOAM, {}, Nozzles.WIDE_COAT_PULSE - 1)
+	p.look_at_point(Vector3(-5.0, 3.5, 4.0))
+	await step(2)
+	check(not p.sprayer.spray_once() and ch.amount == Nozzles.WIDE_COAT_PULSE - 1, "it needs a full pulse in the chamber to fire")
+	ch.fill(Mat.FOAM, {}, Chamber.CAPACITY)
+	var spent := 0
+	var each: Array[int] = []
+	for aim: Vector3 in [Vector3(-5.5, 3.0, 4.0), Vector3(-4.5, 3.0, 4.0), Vector3(-5.0, 4.0, 4.0), Vector3(-5.0, 5.0, 4.0)]:
+		p.look_at_point(aim)
+		await step(2)
+		var before := ch.amount
+		p.sprayer.spray_once()
+		each.append(before - ch.amount)
+		spent += before - ch.amount
+	await settle(c.world)
+	check(each.max() > 1 and each.max() < Nozzles.WIDE_COAT_PULSE, "a pulse on a wall costs what it paints, under a full pulse (%s)" % [each])
+	ch.take(Chamber.CAPACITY)
+	var got := 0
+	for i in 4:
+		for x in range(-13, -6):
+			for y in range(4, 12):
+				p.look_at_point(Vector3(x * 0.5, y * 0.5, 4.0))
+				await physics_frame
+				got += p.sprayer.siphon_once()
+	check(got > 0 and got <= spent, "siphoned back: %d units of the %d spent" % [got, spent])
 	p.queue_free()
