@@ -1,5 +1,5 @@
 # tests/run.sh hud
-# Surviving HUD structure and Nintendo-style reticle prompt pills.
+# HUD structure, the sprayer readout and Nintendo-style reticle prompt pills.
 extends TestLib
 
 
@@ -18,9 +18,36 @@ func _run() -> void:
 	check(hud.get_node_or_null(^"Crosshair") != null, "Crosshair node present")
 	var prompts := hud.get_node_or_null(^"ReticlePrompts") as ReticlePrompts
 	check(prompts != null, "ReticlePrompts node present")
-	check(hud.get_child_count() == 2, "HUD holds only Crosshair and ReticlePrompts (%d)" % hud.get_child_count())
+	check(hud.get_child_count() == 3, "HUD holds only Crosshair, ReticlePrompts and Readout (%d)" % hud.get_child_count())
 	if prompts == null:
 		return
+
+	print("readout")
+	var readout := hud.get_node(^"Readout") as RichTextLabel
+	var shown := func() -> PackedStringArray: return readout.get_parsed_text().split("\n")
+	check(shown.call() == PackedStringArray(["> -", "Stream", "P1"]), "empty tank, nozzle, pressure (%s)" % [shown.call()])
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 3.5, 0)), Vector3(1, 1.5, 0.5), Mat.FOAM, true)
+	await settle(c.world)
+	p.look_at_point(Vector3(0, 3.6, 0.5))
+	check(p.sprayer.siphon_once() > 0, "a siphon draws")
+	await step(2)
+	var full := p.sprayer.chambers[0]
+	check(shown.call()[0] == "> Foam %d" % full.amount, "shows the material and amount (%s)" % [shown.call()])
+	full.state[&"wetness"] = 0.8
+	full.state[&"temperature"] = 900.0
+	full.state[&"oil"] = 0.2
+	await step(2)
+	check(shown.call()[0] == "> Foam %d \u2022 \u2022" % full.amount and readout.text.count("[color=") == 2,
+		"a coloured dot for heat and for wet, none for a trace of oil (%s)" % readout.text)
+	check(ThemeDB.fallback_font.has_char(0x2022), "and the font has the dot")
+	p.sprayer.add_chamber()
+	p.sprayer.select(1)
+	p.sprayer.add_nozzle(&"wide_coat")
+	p.sprayer.cycle_nozzle()
+	p.sprayer.raise_pressure(5)
+	await step(2)
+	check(shown.call().size() == 4 and shown.call()[0].begins_with("  Foam") and shown.call()[1] == "> -"
+		and shown.call()[2] == "Wide Coat" and shown.call()[3] == "P5", "a line a chamber, the active one marked (%s)" % [shown.call()])
 
 	print("reticle prompts")
 	prompts.set_prompts([], false)

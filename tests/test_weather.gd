@@ -52,7 +52,7 @@ func _run() -> void:
 	await _no_pull_back()
 	await _heat_and_fog()
 	await _wind()
-	_surge()
+	await _surge()
 	_horizon()
 
 
@@ -313,17 +313,23 @@ func _surge() -> void:
 	clock.night = 3
 	var t: Array[StringName] = [&"surge"]
 	w.tonight = t
-	clock.set_phase_progress(RunClock.DUSK, 0.0, true)
 	var level := c.flood.level
-	clock.skip_to_dawn()
+	await _night_rise()
 	check(is_equal_approx(c.flood.level - level, 1.5 * RunClock.RISES[2]), "a surge night rises half as far again (%.1f)" % (c.flood.level - level))
 	clock.night = 3
 	t = []
 	w.tonight = t
-	clock.set_phase_progress(RunClock.DUSK, 0.0, true)
 	level = c.flood.level
-	clock.skip_to_dawn()
+	await _night_rise()
 	check(is_equal_approx(c.flood.level - level, RunClock.RISES[2]), "and the next does not")
+
+
+## Runs the last second of tonight: its whole rise, quickly.
+func _night_rise() -> void:
+	clock.set_phase_progress(RunClock.DUSK, 0.0, true)
+	clock.set_phase_progress(RunClock.NIGHT, 1.0 - 1.0 / float(clock.durations[RunClock.NIGHT]))
+	await wait(1.2)
+	clock.set_phase_progress(RunClock.DAY, 0.0, true)
 
 
 func _horizon() -> void:

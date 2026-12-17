@@ -84,7 +84,7 @@ func _physics_process(dt: float) -> void:
 
 ## One more, if there is a living player to come for.
 func _spawn() -> bool:
-	var living := get_tree().get_nodes_in_group(&"player").filter(func(p: Player) -> bool: return p.state != Player.DOWN)
+	var living := get_tree().get_nodes_in_group(&"player").filter(func(p: Player) -> bool: return p.state != Player.DEAD)
 	if living.is_empty():
 		return false # it waits
 	var kind := _roster[spawned]

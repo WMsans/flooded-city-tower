@@ -1,6 +1,6 @@
 # tests/run.sh run
 # A run: five cycles of day, dusk, night and dawn, the flood up 16, 20, 24, 28 and 32 m in the nights; won at the fifth
-# dawn; lost, once, to a second fall in the run; restarted on the same seed or a new one.
+# dawn, with flotsam washed up at each; lost, once, at the first death; restarted on the same seed or a new one.
 extends TestLib
 
 const SHORT := {RunClock.DAY: 2.0, RunClock.DUSK: 0.5, RunClock.NIGHT: 2.0}
@@ -21,6 +21,14 @@ func record(state: RunState) -> Array:
 	state.won.connect(func() -> void: out.append(&"won"))
 	state.lost.connect(func(why: StringName) -> void: out.append(why))
 	return out
+
+
+## Ends this night now.
+func dawn(clock: RunClock) -> void:
+	var night := clock.night
+	clock.set_phase_progress(RunClock.NIGHT, 1.0, true)
+	await until(5.0, func() -> bool: return clock.night != night)
+	await step(2)
 
 
 func _run() -> void:
@@ -52,85 +60,47 @@ func _run() -> void:
 	main.queue_free()
 	await step(3)
 
-	print("lost once")
+	print("dawn flotsam")
 	main = await game()
-	state = main.get_node("RunState")
+	clock = main.get_node("RunClock")
+	city = main.get_node("City")
 	var p: Player = main.get_node("Player")
-	ends = record(state)
-	state.down(p)
-	state.down(p)
-	await step(3)
-	check(ends == [&"downed"], "two downs in one frame end the run, once (%s)" % [ends])
+	p.active = false
+	var before := city.debris.get_children()
+	await dawn(clock)
+	var washed := city.debris.get_children().filter(func(n: Node) -> bool: return not before.has(n))
+	check(washed.size() == 6, "6 pieces at a dawn (%d)" % washed.size())
+	check(washed.all(func(n: RigidBody3D) -> bool: return n.get_meta(&"material_id") in SiphonSprayer.BUOYANT_RAFT_MATS), "that float")
+	check(washed.all(func(n: RigidBody3D) -> bool:
+		return Vector2(n.global_position.x - p.global_position.x, n.global_position.z - p.global_position.z).length() <= 60.5 \
+			and absf(n.global_position.y - city.flood.level) < 1.0), "on the waterline within 60 m of the player")
+	while city.debris.piece_count() < TerrainDebris.MAX_PIECES - 2:
+		city.debris.spawn_piece(Vector3(0, 40, 0), Mat.TIMBER)
+	var oldest: Node = city.debris.get_child(0)
+	await dawn(clock)
+	check(city.debris.piece_count() == TerrainDebris.MAX_PIECES and is_instance_valid(oldest) and not oldest.is_queued_for_deletion(),
+		"only up to the budget, evicting nothing (%d)" % city.debris.piece_count())
 	main.queue_free()
 	await step(3)
+
+	print("the first death")
 	main = await game()
 	var fresh := _count(_root) # what a fresh start holds
-	state = main.get_node("RunState")
 	clock = main.get_node("RunClock")
-	p = main.get_node("Player")
-	p.active = false
-	ends = record(state)
-	state.down(p)
-	check(await until(20.0, func() -> bool: return clock.night == 3), "night 3")
-	check(ends.is_empty(), "one fall is not the end")
-	state.down(p)
-	await step(3)
-	check(ends == [&"downed"], "two downs end the run, once (%s)" % [ends])
-	check(state.downs == 2, "downs are not reset at dawn")
-
-	print("down at night")
-	main.queue_free()
-	await step(3)
-	main = await game()
-	clock = main.get_node("RunClock")
-	state = main.get_node("RunState")
 	city = main.get_node("City")
+	state = main.get_node("RunState")
 	p = main.get_node("Player")
 	p.active = false
 	ends = record(state)
-	start_level = city.flood.level
 	await until(10.0, func() -> bool: return clock.phase == RunClock.NIGHT)
-	await wait(0.5)
 	p.hurt(100.0)
-	await step(2)
-	check(clock.phase == RunClock.DAY and clock.night == 2, "skipped to the next day (%d, %d)" % [clock.phase, clock.night])
-	check(is_equal_approx(city.flood.level, start_level + 16.0), "with night 1's full rise (%.1f)" % (city.flood.level - start_level))
-	await wait(0.5)
-	check(is_equal_approx(city.flood.level, start_level + 16.0), "and no more (%.1f)" % (city.flood.level - start_level))
-	check(p.state != Player.DOWN, "and the player is up")
-	check(ends.is_empty() and state.downs == 1, "one down is not the end")
-	main.queue_free()
+	check(ends == [&"died"], "loses the run at once (%s)" % [ends])
+	var screen := main.get_node_or_null(^"EndScreen")
+	check(screen != null and (screen.get_node(^"Panel/Box/Title") as Label).text == "You died.", "and says so")
 	await step(3)
-
-	print("down at dusk")
-	main = await game()
-	clock = main.get_node("RunClock")
-	city = main.get_node("City")
-	p = main.get_node("Player")
-	p.active = false
-	start_level = city.flood.level
-	await until(10.0, func() -> bool: return clock.phase == RunClock.DUSK)
-	p.hurt(100.0)
-	await step(2)
-	check(clock.phase == RunClock.DAY and clock.night == 2 and is_equal_approx(city.flood.level, start_level + 16.0),
-		"a down at dusk still applies the night's whole rise, once (%.1f)" % (city.flood.level - start_level))
-	await wait(0.5)
-	check(is_equal_approx(city.flood.level, start_level + 16.0), "and no more (%.1f)" % (city.flood.level - start_level))
-
-	print("down on the last night")
-	main.queue_free()
-	await step(3)
-	main = await game()
-	clock = main.get_node("RunClock")
-	state = main.get_node("RunState")
-	p = main.get_node("Player")
-	p.active = false
-	ends = record(state)
-	clock.night = RunClock.NIGHTS
-	await until(10.0, func() -> bool: return clock.phase == RunClock.DUSK)
-	p.hurt(100.0)
-	await step(2)
-	check(ends == [&"last"], "a first down on the last night ends the run, unrescued (%s)" % [ends])
+	check(clock.phase == RunClock.NIGHT and clock.night == 1, "the night is not skipped")
+	await until(10.0, func() -> bool: return clock.night == 2)
+	check(p.state == Player.DEAD and ends == [&"died"], "no one gets up at dawn (%s)" % [ends])
 
 	print("again")
 	var old_seed: int = (main.get_node("City") as CityWorld).run_seed

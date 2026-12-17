@@ -173,17 +173,18 @@ func no_way_through() -> void:
 
 	print("high up")
 	c.world.dig_box(Transform3D(Basis(), at + Vector3(0, 3, 0)), Vector3(0.5, 3, 4), 250, true)
-	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 10, 0)), Vector3(1.5, 10, 1.5), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), at + Vector3(0, 10, 0)), Vector3(1.5, 10, 1.5), Mat.STEEL, true)
+	c.world.build_box(Transform3D(Basis(), at + Vector3(3.5, 0.25, 0)), Vector3(2, 0.25, 2), Mat.STEEL, true) # the worst to land on
 	await settle(c.world)
 	bait.health = 100.0
 	bait.state = Player.WALK
-	bait.global_position = at + Vector3(2.5, 0, 0) # at its foot
+	bait.global_position = at + Vector3(2.5, 0.5, 0) # at its foot
 	k = climber(at + Vector3(1.95, 18, 0), false, &"chewer")
 	k.normal = Vector3.RIGHT
 	k.mode = Climber.CRAWL
 	await until(20.0, func() -> bool: return near(k, bait.global_position, 1.3) or k.health < Climber.HEALTH)
 	await wait(1.0)
-	check(k.health == Climber.HEALTH and near(k, bait.global_position, 2.0), "a chewer 18 m up comes down unhurt (health %.0f, %s)" % [k.health, k.global_position.snappedf(0.1)])
+	check(k.health == Climber.HEALTH and near(k, bait.global_position, 2.0), "a chewer 18 m up comes down onto steel unhurt (health %.0f, %s)" % [k.health, k.global_position.snappedf(0.1)])
 	k.queue_free()
 	bait.global_position = Vector3(30, 6, 30)
 

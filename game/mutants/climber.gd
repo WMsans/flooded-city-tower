@@ -13,7 +13,7 @@ const FEEL := 1.1 ## how far it feels for that surface
 const CHEW_AFTER := 10.0 ## seconds without getting 0.5 m closer before a chewer bites what is not square in its way
 const CHEW_TIME: Array[float] = [0.5, 1.0, 4.0, 10.0, INF] ## seconds a bite takes, by hardness 1..5
 const CHEW_RADIUS := 0.6
-const DROP := 5.0 ## metres of floor below within which a chewer lets go: it lands slower than SLAM
+const DROP := 3.5 ## metres of floor below within which a chewer lets go: from rest it lands unhurt even on steel
 const CHEW_LOOSEN_MAX := 8.0 ## m3: a bite that would drop more than this is never taken
 const CHEW_LOOK := 4096 ## cells followed looking for the ground before what a bite cuts free is taken to be loose
 const BALK := 3.0 ## seconds a chewer leaves off after a bite it would not or could not take
@@ -162,6 +162,7 @@ func _crawl(dt: float) -> void:
 		var seen := _cast(global_position, target.global_position + Vector3.UP * 0.5)
 		if seen.is_empty() or seen.collider == target:
 			mode = LOOSE # in the room with them, on a wall or the ceiling: drop
+			linear_velocity = Vector3.ZERO # it lets go, it does not leap
 			return
 	if normal.y < -0.3 and _out != Vector3.ZERO and (to.y > 0.5 or role != &"chewer"):
 		to = _out # under a ceiling with the target above it: the way is out to its edge

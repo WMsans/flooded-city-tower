@@ -291,7 +291,7 @@ func active_chamber() -> Chamber:
 
 
 func _physics_process(dt: float) -> void:
-	if player != null and player.city != null and player.active and player.state != Player.DOWN:
+	if player != null and player.city != null and player.active and player.state != Player.DEAD:
 		var ambient := {"temperature": player.city.world.get_ambient_temperature()}
 		for ch in chambers:
 			ch.decay(dt, ambient)
@@ -695,7 +695,7 @@ func _cast_live(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, ma
 		var skip := (skip_world and col == player.city.world) \
 			or (col is Node and (col as Node).is_queued_for_deletion()) \
 			or (col is Mutant and (col as Mutant).mode == Mutant.DEAD) \
-			or (col is Player and (col as Player).state == Player.DOWN)
+			or (col is Player and (col as Player).state == Player.DEAD)
 		if not skip:
 			return hit
 		var rid: RID = hit.get("rid", RID())

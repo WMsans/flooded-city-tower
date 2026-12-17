@@ -3,7 +3,7 @@ extends CanvasLayer
 
 signal again(same_seed: bool)
 
-const SAYS := {&"won": "Dawn. The rescue came.", &"downed": "Down twice.", &"last": "Down on the last night."}
+const SAYS := {&"won": "Dawn. The rescue came.", &"died": "You died."}
 
 
 func show_end(how: StringName, run_seed: int) -> void:

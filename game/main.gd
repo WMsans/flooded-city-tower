@@ -13,6 +13,7 @@ var _start_at: Vector3
 
 func _ready() -> void:
 	clock.flood = city.flood
+	clock.city = city
 	_start_at = Start.find(city.generator)
 	city.ready_box = AABB(_start_at + Vector3(-8, -14, -8), Vector3(16, 16, 16)) # the pad can be out of the player's sight
 	player.position = _start_at + Vector3(0, 1.2, 0)
@@ -24,7 +25,6 @@ func _ready() -> void:
 	add_child(weather)
 	$Sky.weather = weather
 	state.watch_player(player)
-	player.went_down.connect(_on_down)
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)
 	city.ready_to_play.connect(_start)
@@ -37,14 +37,6 @@ func _on_phase(phase: int) -> void:
 		swarm.begin(clock.night)
 	elif phase == RunClock.DAWN:
 		swarm.retreat()
-		for p: Player in get_tree().get_nodes_in_group(&"player"):
-			p.wake()
-
-
-## Down at dusk or by night: the night is skipped, and its whole rise comes at once.
-func _on_down(_p: Player) -> void:
-	if clock.phase == RunClock.DUSK or clock.phase == RunClock.NIGHT:
-		clock.skip_to_dawn()
 
 
 func _start() -> void:

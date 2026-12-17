@@ -3,10 +3,10 @@ extends CharacterBody3D
 ## One player's body: walking, mantling, climbing, swimming, and what hurts it. It moves by `intent`, which this
 ## machine's input fills for the local player and anything else (a test, a remote peer) may fill directly.
 
-signal went_down(player: Player)
+signal died(player: Player)
 signal health_changed(health: float)
 
-enum { WALK, SWIM, CLIMB, DOWN }
+enum { WALK, SWIM, CLIMB, DEAD }
 
 const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
@@ -28,13 +28,7 @@ const CHEST := 1.0 ## above the feet: where walls are felt and water is deep eno
 const SWIM_DEPTH := 0.35 ## water this far above the chest floats the body
 const BREATH := 10.0 ## seconds under water before drowning
 const DROWN := 10.0 ## health a second, drowning
-const SAFE_FALL := 14.0 ## m/s a landing may have and not hurt
-const FALL_HURT := 8.0 ## health per m/s beyond it
 const DEEP := 1.5 ## water this deep breaks a fall
-const WAKE := 30.0 ## seconds down by day before waking
-const WAKE_REACH := 60.0 ## metres round where it fell that footing to wake on is looked for
-const WAKE_CLIMB := 3.0 ## metres above where it fell (or the flood) that footing may be: waking is no free climb
-const WAKE_DEPTH := 1.5 ## metres under the flood a swimmer's middle floats: no one wakes deeper
 const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
 
 @export var is_local := true ## driven by this machine's input
@@ -91,7 +85,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled() # the click that takes the mouse does nothing else
 	elif e.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif active and state != DOWN and sprayer != null:
+	elif active and state != DEAD and sprayer != null:
 		if _handle_sprayer_input(e):
 			get_viewport().set_input_as_handled()
 
@@ -132,63 +126,20 @@ func floor_contact() -> Dictionary:
 	return best
 
 
+## Hurt to nothing is dead, for good.
 func hurt(amount: float) -> void:
-	if state == DOWN or amount <= 0.0:
+	if state == DEAD or amount <= 0.0:
 		return
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health)
 	if health == 0.0:
-		_go_down()
-
-
-## Down: up again on the nearest dry footing.
-func _go_down() -> void:
-	state = DOWN
-	velocity = Vector3.ZERO
-	went_down.emit(self)
-	await get_tree().create_timer(WAKE).timeout
-	if is_inside_tree():
-		wake()
-
-
-## Up again, if down, at wake_spot.
-func wake() -> void:
-	if state != DOWN:
-		return
-	global_position = wake_spot(global_position)
-	velocity = Vector3.ZERO
-	health = 100.0
-	health_changed.emit(health)
-	_under = 0.0
-	_relatch_cd = 0.0
-	_jump_was = false
-	state = WALK
-
-
-## The nearest footing to `from`, within WAKE_REACH and no more than WAKE_CLIMB above it or the flood, that faces up,
-## stands at least half a metre above the flood and fits the body; where it fell, no deeper than a swimmer floats, when
-## there is none.
-func wake_spot(from: Vector3) -> Vector3:
-	var level := city.flood.level if city else -1000.0
-	var space := get_world_3d().direct_space_state
-	var r := 0.0
-	while r <= WAKE_REACH:
-		for i in 1 if r == 0.0 else 16:
-			var a := TAU * i / 16.0
-			_ray.from = Vector3(from.x + cos(a) * r, maxf(from.y, level) + WAKE_CLIMB, from.z + sin(a) * r)
-			_ray.to = Vector3(_ray.from.x, level, _ray.from.z)
-			var hit := space.intersect_ray(_ray)
-			if hit.is_empty() or hit.normal.y < 0.7 or hit.position.y < level + 0.5:
-				continue
-			var stand := Transform3D(global_basis, hit.position + Vector3.UP * 0.05)
-			if not test_move(stand, Vector3.UP * 0.1):
-				return stand.origin
-		r += 1.5
-	return Vector3(from.x, maxf(from.y, level - WAKE_DEPTH), from.z)
+		state = DEAD
+		velocity = Vector3.ZERO
+		died.emit(self)
 
 
 func _physics_process(dt: float) -> void:
-	if not active or state == DOWN:
+	if not active or state == DEAD:
 		_jump_was = false
 		return
 	if is_local:
@@ -276,9 +227,9 @@ func _walk(dt: float) -> void:
 	var falling := -velocity.y
 	var was_on_floor := is_on_floor()
 	move_and_slide()
-	if is_on_floor() and not was_on_floor and falling > SAFE_FALL:
-		if not city or city.flood.depth_at(global_position) < DEEP:
-			hurt((falling - SAFE_FALL) * FALL_HURT)
+	if city and is_on_floor() and not was_on_floor and falling > JUMP + 1.0: # its own jump never hurts, even on steel
+		var under := floor_contact()
+		hurt(Fall.landing(city, under.get("collider"), under.get("position", global_position), falling))
 
 
 func _swim(dt: float) -> void:

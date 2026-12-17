@@ -189,7 +189,7 @@ func _run() -> void:
 	c.flood.level = 0.0
 
 	print("falls")
-	for fall: Array in [[3.0, false], [6.75, true]]:
+	for fall: Array in [[1.2, false], [6.75, true]]: # onto the foundation, as hard as steel
 		p = await fresh(Vector3(-6, 2.0 + fall[0] + 0.05, 6))
 		await wait(1.5)
 		check((p.health < 100.0) == fall[1], "falling %.1f m %s" % [fall[0], "hurts" if fall[1] else "is free"])

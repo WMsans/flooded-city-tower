@@ -79,7 +79,7 @@ func _run() -> void:
 	check(swarm.spawned > 0 and most[0] <= 12, "spawned %d, never more than 12 alive (%d)" % [swarm.spawned, most[0]])
 	check(inside[0] == 0, "never inside a ruin (%d)" % inside[0])
 	check(seen.size() == 3, "climbers, chewers and swimmers among them (%s)" % [seen.keys()])
-	bait.state = Player.DOWN
+	bait.state = Player.DEAD
 	swarm.begin(5)
 	await wait(6.0) # into the first swell
 	check(swarm.spawned == 0, "with nobody up, none come (%d)" % swarm.spawned)

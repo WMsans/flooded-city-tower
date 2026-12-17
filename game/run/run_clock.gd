@@ -1,7 +1,8 @@
 class_name RunClock
 extends Node
 ## The days of a run: NIGHTS cycles of day, dusk, night and dawn; each dawn leads into the next day, and the last one is
-## the rescue. The flood rises through each night by that night's RISES, and stays.
+## the rescue. The flood rises through each night by that night's RISES, and stays; each dawn leaves floating things
+## round the players.
 
 signal phase_changed(phase: int)
 signal rescued ## once, at the dawn after the last night
@@ -11,8 +12,11 @@ enum { DAY, DUSK, NIGHT, DAWN }
 const NIGHTS := 5
 const RISES: Array[float] = [16.0, 20.0, 24.0, 28.0, 32.0] ## metres the flood rises in each night
 const RISE_SHARE := 125.0 / 150.0 ## of the night: the water is up before the night is over
+const FLOTSAM := 6 ## pieces washed up round each player at a dawn, within the debris budget
+const FLOTSAM_REACH := 60.0 ## metres from the player they lie within
 
 @export var flood: Flood
+@export var city: CityWorld ## where dawn flotsam washes up; none without it
 @export var durations := {DAY: 300.0, DUSK: 60.0, NIGHT: 150.0}
 
 var phase := DAY:
@@ -24,13 +28,11 @@ var phase := DAY:
 			return
 		_left = durations.get(v, 0.0)
 		if v == NIGHT and flood:
-			_night_from = flood.level
 			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(v)
 
 var night := 1 ## the cycle being played, 1..NIGHTS
 var rise_scale := 1.0 ## tonight's rise is this many times its own: a surge front
-var _night_from := 0.0 ## the flood's level when this night's rise began
 var running := false
 var _left := 0.0
 var _silent := false
@@ -58,24 +60,32 @@ func rise() -> float:
 	return RISES[night - 1] * rise_scale
 
 
-## Straight to dawn from dusk or night, with this night's whole rise at once.
-func skip_to_dawn() -> void:
-	if phase != DUSK and phase != NIGHT:
-		return
-	if flood:
-		flood.rise_to((_night_from if phase == NIGHT else flood.level) + rise(), 0.0)
-	_dawn()
-
-
 ## Dawn, and then the next day, or the rescue after the last night.
 func _dawn() -> void:
 	phase = DAWN
+	if city:
+		_wash_up()
 	if night < NIGHTS:
 		night += 1
 		phase = DAY
 	else:
 		running = false
 		rescued.emit()
+
+
+## Buoyant shards on open water round each player, while there is room for them: nothing is evicted.
+func _wash_up() -> void:
+	for p: Player in get_tree().get_nodes_in_group(&"player"):
+		var left := FLOTSAM
+		for i in FLOTSAM * 5: # tries: some land in a building
+			if left == 0 or city.debris.piece_count() >= TerrainDebris.MAX_PIECES:
+				break
+			var at := p.global_position + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf_range(4.0, FLOTSAM_REACH)
+			at.y = city.flood.level + 0.25
+			if city.generator.is_solid(at) or city.world.get_density(at) > 0.0:
+				continue
+			city.debris.spawn_piece(at, SiphonSprayer.BUOYANT_RAFT_MATS.pick_random())
+			left -= 1
 
 
 ## Seconds left in this phase.
@@ -116,7 +126,6 @@ func set_phase_progress(target_phase: int, progress: float, silent := false) -> 
 	_left = new_left
 	if changed:
 		if phase == NIGHT and flood:
-			_night_from = flood.level
 			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(phase)
 

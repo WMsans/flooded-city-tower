@@ -11,7 +11,6 @@ enum { SWIM, CRAWL, LOOSE, STUNNED, DEAD }
 const HEALTH := 30.0
 const BITE := 10.0 ## damage a second to a player, within BITE_REACH
 const BITE_REACH := 1.3
-const SLAM := 12.0 ## m/s of landing that hurts
 const BLOW := 5.0 ## m/s of a heavy body striking it that hurts
 const HEAVY := 80.0 ## kg a body must weigh to hurt by striking
 const STUN := 3.0
@@ -189,12 +188,12 @@ func _away() -> Node3D:
 	return marker
 
 
-## The players it can see who are up.
+## The players it can see who are alive.
 func _in_sight() -> Array[Player]:
 	var out: Array[Player] = []
 	for n in get_tree().get_nodes_in_group(&"player"):
 		var t := n as Player
-		if t and t.state != Player.DOWN and not Sight.blocked(global_position + Vector3.UP * 0.5, t.global_position + Vector3.UP):
+		if t and t.state != Player.DEAD and not Sight.blocked(global_position + Vector3.UP * 0.5, t.global_position + Vector3.UP):
 			out.append(t)
 	return out
 
@@ -229,8 +228,10 @@ func _on_hit(other: Node) -> void:
 	if statue and (impact * mass >= SHATTER or (other is RigidBody3D and (other as RigidBody3D).linear_velocity.length() * (other as RigidBody3D).mass >= SHATTER)):
 		_die() # frozen through, it breaks
 		return
-	if mode == LOOSE and impact > SLAM and city.flood.depth_at(global_position) < 0.5:
-		hurt((impact - SLAM) * 5.0, &"fall")
+	if mode == LOOSE and impact > Fall.SAFE[-1]:
+		var ray := PhysicsRayQueryParameters3D.create(global_position, global_position + _last_v.normalized() * 1.5, 1, [get_rid()])
+		var at := get_world_3d().direct_space_state.intersect_ray(ray) # where it struck: its middle is well off it
+		hurt(Fall.landing(city, at.get("collider", other), at.get("position", global_position), impact), &"fall")
 	var b := other as RigidBody3D
 	if b and b.mass >= HEAVY and not b.is_in_group(&"mutant") and (b.linear_velocity - _last_v).length() >= BLOW:
 		hurt((b.linear_velocity - _last_v).length() * 2.0, &"blow")

@@ -1,7 +1,7 @@
 # LIMIT=4000 tests/run.sh balance   (whole nights in real time: about 2.5 minutes a night; not in the default run)
 # tests/run.sh balance -- --bot=a --seeds=1     (or --bot=b)
 # The swarm's balance, a night 2 (70 climbers, 150 s) on seeds 1-3, the flood held still: bot A, standing on the pad
-# doing nothing, goes down before dawn; bot B, on top of a 20 m concrete pillar with a 6 m glass skirt at its foot,
+# doing nothing, dies before dawn; bot B, on top of a 20 m concrete pillar with a 6 m glass skirt at its foot,
 # shoving every climber in reach, lasts at least twice as long or the night. And 30-40 climbers add no more than
 # 4.5 ms of physics a frame, for whichever bot sees that many.
 extends TestLib
@@ -25,7 +25,7 @@ func _run() -> void:
 		for bot in bots:
 			lasted[bot] = await night(s, bot)
 		if lasted.has("a"):
-			check(lasted["a"] < NIGHT, "bot A (stands on the pad), seed %d: goes down (%.0f s)" % [s, lasted["a"]])
+			check(lasted["a"] < NIGHT, "bot A (stands on the pad), seed %d: dies (%.0f s)" % [s, lasted["a"]])
 		if lasted.has("a") and lasted.has("b"):
 			check(lasted["b"] >= minf(lasted["a"] * 2.0, NIGHT), "bot B (skirted pillar, shoving), seed %d: lasts %.0f s, twice bot A's %.0f s or the night" % [s, lasted["b"], lasted["a"]])
 
@@ -55,8 +55,8 @@ func night(s: int, bot: String) -> float:
 		p.global_position = Vector3(0, 22.1, 0)
 	clock.running = true
 	var down := [-1.0]
-	var dusk := [0] # the physics frame the night began on (a down skips to dawn before this hears of it)
-	p.went_down.connect(func(_p: Player) -> void:
+	var dusk := [0] # the physics frame the night began on
+	p.died.connect(func(_p: Player) -> void:
 		if down[0] < 0.0:
 			down[0] = float(Engine.get_physics_frames() - dusk[0]) / Engine.physics_ticks_per_second if dusk[0] > 0 else 0.0)
 	var base := PackedFloat64Array() # the same scene by day, no climbers: what they add is measured against this
