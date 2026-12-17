@@ -131,3 +131,30 @@ func _run() -> void:
 	for i in 10:
 		ok = ok and c.world.get_density(swarm.rise_point(bait)) == 0.0
 	check(ok, "not inside an apron sprayed round the ruin")
+
+	print("a perch 60 m above the water")
+	swarm.retreat()
+	await until(20.0, func() -> bool: return swarm.alive() == 0)
+	var foot := Vector3(70, 0, 0) # 70 m from the test's viewer: no collision down there but what the mutants bring
+	check(not c.generator.is_solid(foot + Vector3(4, -1, 0)), "open water at the perch's foot")
+	c.world.build_box(Transform3D(Basis(), foot + Vector3(0, 25, 0)), Vector3(2, 35, 2), Mat.CONCRETE, true) # to y 60
+	await settle(c.world)
+	var percher := player(c, foot + Vector3(0, 60.1, 0))
+	percher.active = false
+	bait.state = Player.DEAD # the perch is the only one to come for
+	await wait(1.0)
+	check(percher.global_position.y - c.flood.level > 55.0, "%.0f m above the water" % (percher.global_position.y - c.flood.level))
+	swarm.alive_cap = 12
+	swarm.begin(1)
+	check(await until(90.0, func() -> bool: return percher.health < 100.0),
+		"they get up to them within 90 s (%d alive, highest at %.1f)" % [swarm.alive(), _highest()])
+	swarm.retreat()
+	bait.state = Player.WALK
+	percher.queue_free()
+
+
+func _highest() -> float:
+	var y := -INF
+	for m: Mutant in get_nodes_in_group(&"mutant"):
+		y = maxf(y, m.global_position.y)
+	return y

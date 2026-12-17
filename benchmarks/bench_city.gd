@@ -3,8 +3,9 @@ extends SceneTree
 ##   godot --path . --script benchmarks/bench_city.gd [-- --seed=7 --frames=240 --load-only --only=flight --shadow=160 --far=2 --view=128]
 ## The load is a night with a thunder and wind storm blowing, a 120 m3 timber raft (the largest the sprayer grows) and
 ## 32 hazard zones on the water round it, kept up. Then 60 climbers join. VSync off, dynamic resolution on.
-## Three costs are also taken alone: the storm against the same view by day, MAX_BODIES fragment bodies afloat, and the
-## dry run of a chewer's bite it refuses under 216 m3 of concrete.
+## Four costs are also taken alone: the storm against the same view by day, MAX_BODIES fragment bodies afloat, the
+## dry run of a chewer's bite it refuses under 216 m3 of concrete, and 40 climbers coming up a 200 m wall, past the
+## player's collision, each carrying its own (Mutant's anchor).
 ## Writes benchmarks/results/city_<time>.json, the machine it ran on with it, and prints one line a row.
 
 const TARGET := 16.7
@@ -92,6 +93,8 @@ func _initialize() -> void:
 			m.queue_free()
 	await bodies_cost()
 	await chew_cost()
+	if not "--no-climbers" in OS.get_cmdline_user_args():
+		await perch_cost()
 	var worst := 0.0
 	for k: String in rows:
 		worst = maxf(worst, rows[k].get("p99", 0.0))
@@ -328,3 +331,37 @@ func chew_cost() -> void:
 		ms.append((Time.get_ticks_usec() - t) / 1000.0)
 	rows["chew dry run"] = {"refused": refused, "ms_p50": percentile(ms, 50), "ms_max": percentile(ms, 100)}
 	print("chew dry run: refused %s, p50 %.2f ms, max %.2f ms" % [refused, percentile(ms, 50), percentile(ms, 100)])
+
+
+## The player on a wall 200 m over the water and 40 climbers coming up it from the water, all but the last few
+## more than 35 m off: each has its own collision round it (Mutant's anchor) and moves it as it climbs.
+func perch_cost() -> void:
+	var foot := Vector3(-60, 0, 60)
+	var top := foot + Vector3(0, 200, 0)
+	for y: float in [16.25, 68.75, 121.25, 173.75]: # a piece at a time, each with the ground round it loaded
+		await loaded(foot + Vector3(14, y, 14), foot + Vector3(0, y, 0))
+		city.world.build_box(Transform3D(Basis(), foot + Vector3(0, y, 0)), Vector3(12, 26.25, 2), Mat.CONCRETE, true)
+	await loaded(top + Vector3(10, 2, 10), top)
+	player.global_position = top + Vector3(0, 0.2, 0)
+	player.active = false
+	for i in 40:
+		var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
+		k.city = city
+		city.add_child(k)
+		k.global_position = foot + Vector3(-11.0 + i % 20 * 1.1, -0.5, 3.0 + i / 20 * 1.5)
+	await create_timer(3.0).timeout
+	player.camera.top_level = true # the eye apart, the player on the wall
+	player.camera.global_position = top + Vector3(16, 6, 16)
+	player.camera.look_at(foot + Vector3(0, 120, 0))
+	await measure("perch climbers", -1, func(_s: float) -> void: pass, 30.0)
+	var anchored := 0
+	var highest := -INF
+	for m: Mutant in get_nodes_in_group(&"mutant"):
+		anchored += 1 if m._anchor.enabled else 0
+		highest = maxf(highest, m.global_position.y)
+	rows["perch climbers"]["anchored_at_end"] = anchored
+	rows["perch climbers"]["highest_y"] = highest
+	print("perch: %d anchored at the end, highest at %.0f m" % [anchored, highest])
+	player.camera.top_level = false
+	for m in get_nodes_in_group(&"mutant"):
+		m.queue_free()

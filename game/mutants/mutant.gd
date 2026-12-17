@@ -21,6 +21,7 @@ const SHOCK := 10.0 ## damage of each stun by charge: a charged floor kills a we
 const FLEE_FOR := 15.0 ## seconds a retreating one has to reach the water before it simply goes
 const KNOCKED := 0.4 ## seconds a blow, a blast or a throw keeps it loose: the impulse lands on the next physics step
 const DROPS := 3 ## floating fuel shards a dead one leaves
+const ANCHOR_FROM := 35.0 ## metres from every player past which it carries its own collision: theirs ends at 40
 
 @export var city: CityWorld
 @export var idle := false ## seeks nothing: it clings, falls, swims and fights as ever, but stays where it is
@@ -45,6 +46,7 @@ var _loose := 0.0 ## seconds it must stay loose
 var _wind := Vector3.ZERO ## m/s^2 something blows it at
 var _wind_until := 0
 var _flee := 0.0
+var _anchor: VoxelViewer ## the city solid round it, where no player is near enough to make it so
 
 
 func _ready() -> void:
@@ -67,6 +69,14 @@ func _ready() -> void:
 	chem.wet = 1.0
 	if city:
 		city.world.exploded.connect(_on_blast)
+	_anchor = VoxelViewer.new()
+	_anchor.name = &"Anchor"
+	_anchor.view_distance = 8.0
+	_anchor.vertical_view_distance = 8.0
+	_anchor.collision_distance = 6.0
+	_anchor.chemistry_distance = 0.0
+	_anchor.enabled = false
+	add_child(_anchor)
 
 
 func hurt(amount: float, _kind: StringName) -> void:
@@ -127,6 +137,7 @@ func _physics_process(dt: float) -> void:
 	if _retarget <= 0.0:
 		_retarget = 0.5
 		target = null if idle else (_away() if fleeing else _hunt())
+		_anchor.enabled = _far()
 	if fleeing:
 		_flee += dt
 		if mode == SWIM or _flee > FLEE_FOR:
@@ -151,6 +162,14 @@ func _physics_process(dt: float) -> void:
 ## How its kind gets about, each physics frame it is not a statue.
 func _move(_dt: float) -> void:
 	pass
+
+
+## Whether it is more than ANCHOR_FROM from every player.
+func _far() -> bool:
+	for p in get_tree().get_nodes_in_group(&"player"):
+		if global_position.distance_to((p as Node3D).global_position) <= ANCHOR_FROM:
+			return false
+	return true
 
 
 ## What it goes for.
@@ -256,6 +275,7 @@ func _die() -> void:
 	mode = DEAD
 	gravity_scale = 1.0
 	collision_mask = 1
+	_anchor.enabled = false
 	died.emit(self)
 	_drop.call_deferred() # a death can come out of a contact, where no body may be added
 	get_tree().create_timer(SINK_FOR).timeout.connect(queue_free) # no await: one freed first takes the connection with it
