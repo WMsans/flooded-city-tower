@@ -40,20 +40,29 @@ Never looked at on screen by a person:
 - Landmarks and pickups: do you see them, and tell what each is, from a boat?
 - The HUD: chamber lines, state dots, nozzle and pressure. Enough? Legible against sky and water?
 
-**Found while writing this, not fixed: decide before judging any strategy.**
-- **Above about 40 m, nothing can reach you.** Terrain has collision only within 40 m of a player, so climbers far below
-  swim through the buildings and tread water under you all night (measured on a pillar: bitten after 12 s at 20 m, 14 s
-  at 35 m, never at 45 m). A tall ruin, the Spire or a floating island is a free night.
-- **A roof with open water "under" it to the eye of a swimming climber stalls it:** a climber straight below its target
-  has no direction to swim and no wall to find. The same happens under a raft's hull.
-- **A high fall into deep water drowns you.** Water breaks the fall, but nothing slows the plunge: from 30 m you sink
-  26 m and lose a little health, from 60 m you sink 51 m and drown before you surface. Late in a run the sea is that
-  deep under every high perch.
+**Found while writing this, fixed in the final review (2026-12-17):**
+- **Above about 40 m, nothing could reach you.** Terrain collides only within 40 m of a player, so climbers far below
+  swam through buildings. Now a mutant more than 35 m from every player carries its own small collision viewer
+  (`Mutant` anchor: view 8 m, collision 6 m, no chemistry), so it can climb at any height (test: a player 60 m up a
+  pillar is bitten; bench: 40 climbers up a plain 200 m wall reach the top). That alone did not get them up seed 7's
+  205 m ruin in a night (highest 72-78 m: a real ruin's floors and ledges hold them), so for a player more than 40 m
+  over the water, climbers also come up the perch's own walls 25-35 m below them (test: bitten on that ruin's roof
+  within the first night's swarm).
+- **A climber straight below its target had no direction to swim** (under a roof or a raft's hull). Now it picks a
+  way of its own; one with something overhead swims out from under it, away from the target, and climbs its side.
+- **A high fall into deep water drowned you.** Now water brakes a plunge (entry drag) and you surface faster when deep:
+  a 115 m fall into a 90 m sea leaves you at full health.
+- **Climbers bit through a deck or a thin wall.** A bite now needs a clear line to the player; climbers under a raft go
+  out to its side and board it (test: one rising under a raft ends on the deck biting the player).
+
+**Open:**
+- **The M1 frame time is unmeasured.** Every benchmark figure here is from a Linux laptop; see Benchmark below.
+- **Painting then siphoning can dig through steel at Pressure 1.** A coat turns the surface it lands on, steel
+  included, into the sprayed material, so the siphon then takes that layer as the softer one. It makes no material
+  (Wide Coat is priced by the volume it paints, and a dig credits only whole units), but it opens steel that
+  Pressure 1 should not. Painting has no hardness limit, by decision.
 
 Known gaps and tuning questions:
-- **Climbers bite through a deck or a thin wall** (0.5 m): a bite only measures distance. Under a raft you cannot see
-  or shoot them. Does it read as unfair? A line-of-reach check is easy, but then nothing gets them aboard: they sit
-  under the hull. How should they board?
 - Pre-existing char burns at 900 C, above the 750 C relay line, so any flame on a char island spreads across it.
 - Weather: no leeward shelter, rain or fog particles, or weather sound; latched climbers are not blown off.
 - A swimmer's pull (`SINK_PULL` 4000 N) barely sinks a 3x3 m raft (about 5 cm per swimmer). Is that a threat?
@@ -77,15 +86,16 @@ Known gaps and tuning questions:
 
 | Bot | Night 1 | 2 | 3 | 4 | 5 | End | Kills |
 |---|---|---|---|---|---|---|---|
-| idle (does nothing) | died at 12-13 s | | | | | dead | 0 |
-| claim a ruin (about 205 m up) | lived, hp 100 | lived, hp 100 | lived, hp 100 | lived, hp 100 | died at 26 s | blown off, drowned | 0 |
-| live on a raft | died at 25-32 s | | | | | dead | 1-3 |
-| migrate nightly to a low roof | died at 38-46 s | | | | | dead | 1-4 |
+| idle (does nothing) | died at 12 s | | | | | dead | 1 |
+| claim a ruin (about 205 m up) | died at 83 s | | | | | dead | 4 |
+| live on a raft | died at 77-80 s | | | | | dead | 17-19 |
+| migrate nightly to a low roof | died at 41 s | | | | | dead | 1 |
 
-Read these with the two findings above: the ruin's four free nights are the 40 m bug, not a strong strategy (on night 5 the
-thunder and wind front blew the bot off, it plunged tens of metres and drowned before it could surface), and the raft
-bot is bitten from under its own deck. One seed; the times move by several seconds from run to run, so the raft and
-migrate bots are only asserted to knock climbers off with the spray (19 to 52 a run; none with it forced off).
+After the final review's fixes (2026-12-17). Before them the ruin bot lived four nights at full health and the raft
+bot died at 25-32 s to bites through its own deck: the ruin's free nights were the 40 m bug, not a strong strategy.
+Now climbers come up the ruin's walls (36 knocked off before it died), and on the raft they board from the side, which
+the bot's spray answers (86-88 knocks). One seed; the times move by several seconds from run to run, so the raft and
+migrate bots are only asserted to knock climbers off with the spray (46 to 88 a run; none with it forced off).
 
 The bots aim well (a head that turns at 8 rad/s, leading the shot), travel by teleport, and use no pickup, landmark,
 pressure upgrade or nozzle but the Stream. They measure holding a place, not getting to it, and not what a player with
@@ -93,11 +103,12 @@ chemistry can do.
 
 ## Benchmark
 
-`godot --path . --script benchmarks/bench_city.gd` (a storm, a 120 m3 raft, 32 hazard zones, then 60 climbers).
-Measured on Linux, i7-13620H, RTX 4070 Laptop, 1920x1080, seed 7
-(`benchmarks/results/city_2026-12-17T06-35-34.json`): worst p99 15.2 ms (loaded ship flyby with climbers), target 16.7,
-met; loaded views at the 0.70 render-scale floor. 64 fragment bodies: physics 3.9 ms a frame. A chewer's refused bite
-dry run over 216 m3: 3.5 ms. Details in `benchmarks/README.md`.
+`godot --path . --script benchmarks/bench_city.gd` (a storm, a 125 m3 raft, 32 hazard zones, then 60 climbers, then
+40 climbers coming up a 200 m wall). Measured on Linux, i7-13620H, RTX 4070 Laptop, seed 7, in a 1267x1375 window
+(`benchmarks/results/city_2026-12-17T11-11-48.json`): worst p99 13.6 ms (ship flyby and sky orbit with climbers),
+target 16.7, met; loaded views at the 0.70 render-scale floor. 64 fragment bodies: physics 2.9 ms a frame at p50. The 40
+anchored climbers on the wall: frame p99 11.2 ms. A chewer's refused bite dry run over 216 m3: 0.10 ms. Details in
+`benchmarks/README.md`.
 
 **The target is 60 fps at 1080p on an Apple M1, and these figures are not from an M1.** Run on the M1, from the repo's
 root, about 5 minutes, with nothing else running and leave the window alone:

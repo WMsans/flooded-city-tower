@@ -1,5 +1,26 @@
 # Benchmarks
 
+## The final review's fixes (2026-12-17, later)
+
+`results/city_2026-12-17T11-11-48.json`, **not the M1 target**: the same Linux laptop (i7-13620H, RTX 4070 Laptop,
+Godot 4.8), seed 7, one run. The window manager gave a 1267x1375 window, not 1920x1080: compare with care.
+
+| views | p50 ms | p99 ms | median render scale |
+|---|---|---|---|
+| bare | 1.4-2.3 | 4.0-10.4 | 0.70-0.95 |
+| raft, zones, storm | 1.4-2.3 | 3.4-11.5 | 0.70 |
+| and 60 climbers | 1.5-3.9 | 6.7-13.6 (ship flyby, sky orbit) | 0.70 |
+
+| taken alone | physics p50 / p99 ms | frame p99 ms | chemistry tick p95 ms |
+|---|---|---|---|
+| 64 fragment bodies | 2.9 / 9.6 | 13.2 | 19.8 |
+| 40 climbers up a 200 m wall, each anchored (new, 30 s) | 3.3 / 7.8 | 11.2 | 13.0 |
+
+Worst p99 13.6 ms: met. The perch row is the cost of `Mutant`'s collision anchor: 40 climbers start in the water under
+a player on a 200 m wall, each carrying a VoxelViewer (view 8 m, collision 6 m) while more than 35 m from the player;
+they reach 197 m within the 30 s, and 6 still carry one at the end. A chewer's refused bite is now a C++ dry run
+(`VoxelWorld.would_loosen`): p50 0.10 ms, max 0.13 ms over 216 m3 (was 3.5 / 5.5 ms in GDScript).
+
 ## The sprayer game (2026-12-17)
 
 The load is now a night under a thunder and wind front, the largest sprayed raft (125 m3) and 32 hazard zones, then 60
