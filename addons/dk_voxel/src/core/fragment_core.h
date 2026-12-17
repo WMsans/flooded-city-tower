@@ -54,6 +54,8 @@ public:
 	bool grow(const int lo[3], const int hi[3]);
 	std::shared_ptr<FragmentCore> grown(const int lo[3], const int hi[3]) const;
 	bool sphere_grow(Vec3 local_center, float radius, int lo[3], int hi[3]) const;
+	// Edits a sphere within the current volume bounds without growing; pair with sphere_grow()/grown().
+	EditResult edit_sphere(Vec3 local_center, float radius, uint8_t material);
 	EditResult build_sphere(Vec3 local_center, float radius, uint8_t material);
 	EditResult apply(const std::vector<chem::CellChange> &changes);
 	// Reads bounds().version before copying voxels [0, size), so a racing write is copied again next tick.

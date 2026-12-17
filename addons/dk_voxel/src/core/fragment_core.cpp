@@ -242,13 +242,20 @@ bool FragmentCore::sphere_grow(Vec3 local_center, float radius, int lo[3], int h
 	return compute_grow_chunks(vol.bmax, lo, hi, nc);
 }
 
+EditResult FragmentCore::edit_sphere(Vec3 local_center, float radius, uint8_t material) {
+	if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(local_center.x) ||
+			!std::isfinite(local_center.y) || !std::isfinite(local_center.z))
+		return {};
+	const EditResult r = vol.edit(SPHERE, BUILD, local_center - origin, Vec3(radius, radius, radius), ID, material, 0, 1, false);
+	if (r.changed) rebuild_bounds();
+	return r;
+}
+
 EditResult FragmentCore::build_sphere(Vec3 local_center, float radius, uint8_t material) {
 	int lo[3], hi[3];
 	if (!sphere_grow(local_center, radius, lo, hi)) return {};
 	if ((lo[0] || lo[1] || lo[2] || hi[0] || hi[1] || hi[2]) && !grow(lo, hi)) return {};
-	const EditResult r = vol.edit(SPHERE, BUILD, local_center - origin, Vec3(radius, radius, radius), ID, material, 0, 1, false);
-	if (r.changed) rebuild_bounds();
-	return r;
+	return edit_sphere(local_center, radius, material);
 }
 
 EditResult FragmentCore::apply(const std::vector<chem::CellChange> &changes) {

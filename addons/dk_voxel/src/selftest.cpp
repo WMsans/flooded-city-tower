@@ -1030,6 +1030,58 @@ int main() {
 		CHECK(f->solid_cells() == cells_pre_refuse && f->vol.bmax[0] == bx_pre && f->vol.bmax[1] == by_pre && f->vol.bmax[2] == bz_pre &&
 				(f->origin - orig_pre).len() < 1e-6f,
 				"refused build mutated the core");
+
+		// Fractional-origin -x boundary build via sphere_grow -> grown -> edit_sphere (no secondary grow / lo desync)
+		{
+			auto fb = FragmentCore::make(box_grid({1.5f, 1.5f, 1.5f}, 0.5f, 3), {0.37f, 0.75f, 0.75f}, rules);
+			const FragmentCore::Bounds b0 = fb->bounds();
+			int sx = -1, sy = -1, sz = -1;
+			for (int z = 0; z <= b0.hi[2] && sx < 0; z++)
+				for (int y = 0; y <= b0.hi[1] && sx < 0; y++)
+					for (int x = 0; x <= b0.hi[0] && sx < 0; x++)
+						if (fb->vol.get(x, y, z).d >= 128) { sx = x; sy = y; sz = z; }
+			CHECK(sx >= 0, "no solid sample in fractional-origin fragment");
+			const Vec3 seeded_global = fb->sample_pos(sx, sy, sz);
+			chem::SimSet ss(0.5f);
+			chem::MaterialProps mprops[256] = {};
+			chem::World cw{20.0f, 8.0f, 0};
+			ss.set_rules(mprops, cw, -1);
+			chem::SeedCell sc{sx, sy, sz, {}};
+			sc.v[chem::F_temperature] = 50.0f;
+			sc.v[chem::F_wetness] = 0.8f;
+			ss.put(1, fb, Pose{}, {sc});
+			std::vector<chem::CellChange> cout;
+			std::unordered_map<int, std::vector<chem::CellChange>> fout;
+			ss.tick(rules, {chem::Zone{{0, 0, 0}, 50.0f}}, 0.05f, cout, fout);
+
+			const Vec3 lc(-2.77f, 0.0f, 0.0f);
+			const float radius = 0.6f;
+			int lo[3], hi[3];
+			CHECK(fb->sphere_grow(lc, radius, lo, hi) && lo[0] > 0, "boundary sphere_grow failed");
+			auto next = fb->grown(lo, hi);
+			CHECK(next != nullptr, "grown failed");
+			const EditResult er = next->edit_sphere(lc, radius, 4);
+			CHECK(er.changed, "edit_sphere failed");
+			const FragmentCore::Bounds b1 = next->bounds();
+			CHECK(b1.shift[0] == b0.shift[0] + lo[0] && b1.shift[1] == b0.shift[1] + lo[1] && b1.shift[2] == b0.shift[2] + lo[2],
+					"secondary shift occurred (%d,%d,%d vs %d,%d,%d)",
+					b1.shift[0], b1.shift[1], b1.shift[2], b0.shift[0] + lo[0], b0.shift[1] + lo[1], b0.shift[2] + lo[2]);
+			CHECK((next->origin - (fb->origin - Vec3(lo[0] * 0.5f, lo[1] * 0.5f, lo[2] * 0.5f))).len() < 1e-6f,
+					"next origin shifted unexpectedly");
+			CHECK((next->sample_pos(sx + lo[0], sy + lo[1], sz + lo[2]) - seeded_global).len() < 1e-6f,
+					"seeded sample global pos drifted");
+			ss.grow(1, next, lo);
+			ss.tick(rules, {chem::Zone{{0, 0, 0}, 50.0f}}, 0.05f, cout, fout);
+			const chem::Sim *fs = ss.fragment(1);
+			CHECK(fs && fs->field(sx + lo[0], sy + lo[1], sz + lo[2], chem::F_wetness) > 0.5f &&
+					fs->field(sx + lo[0], sy + lo[1], sz + lo[2], chem::F_temperature) > 30.0f,
+					"SimSet cell lost or shifted across -x boundary grow (wet=%.2f, temp=%.1f)",
+					fs ? fs->field(sx + lo[0], sy + lo[1], sz + lo[2], chem::F_wetness) : -1.0f,
+					fs ? fs->field(sx + lo[0], sy + lo[1], sz + lo[2], chem::F_temperature) : -1.0f);
+			const Soup soup_b = mesh_soup(next->mesh());
+			CHECK(soup_b.open_edges == 0 && soup_b.bad_normals == 0,
+					"boundary edit_sphere mesh invalid (%ld open, %ld flipped)", soup_b.open_edges, soup_b.bad_normals);
+		}
 	}
 
 	printf("water voxels\n");

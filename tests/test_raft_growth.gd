@@ -82,3 +82,40 @@ func _run() -> void:
 	check(refuse_res.get("changed", true) == false and float(refuse_res.get("volume", 1.0)) == 0.0,
 		"build_sphere past MAX_FRAGMENT_CELLS is refused")
 	check(is_equal_approx(frag.get_volume(), vol_before_refuse), "refused build leaves volume unchanged")
+
+	print("fractional-origin rotated -x boundary build preserves chemistry")
+	var at2 := Vector3(28.0, 16.0, 16.0)
+	world.build_box(Transform3D(Basis(), at2), Vector3(0.5, 0.5, 0.5), Mat.FOAM, true)
+	world.build_box(Transform3D(Basis(), at2 + Vector3(0.25, 0.0, 0.0)), Vector3(0.4, 0.4, 0.4), Mat.FOAM, true)
+	await settle(world)
+	var rot_xf := Transform3D(Basis(Vector3.UP, 0.35), at2 + Vector3(0.1, 0.0, 0.0))
+	var body2: RigidBody3D = bodies.tear_box(rot_xf, Vector3(0.9, 0.9, 0.9), 250)
+	check(body2 != null, "rotated asymmetric tear_box produces a foam body")
+	if body2 == null:
+		return
+	body2.freeze = true
+	var frag2: VoxelFragment = bodies.fragment_of(body2)
+	check(frag2 != null, "body2 has a VoxelFragment")
+	if frag2 == null:
+		return
+	var p2 := body2.global_position
+	var mesh2 := body2.get_node("VoxelMesh") as MeshInstance3D
+	var edge2 := body2.to_global(Vector3(mesh2.get_aabb().end.x - 0.15, 0.0, 0.0))
+	var elem2 := world.add_element_sphere(p2, 1.0, {"wetness": 1.0, "temperature": 110.0}, 5.0, 20.0)
+	check(await until(4.0, func() -> bool:
+		return float(frag2.get_chemistry(p2).get("wetness", 0.0)) > 0.7 and float(frag2.get_chemistry(edge2).get("wetness", 0.0)) > 0.5
+	), "fractional-origin body wetted before -x boundary build")
+	world.remove_element(elem2)
+	var bnd_res: Dictionary = frag2.build_sphere(body2.to_global(Vector3(-2.77, 0.0, 0.0)), 0.6, Mat.FOAM)
+	check(bnd_res.get("changed", false) == true, "fractional-origin -x boundary build_sphere succeeds")
+	await settle(world)
+	await wait(0.35)
+	check(frag2.get_material(p2) == Mat.FOAM, "fractional-origin voxels survive -x boundary build")
+	var chem2 := frag2.get_chemistry(p2)
+	var chem_edge2 := frag2.get_chemistry(edge2)
+	check(float(chem2.get("wetness", 0.0)) > 0.5 and float(chem2.get("temperature", 0.0)) > 60.0,
+		"center chemistry preserved on fractional-origin -x grow (wet=%.2f, temp=%.1f)" % [
+			float(chem2.get("wetness", 0.0)), float(chem2.get("temperature", 0.0))])
+	check(float(chem_edge2.get("wetness", 0.0)) > 0.35 and float(chem_edge2.get("temperature", 0.0)) > 50.0,
+		"+x edge chemistry preserved without 1-cell shift on fractional-origin -x grow (wet=%.2f, temp=%.1f)" % [
+			float(chem_edge2.get("wetness", 0.0)), float(chem_edge2.get("temperature", 0.0))])

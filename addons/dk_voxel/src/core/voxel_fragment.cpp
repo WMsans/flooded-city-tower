@@ -369,17 +369,13 @@ Dictionary VoxelFragment::build_sphere(Vector3 global_center, float radius, int 
 
 	const float start = volume;
 	const bool grew = lo[0] || lo[1] || lo[2] || hi[0] || hi[1] || hi[2];
-	dkv::EditResult r;
+	std::shared_ptr<dkv::FragmentCore> target = grew ? core->grown(lo, hi) : core;
+	if (!target) return out;
+	const dkv::EditResult r = target->edit_sphere(lc, radius, (uint8_t)material);
+	if (!r.changed) return out;
 	if (grew) {
-		std::shared_ptr<dkv::FragmentCore> next = core->grown(lo, hi);
-		if (!next) return out;
-		r = next->build_sphere(lc, radius, (uint8_t)material);
-		if (!r.changed) return out;
-		core = std::move(next);
+		core = std::move(target);
 		world->on_fragment_grown(*this, lo);
-	} else {
-		r = core->build_sphere(lc, radius, (uint8_t)material);
-		if (!r.changed) return out;
 	}
 
 	carved = true;
