@@ -167,6 +167,7 @@ struct ChemState {
 	bool drain_chunk_have = false; // an applied slice has set the chunk extent
 	bool drain_changed = false; // apply_cells changed the volume
 	float drain_removed[256] = {};
+	std::vector<std::array<int, 3>> drain_removed_cells; // solid cells removed in the batch being drained
 	std::atomic<int> last_stepped{0}; // fragments the last tick stepped, for get_stats()
 	std::atomic<double> tick_ms{0.0}; // the last tick's thread time, for get_stats()
 	std::atomic<float> last_dt{0.0f}; // the last tick's dt, for get_stats().chem_dt

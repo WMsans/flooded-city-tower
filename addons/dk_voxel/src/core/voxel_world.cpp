@@ -465,6 +465,30 @@ Dictionary VoxelWorld::do_edit(dkv::Shape s, dkv::Mode m, const Transform3D &xf,
 				mx = mx.max(p);
 			}
 			edited = AABB(mn, mx - mn);
+			Vector3 lmn(1e20f, 1e20f, 1e20f), lmx(-1e20f, -1e20f, -1e20f);
+			const Transform3D lb(b, l.origin);
+			for (int i = 0; i < 8; i++) {
+				const Vector3 p = lb.xform(Vector3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z));
+				lmn = lmn.min(p);
+				lmx = lmx.max(p);
+			}
+			if (r.solid_removed) {
+				if (s == dkv::MESH) {
+					const float cell = st->vol->cell;
+					st->loosen_queue.enqueue({r.rmin[0] * cell, r.rmin[1] * cell, r.rmin[2] * cell},
+							{r.rmax[0] * cell, r.rmax[1] * cell, r.rmax[2] * cell}, cell);
+				} else {
+					st->loosen_queue.enqueue({(float)lmn.x, (float)lmn.y, (float)lmn.z}, {(float)lmx.x, (float)lmx.y, (float)lmx.z}, st->vol->cell);
+				}
+			} else if (m == dkv::BUILD) {
+				if (s == dkv::MESH) {
+					const float cell = st->vol->cell;
+					st->loosen_queue.invalidate_box({r.rmin[0] * cell, r.rmin[1] * cell, r.rmin[2] * cell},
+							{r.rmax[0] * cell, r.rmax[1] * cell, r.rmax[2] * cell}, cell);
+				} else {
+					st->loosen_queue.invalidate_box({(float)lmn.x, (float)lmn.y, (float)lmn.z}, {(float)lmx.x, (float)lmx.y, (float)lmx.z}, st->vol->cell);
+				}
+			}
 		}
 	}
 	out["removed"] = removed; // material id -> m^3
@@ -478,6 +502,7 @@ void VoxelWorld::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("fragment_burned_out", PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment")));
 	ADD_SIGNAL(MethodInfo("fragment_changed", PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment"), PropertyInfo(Variant::DICTIONARY, "result")));
 	ADD_SIGNAL(MethodInfo("fragment_split", PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment"), PropertyInfo(Variant::ARRAY, "pieces")));
+	ADD_SIGNAL(MethodInfo("loosened", PropertyInfo(Variant::ARRAY, "fragments")));
 	ClassDB::bind_method(D_METHOD("reset"), &VoxelWorld::reset);
 	ClassDB::bind_method(D_METHOD("save"), &VoxelWorld::save);
 	ClassDB::bind_method(D_METHOD("dig_sphere", "center", "radius", "power"), &VoxelWorld::dig_sphere, DEFVAL(0));
@@ -644,6 +669,7 @@ void VoxelWorld::reset() {
 	st->chunks.clear();
 	st->chunk_lookup.clear();
 	st->coll_queue.clear();
+	st->loosen_queue.clear();
 	st->vol.reset();
 	st->active_viewers.clear();
 	st->streamed_viewers.clear();
@@ -663,6 +689,7 @@ void VoxelWorld::_process(double delta) {
 	if (!st->vol || st->workers.empty()) return;
 	dkv::update_viewers(*st, *this);
 	chem_process(delta);
+	drain_loosen();
 	dkv::scan(*st, 1000); // targeted rescans in full, then 1 ms of the pass over every chunk
 	if (st->need_far) st->need_far = dkv::stream_far(*st);
 	std::vector<dkv::WorldState::Result> rs;
@@ -1608,7 +1635,7 @@ void VoxelWorld::apply_chem_changes() {
 			}
 			chem.drain_have = true;
 		}
-		const dkv::EditResult r = st->vol->apply_cells(terrain);
+		const dkv::EditResult r = st->vol->apply_cells(terrain, &chem.drain_removed_cells);
 		if (r.changed) {
 			for (int i = 0; i < 3; i++) {
 				chem.drain_cmin[i] = chem.drain_chunk_have ? MIN(chem.drain_cmin[i], r.cmin[i]) : r.cmin[i];
@@ -1624,6 +1651,7 @@ void VoxelWorld::apply_chem_changes() {
 	if (!chem.drain_changed) {
 		chem.drain_have = false; // a stale batch: nothing to announce
 		chem.drain_chunk_have = false;
+		chem.drain_removed_cells.clear();
 		return;
 	}
 	// One queued bump per chunk for the whole batch: bumping on every slice would remesh the same chunk once
@@ -1639,14 +1667,15 @@ void VoxelWorld::apply_chem_changes() {
 	// shortcut: a chemistry edit does not reach the far levels; they regenerate from the generator when unloaded.
 	Dictionary removed;
 	float total = 0;
-	const float vv = st->vol->cell * st->vol->cell * st->vol->cell;
+	const float cell = st->vol->cell;
+	const float vv = cell * cell * cell;
 	for (int i = 0; i < 256; i++)
 		if (chem.drain_removed[i] > 0) {
 			removed[i] = chem.drain_removed[i] * vv; // material id -> m^3
 			total += chem.drain_removed[i] * vv;
 		}
-	const Vector3 l0(chem.drain_min[0] * st->vol->cell, chem.drain_min[1] * st->vol->cell, chem.drain_min[2] * st->vol->cell);
-	const Vector3 l1(chem.drain_max[0] * st->vol->cell, chem.drain_max[1] * st->vol->cell, chem.drain_max[2] * st->vol->cell);
+	const Vector3 l0(chem.drain_min[0] * cell, chem.drain_min[1] * cell, chem.drain_min[2] * cell);
+	const Vector3 l1(chem.drain_max[0] * cell, chem.drain_max[1] * cell, chem.drain_max[2] * cell);
 	Vector3 gmn(1e20f, 1e20f, 1e20f), gmx(-1e20f, -1e20f, -1e20f);
 	for (int i = 0; i < 8; i++) { // all 8 corners, as do_edit() does, so a rotated world is covered
 		const Vector3 p = gx().xform(Vector3(i & 1 ? l1.x : l0.x, i & 2 ? l1.y : l0.y, i & 4 ? l1.z : l0.z));
@@ -1658,11 +1687,131 @@ void VoxelWorld::apply_chem_changes() {
 	out["removed"] = removed;
 	out["volume"] = total;
 	out["chemistry"] = true;
-	emit_signal("terrain_edited", AABB(gmn, gmx - gmn), out);
+	std::vector<std::array<int, 3>> removed_cells;
+	removed_cells.swap(chem.drain_removed_cells);
 	chem.drain_have = false;
 	chem.drain_chunk_have = false;
 	chem.drain_changed = false;
 	for (float &v : chem.drain_removed) v = 0.0f;
+	const uint64_t gen = st->generation;
+	emit_signal("terrain_edited", AABB(gmn, gmx - gmn), out);
+	if (gen != st->generation || !st->vol || removed_cells.empty()) return;
+
+	// Cluster nearby removed solid cells into tight edit boxes so two distant fires do not span the space between them.
+	struct CellBox { int lo[3], hi[3]; };
+	std::vector<CellBox> clusters;
+	constexpr int MERGE_PAD = 2;
+	for (const auto &p : removed_cells) {
+		bool merged = false;
+		for (CellBox &b : clusters) {
+			if (p[0] >= b.lo[0] - MERGE_PAD && p[0] <= b.hi[0] + MERGE_PAD &&
+					p[1] >= b.lo[1] - MERGE_PAD && p[1] <= b.hi[1] + MERGE_PAD &&
+					p[2] >= b.lo[2] - MERGE_PAD && p[2] <= b.hi[2] + MERGE_PAD) {
+				for (int a = 0; a < 3; a++) {
+					b.lo[a] = MIN(b.lo[a], p[a]);
+					b.hi[a] = MAX(b.hi[a], p[a]);
+				}
+				merged = true;
+				break;
+			}
+		}
+		if (!merged) clusters.push_back({{p[0], p[1], p[2]}, {p[0], p[1], p[2]}});
+	}
+	for (size_t i = 0; i < clusters.size(); i++) {
+		for (size_t j = i + 1; j < clusters.size();) {
+			const CellBox &a = clusters[i], &b = clusters[j];
+			if (a.hi[0] + MERGE_PAD >= b.lo[0] && a.lo[0] - MERGE_PAD <= b.hi[0] &&
+					a.hi[1] + MERGE_PAD >= b.lo[1] && a.lo[1] - MERGE_PAD <= b.hi[1] &&
+					a.hi[2] + MERGE_PAD >= b.lo[2] && a.lo[2] - MERGE_PAD <= b.hi[2]) {
+				for (int axis = 0; axis < 3; axis++) {
+					clusters[i].lo[axis] = MIN(clusters[i].lo[axis], b.lo[axis]);
+					clusters[i].hi[axis] = MAX(clusters[i].hi[axis], b.hi[axis]);
+				}
+				clusters[j] = clusters.back();
+				clusters.pop_back();
+				j = i + 1;
+				continue;
+			}
+			j++;
+		}
+	}
+	for (const CellBox &b : clusters) {
+		st->loosen_queue.enqueue(
+				{(float)b.lo[0] * cell, (float)b.lo[1] * cell, (float)b.lo[2] * cell},
+				{(float)b.hi[0] * cell, (float)b.hi[1] * cell, (float)b.hi[2] * cell},
+				cell);
+	}
+}
+
+void VoxelWorld::drain_loosen() {
+	if (!st->vol || st->loosen_queue.empty()) return;
+	std::vector<dkv::LoosenedPiece> pieces;
+	const dkv::EditResult r = st->loosen_queue.step(*st->vol, dkv::LOOSEN_BUDGET, pieces);
+	if (r.changed) {
+		for (int z = r.cmin[2]; z <= r.cmax[2]; z++)
+			for (int y = r.cmin[1]; y <= r.cmax[1]; y++)
+				for (int x = r.cmin[0]; x <= r.cmax[0]; x++)
+					if (dkv::WorldState::Chunk *ch = find_chunk(x, y, z)) {
+						ch->version++;
+						st->rescan.push_back(dkv::ChunkKey(x, y, z));
+					}
+		st->need_scan = true;
+	}
+	if (pieces.empty()) return;
+	if (!st->far.empty()) {
+		static const float ID[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+		std::vector<dkv::WorldState::Job> jobs;
+		for (const dkv::LoosenedPiece &lp : pieces) {
+			const dkv::Vec3 half((lp.grid.n[0] - 1) * lp.grid.cell * 0.5f,
+					(lp.grid.n[1] - 1) * lp.grid.cell * 0.5f,
+					(lp.grid.n[2] - 1) * lp.grid.cell * 0.5f);
+			const dkv::Vec3 center = dkv::Vec3(lp.grid.origin[0], lp.grid.origin[1], lp.grid.origin[2]) + half;
+			const float max_half = MAX(half.x, MAX(half.y, half.z));
+			for (int k = 1; k <= (int)st->far.size(); k++) {
+				dkv::WorldState::FarLevel &L = st->far[k - 1];
+				if (L.vol->cell > max_half) break;
+				memcpy(L.vol->hardness, st->vol->hardness, sizeof L.vol->hardness);
+				memcpy(L.vol->inner, st->vol->inner, sizeof L.vol->inner);
+				L.vol->expose_inner = false;
+				const dkv::EditResult fr = L.vol->edit(dkv::MESH, dkv::ERASE, center, half, ID, 0, 255, 1, false, &lp.grid);
+				for (int z = fr.cmin[2]; z <= fr.cmax[2]; z++)
+					for (int y = fr.cmin[1]; y <= fr.cmax[1]; y++)
+						for (int x = fr.cmin[0]; x <= fr.cmax[0]; x++) {
+							auto it = L.chunks.find(dkv::ChunkKey(x, y, z));
+							if (it == L.chunks.end()) continue;
+							it->second.version++;
+							dkv::queue_far_mesh(*st, k, it->first, jobs);
+						}
+			}
+		}
+		dkv::push_jobs(*st, jobs);
+	}
+	Array out;
+	const Transform3D g = gx();
+	for (dkv::LoosenedPiece &lp : pieces) {
+		Ref<VoxelFragment> f;
+		f.instantiate();
+		f->grid = std::move(lp.grid);
+		f->pivot = lp.pivot;
+		f->core = std::move(lp.core);
+		f->boxes = std::move(lp.boxes);
+		f->carved = true;
+		f->id = next_fragment_id++;
+		f->refresh_state(st->physical);
+		f->set_mesh_data(lp.mesh);
+		f->center = g.xform(Vector3(f->pivot.x, f->pivot.y, f->pivot.z));
+
+		dkv::Pose tp;
+		tp.t = f->pivot;
+		std::vector<dkv::chem::SeedCell> seeds = tear_seeds(*f.ptr());
+		f->chem_seed = seeds;
+		fill_fragment_state(*f.ptr(), seeds, *st->chem);
+		st->chem->put_fragment((int)f->id, f->core, tp, std::move(seeds));
+		f->chem_put_seq = st->chem->queued_op_seq();
+		st->frag_refs[f->id] = f;
+		out.push_back(f);
+	}
+	emit_signal("loosened", out);
 }
 
 // A drum is many cells whose fuses run out together: they go off as one, at their middle, and what the blast does not

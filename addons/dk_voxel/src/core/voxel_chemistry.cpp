@@ -81,6 +81,7 @@ void ChemState::start(const Volume &v, uint64_t g) {
 	drain_chunk_have = false;
 	drain_changed = false;
 	for (float &v : drain_removed) v = 0.0f;
+	drain_removed_cells.clear();
 	last_stepped = 0;
 	tick_ms = 0.0;
 	last_dt = 0.0f;

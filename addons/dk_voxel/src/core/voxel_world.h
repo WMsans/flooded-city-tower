@@ -93,6 +93,7 @@ class VoxelWorld : public Node3D {
 	void apply_chem_changes();
 	void drain_chem_remesh();
 	void drain_explosions();
+	void drain_loosen();
 	// Follows each tracked fragment's body to its node and applies the snapshot (when `took` is true) to it;
 	// a freed node is dropped quietly. Emits fragment_burned_out once for a fragment chemistry emptied.
 	void process_fragments(bool took);

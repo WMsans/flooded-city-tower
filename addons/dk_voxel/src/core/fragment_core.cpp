@@ -662,4 +662,346 @@ bool probe_contact(const Volume &a, const Pose &pa, int x, int y, int z, const V
 	return false;
 }
 
+namespace {
+
+struct TickRegion {
+	int rlo[3], rhi[3];
+	int rnx = 0, rny = 0;
+	std::vector<Voxel> rbox;
+	std::vector<std::array<int, 3>> cells;
+};
+
+void merge_edit_result(EditResult &dst, const EditResult &src) {
+	if (!src.changed) return;
+	for (int i = 0; i < 256; i++) dst.removed[i] += src.removed[i];
+	dst.solid_removed |= src.solid_removed;
+	if (!dst.changed) {
+		for (int a = 0; a < 3; a++) {
+			dst.cmin[a] = src.cmin[a];
+			dst.cmax[a] = src.cmax[a];
+		}
+		dst.changed = true;
+		return;
+	}
+	for (int a = 0; a < 3; a++) {
+		dst.cmin[a] = std::min(dst.cmin[a], src.cmin[a]);
+		dst.cmax[a] = std::max(dst.cmax[a], src.cmax[a]);
+	}
+}
+
+bool extract_subcomponent(const Volume &vol, const int rlo[3], int rnx, int rny, const std::vector<Voxel> &rbox,
+		const std::vector<std::array<int, 3>> &sub, std::vector<LoosenedPiece> &out) {
+	if (sub.size() < 8) return false;
+	int clo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, chi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+	for (const auto &p : sub)
+		for (int a = 0; a < 3; a++) {
+			clo[a] = std::min(clo[a], p[a]);
+			chi[a] = std::max(chi[a], p[a]);
+		}
+	SdfGrid pg;
+	pg.cell = vol.cell;
+	for (int a = 0; a < 3; a++) {
+		pg.n[a] = (chi[a] - clo[a] + 1) + 4;
+		pg.origin[a] = (clo[a] - 2) * vol.cell;
+	}
+	const size_t total = (size_t)pg.n[0] * (size_t)pg.n[1] * (size_t)pg.n[2];
+	pg.sd.assign(total, 127);
+	pg.mat.assign(total, 0);
+	std::vector<uint8_t> taken(total, 0);
+	for (const auto &p : sub) {
+		const Voxel &v = rbox[idx(p[0] - rlo[0], p[1] - rlo[1], p[2] - rlo[2], rnx, rny)];
+		const int k = idx(p[0] - clo[0] + 2, p[1] - clo[1] + 2, p[2] - clo[2] + 2, pg.n[0], pg.n[1]);
+		pg.sd[k] = sd_of(v);
+		pg.mat[k] = mat_of(v);
+		taken[k] = 1;
+	}
+	for (const auto &p : sub) {
+		for (const auto &d : N26) {
+			const int qx = p[0] + d[0], qy = p[1] + d[1], qz = p[2] + d[2];
+			const int lx = qx - clo[0] + 2, ly = qy - clo[1] + 2, lz = qz - clo[2] + 2;
+			if (lx < 0 || lx >= pg.n[0] || ly < 0 || ly >= pg.n[1] || lz < 0 || lz >= pg.n[2]) continue;
+			const int kk = idx(lx, ly, lz, pg.n[0], pg.n[1]);
+			if (taken[kk]) continue;
+			const Voxel &nv = rbox[idx(qx - rlo[0], qy - rlo[1], qz - rlo[2], rnx, rny)];
+			if (nv.d >= 128) continue; // never steal a solid cell belonging to another piece
+			taken[kk] = 1;
+			pg.sd[kk] = sd_of(nv);
+			pg.mat[kk] = mat_of(nv);
+		}
+	}
+	LoosenedPiece lp;
+	const float gvol = grid_solid(pg, lp.pivot);
+	if (!(gvol > 0.0f)) return false;
+	lp.core = FragmentCore::make(pg, lp.pivot, vol);
+	if (!lp.core) return false;
+	lp.mesh = lp.core->mesh();
+	lp.boxes = lp.core->boxes();
+	if (lp.mesh.idx.empty() || lp.boxes.empty()) return false;
+	lp.grid = std::move(pg);
+	out.push_back(std::move(lp));
+	return true;
+}
+
+void process_component_live(const Volume &vol, LoosenJob &j, const std::vector<std::array<int, 3>> &comp,
+		std::vector<LoosenedPiece> &out, std::vector<TickRegion> &regions) {
+	int clo[3] = {INT32_MAX, INT32_MAX, INT32_MAX}, chi[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+	for (const auto &p : comp)
+		for (int a = 0; a < 3; a++) {
+			clo[a] = std::min(clo[a], p[a]);
+			chi[a] = std::max(chi[a], p[a]);
+		}
+	TickRegion reg;
+	for (int a = 0; a < 3; a++) {
+		reg.rlo[a] = clo[a] - 2;
+		reg.rhi[a] = chi[a] + 2;
+	}
+	reg.rnx = reg.rhi[0] - reg.rlo[0] + 1;
+	reg.rny = reg.rhi[1] - reg.rlo[1] + 1;
+	vol.read_box(reg.rlo, reg.rhi, reg.rbox);
+
+	std::vector<std::array<int, 3>> live;
+	live.reserve(comp.size());
+	for (const auto &p : comp) {
+		const Voxel &v = reg.rbox[idx(p[0] - reg.rlo[0], p[1] - reg.rlo[1], p[2] - reg.rlo[2], reg.rnx, reg.rny)];
+		if (v.d >= 128 && vol.hardness[mat_of(v)] != UNBREAKABLE) live.push_back(p);
+	}
+	if (live.empty()) return;
+
+	auto mark_removed = [&](const std::vector<std::array<int, 3>> &cells) {
+		for (const auto &p : cells) {
+			const int32_t k = (p[0] - j.b0[0]) + j.nx * ((p[1] - j.b0[1]) + j.ny * (p[2] - j.b0[2]));
+			j.state[k] |= LOOSEN_REMOVED;
+			reg.cells.push_back(p);
+		}
+	};
+
+	if (live.size() == comp.size()) {
+		if (live.size() >= 8) extract_subcomponent(vol, reg.rlo, reg.rnx, reg.rny, reg.rbox, live, out);
+		mark_removed(live);
+		regions.push_back(std::move(reg));
+		return;
+	}
+
+	// Some cells changed since SCAN: partition surviving cells into 6-connected subcomponents.
+	const size_t rnz = (size_t)(reg.rhi[2] - reg.rlo[2] + 1);
+	std::vector<uint8_t> mask((size_t)reg.rnx * reg.rny * rnz, 0);
+	for (const auto &p : live) mask[idx(p[0] - reg.rlo[0], p[1] - reg.rlo[1], p[2] - reg.rlo[2], reg.rnx, reg.rny)] = 1;
+	std::vector<std::array<int, 3>> stack, sub;
+	for (const auto &seed : live) {
+		const int sk = idx(seed[0] - reg.rlo[0], seed[1] - reg.rlo[1], seed[2] - reg.rlo[2], reg.rnx, reg.rny);
+		if (mask[sk] != 1) continue;
+		sub.clear();
+		mask[sk] = 2;
+		stack.push_back(seed);
+		while (!stack.empty()) {
+			const auto p = stack.back();
+			stack.pop_back();
+			sub.push_back(p);
+			for (const auto &d : N6) {
+				const int qx = p[0] + d[0], qy = p[1] + d[1], qz = p[2] + d[2];
+				const int lx = qx - reg.rlo[0], ly = qy - reg.rlo[1], lz = qz - reg.rlo[2];
+				if (lx < 0 || lx >= reg.rnx || ly < 0 || ly >= reg.rny || lz < 0 || lz >= (int)rnz) continue;
+				const int qk = idx(lx, ly, lz, reg.rnx, reg.rny);
+				if (mask[qk] == 1) {
+					mask[qk] = 2;
+					stack.push_back({qx, qy, qz});
+				}
+			}
+		}
+		if (sub.size() >= 8) extract_subcomponent(vol, reg.rlo, reg.rnx, reg.rny, reg.rbox, sub, out);
+		mark_removed(sub);
+	}
+	if (!reg.cells.empty()) regions.push_back(std::move(reg));
+}
+
+void collect_erase_cells(const LoosenJob &j, const std::vector<TickRegion> &regions, std::vector<std::array<int, 3>> &to_erase) {
+	auto is_removed_solid = [&](int x, int y, int z) -> bool {
+		if (x < j.b0[0] || x > j.b1[0] || y < j.b0[1] || y > j.b1[1] || z < j.b0[2] || z > j.b1[2]) return false;
+		const int32_t k = (x - j.b0[0]) + j.nx * ((y - j.b0[1]) + j.ny * (z - j.b0[2]));
+		return (j.state[k] & LOOSEN_REMOVED) != 0;
+	};
+	for (const TickRegion &reg : regions) {
+		const int rnz = reg.rhi[2] - reg.rlo[2] + 1;
+		for (const auto &p : reg.cells) {
+			to_erase.push_back(p);
+			for (const auto &d : N26) {
+				const int qx = p[0] + d[0], qy = p[1] + d[1], qz = p[2] + d[2];
+				const int lx = qx - reg.rlo[0], ly = qy - reg.rlo[1], lz = qz - reg.rlo[2];
+				if (lx < 0 || lx >= reg.rnx || ly < 0 || ly >= reg.rny || lz < 0 || lz >= rnz) continue;
+				const Voxel &vq = reg.rbox[idx(lx, ly, lz, reg.rnx, reg.rny)];
+				if (vq.d == 0 || vq.d >= 128) continue;
+				bool touches_kept = false;
+				for (const auto &d2 : N26) {
+					const int rx = qx + d2[0], ry = qy + d2[1], rz = qz + d2[2];
+					const int rlx = rx - reg.rlo[0], rly = ry - reg.rlo[1], rlz = rz - reg.rlo[2];
+					if (rlx < 0 || rlx >= reg.rnx || rly < 0 || rly >= reg.rny || rlz < 0 || rlz >= rnz) continue;
+					if (reg.rbox[idx(rlx, rly, rlz, reg.rnx, reg.rny)].d >= 128 && !is_removed_solid(rx, ry, rz)) {
+						touches_kept = true;
+						break;
+					}
+				}
+				if (!touches_kept) to_erase.push_back({qx, qy, qz});
+			}
+		}
+	}
+	std::sort(to_erase.begin(), to_erase.end());
+	to_erase.erase(std::unique(to_erase.begin(), to_erase.end()), to_erase.end());
+}
+
+} // namespace
+
+void LoosenQueue::enqueue(Vec3 min_m, Vec3 max_m, float cell) {
+	if (!(cell > 0.0f) || !std::isfinite(cell)) return;
+	LoosenJob j;
+	for (int a = 0; a < 3; a++) {
+		if (!std::isfinite(min_m[a]) || !std::isfinite(max_m[a])) return;
+		const float mn = std::min(min_m[a], max_m[a]) - LOOSEN_REACH;
+		const float mx = std::max(min_m[a], max_m[a]) + LOOSEN_REACH;
+		j.b0[a] = (int)std::floor(mn / cell);
+		j.b1[a] = (int)std::ceil(mx / cell);
+	}
+	const int64_t nx = (int64_t)j.b1[0] - j.b0[0] + 1;
+	const int64_t ny = (int64_t)j.b1[1] - j.b0[1] + 1;
+	const int64_t nz = (int64_t)j.b1[2] - j.b0[2] + 1;
+	if (nx <= 0 || ny <= 0 || nz <= 0 || nx * ny * nz > 16 * 1024 * 1024) return;
+	j.nx = (int)nx;
+	j.ny = (int)ny;
+	j.nz = (int)nz;
+	j.bb0[0] = floordiv(j.b0[0], BLOCK);
+	j.bb0[1] = floordiv(j.b0[1], BLOCK);
+	j.bb0[2] = floordiv(j.b0[2], BLOCK);
+	j.nbb[0] = floordiv(j.b1[0], BLOCK) - j.bb0[0] + 1;
+	j.nbb[1] = floordiv(j.b1[1], BLOCK) - j.bb0[1] + 1;
+	j.nbb[2] = floordiv(j.b1[2], BLOCK) - j.bb0[2] + 1;
+	if (!jobs.empty()) {
+		const LoosenJob &back = jobs.back();
+		if (back.phase == LoosenJob::SCAN && back.cursor == 0 &&
+				back.b0[0] == j.b0[0] && back.b0[1] == j.b0[1] && back.b0[2] == j.b0[2] &&
+				back.b1[0] == j.b1[0] && back.b1[1] == j.b1[1] && back.b1[2] == j.b1[2])
+			return;
+	}
+	jobs.push_back(std::move(j));
+}
+
+void LoosenQueue::invalidate_box(Vec3 min_m, Vec3 max_m, float cell) {
+	if (jobs.empty() || !(cell > 0.0f)) return;
+	LoosenJob::CellBox cb;
+	for (int a = 0; a < 3; a++) {
+		cb.lo[a] = (int)std::floor(std::min(min_m[a], max_m[a]) / cell);
+		cb.hi[a] = (int)std::ceil(std::max(min_m[a], max_m[a]) / cell);
+	}
+	for (LoosenJob &j : jobs) {
+		if (cb.hi[0] < j.b0[0] || cb.lo[0] > j.b1[0] ||
+				cb.hi[1] < j.b0[1] || cb.lo[1] > j.b1[1] ||
+				cb.hi[2] < j.b0[2] || cb.lo[2] > j.b1[2])
+			continue;
+		j.built_after.push_back(cb);
+		if (j.phase == LoosenJob::SCAN && j.cursor == 0) continue;
+		j.phase = LoosenJob::SCAN;
+		j.cursor = 0;
+		j.qhead = 0;
+		j.state.clear();
+		j.queue.clear();
+		j.solids.clear();
+	}
+}
+
+void LoosenQueue::clear() { jobs.clear(); }
+
+EditResult LoosenQueue::step(Volume &vol, int budget, std::vector<LoosenedPiece> &out) {
+	EditResult total_res;
+	if (jobs.empty() || budget <= 0) return total_res;
+	int used = 0;
+	while (!jobs.empty() && used < budget) {
+		LoosenJob &j = jobs.front();
+		if (j.phase == LoosenJob::SCAN) {
+			const bool was_empty = j.state.empty();
+			if (was_empty) j.state.assign((size_t)j.nx * j.ny * j.nz, 0);
+			if (was_empty && !j.built_after.empty()) {
+				for (const LoosenJob::CellBox &cb : j.built_after) {
+					const int x0 = std::max(j.b0[0], cb.lo[0]), x1 = std::min(j.b1[0], cb.hi[0]);
+					const int y0 = std::max(j.b0[1], cb.lo[1]), y1 = std::min(j.b1[1], cb.hi[1]);
+					const int z0 = std::max(j.b0[2], cb.lo[2]), z1 = std::min(j.b1[2], cb.hi[2]);
+					for (int z = z0; z <= z1; z++)
+						for (int y = y0; y <= y1; y++)
+							for (int x = x0; x <= x1; x++)
+								j.state[(x - j.b0[0]) + j.nx * ((y - j.b0[1]) + j.ny * (z - j.b0[2]))] |= LOOSEN_BUILT;
+				}
+			}
+			used += vol.scan_loosen_slice(j.b0, j.b1, j.bb0, j.nbb, j.cursor, budget - used, j.state, j.queue, j.solids);
+			const size_t total_blocks = (size_t)j.nbb[0] * (size_t)j.nbb[1] * (size_t)j.nbb[2];
+			if (j.cursor >= total_blocks) {
+				if (j.solids.empty()) {
+					j.phase = LoosenJob::DONE;
+				} else if (j.queue.empty()) {
+					j.phase = LoosenJob::COLLECT;
+					j.cursor = 0;
+				} else {
+					j.phase = LoosenJob::FLOOD;
+				}
+			}
+		}
+		if (j.phase == LoosenJob::FLOOD && used < budget) {
+			const size_t nxy = (size_t)j.nx * j.ny;
+			while (j.qhead < j.queue.size() && used < budget) {
+				const int32_t k = j.queue[j.qhead++];
+				used++;
+				const int x = k % j.nx, y = (k / j.nx) % j.ny, z = k / (int)nxy;
+				for (const auto &d : N6) {
+					const int qx = x + d[0], qy = y + d[1], qz = z + d[2];
+					if (qx < 0 || qx >= j.nx || qy < 0 || qy >= j.ny || qz < 0 || qz >= j.nz) continue;
+					const int32_t nb = qx + j.nx * (qy + j.ny * qz);
+					if ((j.state[nb] & (LOOSEN_SOLID | LOOSEN_ANCHORED)) == LOOSEN_SOLID) {
+						j.state[nb] |= LOOSEN_ANCHORED;
+						j.queue.push_back(nb);
+					}
+				}
+			}
+			if (j.qhead >= j.queue.size()) {
+				j.phase = LoosenJob::COLLECT;
+				j.cursor = 0;
+			}
+		}
+		if (j.phase == LoosenJob::COLLECT && used < budget) {
+			std::vector<TickRegion> regions;
+			const size_t nxy = (size_t)j.nx * j.ny;
+			while (j.cursor < j.solids.size() && used < budget) {
+				const int32_t seed = j.solids[j.cursor++];
+				used++;
+				if (j.state[seed] & (LOOSEN_ANCHORED | LOOSEN_VISITED | LOOSEN_BUILT)) continue;
+				std::vector<int32_t> comp_idx;
+				comp_idx.push_back(seed);
+				j.state[seed] |= LOOSEN_VISITED;
+				for (size_t i = 0; i < comp_idx.size(); i++) {
+					const int32_t k = comp_idx[i];
+					const int x = k % j.nx, y = (k / j.nx) % j.ny, z = k / (int)nxy;
+					for (const auto &d : N6) {
+						const int qx = x + d[0], qy = y + d[1], qz = z + d[2];
+						if (qx < 0 || qx >= j.nx || qy < 0 || qy >= j.ny || qz < 0 || qz >= j.nz) continue;
+						const int32_t nb = qx + j.nx * (qy + j.ny * qz);
+						if ((j.state[nb] & (LOOSEN_SOLID | LOOSEN_ANCHORED | LOOSEN_VISITED | LOOSEN_BUILT)) == LOOSEN_SOLID) {
+							j.state[nb] |= LOOSEN_VISITED;
+							comp_idx.push_back(nb);
+						}
+					}
+				}
+				used += (int)comp_idx.size();
+				std::vector<std::array<int, 3>> comp;
+				comp.reserve(comp_idx.size());
+				for (int32_t k : comp_idx)
+					comp.push_back({j.b0[0] + k % j.nx, j.b0[1] + (k / j.nx) % j.ny, j.b0[2] + k / (int)nxy});
+				process_component_live(vol, j, comp, out, regions);
+			}
+			if (!regions.empty()) {
+				std::vector<std::array<int, 3>> to_erase;
+				collect_erase_cells(j, regions, to_erase);
+				if (!to_erase.empty()) merge_edit_result(total_res, vol.erase_cells(to_erase));
+			}
+			if (j.cursor >= j.solids.size()) j.phase = LoosenJob::DONE;
+		}
+		if (j.phase == LoosenJob::DONE) jobs.pop_front();
+	}
+	return total_res;
+}
+
 } // namespace dkv

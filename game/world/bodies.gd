@@ -26,6 +26,7 @@ func _ready() -> void:
 	world.fragment_split.connect(_on_split)
 	world.fragment_burned_out.connect(_on_burned_out)
 	world.exploded.connect(_on_exploded)
+	world.loosened.connect(_on_loosened)
 	if world.material_set:
 		for d: VoxelMaterialDef in world.material_set.materials:
 			if d and d.shatter_impulse > 0.0:
@@ -202,6 +203,11 @@ func _on_burned_out(f: VoxelFragment) -> void:
 	var b: RigidBody3D = _body.get(f)
 	if b and is_instance_valid(b):
 		_retire(b)
+
+
+func _on_loosened(fragments: Array) -> void:
+	for f: VoxelFragment in fragments:
+		make(f)
 
 
 func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
