@@ -163,6 +163,13 @@ std::shared_ptr<FragmentCore> FragmentCore::make(const SdfGrid &g, Vec3 pivot, c
 	return build(g, pivot * -1.0f, rules);
 }
 
+std::shared_ptr<FragmentCore> FragmentCore::ball(float radius, uint8_t material, const Volume &rules) {
+	auto f = std::make_shared<FragmentCore>(1, 1, 1, rules.cell);
+	f->copy_rules(rules);
+	if (!f->build_sphere(Vec3(), radius, material).changed) return nullptr;
+	return f;
+}
+
 void FragmentCore::copy_rules(const Volume &v) {
 	std::copy(v.hardness, v.hardness + 256, vol.hardness);
 	std::copy(v.inner, v.inner + 256, vol.inner);

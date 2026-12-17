@@ -512,6 +512,7 @@ void VoxelWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build_mesh", "mesh", "transform", "material"), &VoxelWorld::build_mesh);
 	ClassDB::bind_method(D_METHOD("tear_sphere", "center", "radius", "power"), &VoxelWorld::tear_sphere, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("tear_box", "transform", "half_extents", "power"), &VoxelWorld::tear_box, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("spawn_sphere", "center", "radius", "material"), &VoxelWorld::spawn_sphere);
 	ADD_SIGNAL(MethodInfo("exploded", PropertyInfo(Variant::VECTOR3, "center"), PropertyInfo(Variant::FLOAT, "radius"), PropertyInfo(Variant::DICTIONARY, "result")));
 	ADD_SIGNAL(MethodInfo("shattered", PropertyInfo(Variant::VECTOR3, "position"), PropertyInfo(Variant::INT, "material"), PropertyInfo(Variant::FLOAT, "volume"), PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment")));
 	ClassDB::bind_method(D_METHOD("explode", "center", "radius", "power", "heat"), &VoxelWorld::explode, DEFVAL(1), DEFVAL(800.0));
@@ -870,6 +871,26 @@ Ref<VoxelFragment> VoxelWorld::tear_sphere(Vector3 c, float radius, int power) {
 
 	do_grid(shape, dkv::ERASE, 0, power);
 	return f;
+}
+
+Ref<VoxelFragment> VoxelWorld::spawn_sphere(Vector3 c, float radius, int material) {
+	ensure_volume();
+	ERR_FAIL_COND_V(!st->vol, Ref<VoxelFragment>());
+	ERR_FAIL_COND_V_MSG(!(radius > 0.0f) || radius > 8.0f, Ref<VoxelFragment>(), "VoxelWorld: spawn_sphere radius must be within (0, 8]");
+	ERR_FAIL_COND_V_MSG(material < 0 || material > 255 || material == st->water_id, Ref<VoxelFragment>(), "VoxelWorld: spawn_sphere needs a solid material");
+	const std::shared_ptr<dkv::FragmentCore> core = dkv::FragmentCore::ball(radius, (uint8_t)material, *st->vol);
+	if (!core) return Ref<VoxelFragment>();
+	Ref<VoxelFragment> f;
+	f.instantiate();
+	f->core = core;
+	f->grid = core->grid();
+	const Vector3 l = gx().affine_inverse().xform(c);
+	f->pivot = {(float)l.x, (float)l.y, (float)l.z};
+	f->center = c;
+	f->id = next_fragment_id++;
+	f->refresh_state(st->physical);
+	f->set_mesh_data(core->mesh());
+	return f; // track_fragment() hands it to the chemistry
 }
 
 Ref<VoxelFragment> VoxelWorld::tear_box(const Transform3D &xf, Vector3 half, int power) {

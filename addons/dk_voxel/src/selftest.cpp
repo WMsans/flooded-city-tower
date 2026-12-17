@@ -937,6 +937,24 @@ int main() {
 		printf("  flush at 0/30/45 deg and 0/0.1/0.25 m: touched; one cell apart: clear\n");
 	}
 
+	printf("fragment ball\n");
+	{ // a detached sphere made from nothing: only its material, centred on local 0, and it meshes closed
+		const Volume rules(1, 1, 1, 0.5f);
+		auto f = FragmentCore::ball(0.5f, 9, rules);
+		CHECK(f, "ball refused");
+		if (f) {
+			Vec3 com(1, 1, 1);
+			float per[256] = {};
+			const float vol = f->solid(com, per);
+			CHECK(vol > 0.5f && vol < 2.0f && std::fabs(per[9] - vol) < 1e-4f, "ball volume %.3f, %.3f of it material 9", vol, per[9]);
+			CHECK(com.len() < 0.05f, "ball centre of mass %.3f m off local 0", com.len());
+			const Soup soup = mesh_soup(f->mesh());
+			CHECK(!f->mesh().idx.empty() && soup.open_edges == 0 && soup.bad_normals == 0, "ball mesh invalid (%ld open, %ld flipped)", soup.open_edges, soup.bad_normals);
+			printf("  r 0.5: %.3f m^3, %d solid cells\n", vol, f->solid_cells());
+		}
+		CHECK(!FragmentCore::ball(0.0f, 9, rules) && !FragmentCore::ball(100.0f, 9, rules), "ball took a bad radius");
+	}
+
 	printf("fragment grow\n");
 	{ // a 4^3-cell core grown by 3 cells on +x (and -x) keeps every old cell's material and density at the same global place
 		const Volume rules(1, 1, 1, 0.5f);

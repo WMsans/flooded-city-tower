@@ -162,6 +162,8 @@ public:
 	// Cuts a rough ball out of the terrain and returns it as a fragment; null when it held (almost) nothing
 	// breakable. Voxels harder than `power` stay in the world.
 	Ref<VoxelFragment> tear_sphere(Vector3 center, float radius, int power);
+	// A detached sphere of `material` that was never terrain; track_fragment() it like a torn piece.
+	Ref<VoxelFragment> spawn_sphere(Vector3 center, float radius, int material);
 	// Cuts a box out of the terrain and returns it as a fragment; half extents up to 8 m. Null when it held
 	// (almost) nothing breakable, or a half extent is out of range.
 	Ref<VoxelFragment> tear_box(const Transform3D &xf, Vector3 half, int power);

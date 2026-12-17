@@ -12,6 +12,43 @@ func _clear_bodies() -> void:
 	await step(3)
 
 
+## Sets `b` at `at`, square to the world.
+func _place(b: RigidBody3D, at: Vector3) -> void:
+	b.global_transform = Transform3D(Basis(), at)
+
+
+func _bounds(b: RigidBody3D) -> AABB:
+	return b.global_transform * (b.get_node(^"VoxelMesh") as MeshInstance3D).mesh.get_aabb()
+
+
+func _top(b: RigidBody3D) -> float:
+	return _bounds(b).end.y
+
+
+## Whether any shape of `a` is within `margin` m of `other` (negative: overlapping by more than that).
+func _touching(a: RigidBody3D, other: Object, margin := 0.1) -> bool:
+	var space := a.get_world_3d().direct_space_state
+	for o in a.get_shape_owners():
+		for i in a.shape_owner_get_shape_count(o):
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = a.shape_owner_get_shape(o, i)
+			q.transform = a.global_transform * a.shape_owner_get_transform(o)
+			q.margin = margin
+			q.exclude = [a.get_rid()]
+			if space.intersect_shape(q, 16).any(func(h: Dictionary) -> bool: return h.collider == other):
+				return true
+	return false
+
+
+func _densities(box: AABB) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for x in range(int(box.size.x * 4.0)):
+		for y in range(int(box.size.y * 4.0)):
+			for z in range(int(box.size.z * 4.0)):
+				out.append(c.world.get_density(box.position + Vector3(x, y, z) * 0.25))
+	return out
+
+
 func _run() -> void:
 	c = await city()
 
@@ -152,49 +189,117 @@ func _run() -> void:
 	check(sailed >= 3.0, "holding Stream with water backward for 3 s sails raft >= 3 m forward (dz=%.2f m)" % sailed)
 	await _clear_bodies()
 
-	print("raft touching terrain stays separate at seam")
+	print("raft touching terrain: a shot at the seam grows the raft and leaves the terrain alone")
 	c.world.build_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(0.8, 0.4, 0.8), Mat.FOAM, true)
 	await settle(c.world)
 	var seam_raft := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(0.9, 0.5, 0.9), 250)
 	c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(1.2, 0.7, 1.2), 250, true)
 	await settle(c.world)
-	seam_raft.global_position = Vector3(8.85, 0.6, 0.0)
-	await wait(0.5)
-	p.global_position = Vector3(6.5, 2.1, 0.0)
+	seam_raft.freeze = true
+	_place(seam_raft, Vector3(10.0, 0.6, 0.0))
+	await step(2)
+	seam_raft.global_position.x += 8.0 - _bounds(seam_raft).position.x # left face against the foundation's x = 8 side
+	await step(3)
+	check(_touching(seam_raft, c.world), "raft touches the foundation before the seam shot")
+	var seam_frag := c.bodies.fragment_of(seam_raft)
+	var seam_vol := seam_frag.get_volume()
+	var seam_box := AABB(Vector3(6.5, -0.5, -2.0), Vector3(2.0, 3.0, 4.0))
+	var seam_terrain := _densities(seam_box)
+	p.global_position = Vector3(7.7, 2.1, 0.0)
 	p.velocity = Vector3.ZERO
 	await step(2)
-	p.look_at_point(Vector3(8.05, 0.6, 0.0))
+	p.look_at_point(Vector3(8.5, _top(seam_raft), 0.0))
 	await step(2)
 	ch.take(Chamber.CAPACITY)
 	ch.fill(Mat.FOAM, {}, 10)
-	var seam_frag := c.bodies.fragment_of(seam_raft)
-	p.sprayer.spray_once()
+	check(p.sprayer.spray_once(), "fired at the raft/terrain seam")
 	await wait(0.4)
 	await settle(c.world)
-	check(is_instance_valid(seam_raft) and c.bodies.fragment_of(seam_raft) == seam_frag and c.bodies.fragment_of(c.world) == null,
-		"raft touching terrain keeps its own fragment after seam shot")
+	check(seam_frag.get_volume() > seam_vol, "seam shot grew the targeted raft (%.2f -> %.2f)" % [seam_vol, seam_frag.get_volume()])
+	check(_densities(seam_box) == seam_terrain, "seam shot left terrain density unchanged")
+	check(c.bodies.fragment_of(seam_raft) == seam_frag and _touching(seam_raft, c.world),
+		"raft keeps its own fragment and still touches the terrain")
 	var x_before_push := seam_raft.global_position.x
+	seam_raft.freeze = false
+	seam_raft.sleeping = false
 	seam_raft.apply_central_impulse(Vector3(1000.0, 0.0, 0.0))
 	await wait(0.5)
 	check(seam_raft.global_position.x > x_before_push + 0.3,
 		"raft touching terrain still slides freely away (dx=%.2f m)" % (seam_raft.global_position.x - x_before_push))
+	await _clear_bodies()
 
-	# Two touching rafts also stay separate after a shot at their seam.
-	var raft_b := c.bodies.spawn(Vector3(16.0, 0.6, 0.0), 0.7, Mat.FOAM)
-	seam_raft.global_position = Vector3(14.5, 0.6, 0.0)
-	await wait(0.3)
-	p.global_position = Vector3(15.25, 2.5, -3.5)
+	print("two touching rafts: a shot at the seam grows only the targeted one")
+	var rafts: Array[RigidBody3D] = []
+	for i in 2:
+		c.world.build_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(0.8, 0.4, 0.8), Mat.FOAM, true)
+		await settle(c.world)
+		var r := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(0.9, 0.5, 0.9), 250)
+		c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(1.2, 0.7, 1.2), 250, true)
+		await settle(c.world)
+		r.freeze = true
+		_place(r, Vector3(12.0 + 4.0 * i, 0.6, 0.0))
+		rafts.append(r)
+	await step(2)
+	_place(rafts[1], rafts[0].global_position + Vector3(0.0, 0.0, 6.0))
+	await step(2)
+	var box0 := _bounds(rafts[0])
+	rafts[1].global_position += Vector3(box0.end.x - _bounds(rafts[1]).position.x, 0.0, -6.0)
+	await step(3)
+	check(_touching(rafts[0], rafts[1]), "the two rafts are in contact before the shot")
+	var frag_a := c.bodies.fragment_of(rafts[0])
+	var frag_b := c.bodies.fragment_of(rafts[1])
+	var vol_a := frag_a.get_volume()
+	var vol_b := frag_b.get_volume()
+	p.global_position = Vector3(box0.end.x - 0.3, 2.5, -3.0)
 	p.velocity = Vector3.ZERO
 	await step(2)
-	p.look_at_point(Vector3(15.25, 0.6, 0.0))
+	p.look_at_point(Vector3(box0.end.x - 0.4, box0.end.y, 0.0))
 	await step(2)
-	var frag_b := c.bodies.fragment_of(raft_b)
+	ch.take(Chamber.CAPACITY)
+	ch.fill(Mat.FOAM, {}, 10)
 	var two_before := c.bodies.all().size()
-	p.sprayer.spray_once()
+	check(p.sprayer.spray_once(), "fired at the raft/raft seam")
 	await wait(0.4)
 	await settle(c.world)
-	check(c.bodies.all().size() == two_before and c.bodies.fragment_of(seam_raft) == seam_frag and c.bodies.fragment_of(raft_b) == frag_b,
-		"two touching rafts keep separate fragments after seam shot")
+	check(frag_a.get_volume() > vol_a, "seam shot grew the targeted raft (%.2f -> %.2f)" % [vol_a, frag_a.get_volume()])
+	check(is_equal_approx(frag_b.get_volume(), vol_b), "the other raft is unchanged (%.2f == %.2f)" % [frag_b.get_volume(), vol_b])
+	check(c.bodies.all().size() == two_before and c.bodies.fragment_of(rafts[0]) == frag_a
+		and c.bodies.fragment_of(rafts[1]) == frag_b and _touching(rafts[0], rafts[1]),
+		"two rafts stay separate fragments, in contact")
+	await _clear_bodies()
+
+	print("a shot at an awash raft grows it instead of spawning a second one")
+	c.world.build_box(Transform3D(Basis(), Vector3(0.0, 5.0, 0.0)), Vector3(1.5, 0.25, 1.5), Mat.FOAM, true)
+	await settle(c.world)
+	var awash := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 5.0, 0.0)), Vector3(1.6, 0.4, 1.6), 250)
+	c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 5.0, 0.0)), Vector3(2.0, 0.6, 2.0), 250, true)
+	await settle(c.world)
+	awash.freeze = true
+	_place(awash, Vector3(11.0, -0.6, 0.0))
+	await step(2)
+	awash.global_position.y += (c.flood.level - 0.4) - _top(awash)
+	await step(3)
+	var awash_frag := c.bodies.fragment_of(awash)
+	p.global_position = Vector3(7.7, 2.1, 0.0)
+	p.velocity = Vector3.ZERO
+	await step(2)
+	for m: int in [Mat.FOAM, Mat.STEEL]:
+		var deck_y := _top(awash)
+		check(deck_y < c.flood.level, "deck is below water (%.2f)" % deck_y)
+		p.look_at_point(Vector3(11.0 if m == Mat.FOAM else 10.2, deck_y, 0.0))
+		await step(2)
+		ch.take(Chamber.CAPACITY)
+		ch.fill(m, {}, 10)
+		var v0 := awash_frag.get_volume()
+		var n0 := c.bodies.all().size()
+		p.sprayer.spray_once()
+		await wait(0.6)
+		await settle(c.world)
+		check(c.bodies.all().size() == n0 and awash_frag.get_volume() > v0,
+			"mat %d on an awash deck grows it (bodies %d==%d, vol %.2f->%.2f)" % [
+				m, c.bodies.all().size(), n0, v0, awash_frag.get_volume()])
+		awash.global_position.y += (c.flood.level - 0.4) - _top(awash)
+		await step(3)
 	await _clear_bodies()
 
 	print("Review Focus 2: deck build 1.0 m from feet vs straight-down feet refund")
@@ -258,6 +363,81 @@ func _run() -> void:
 	check(ch.amount == amt_max0 and is_equal_approx(max_frag.get_volume(), max_vol0),
 		"shot at MAX_RAFT_VOLUME refunds and leaves raft unchanged (amt=%d==%d, vol=%.2f==%.2f)" % [
 			ch.amount, amt_max0, max_frag.get_volume(), max_vol0])
+	await _clear_bodies()
+
+	print("spawn never touches terrain and holds only the sprayed material")
+	c.world.build_box(Transform3D(Basis(), Vector3(-12.0, 6.0, 0.0)), Vector3(1.0, 1.0, 1.0), Mat.CONCRETE, true)
+	await settle(c.world)
+	var pad := AABB(Vector3(-13.5, 4.5, -1.5), Vector3(3.5, 3.5, 3.5))
+	var pad0 := _densities(pad)
+	var edits := [0]
+	var count_edit := func(_a: AABB, _r: Dictionary) -> void: edits[0] += 1
+	c.world.terrain_edited.connect(count_edit)
+	var diag := c.bodies.spawn(Vector3(-11.0, 7.0, 1.0) + Vector3.ONE * 0.5, 0.5, Mat.FOAM)
+	await settle(c.world)
+	check(diag != null and c.bodies.fragment_of(diag).get_materials().keys() == [Mat.FOAM],
+		"diagonal-corner raft holds only foam (%s)" % [c.bodies.fragment_of(diag).get_materials() if diag else null])
+	check(_densities(pad) == pad0 and edits[0] == 0, "diagonal-corner spawn leaves terrain unchanged (%d edits)" % edits[0])
+	await _clear_bodies()
+
+	print("a raft ends up where it fits, or nowhere")
+	var wall_at := Vector3(-10.8, 6.0, 0.0) # 0.2 m off the pad's +x face
+	var flush := c.bodies.spawn(wall_at, 0.5, Mat.FOAM)
+	check(flush != null, "spawn beside a wall succeeds")
+	if flush != null:
+		flush.freeze = true
+		await step(2)
+		check(_bounds(flush).position.x >= -11.1 and flush.global_position.distance_to(wall_at) <= 1.26,
+			"raft is clear of the wall, nudged at most its size (min x %.2f, moved %.2f)" % [
+				_bounds(flush).position.x, flush.global_position.distance_to(wall_at)])
+		var twin := c.bodies.spawn(flush.global_position, 0.5, Mat.FOAM)
+		check(twin != null, "spawn on top of a raft succeeds")
+		if twin != null:
+			twin.freeze = true
+			await step(2)
+			check(not _touching(twin, flush, -0.05) and twin.global_position.distance_to(flush.global_position) <= 1.26,
+				"second raft does not overlap the first (moved %.2f)" % twin.global_position.distance_to(flush.global_position))
+	check(c.bodies.spawn(Vector3(0.0, -2.0, 0.0), 0.5, Mat.FOAM) == null, "spawn buried in the foundation fails")
+	check(_densities(pad) == pad0 and edits[0] == 0, "none of those spawns wrote terrain")
+	c.world.terrain_edited.disconnect(count_edit)
+	await _clear_bodies()
+
+	print("state carried onto open water reaches the new raft's voxels")
+	p.global_position = Vector3(6.8, 2.1, 0.0)
+	p.velocity = Vector3.ZERO
+	await step(2)
+	for carried: Array in [[Mat.TIMBER, {"temperature": 700.0, "fire_strength": 1.0}, "temperature", 50.0],
+			[Mat.FOAM, {"temperature": -40.0, "frost": 1.0}, "frost", 0.3]]:
+		ch.take(Chamber.CAPACITY)
+		ch.fill(carried[0], carried[1], 5)
+		p.look_at_point(Vector3(12.5, 0.0, 0.0))
+		await step(2)
+		p.sprayer.spray_once()
+		check(await until(2.0, func() -> bool: return c.bodies.all().size() == 1), "raft spawned with carried state")
+		if c.bodies.all().size() == 1:
+			var hot := c.bodies.all()[0]
+			var field: String = carried[2]
+			check(await until(1.5, func() -> bool:
+				return float(c.bodies.fragment_of(hot).get_chemistry(hot.global_position + Vector3.ONE * 0.05).get(field, 0.0)) > float(carried[3])),
+				"new raft's voxels carry %s (%s)" % [field, c.bodies.fragment_of(hot).get_chemistry(hot.global_position + Vector3.ONE * 0.05)])
+		await _clear_bodies()
+		await wait(1.0) # the stamp outlives the raft; let it expire before the next one
+
+	print("raft cap: a spray that would make one raft too many is refunded")
+	for i in Bodies.MAX_BODIES:
+		var b := c.bodies.spawn(Vector3(-30.0 + 2.0 * (i % 8), 20.0, -10.0 + 2.0 * floori(i / 8.0)), 0.5, Mat.FOAM)
+		if b != null:
+			b.freeze = true
+	check(c.bodies.all().size() == Bodies.MAX_BODIES, "filled to the cap (%d)" % c.bodies.all().size())
+	ch.take(Chamber.CAPACITY)
+	ch.fill(Mat.FOAM, {}, 5)
+	p.look_at_point(Vector3(12.5, 0.0, 0.0))
+	await step(2)
+	var amt_cap := ch.amount
+	check(p.sprayer.spray_once(), "fired at open water at the cap")
+	await wait(1.0)
+	check(c.bodies.all().size() == Bodies.MAX_BODIES and ch.amount == amt_cap,
+		"no new raft past the cap and the unit is refunded (bodies %d, amt %d==%d)" % [c.bodies.all().size(), ch.amount, amt_cap])
 	await _clear_bodies()
 
 	print("persistence: raft 300 m from player keeps floating for 20 s")

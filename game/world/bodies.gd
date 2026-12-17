@@ -6,6 +6,8 @@ extends Node
 const SETTLE := 4.0 ## physics steps of its own weight a body may land with and not be a blow (about 0.65 m/s)
 const BLAST_IMPULSE := 4000.0 ## N*s at the centre of a world explosion
 const BLAST_SPEED := 12.0 ## m/s it may give a body at most
+const MAX_BODIES := 64 ## live fragment bodies past which spawn() refuses
+const NUDGE_STEP := 0.25 ## m between the places spawn() tries
 
 signal body_made(body: RigidBody3D, fragment: VoxelFragment)
 signal body_gone(body: RigidBody3D) ## emitted before the body is freed
@@ -62,45 +64,43 @@ func tear_box(xf: Transform3D, half: Vector3, power := 0) -> RigidBody3D:
 	return make(world.tear_box(xf, half, power))
 
 
-## Builds and tears out a loose spherical body of `material` at `at` without leaving terrain behind.
+## A loose sphere of `material` at `at`, or the nearest spot within about its own diameter where it overlaps nothing.
+## Null when there is no such spot or MAX_BODIES are already live. Never touches terrain.
 func spawn(at: Vector3, radius: float, material: int) -> RigidBody3D:
-	var rb := clampf(radius, 0.50, 7.0)
-	var rt := minf(rb + 0.70, 8.0)
-	var spot: Variant = _clear_spawn_spot(at, rt * 1.25 + 0.5)
-	if not (spot is Vector3):
+	if _fragment.size() >= MAX_BODIES:
 		return null
-	var p := spot as Vector3
-	var built := world.build_sphere(p, rb, material)
-	if not built.get("changed", false):
-		return null
-	var f := world.tear_sphere(p, rt, 255)
-	if f == null:
-		world.dig_sphere(p, rb + 0.6, 255)
-		return null
-	return make(f, at)
-
-
-func _is_clear_air(p: Vector3, clearance: float) -> bool:
-	if world.get_density(p) > 0.01:
-		return false
-	for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
-		if world.get_density(p + d * clearance) > 0.01 or world.get_density(p + d * (clearance * 0.5)) > 0.01:
-			return false
-	return true
-
-
-func _clear_spawn_spot(at: Vector3, clearance: float) -> Variant:
-	if _is_clear_air(at, clearance):
-		return at
-	for dy: float in [3.0, 6.0, 10.0, 16.0]:
-		var cand := at + Vector3.UP * dy
-		if _is_clear_air(cand, clearance):
-			return cand
-	for dir: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
-		var cand := at + dir * (clearance + 1.5) + Vector3.UP * 2.0
-		if _is_clear_air(cand, clearance):
-			return cand
+	var r := clampf(radius, 0.5, 8.0)
+	var reach := 2.0 * r + NUDGE_STEP # a diameter, and the slack two hulls need to come apart
+	# ponytail: nearest spot by straight offset, so it can cross a wall thinner than the raft; path-check if that shows
+	for i in ceili(reach / NUDGE_STEP) + 1:
+		for x: int in [0, -1, 1]:
+			for y: int in [0, 1, -1]:
+				for z: int in [0, -1, 1]:
+					var d := Vector3(x, y, z)
+					if (i == 0) != (d == Vector3.ZERO):
+						continue
+					var p := at + d.normalized() * minf(i * NUDGE_STEP, reach)
+					if _fits(p, r):
+						return make(world.spawn_sphere(p, r, material), p)
 	return null
+
+
+## Whether a ball of radius `r` at `p` is clear of terrain (by density: far terrain has no collision) and of bodies.
+func _fits(p: Vector3, r: float) -> bool:
+	if world.get_density(p) > 0.5:
+		return false
+	for x: int in [-1, 0, 1]:
+		for y: int in [-1, 0, 1]:
+			for z: int in [-1, 0, 1]:
+				if world.get_density(p + Vector3(x, y, z).normalized() * r) > 0.5:
+					return false
+	var ball := SphereShape3D.new()
+	ball.radius = r
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.transform = Transform3D(Basis(), p)
+	q.collision_mask = 1 | 2 | 4 # terrain and fragments, players, climbers; loose debris gets pushed aside
+	return world.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 ## Creates and registers a RigidBody3D for `f` at `at` (or at the fragment's own center).

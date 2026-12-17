@@ -19,6 +19,7 @@ const MAX_LIFE := 2.5
 const SPREAD := 0.02
 const PUSH := 4.0
 const MAX_RAFT_VOLUME := 120.0
+const AWASH_REACH := 1.0 ## m past the water surface a shot still finds a raft deck
 const BUOYANT_RAFT_MATS: Array[int] = [Mat.FOAM, Mat.TIMBER, Mat.RUBBER, Mat.ICE]
 const STAMP_RADIUS := 0.6
 const STAMP_LIFETIME := 0.5
@@ -315,14 +316,19 @@ func _physics_process(dt: float) -> void:
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
 		var end_pos: Vector3 = hit.position if not hit.is_empty() else next_pos
-		if city.flood.depth_at(end_pos) > 0.0:
+		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or city.bodies.fragment_of(hit.collider) == null):
 			var dy := pos.y - end_pos.y
 			var t := clampf((pos.y - city.flood.level) / dy, 0.0, 1.0) if dy > 0.0001 else 0.0
-			_on_flood_impact(pos.lerp(end_pos, t), int(proj.mat), proj.state as Dictionary,
-				float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
-			_remove_projectile(i)
-			i -= 1
-			continue
+			var water_pos := pos.lerp(end_pos, t)
+			# a raft riding awash may lie just past where the shot meets the water
+			var under := _cast_live(space, water_pos, water_pos + vel.normalized() * AWASH_REACH, 1, base_exclude, false)
+			if under.is_empty() or city.bodies.fragment_of(under.collider) == null:
+				_on_flood_impact(water_pos, int(proj.mat), proj.state as Dictionary,
+					float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
+				_remove_projectile(i)
+				i -= 1
+				continue
+			hit = under
 		if not hit.is_empty():
 			_on_impact(hit, vel, int(proj.mat), proj.state as Dictionary,
 				float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
@@ -491,7 +497,7 @@ func _on_flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, c
 	if body == null:
 		_refund(mat, st, cost)
 		return
-	_stamp_state(spawn_at, mat, st, maxf(STAMP_RADIUS, radius + 0.1))
+	_stamp_state(body.global_position, mat, st, maxf(STAMP_RADIUS, radius + 0.1))
 
 
 func _overlaps_player_capsule(center: Vector3, radius: float) -> bool:

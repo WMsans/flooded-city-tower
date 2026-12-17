@@ -49,6 +49,8 @@ public:
 	Bounds bounds() const;
 
 	static std::shared_ptr<FragmentCore> make(const SdfGrid &g, Vec3 pivot, const Volume &rules);
+	// A sphere of `material` centred on local 0, made from nothing: no terrain is read or written. Null: refused.
+	static std::shared_ptr<FragmentCore> ball(float radius, uint8_t material, const Volume &rules);
 	void copy_rules(const Volume &v); // hardness, inner, expose_inner
 	Vec3 sample_pos(int x, int y, int z) const;
 	EditResult dig(Shape s, Vec3 local_center, Vec3 half, const float basis[9], int power, bool sharp);
