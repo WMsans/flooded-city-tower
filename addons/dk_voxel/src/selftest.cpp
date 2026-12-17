@@ -1189,6 +1189,41 @@ int main() {
 		CHECK(out5.empty(), "post-enqueue build and bridged beam should not loosen (got %zu)", out5.size());
 		CHECK(v.density({21.5f, 4.0f, 16.0f}) >= 127.5f, "bridged beam vanished");
 		CHECK(v.density({20.0f, 8.0f, 16.0f}) >= 127.5f, "post-enqueue build vanished");
+
+		// 6) Water BUILD leaves solid rbox empty so callers do not invalidate pending loosen jobs
+		v.edit(BOX, BUILD, {24.0f, 3.0f, 25.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
+		v.edit(BOX, BUILD, {25.0f, 4.0f, 25.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
+		v.edit(BOX, BUILD, {27.5f, 4.0f, 25.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
+		v.edit(BOX, ERASE, {25.0f, 4.0f, 25.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
+		lq.enqueue({24.5f, 3.5f, 24.5f}, {25.5f, 4.5f, 25.5f}, v.cell);
+		const EditResult wr = v.edit(SPHERE, BUILD, {27.5f, 4.0f, 25.0f}, {2.2f, 0.0f, 0.0f}, ID, MAT_WATER, 0, 1, false);
+		CHECK(wr.changed && !wr.solid_removed && wr.rmax[0] < wr.rmin[0],
+				"water BUILD should report changed without solid rbox (changed=%d solid_removed=%d rmin=%d rmax=%d)",
+				wr.changed, wr.solid_removed, wr.rmin[0], wr.rmax[0]);
+		if (wr.rmax[0] >= wr.rmin[0]) {
+			lq.invalidate_box({wr.rmin[0] * v.cell, wr.rmin[1] * v.cell, wr.rmin[2] * v.cell},
+					{wr.rmax[0] * v.cell, wr.rmax[1] * v.cell, wr.rmax[2] * v.cell}, v.cell);
+		}
+		std::vector<LoosenedPiece> out6;
+		run_all(lq, LOOSEN_BUDGET, out6);
+		CHECK(out6.size() == 1, "water BUILD inside loosen box should not block loosening (got %zu)", out6.size());
+		CHECK(v.density({27.5f, 4.0f, 25.0f}) < 127.5f, "beam with water BUILD around it stayed in terrain");
+
+		// 7) ERASE -> BUILD -> same-box ERASE before step() must not drop the second ERASE
+		v.edit(BOX, BUILD, {24.0f, 3.0f, 6.0f}, {0.5f, 1.5f, 0.5f}, ID, MAT_CONCRETE, 0, 1, true);
+		v.edit(BOX, BUILD, {25.0f, 4.0f, 6.0f}, {0.5f, 0.5f, 0.5f}, ID, MAT_TIMBER, 0, 1, true);
+		v.edit(BOX, ERASE, {25.0f, 4.0f, 6.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
+		lq.enqueue({24.5f, 3.5f, 5.5f}, {25.5f, 4.5f, 6.5f}, v.cell);
+		const EditResult br7 = v.edit(BOX, BUILD, {26.5f, 4.0f, 6.0f}, {2.0f, 0.5f, 0.5f}, ID, MAT_STEEL, 0, 1, true);
+		CHECK(br7.rmax[0] >= br7.rmin[0], "solid BUILD did not set rmin/rmax");
+		lq.invalidate_box({br7.rmin[0] * v.cell, br7.rmin[1] * v.cell, br7.rmin[2] * v.cell},
+				{br7.rmax[0] * v.cell, br7.rmax[1] * v.cell, br7.rmax[2] * v.cell}, v.cell);
+		v.edit(BOX, ERASE, {25.0f, 4.0f, 6.0f}, {0.5f, 0.5f, 0.5f}, ID, 0, 255, 1, true);
+		lq.enqueue({24.5f, 3.5f, 5.5f}, {25.5f, 4.5f, 6.5f}, v.cell);
+		std::vector<LoosenedPiece> out7;
+		run_all(lq, LOOSEN_BUDGET, out7);
+		CHECK(out7.size() == 1, "ERASE -> BUILD -> same-box ERASE should loosen disconnected beam (got %zu)", out7.size());
+		CHECK(v.density({27.0f, 4.0f, 6.0f}) < 127.5f, "rebuilt disconnected beam stayed in terrain");
 	}
 
 	printf("water voxels\n");

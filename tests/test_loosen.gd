@@ -142,3 +142,46 @@ func _run() -> void:
 			"fire-loosened beam falls at least 1 m (dropped %.2f m)" % (y0 - b.global_position.y))
 		if is_instance_valid(b):
 			b.queue_free()
+	await step(3)
+
+	print("water build inside loosen box does not prevent loosening")
+	world.build_box(Transform3D(Basis(), Vector3(-5.0, 4.0, -7.0)), Vector3(0.5, 2.0, 0.5), Mat.CONCRETE, true)
+	world.build_box(Transform3D(Basis(), Vector3(-4.0, 5.5, -7.0)), Vector3(0.5, 0.5, 0.5), Mat.TIMBER, true)
+	world.build_box(Transform3D(Basis(), Vector3(-1.5, 5.5, -7.0)), Vector3(2.0, 0.5, 0.5), Mat.STEEL, true)
+	await settle(world)
+	before = bodies.all().size()
+	made_bodies.clear()
+	world.dig_box(Transform3D(Basis(), Vector3(-4.0, 5.5, -7.0)), Vector3(0.5, 0.5, 0.5), 250, true)
+	var water_res := world.build_sphere(Vector3(-1.5, 5.5, -7.0), 2.1, Mat.WATER)
+	check(bool(water_res.get("changed", false)), "water build_sphere inside loosen box changed terrain")
+	check(await until(2.0, func() -> bool: return bodies.all().size() > before and not made_bodies.is_empty()),
+		"water build inside loosen box still loosens beam (%d -> %d)" % [before, bodies.all().size()])
+	if not made_bodies.is_empty():
+		var b := made_bodies[0]
+		var frag := bodies.fragment_of(b)
+		check(frag != null and _dominant_mat(frag) == Mat.STEEL,
+			"water-test loosened fragment is mostly Mat.STEEL (mat=%d)" % (_dominant_mat(frag) if frag else -1))
+		check(world.get_density(Vector3(-1.5, 5.5, -7.0)) < 0.5, "water-test beam removed from terrain")
+		if is_instance_valid(b):
+			b.queue_free()
+	await step(3)
+
+	print("erase -> build -> same-box erase before step still loosens")
+	world.build_box(Transform3D(Basis(), Vector3(-5.0, 4.0, 7.0)), Vector3(0.5, 2.0, 0.5), Mat.CONCRETE, true)
+	world.build_box(Transform3D(Basis(), Vector3(-4.0, 5.5, 7.0)), Vector3(0.5, 0.5, 0.5), Mat.TIMBER, true)
+	await settle(world)
+	before = bodies.all().size()
+	made_bodies.clear()
+	world.dig_box(Transform3D(Basis(), Vector3(-4.0, 5.5, 7.0)), Vector3(0.5, 0.5, 0.5), 250, true)
+	world.build_box(Transform3D(Basis(), Vector3(-2.5, 5.5, 7.0)), Vector3(2.0, 0.5, 0.5), Mat.STEEL, true)
+	world.dig_box(Transform3D(Basis(), Vector3(-4.0, 5.5, 7.0)), Vector3(0.5, 0.5, 0.5), 250, true)
+	check(await until(2.0, func() -> bool: return bodies.all().size() > before and not made_bodies.is_empty()),
+		"erase -> build -> same-box erase loosens rebuilt beam (%d -> %d)" % [before, bodies.all().size()])
+	if not made_bodies.is_empty():
+		var b := made_bodies[0]
+		var frag := bodies.fragment_of(b)
+		check(frag != null and _dominant_mat(frag) == Mat.STEEL,
+			"rebuilt-beam loosened fragment is mostly Mat.STEEL (mat=%d)" % (_dominant_mat(frag) if frag else -1))
+		check(world.get_density(Vector3(-2.0, 5.5, 7.0)) < 0.5, "rebuilt disconnected beam removed from terrain")
+		if is_instance_valid(b):
+			b.queue_free()

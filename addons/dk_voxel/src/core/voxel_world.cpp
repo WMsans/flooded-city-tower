@@ -465,29 +465,25 @@ Dictionary VoxelWorld::do_edit(dkv::Shape s, dkv::Mode m, const Transform3D &xf,
 				mx = mx.max(p);
 			}
 			edited = AABB(mn, mx - mn);
-			Vector3 lmn(1e20f, 1e20f, 1e20f), lmx(-1e20f, -1e20f, -1e20f);
-			const Transform3D lb(b, l.origin);
-			for (int i = 0; i < 8; i++) {
-				const Vector3 p = lb.xform(Vector3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z));
-				lmn = lmn.min(p);
-				lmx = lmx.max(p);
-			}
 			if (r.solid_removed) {
+				const float cell = st->vol->cell;
 				if (s == dkv::MESH) {
-					const float cell = st->vol->cell;
 					st->loosen_queue.enqueue({r.rmin[0] * cell, r.rmin[1] * cell, r.rmin[2] * cell},
 							{r.rmax[0] * cell, r.rmax[1] * cell, r.rmax[2] * cell}, cell);
 				} else {
-					st->loosen_queue.enqueue({(float)lmn.x, (float)lmn.y, (float)lmn.z}, {(float)lmx.x, (float)lmx.y, (float)lmx.z}, st->vol->cell);
+					Vector3 lmn(1e20f, 1e20f, 1e20f), lmx(-1e20f, -1e20f, -1e20f);
+					const Transform3D lb(b, l.origin);
+					for (int i = 0; i < 8; i++) {
+						const Vector3 p = lb.xform(Vector3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z));
+						lmn = lmn.min(p);
+						lmx = lmx.max(p);
+					}
+					st->loosen_queue.enqueue({(float)lmn.x, (float)lmn.y, (float)lmn.z}, {(float)lmx.x, (float)lmx.y, (float)lmx.z}, cell);
 				}
-			} else if (m == dkv::BUILD) {
-				if (s == dkv::MESH) {
-					const float cell = st->vol->cell;
-					st->loosen_queue.invalidate_box({r.rmin[0] * cell, r.rmin[1] * cell, r.rmin[2] * cell},
-							{r.rmax[0] * cell, r.rmax[1] * cell, r.rmax[2] * cell}, cell);
-				} else {
-					st->loosen_queue.invalidate_box({(float)lmn.x, (float)lmn.y, (float)lmn.z}, {(float)lmx.x, (float)lmx.y, (float)lmx.z}, st->vol->cell);
-				}
+			} else if (m == dkv::BUILD && r.rmax[0] >= r.rmin[0]) {
+				const float cell = st->vol->cell;
+				st->loosen_queue.invalidate_box({r.rmin[0] * cell, r.rmin[1] * cell, r.rmin[2] * cell},
+						{r.rmax[0] * cell, r.rmax[1] * cell, r.rmax[2] * cell}, cell);
 			}
 		}
 	}

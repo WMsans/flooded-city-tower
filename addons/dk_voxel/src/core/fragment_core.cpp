@@ -876,6 +876,7 @@ void LoosenQueue::enqueue(Vec3 min_m, Vec3 max_m, float cell) {
 	if (!jobs.empty()) {
 		const LoosenJob &back = jobs.back();
 		if (back.phase == LoosenJob::SCAN && back.cursor == 0 &&
+				back.built_after.empty() &&
 				back.b0[0] == j.b0[0] && back.b0[1] == j.b0[1] && back.b0[2] == j.b0[2] &&
 				back.b1[0] == j.b1[0] && back.b1[1] == j.b1[1] && back.b1[2] == j.b1[2])
 			return;
