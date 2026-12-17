@@ -61,7 +61,7 @@ func _run() -> void:
 
 	print("each nozzle consumes cost units per shot")
 	var ch := p.sprayer.chambers[0]
-	ch.fill(Mat.FOAM, {}, 20)
+	ch.fill(Mat.STEEL, {}, 20) # dense carrier so skyward shots do not spawn a raft on open water mid-test
 	p.look_at_point(p.global_position + Vector3(0.0, 20.0, -10.0))
 	await step(2)
 	var costs := {&"stream": 1, &"wide_coat": 1, &"mortar": 4, &"jet": 1}

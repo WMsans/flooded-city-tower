@@ -64,8 +64,43 @@ func tear_box(xf: Transform3D, half: Vector3, power := 0) -> RigidBody3D:
 
 ## Builds and tears out a loose spherical body of `material` at `at` without leaving terrain behind.
 func spawn(at: Vector3, radius: float, material: int) -> RigidBody3D:
-	world.build_sphere(at, radius, material)
-	return tear_sphere(at, radius, 255)
+	var rb := clampf(radius, 0.50, 7.0)
+	var rt := minf(rb + 0.70, 8.0)
+	var spot: Variant = _clear_spawn_spot(at, rt * 1.25 + 0.5)
+	if not (spot is Vector3):
+		return null
+	var p := spot as Vector3
+	var built := world.build_sphere(p, rb, material)
+	if not built.get("changed", false):
+		return null
+	var f := world.tear_sphere(p, rt, 255)
+	if f == null:
+		world.dig_sphere(p, rb + 0.6, 255)
+		return null
+	return make(f, at)
+
+
+func _is_clear_air(p: Vector3, clearance: float) -> bool:
+	if world.get_density(p) > 0.01:
+		return false
+	for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
+		if world.get_density(p + d * clearance) > 0.01 or world.get_density(p + d * (clearance * 0.5)) > 0.01:
+			return false
+	return true
+
+
+func _clear_spawn_spot(at: Vector3, clearance: float) -> Variant:
+	if _is_clear_air(at, clearance):
+		return at
+	for dy: float in [3.0, 6.0, 10.0, 16.0]:
+		var cand := at + Vector3.UP * dy
+		if _is_clear_air(cand, clearance):
+			return cand
+	for dir: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+		var cand := at + dir * (clearance + 1.5) + Vector3.UP * 2.0
+		if _is_clear_air(cand, clearance):
+			return cand
+	return null
 
 
 ## Creates and registers a RigidBody3D for `f` at `at` (or at the fragment's own center).

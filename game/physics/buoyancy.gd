@@ -23,6 +23,7 @@ const SLICES := 5 ## a body is updated every fifth physics frame (12 Hz); its fo
 func _ready() -> void:
 	city.ready.connect(func() -> void: # the city's own parts are ready after this node
 		city.bodies.body_made.connect(func(b: RigidBody3D, _f: VoxelFragment) -> void: _local.erase(b))
+		city.bodies.body_gone.connect(func(b: RigidBody3D) -> void: _local.erase(b))
 		city.world.fragment_changed.connect(func(f: VoxelFragment, _r: Dictionary) -> void: _local.erase(city.bodies.body_of(f))),
 		CONNECT_ONE_SHOT)
 
@@ -38,10 +39,13 @@ func _physics_process(_dt: float) -> void:
 		_slices = []
 		for i in SLICES:
 			_slices.append([])
-		for n in city.parts.get_children():
-			var body := n as RigidBody3D
-			if body and not body.is_queued_for_deletion():
-				_slices[0 if risen else body.get_instance_id() % SLICES].append(body)
+		for container: Node in [city.parts, city.debris]:
+			if container == null:
+				continue
+			for n in container.get_children():
+				var body := n as RigidBody3D
+				if body and not body.is_queued_for_deletion():
+					_slices[0 if risen else body.get_instance_id() % SLICES].append(body)
 	var hold := SLICES * get_physics_process_delta_time() # seconds a force is held
 	for entry: Variant in _slices[0 if risen else _frame]:
 		if not is_instance_valid(entry):
@@ -114,5 +118,17 @@ func _shape_of(part: RigidBody3D) -> Array:
 				box = b if first else box.merge(b)
 				first = false
 		vol = box.get_volume()
+		if part.get_meta(&"terrain_piece", false):
+			var mat_id := int(part.get_meta(&"material_id", -1))
+			var defs := city.world.material_set.materials if city.world and city.world.material_set else []
+			if mat_id >= 0 and mat_id < defs.size() and defs[mat_id] != null and defs[mat_id].density > 0.0:
+				vol = part.mass / defs[mat_id].density
 	_local[part] = [box, vol, holds]
+	var forget_cb := _forget.bind(part)
+	if not part.tree_exiting.is_connected(forget_cb):
+		part.tree_exiting.connect(forget_cb, CONNECT_ONE_SHOT)
 	return _local[part]
+
+
+func _forget(part: RigidBody3D) -> void:
+	_local.erase(part)

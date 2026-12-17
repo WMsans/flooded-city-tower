@@ -30,13 +30,32 @@ func _run() -> void:
 	var main: Node = load("res://game/main.tscn").instantiate()
 	main.get_node("City").run_seed = 7
 	_root.add_child(main)
-	await (main.get_node("City") as CityWorld).ready_to_play
+	var main_city: CityWorld = main.get_node("City")
+	await main_city.ready_to_play
 	var p: Player = main.get_node("Player")
 	var wreck: RigidBody3D = main.wreck
 	check(wreck != null, "a wreck")
+	check(main_city.debris.piece_count() == 6, "wreck spawns 6 debris shards (%d)" % main_city.debris.piece_count())
+	var shards := main_city.debris.get_children()
+	var mats_ok := shards.size() == 6
+	var dist_ok := shards.size() == 6
+	for sh in shards:
+		var rb := sh as RigidBody3D
+		if rb == null or not int(rb.get_meta(&"material_id", -1)) in [Mat.FOAM, Mat.TIMBER]:
+			mats_ok = false
+		if rb == null or Vector2(rb.global_position.x - wreck.global_position.x, rb.global_position.z - wreck.global_position.z).length() > 6.0:
+			dist_ok = false
+	check(mats_ok, "shards are buoyant foam or timber")
+	check(dist_ok, "shards spawn within 6 m of the wreck")
 	check(await until(5.0, func() -> bool: return p.floor_collider() is RigidBody3D), "the player stands on the wreck")
 	await wait(3.0) # a wreck with a rider on it bobs, and never sleeps
 	check(is_instance_valid(wreck) and wreck.global_position.y > -0.5, "the wreck floats (%.2f)" % wreck.global_position.y)
+	var float_ok := shards.size() == 6
+	for sh in shards:
+		var rb := sh as RigidBody3D
+		if rb == null or not is_instance_valid(rb) or rb.global_position.y <= -0.5:
+			float_ok = false
+	check(float_ok, "all 6 shards stay afloat after 3 s")
 	main.queue_free()
 	await step(5)
 

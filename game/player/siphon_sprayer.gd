@@ -18,6 +18,8 @@ const PLAYER_MASS := 80.0
 const MAX_LIFE := 2.5
 const SPREAD := 0.02
 const PUSH := 4.0
+const MAX_RAFT_VOLUME := 120.0
+const BUOYANT_RAFT_MATS: Array[int] = [Mat.FOAM, Mat.TIMBER, Mat.RUBBER, Mat.ICE]
 const STAMP_RADIUS := 0.6
 const STAMP_LIFETIME := 0.5
 const STAMP_RATE := 10.0
@@ -312,14 +314,18 @@ func _physics_process(dt: float) -> void:
 		var vel: Vector3 = proj.vel + Vector3.DOWN * grav * dt
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
-		if not hit.is_empty():
-			if city.flood.depth_at(hit.position) <= 0.0:
-				_on_impact(hit, vel, int(proj.mat), proj.state as Dictionary,
-					float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
+		var end_pos: Vector3 = hit.position if not hit.is_empty() else next_pos
+		if city.flood.depth_at(end_pos) > 0.0:
+			var dy := pos.y - end_pos.y
+			var t := clampf((pos.y - city.flood.level) / dy, 0.0, 1.0) if dy > 0.0001 else 0.0
+			_on_flood_impact(pos.lerp(end_pos, t), int(proj.mat), proj.state as Dictionary,
+				float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
 			_remove_projectile(i)
 			i -= 1
 			continue
-		if city.flood.depth_at(next_pos) > 0.0:
+		if not hit.is_empty():
+			_on_impact(hit, vel, int(proj.mat), proj.state as Dictionary,
+				float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
 			_remove_projectile(i)
 			i -= 1
 			continue
@@ -437,13 +443,9 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 		_apply_chem(col.get(&"chem") as ChemBody, mat, st)
 		return
 
-	var body_center := player.global_position + Vector3.UP * 0.9
-	if (hit.position as Vector3).distance_to(body_center) <= SELF_GUARD:
-		_refund(mat, st, cost)
-		return
-
 	var city := player.city
 	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
+	var build_at: Vector3 = hit.position + hit.normal * 0.25
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)
@@ -451,20 +453,63 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 			if mat == Mat.WATER:
 				_stamp_state(hit.position, mat, st, stamp_r)
 				_push_rigid(body, vel)
+				return
+			if _overlaps_player_capsule(build_at, radius):
+				_refund(mat, st, cost)
+				return
+			if frag.get_volume() >= MAX_RAFT_VOLUME:
+				_refund(mat, st, cost)
+				return
+			var res := frag.build_sphere(build_at, radius, mat)
+			if res.get("changed", false):
+				_stamp_state(hit.position, mat, st, stamp_r)
 			else:
-				var res := frag.build_sphere(hit.position + hit.normal * 0.25, radius, mat)
-				if res.get("changed", false):
-					_stamp_state(hit.position, mat, st, stamp_r)
-				else:
-					_refund(mat, st, cost)
+				_refund(mat, st, cost)
 		elif mat == Mat.WATER:
 			_push_rigid(body, vel)
 		return
 
 	if col == city.world:
-		if mat != Mat.WATER:
-			city.world.build_sphere(hit.position + hit.normal * 0.25, radius, mat)
+		if mat == Mat.WATER:
+			_stamp_state(hit.position, mat, st, stamp_r)
+			return
+		if _overlaps_player_capsule(build_at, radius):
+			_refund(mat, st, cost)
+			return
+		city.world.build_sphere(build_at, radius, mat)
 		_stamp_state(hit.position, mat, st, stamp_r)
+
+
+func _on_flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int) -> void:
+	if not mat in BUOYANT_RAFT_MATS:
+		return
+	var spawn_at := point + Vector3.UP * 0.3
+	if _overlaps_player_capsule(spawn_at, radius):
+		_refund(mat, st, cost)
+		return
+	var body := player.city.bodies.spawn(spawn_at, radius, mat)
+	if body == null:
+		_refund(mat, st, cost)
+		return
+	_stamp_state(spawn_at, mat, st, maxf(STAMP_RADIUS, radius + 0.1))
+
+
+func _overlaps_player_capsule(center: Vector3, radius: float) -> bool:
+	var cap_r := 0.35
+	var cap_h := 1.8
+	var cap_offset := Vector3.UP * 0.9
+	var cs := player.get_node_or_null(^"Shape") as CollisionShape3D
+	if cs != null and cs.shape is CapsuleShape3D:
+		var cap := cs.shape as CapsuleShape3D
+		cap_r = cap.radius
+		cap_h = cap.height
+		cap_offset = cs.position
+	var half_seg := maxf(cap_h * 0.5 - cap_r, 0.0)
+	var mid := player.global_position + player.global_basis * cap_offset
+	var up := player.global_basis.y.normalized()
+	var a := mid - up * half_seg
+	var b := mid + up * half_seg
+	return center.distance_to(Geometry3D.get_closest_point_to_segment(center, a, b)) <= cap_r + radius
 
 
 func _refund(mat: int, st: Dictionary, amount := 1) -> void:

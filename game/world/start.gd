@@ -4,6 +4,9 @@ class_name Start
 const OFF := 120.0 ## metres out from the place's edge
 const STEP := 10.0 ## metres nearer the middle, while that is not open water
 const WRECK := Vector3(1.5, 0.25, 1.0) ## the wreck's half extents
+const SHARDS := 6 ## buoyant shards spawned around the starting wreck
+const SHARD_MIN_R := 2.8 ## clear of the wreck's half extents
+const SHARD_MAX_R := 5.2 ## within 6 m of the wreck
 
 
 ## Open water OFF metres beyond the nearest place (floating islands and spires aside), toward the middle. y is 0.
@@ -27,8 +30,17 @@ static func find(g: CityTerrainGenerator) -> Vector3:
 	return Vector3(at.x, 0.0, at.y)
 
 
-## A timber wreck floating at `at`.
+## A timber wreck floating at `at`, with 6 floating buoyant shards within 6 m.
 static func wreck(city: CityWorld, at: Vector3) -> RigidBody3D:
 	var xf := Transform3D(Basis(), at + Vector3(0, 0.4, 0))
 	city.world.build_box(xf, WRECK, Mat.TIMBER, true)
-	return city.bodies.tear_box(xf, WRECK, 5)
+	var body := city.bodies.tear_box(xf, WRECK, 5)
+	if city.debris != null:
+		var water_y := city.flood.level if city.flood != null else at.y
+		for i in SHARDS:
+			var angle := TAU * float(i) / float(SHARDS) + 0.35
+			var dist := lerpf(SHARD_MIN_R, SHARD_MAX_R, float(i % 2))
+			var shard_at := Vector3(at.x + cos(angle) * dist, water_y + 0.25, at.z + sin(angle) * dist)
+			var mat := Mat.FOAM if i % 2 == 0 else Mat.TIMBER
+			city.debris.spawn_piece(shard_at, mat)
+	return body
