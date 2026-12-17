@@ -12,6 +12,8 @@ const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
 const SWIM_SPEED := 3.5
 const DIVE_SPEED := 2.5
+const SURFACE_SPEED := 6.0 ## m/s up from more than 3 m under: a plunge is back up within a breath
+const ENTRY_DRAG := 6.0 ## per second: how fast the water takes a plunge's speed
 const CLIMB_SPEED := 5.5
 const CLIMB_SPRINT_SPEED := 7.5
 const CLIMB_NORMAL_MAX_Y := 0.75
@@ -240,11 +242,14 @@ func _swim(dt: float) -> void:
 	var wish := _wish(SWIM_SPEED) + _drift()
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * 0.5 * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * 0.5 * dt)
+	if velocity.y < -DIVE_SPEED:
+		velocity.y *= exp(-ENTRY_DRAG * dt) # the water stops a plunge, however high it came from
 	if intent.get("dive", false):
 		velocity.y = move_toward(velocity.y, -DIVE_SPEED, ACCEL * 0.5 * dt)
-	else: # float with the head above water
-		var to := city.flood.level - (camera.position.y - 0.35)
-		velocity.y = move_toward(velocity.y, clampf((to - global_position.y) * 3.0, -DIVE_SPEED, DIVE_SPEED), ACCEL * 0.5 * dt)
+	else: # float with the head above water: from deep, quicker
+		var under := city.flood.level - (camera.position.y - 0.35) - global_position.y
+		var up := SURFACE_SPEED if under > 3.0 else DIVE_SPEED
+		velocity.y = move_toward(velocity.y, clampf(under * 3.0, -DIVE_SPEED, up), ACCEL * 0.5 * dt)
 	if Engine.get_physics_frames() <= _dragged_until:
 		velocity.y = -_dragged # no stroke beats the grip
 	if _try_latch():

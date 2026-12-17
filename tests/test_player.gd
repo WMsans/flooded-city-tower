@@ -198,4 +198,14 @@ func _run() -> void:
 	c.flood.level = 2.0
 	await wait(2.0)
 	check(is_equal_approx(p.health, 100.0), "falling 6 m into 2 m of water is free")
+	p.queue_free()
+	c.flood.level = 90.0 # deep water breaks every fall: a plunge of 115 m is stopped, and surfaces within a breath
+	p = await fresh(Vector3(14, 205.0, 0))
+	var deepest := [INF]
+	await until(33.0, func() -> bool:
+		deepest[0] = minf(deepest[0], p.global_position.y)
+		return false)
+	check(p.state != Player.DEAD and is_equal_approx(p.health, 100.0) and p.camera.global_position.y > c.flood.level,
+		"a 115 m plunge into deep water: alive, unhurt and afloat 30 s on (health %.0f, %.1f m under at most)" % [p.health, c.flood.level - deepest[0]])
+	p.queue_free()
 	c.flood.level = 0.0
