@@ -20,7 +20,7 @@ static func _burst(city: CityWorld, at: Vector3, strength: float) -> void:
 	q.transform = Transform3D(Basis(), at)
 	q.collision_mask = 1 | 4
 	var seen := {}
-	for hit in TkDevice.rigid_hits(city.get_world_3d().direct_space_state, q):
+	for hit in rigid_hits(city.get_world_3d().direct_space_state, q):
 		var b := hit.collider as RigidBody3D
 		if seen.has(b) or b.freeze:
 			continue
@@ -35,3 +35,23 @@ static func _burst(city: CityWorld, at: Vector3, strength: float) -> void:
 		if d < REACH:
 			(p as Player).hurt(SCALD * (1.0 - d / REACH) * strength)
 	city.world.add_element_sphere(at, REACH * 0.75, {"wetness": 1.0}, 0.3, 1.5) # an element pulls toward its value: aim high, briefly, so steam only ever wets
+
+
+## The rigid bodies (and optionally CharacterBody3Ds) a shape query touches. A query returns 64 hits at most, and dense
+## terrain alone can fill them, so non-matching hits are excluded and the query asked again.
+static func rigid_hits(space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D, characters := false) -> Array:
+	var out := []
+	var skip: Array[RID] = query.exclude.duplicate()
+	for attempt in 8:
+		query.exclude = skip
+		var hits := space.intersect_shape(query, 64)
+		var again := false
+		for hit in hits:
+			if hit.collider is RigidBody3D or (characters and hit.collider is CharacterBody3D):
+				out.append(hit)
+			elif not skip.has(hit.rid):
+				skip.append(hit.rid)
+				again = true
+		if hits.size() < 64 or not again:
+			break
+	return out

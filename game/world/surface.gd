@@ -5,17 +5,15 @@ const NEAR := 0.3 ## metres around the point that are looked at: the point itsel
 const AXES: Array[Vector3] = [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]
 
 
-## {material (-1 when unknown), wetness, frost, burning, charge, part (the part touched, or null)}. `collider` and
+## {material (-1 when unknown), wetness, frost, burning, charge, part (the body touched, or null)}. `collider` and
 ## `shape` as a collision reports them; null for terrain or for "whatever is at the point".
-static func read(city: CityWorld, collider: Object, shape: int, point: Vector3) -> Dictionary:
+static func read(city: CityWorld, collider: Object, _shape: int, point: Vector3) -> Dictionary:
 	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "oil": 0.0, "burning": false, "charge": 0.0, "part": null}
-	var part: RigidBody3D = null
-	if collider is RigidBody3D:
-		part = city.bonds.part_from_hit(collider, shape) if shape >= 0 else collider
+	var part: RigidBody3D = collider as RigidBody3D
 	out.part = part
-	var f: VoxelFragment = city.bridge.fragment_of(part) if part else null
+	var f: VoxelFragment = city.bodies.fragment_of(part) if part else null
 	if part and not f:
-		return out # a device, or anything else that is not voxels
+		return out # anything else that is not voxels
 	if f:
 		out.material = f.get_material(point)
 	else:
@@ -39,11 +37,9 @@ static func read(city: CityWorld, collider: Object, shape: int, point: Vector3) 
 static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) -> Dictionary:
 	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "oil": 0.0, "burning": false, "charge": 0.0, "part": null, "temperature": 20.0}
 	var inside: Vector3 = hit.position - hit.normal * NEAR
-	var part: RigidBody3D = null
-	if hit.collider is RigidBody3D:
-		part = city.bonds.part_from_hit(hit.collider, hit.shape)
+	var part: RigidBody3D = hit.collider as RigidBody3D
 	out.part = part
-	var f: VoxelFragment = city.bridge.fragment_of(part) if part else null
+	var f: VoxelFragment = city.bodies.fragment_of(part) if part else null
 	if part and not f:
 		return out
 	var chem: Dictionary

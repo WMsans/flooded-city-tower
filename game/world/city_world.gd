@@ -1,6 +1,6 @@
 class_name CityWorld
 extends Node3D
-## The city of one run: the voxel world, the bonds and bridge that make its pieces buildable, the flood, and the look.
+## The city of one run: the voxel world, the bodies of its loose pieces, the flood, and the look.
 
 signal ready_to_play ## ready_box is meshed and solid
 
@@ -10,8 +10,7 @@ var generator := CityTerrainGenerator.new()
 var ready_box := AABB(Vector3(-8, -14, -8), Vector3(16, 16, 16)) ## what must be meshed before play: the foundation, or where a run starts
 
 @onready var world: VoxelWorld = $World
-@onready var bonds: BondServer = $Bonds
-@onready var bridge: VoxelBridge = $Bridge
+@onready var bodies: Bodies = $Bodies
 @onready var debris: TerrainDebris = $Debris
 @onready var flood: Flood = $Flood
 @onready var parts: Node3D = $Parts
@@ -27,13 +26,11 @@ func _ready() -> void:
 		run_seed = randi()
 	generator.seed = run_seed
 	world.generator = generator
-	world.set_meta(&"tk_anchor", true)
 	world.add_to_group(&"dk_world")
 	add_to_group(&"city")
-	bridge.part_made.connect(func(p: RigidBody3D, _f: RefCounted) -> void: p.add_to_group(&"kept"))
 	world.reset()
 	flood.level = 0.0
-	for rule in [ContactRules, Magnet, FreezeWeld, Sight, OilSplatter]: # what pieces do to each other where they touch
+	for rule in [ContactRules, Magnet, Sight, OilSplatter]: # what pieces do to each other where they touch
 		var n: Node = rule.new()
 		n.name = rule.get_global_name()
 		n.city = self

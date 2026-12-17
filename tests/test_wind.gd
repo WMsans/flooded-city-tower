@@ -20,7 +20,7 @@ func piece(material: int, at: Vector3, half := Vector3(0.5, 0.5, 0.5)) -> RigidB
 	var spot := Vector3(-6, 2.0 + half.y + 0.25, 6)
 	c.world.build_box(Transform3D(Basis(), spot), half + Vector3(0.25, 0.25, 0.25), material, true)
 	await settle(c.world)
-	var p := c.bridge.tear_box(Transform3D(Basis(), spot), half, 250)
+	var p := c.bodies.tear_box(Transform3D(Basis(), spot), half, 250)
 	c.world.dig_box(Transform3D(Basis(), spot), half + Vector3(0.5, 0.5, 0.5), 250, true)
 	p.global_position = at
 	return p

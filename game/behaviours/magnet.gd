@@ -16,8 +16,8 @@ var _steel: Array = [] ## steel pieces, noted as they are made (untyped: some ar
 
 
 func _ready() -> void:
-	city.bridge.part_made.connect(func(p: RigidBody3D, f: RefCounted) -> void:
-		if is_steel(f as VoxelFragment):
+	city.bodies.body_made.connect(func(p: RigidBody3D, f: VoxelFragment) -> void:
+		if is_steel(f):
 			_steel.append(p))
 
 
@@ -49,17 +49,14 @@ func _find() -> void:
 	_pulls.clear()
 	var steel: Array[RigidBody3D] = []
 	for p: Variant in _steel:
-		if is_instance_valid(p) and city.bridge.fragment_of(p) != null:
+		if is_instance_valid(p) and city.bodies.fragment_of(p) != null:
 			steel.append(p)
 	_steel = steel.duplicate()
 	for m in steel:
-		var q: float = (city.bridge.fragment_of(m) as VoxelFragment).get_charge()
+		var q: float = city.bodies.fragment_of(m).get_charge()
 		if q < PULL:
 			continue
 		for p in steel:
-			if p == m or p.global_position.distance_to(m.global_position) > REACH or city.bonds.is_anchored(p):
+			if p == m or p.global_position.distance_to(m.global_position) > REACH or p.freeze:
 				continue
-			var b := city.bonds.body_of(p)
-			if b == null or b.freeze or b == city.bonds.body_of(m):
-				continue
-			_pulls.append([m, b, q])
+			_pulls.append([m, p, q])

@@ -6,7 +6,7 @@ extends CharacterBody3D
 signal went_down(player: Player)
 signal health_changed(health: float)
 
-enum { WALK, SWIM, CLIMB, DOWN, SEATED }
+enum { WALK, SWIM, CLIMB, DOWN }
 
 const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
@@ -39,7 +39,6 @@ const WAKE_DEPTH := 1.5 ## metres under the flood a swimmer's middle floats: no 
 @export var is_local := true ## driven by this machine's input
 
 var city: CityWorld
-var hand: Node ## whatever holds things for this player: is_holding() and release()
 var active := false ## held still while false (the city is not ready)
 var state := WALK
 var health := 100.0
@@ -59,16 +58,10 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 
 @onready var camera: Camera3D = $Camera
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
-@onready var tear_tool: TearTool = $TearTool
-@onready var dig_tool: DigTool = $DigTool
-@onready var sprayer: Sprayer = $Sprayer
-@onready var inventory: Inventory = $Inventory
-@onready var interaction: Interaction = $Interaction
 
 
 func _ready() -> void:
 	add_to_group(&"player")
-	add_to_group(&"tk_rider")
 	chem = ChemBody.new()
 	chem.name = &"Chem"
 	add_child(chem)
@@ -87,16 +80,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		camera.rotation.x = clampf(camera.rotation.x - e.relative.y * LOOK, -1.5, 1.5)
 	# Only a click takes the mouse, never the wheel: the wheel belongs to whatever UI is up.
 	elif e is InputEventMouseButton and e.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
-			and e.button_index < MOUSE_BUTTON_WHEEL_UP \
-			and not (interaction and interaction.inventory_open):
+			and e.button_index < MOUSE_BUTTON_WHEEL_UP:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled() # the click that takes the mouse does nothing else
 	elif e.is_action_pressed(&"ui_cancel"):
-		if interaction and interaction.inventory_open:
-			interaction.handle_action(&"inventory_toggle", true)
-			get_viewport().set_input_as_handled()
-		else:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 ## Turns body and head to look at a point.
@@ -104,10 +92,6 @@ func look_at_point(p: Vector3) -> void:
 	var d := p - camera.global_position
 	rotation.y = atan2(-d.x, -d.z)
 	camera.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
-
-
-func hands_free() -> bool:
-	return hand == null or not hand.is_holding()
 
 
 ## What the body stands on, hangs from or sits on; null in the air or in water.
@@ -148,19 +132,10 @@ func hurt(amount: float) -> void:
 		_go_down()
 
 
-## Down: what is carried drops where the body fell, what is held is let go, nothing is ridden. Up again on the nearest
-## dry footing.
+## Down: up again on the nearest dry footing.
 func _go_down() -> void:
 	state = DOWN
 	velocity = Vector3.ZERO
-	if hand and hand.is_holding():
-		if hand is GameHand:
-			hand.let_go(&"down")
-		else:
-			hand.release()
-	remove_from_group(&"tk_rider") # a stick reads its pilot from this group
-	if inventory:
-		inventory.drop_all(global_position + Vector3.UP * 0.5)
 	went_down.emit(self)
 	await get_tree().create_timer(WAKE).timeout
 	if is_inside_tree():
@@ -179,7 +154,6 @@ func wake() -> void:
 	_relatch_cd = 0.0
 	_jump_was = false
 	state = WALK
-	add_to_group(&"tk_rider")
 
 
 ## The nearest footing to `from`, within WAKE_REACH and no more than WAKE_CLIMB above it or the flood, that faces up,
@@ -209,23 +183,18 @@ func _physics_process(dt: float) -> void:
 		_jump_was = false
 		return
 	if is_local:
-		intent = {"move": Vector2.ZERO if interaction and interaction.is_rotating() else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
+		intent = {"move": Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back"),
 			"jump": Input.is_action_pressed(&"jump"), "sprint": Input.is_action_pressed(&"sprint"),
 			"dive": Input.is_action_pressed(&"dive")}
 	_relatch_cd = maxf(_relatch_cd - dt, 0.0)
 	_breathe(dt)
 	_suffer(dt)
 	if not (_mantle and _mantle.is_running()):
-		if get_meta(&"tk_seated", -10) >= Engine.get_physics_frames() - 1:
-			state = SEATED # a steering stick has the move keys; jumping still gets off
-			intent.move = Vector2.ZERO
-		elif state == SEATED:
-			state = WALK
 		if state == CLIMB:
 			_climb(dt)
 		else:
 			var water := city.flood.depth_at(global_position + Vector3.UP * CHEST) if city else -1.0
-			state = SWIM if water > SWIM_DEPTH else (SEATED if state == SEATED else WALK)
+			state = SWIM if water > SWIM_DEPTH else WALK
 			if state == SWIM:
 				_swim(dt)
 			else:
@@ -341,8 +310,6 @@ func _try_climb() -> bool:
 		return false
 	if (chem != null and chem.oiled > 0.3) or Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
 		return false
-	if hand and hand.is_holding():
-		hand.release() # both hands on the wall
 	state = CLIMB
 	_set_wall(wall)
 	return true

@@ -65,18 +65,12 @@ func night(s: int, bot: String) -> float:
 		base.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
 	dusk[0] = Engine.get_physics_frames()
 	var swarm: Swarm = main.get_node("Swarm")
-	var shove: Shove = p.get_node(^"Shove")
 	var cost := PackedFloat64Array()
 	var hp := 100.0
 	while clock.phase == RunClock.NIGHT and down[0] < 0.0:
 		await physics_frame
 		if swarm.alive() >= 30:
 			cost.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
-		if bot == "b" and Engine.get_physics_frames() % 30 == 0:
-			var k := _nearest(p)
-			if k:
-				p.look_at_point(k.global_position)
-				shove.shove()
 		if p.health < hp - 25.0:
 			hp = p.health
 			print("    %.0f s: health %.0f, %d alive" % [NIGHT - clock.left(), p.health, swarm.alive()])
@@ -90,17 +84,6 @@ func night(s: int, bot: String) -> float:
 	main.queue_free()
 	await step(5)
 	return lasted
-
-
-## The living climber nearest the eyes, within a shove's reach.
-func _nearest(p: Player) -> Climber:
-	var best: Climber = null
-	var eye := p.camera.global_position
-	for m: Climber in get_nodes_in_group(&"mutant"):
-		var d := m.global_position.distance_to(eye)
-		if m.mode != Climber.DEAD and d <= Shove.REACH and (best == null or d < best.global_position.distance_to(eye)):
-			best = m
-	return best
 
 
 static func _mean(v: PackedFloat64Array) -> float:

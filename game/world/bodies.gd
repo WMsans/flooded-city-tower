@@ -4,6 +4,8 @@ extends Node
 ## contact monitoring, `kept` membership, split handling, burn-out retirement, and brittle shatter on hard blows.
 
 const SETTLE := 4.0 ## physics steps of its own weight a body may land with and not be a blow (about 0.65 m/s)
+const BLAST_IMPULSE := 4000.0 ## N*s at the centre of a world explosion
+const BLAST_SPEED := 12.0 ## m/s it may give a body at most
 
 signal body_made(body: RigidBody3D, fragment: VoxelFragment)
 signal body_gone(body: RigidBody3D) ## emitted before the body is freed
@@ -23,6 +25,7 @@ func _ready() -> void:
 	world.fragment_changed.connect(_on_changed)
 	world.fragment_split.connect(_on_split)
 	world.fragment_burned_out.connect(_on_burned_out)
+	world.exploded.connect(_on_exploded)
 	if world.material_set:
 		for d: VoxelMaterialDef in world.material_set.materials:
 			if d and d.shatter_impulse > 0.0:
@@ -199,6 +202,26 @@ func _on_burned_out(f: VoxelFragment) -> void:
 	var b: RigidBody3D = _body.get(f)
 	if b and is_instance_valid(b):
 		_retire(b)
+
+
+func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
+	var ball := SphereShape3D.new()
+	ball.radius = radius * 1.5
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.transform.origin = center
+	var seen := {}
+	for hit in Steam.rigid_hits(world.get_world_3d().direct_space_state, q):
+		var b := hit.collider as RigidBody3D
+		if b == null or seen.has(b) or b.freeze:
+			continue
+		seen[b] = true
+		var s := PhysicsServer3D.body_get_direct_state(b.get_rid())
+		var com := b.global_position + (s.center_of_mass if s else Vector3.ZERO)
+		var d := com - center
+		var j := minf(BLAST_IMPULSE * clampf(1.0 - d.length() / (radius * 1.5), 0.1, 1.0), BLAST_SPEED * b.mass)
+		b.sleeping = false
+		b.apply_central_impulse((d.normalized() if d.length() > 0.01 else Vector3.UP) * j)
 
 
 func _retire(b: RigidBody3D) -> void:

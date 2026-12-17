@@ -1,13 +1,6 @@
 [gd_scene format=3 uid="uid://bfskrg05h6bfi"]
 
-[ext_resource type="Script" uid="uid://cy8i76iy8xv7f" path="res://game/player/dig_tool.gd" id="dig"]
-[ext_resource type="Script" uid="uid://cew5qffal5iid" path="res://game/player/game_hand.gd" id="hand"]
-[ext_resource type="Script" uid="uid://r2paudajftr6" path="res://game/player/interaction.gd" id="inter"]
-[ext_resource type="Script" uid="uid://d5845wtjekym" path="res://game/player/inventory.gd" id="inv"]
 [ext_resource type="Script" uid="uid://blce8hpxlskr5" path="res://game/player/player.gd" id="player"]
-[ext_resource type="Script" uid="uid://cmqkwhmtcvcbv" path="res://game/player/shove.gd" id="shove"]
-[ext_resource type="Script" uid="uid://b7fu7cmuik4kt" path="res://game/player/sprayer.gd" id="spray"]
-[ext_resource type="Script" uid="uid://c2w0kn7ev2qi7" path="res://game/player/tear_tool.gd" id="tear"]
 
 [sub_resource type="CapsuleShape3D" id="shape"]
 radius = 0.35
@@ -32,24 +25,3 @@ far = 3000.0
 view_distance = 128.0
 chemistry_distance = 30.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
-
-[node name="Hand" type="Node3D" parent="." unique_id=2085488341]
-script = ExtResource("hand")
-
-[node name="TearTool" type="Node" parent="." unique_id=735702007]
-script = ExtResource("tear")
-
-[node name="DigTool" type="Node" parent="." unique_id=292578332]
-script = ExtResource("dig")
-
-[node name="Sprayer" type="Node" parent="." unique_id=1942761994]
-script = ExtResource("spray")
-
-[node name="Inventory" type="Node" parent="." unique_id=735142736]
-script = ExtResource("inv")
-
-[node name="Interaction" type="Node" parent="." unique_id=154487976]
-script = ExtResource("inter")
-
-[node name="Shove" type="Node" parent="." unique_id=472105624]
-script = ExtResource("shove")

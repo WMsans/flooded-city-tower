@@ -48,7 +48,6 @@ func _run() -> void:
 
 	print("mantling")
 	var p := await fresh(Vector3(-6, 2.1, 1.0))
-	check(not p.hand.has_method(&"throw"), "the hand does not throw")
 	p.intent = {"move": Vector2(0, -1), "jump": true}
 	check(await until(3.0, func() -> bool: return p.global_position.y > 3.4), "a 1.5 m ledge is mantled")
 	p.queue_free()
@@ -131,16 +130,6 @@ func _run() -> void:
 	top = await highest(p, 3.0)
 	check(top < 4.0, "nor wet timber (%.1f)" % top)
 	p.queue_free()
-	var hands := HandStub.new()
-	p = await fresh(Vector3(2, 2.1, 1.0))
-	p.hand = hands
-	hands.holding = true
-	check(not p.hands_free(), "hands are full while the hand holds")
-	p.intent = {"move": Vector2(0, -1), "jump": true}
-	await wait(0.6)
-	check(not hands.holding, "climbing lets go of what was held")
-	p.queue_free()
-	hands.free()
 	p = await fresh(Vector3(2, 2.1, 1.0))
 	p.intent = {"move": Vector2(0, -1), "jump": false}
 	await until(1.5, func() -> bool: return p.state == Player.CLIMB)
@@ -210,14 +199,3 @@ func _run() -> void:
 	await wait(2.0)
 	check(is_equal_approx(p.health, 100.0), "falling 6 m into 2 m of water is free")
 	c.flood.level = 0.0
-
-
-class HandStub:
-	extends Node
-	var holding := false
-
-	func is_holding() -> bool:
-		return holding
-
-	func release() -> void:
-		holding = false

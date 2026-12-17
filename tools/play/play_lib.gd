@@ -1,16 +1,14 @@
 class_name PlayLib
 extends SceneTree
 ## Base of every play script (tools/play/scripts/*.gd, run with tools/play/play.sh): the real game scene with its clock
-## held, so the night never comes, and a non-local player that the script drives through the same calls the keyboard
-## reaches. Subclasses override _play(). Everything a run does goes to <out>/report.md as it happens, so a run that
-## dies still leaves its report.
+## held, so the night never comes, and a non-local player that the script drives by intent. Subclasses override _play().
+## Everything a run does goes to <out>/report.md as it happens, so a run that dies still leaves its report.
 
 const FPS := 60 ## play.sh runs with --fixed-fps 60: a second of play is 60 physics frames, however fast the machine is
 
 var city: CityWorld
 var player: Player
-var hand: GameHand
-var bonds: BondServer
+var bodies: Bodies
 var main: Node
 var out_dir := ""
 var seed_used := 7
@@ -23,7 +21,7 @@ var _report: FileAccess
 var _ended := false
 var _aborted := "" ## the script error that killed the play, if one did
 var watchdog: Node
-var ground: Vector3 ## the centre of the foundation's top: a 16 x 16 m square of dry, anchored ground; water all round
+var ground: Vector3 ## the centre of the foundation's top: a 16 x 16 m square of dry ground; water all round
 var _anomaly_shot := {} ## kind -> frame of its last shot
 
 
@@ -63,21 +61,17 @@ func _boot() -> void:
 		await main.ready
 	city.ready_to_play.disconnect(main._start) # the clock stays held: no night, no swarm, no loot
 	await city.ready_to_play
+	main.wreck = Start.wreck(city, main._start_at)
 	player.camera.current = true
 	player._add_vignette()
 	player.active = true
 	var hud: Node = load("res://game/ui/hud.tscn").instantiate()
 	hud.player = player
 	main.add_child(hud)
-	hand = player.hand
-	bonds = city.bonds
+	bodies = city.bodies
 	var f := city.foundation_aabb()
 	ground = Vector3(f.get_center().x, f.end.y, f.get_center().z)
-	# The Core starts mid-foundation, and the glue takes it over the part a play aims at: it waits in a corner.
-	main.core.global_position = ground + Vector3(6.5, 0.6, 6.5)
 	watchdog = preload("res://tools/play/watchdog.gd").new()
-	watchdog.bonds = bonds
-	watchdog.hand = hand
 	main.add_child(watchdog)
 	watchdog.flagged.connect(_on_flagged)
 	await step(30)
@@ -124,57 +118,36 @@ func shot(label: String) -> String:
 	return path
 
 
-## Readable state of the builds near the player, the hand and the prompts on screen.
+## Readable state of the bodies near the player.
 func state_text() -> String:
 	var s := state()
-	var out := "player: at %s, yaw %.0f, pitch %.0f, state %d\nhand: %s\nprompts: %s\n" % [_v(player.global_position),
-		rad_to_deg(player.rotation.y), rad_to_deg(player.camera.rotation.x), player.state, JSON.stringify(s.hand), ", ".join(s.prompts)]
-	for b: Dictionary in s.builds:
-		out += "build %s at %s v=%s spin=%s%s%s\n" % [b.parts, b.at, b.v, b.spin, " ANCHORED" if b.anchored else "",
-			(" devices=" + JSON.stringify(b.devices)) if not b.devices.is_empty() else ""]
+	var out := "player: at %s, yaw %.0f, pitch %.0f, state %d\n" % [_v(player.global_position),
+		rad_to_deg(player.rotation.y), rad_to_deg(player.camera.rotation.x), player.state]
+	for b: Dictionary in s.bodies:
+		out += "body %s at %s v=%s spin=%s%s\n" % [b.name, b.at, b.v, b.spin, " FROZEN" if b.frozen else ""]
 	return out
 
 
-## The builds within 30 m (nearest first, at most 12), the hand, and the prompts the HUD shows.
+## The bodies within 30 m (nearest first, at most 12).
 func state() -> Dictionary:
-	var seen := {}
-	var builds: Array[Dictionary] = []
+	var list: Array[Dictionary] = []
 	var near: Array = city.parts.get_children().filter(func(n: Node) -> bool:
 		return n is RigidBody3D and is_instance_valid(n) and n.global_position.distance_to(player.global_position) < 30.0)
 	near.sort_custom(func(a: Node3D, b: Node3D) -> bool:
 		return a.global_position.distance_squared_to(player.global_position) < b.global_position.distance_squared_to(player.global_position))
 	for p: RigidBody3D in near:
-		if seen.has(p) or builds.size() >= 12:
-			continue
-		var ps: Array = bonds.get_parts(p)
-		if ps.is_empty():
-			ps = [p]
-		var devices := []
-		for q: RigidBody3D in ps:
-			seen[q] = true
-			var d := DeviceTable.device(q)
-			if d:
-				devices.append({part = String(q.name), on = d.active, wear = "%.1f/%.0f" % [d.wear, d.durability]})
-		var body: RigidBody3D = bonds.body_of(p) if bonds.body_of(p) else p
-		builds.append({parts = ps.map(func(q: Node) -> String: return String(q.name)), at = _v(body.global_position),
-			v = _v(body.linear_velocity), spin = _v(body.angular_velocity), anchored = bonds.is_anchored(p), devices = devices})
-	var h := {holding = hand.is_holding(), last_why = String(hand.last_why)}
-	if hand.is_holding() and is_instance_valid(hand.part):
-		h.part = String(hand.part.name)
-		h.immovable = hand.immovable
-		var cand := hand.get_bond_candidate()
-		if not cand.is_empty():
-			h.preview = {other = String(cand.other.name) if cand.other else "", anchor = cand.get("anchor", false)}
-	var prompts: Array = player.interaction.prompts().map(func(p: Dictionary) -> String: return "%s %s" % [p.key, p.label])
-	return {builds = builds, hand = h, prompts = prompts}
+		if list.size() >= 12:
+			break
+		list.append({name = String(p.name), at = _v(p.global_position),
+			v = _v(p.linear_velocity), spin = _v(p.angular_velocity), frozen = p.freeze})
+	return {bodies = list}
 
 
 # --- verbs: every one logs a line; setup (spawn) is the only one that is not something a player does -----------------
 
-const BUCKET := "res://game/items/bucket.tscn"
 const PIECES := {&"slab": Vector3(1.0, 0.25, 1.0), &"plank": Vector3(1.5, 0.25, 0.25), &"block": Vector3(0.5, 0.5, 0.5)} ## half sizes, timber
 
-## Setup only: a device of the DeviceTable, a bucket, or a timber slab / plank / block torn from voxels built at `at`.
+## Setup only: a timber slab / plank / block torn from voxels built at `at`.
 func spawn(what: StringName, at: Vector3, yaw_deg := 0.0) -> RigidBody3D:
 	var p: RigidBody3D
 	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), at)
@@ -182,21 +155,16 @@ func spawn(what: StringName, at: Vector3, yaw_deg := 0.0) -> RigidBody3D:
 		city.world.build_box(xf, PIECES[what], Mat.TIMBER, true)
 		await until(5.0, func() -> bool: return city.world.get_pending_count() == 0)
 		await step(5)
-		p = city.bridge.tear_box(xf, PIECES[what] + Vector3(0.1, 0.1, 0.1), 250)
-	elif what == &"bucket" or DeviceTable.NAMES.has(what):
-		p = (load(BUCKET) if what == &"bucket" else DeviceTable.scene(what)).instantiate()
-		city.parts.add_child(p)
-		p.global_transform = xf
+		p = city.bodies.tear_box(xf, PIECES[what] + Vector3(0.1, 0.1, 0.1), 250)
 	if p == null:
 		log_line("spawn", "FAILED %s at %s" % [what, _v(at)])
 		return null
-	p.add_to_group(&"kept")
 	p.name = "%s%d" % [String(what).to_pascal_case(), p.get_instance_id() % 1000]
 	log_line("spawn", "%s at %s" % [p.name, _v(at)])
 	return p
 
 
-const TURN_RATE := 6.0 ## rad/s the harness turns the head at: a brisk mouse, not a teleport (a held build swings with it)
+const TURN_RATE := 6.0 ## rad/s the harness turns the head at: a brisk mouse, not a teleport
 
 ## Turn body and head to look at `p` at TURN_RATE, as the mouse would.
 func look_at(p: Vector3) -> void:
@@ -218,7 +186,7 @@ func look_at_part(part) -> bool: ## untyped: a freed part must reach the check, 
 		log_line("look", "at a part that is gone")
 		return false
 	var what := String(part.name)
-	await _turn_to(func() -> Vector3: return bonds.get_part_transform(part).origin if _alive(part) else player.camera.global_position - player.camera.global_basis.z)
+	await _turn_to(func() -> Vector3: return part.global_position if _alive(part) else player.camera.global_position - player.camera.global_basis.z)
 	if not _alive(part):
 		log_line("look", "at %s: it went while turning" % what)
 		return false
@@ -258,94 +226,7 @@ func walk_to(p: Vector3, near := 1.2, timeout := 8.0) -> bool:
 	return ok
 
 
-## One key press and release, through Interaction.handle_action (what the keyboard reaches). Returns what pressing did.
-func press(action: StringName) -> bool:
-	var did := player.interaction.handle_action(action, true)
-	await step(1)
-	player.interaction.handle_action(action, false)
-	await step(1)
-	log_line("press", "%s -> %s" % [action, did])
-	return did
-
-
-func down(action: StringName) -> bool:
-	var did := player.interaction.handle_action(action, true)
-	await step(1)
-	log_line("down", "%s -> %s" % [action, did])
-	return did
-
-
-func up(action: StringName) -> void:
-	player.interaction.handle_action(action, false)
-	await step(1)
-	log_line("up", String(action))
-
-
-func hold(action: StringName, s: float) -> bool:
-	var did := await down(action)
-	await wait(s)
-	await up(action)
-	return did
-
-
-## Aim at `part` and click. True when the hand then holds it.
-func grab(part) -> bool:
-	if not _alive(part):
-		log_line("grab", "refused: the part is gone")
-		return false
-	var what := String(part.name)
-	if not await look_at_part(part):
-		log_line("grab", "refused: %s went before the click" % what)
-		return false
-	await step(2) # the crosshair's aim is refreshed on the physics frame
-	await press(&"primary")
-	var ok: bool = _alive(part) and hand.is_holding() and hand.part == part
-	log_line("grab", "%s: %s%s" % [what, "holding" if ok else "NOT holding",
-		"" if ok or hand.last_why == &"" else " (last_why %s)" % hand.last_why])
-	return ok
-
-
-## R held and a move key per step: left/right turn about world up, forward/back about the camera's right (45 each).
-func rotate(dir: StringName, steps := 1) -> void:
-	var key: StringName = {&"left": &"move_left", &"right": &"move_right", &"forward": &"move_forward", &"back": &"move_back"}[dir]
-	await down(&"rotate_hold")
-	for i in steps:
-		await press(key)
-	await up(&"rotate_hold")
-
-
-## The wheel: positive pushes the held build away, negative pulls it in (0.5 m a notch).
-func pull(notches: int) -> void:
-	for i in absi(notches):
-		await press(&"scroll_up" if notches > 0 else &"scroll_down")
-
-
-## Aim at `p` and scroll until the hold point is there: how a player brings the held build to a spot. Waits for it to
-## arrive and settle (at most 3 s). True when the held part ended within 0.75 m of `p`.
-func carry_to(p: Vector3) -> bool:
-	if not hand.is_holding():
-		log_line("carry", "not holding anything")
-		return false
-	await _turn_to(func() -> Vector3: return p)
-	var notches := roundi((player.camera.global_position.distance_to(p) - hand.hold_distance) / Interaction.PUSH_PULL_STEP)
-	for i in absi(notches):
-		player.interaction.handle_action(&"scroll_up" if notches > 0 else &"scroll_down", true)
-	# Arrived and settled, as a player would wait to see it: the hand drives the build at offset/dt, so a build let go
-	# while still closing in keeps that speed.
-	await until(3.0, func() -> bool: return _held_at().distance_to(p) < 0.3 and hand.is_holding() \
-		and is_instance_valid(hand.body) and hand.body.linear_velocity.length() < 0.5)
-	var gap := _held_at().distance_to(p) if hand.is_holding() else INF
-	log_line("carry", "%s to %s: %s" % [hand.part.name if hand.is_holding() else "?", _v(p),
-		"%.2f m off" % gap if gap < INF else "DROPPED on the way"])
-	return gap < 0.75
-
-
-func _held_at() -> Vector3:
-	return bonds.get_part_transform(hand.part).origin if hand.is_holding() and is_instance_valid(hand.part) else Vector3.INF
-
-
-## Hold an input action for `s` seconds through the Input singleton, for what reads it there (a ridden steering stick,
-## the stick's primary pulse). Injected into this game only; the real keyboard is never read.
+## Hold an input action for `s` seconds through the Input singleton. Injected into this game only; the real keyboard is never read.
 func key(action: StringName, s: float) -> void:
 	Input.action_press(action)
 	log_line("key", "%s held %.1f s" % [action, s])
@@ -358,110 +239,6 @@ func jump() -> void:
 	await step(2)
 	player.intent.jump = false
 	log_line("jump", "")
-
-
-## While holding `part`, turns it (45 degrees a step, as the player does at the spot it will be glued, since a held build
-## follows the camera's yaw) until its local `axis` points along world `dir` (`both`: or the opposite way too).
-func face(part: RigidBody3D, axis: Vector3, dir: Vector3, both := false, max_steps := 8, within := 0.92) -> bool:
-	for i in max_steps:
-		var d := (bonds.get_part_transform(part).basis * axis).normalized().dot(dir.normalized())
-		if (absf(d) if both else d) > within:
-			return true
-		await rotate(&"left")
-		await wait(0.15)
-	return false
-
-
-## The usual building move: grab `part`, turn it (`turns` of rotate's dirs, e.g. [&"left", &"left"]), carry it to `at`,
-## glue it there and let go. Takes a shot just before the glue. True when it glued.
-func attach(part, at: Vector3, turns: Array = [], label := "") -> bool:
-	if not await grab(part):
-		return false
-	for t: StringName in turns:
-		await rotate(t)
-	await carry_to(at)
-	await wait(0.3)
-	await shot("preview-" + (label if label else String(part.name)))
-	var ok := await glue()
-	await drop()
-	return ok
-
-
-## E while holding: glue to what the preview shows.
-func glue() -> bool:
-	if not hand.is_holding():
-		log_line("glue", "not holding anything")
-		return false
-	var cand := hand.get_bond_candidate()
-	watchdog.expect_release = cand.get("anchor", false) # anchoring lets go by design
-	var ok := await press(&"interact")
-	await step(1)
-	watchdog.expect_release = false
-	log_line("glue", "%s (preview was %s)" % ["glued" if ok else "REFUSED",
-		"none" if cand.is_empty() else "%s -> %s" % [cand.part.name, cand.other.name if cand.other else "?"]])
-	return ok
-
-
-## F while holding: shake the held part off everything it is glued to.
-func unglue() -> bool:
-	return await press(&"detach")
-
-
-func drop() -> bool:
-	return await _released(&"primary")
-
-
-func throw() -> bool:
-	return await _released(&"secondary")
-
-
-## A press that is meant to end the hold: the watchdog must not call it a drop. Nothing held, nothing pressed: LMB with
-## empty hands would grab whatever is aimed at.
-func _released(action: StringName) -> bool:
-	if not hand.is_holding():
-		log_line("release", "%s: nothing held" % action)
-		return false
-	watchdog.expect_release = true
-	var did := await press(action)
-	await step(1)
-	watchdog.expect_release = false
-	return did
-
-
-## Switch `part`'s device on, if it is off (it may already be on: see the findings).
-func turn_on(part) -> bool:
-	if _alive(part) and DeviceTable.device(part) and DeviceTable.device(part).active:
-		log_line("switch", "%s is already on" % part.name)
-		return true
-	return await switch(part)
-
-
-## E with empty hands, aimed at a device: walks within reach first. True when its devices changed state.
-func switch(part) -> bool:
-	if not _alive(part) or DeviceTable.device(part) == null:
-		log_line("switch", "no device there")
-		return false
-	if hand.is_holding():
-		log_line("switch", "hands are full")
-		return false
-	var what := String(part.name)
-	var at: Vector3 = bonds.get_part_transform(part).origin
-	if player.camera.global_position.distance_to(at) > Inventory.REACH - 0.5:
-		await walk_to(at, 2.0, 4.0)
-	if player.camera.global_position.distance_to(at) > Inventory.REACH:
-		log_line("switch", "%s is out of reach (%.1f m)" % [what, player.camera.global_position.distance_to(at)])
-	if not await look_at_part(part):
-		log_line("switch", "refused: %s went before the press" % what)
-		return false
-	await step(2)
-	if not _alive(part):
-		log_line("switch", "refused: %s went before the press" % what)
-		return false
-	var was: bool = DeviceTable.device(part).active
-	await press(&"interact")
-	var ok: bool = _alive(part) and DeviceTable.device(part).active != was
-	log_line("switch", "%s: %s" % [what, ("on" if not was else "off") if ok else "NOTHING CHANGED"])
-	return ok
 
 
 func _alive(p) -> bool:

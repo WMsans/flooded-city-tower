@@ -1,8 +1,8 @@
 class_name CreativeMode
 extends Node
-## Debug only: F1 flies the player through the city with no collision, LMB digs a ball of voxels, RMB builds one or
-## spawns the chosen item. It digs terrain and torn-off parts alike, and finds everything it needs at runtime, so no
-## other node or script knows of it: take the node out of the scene and the game plays exactly as before.
+## Debug only: F1 flies the player through the city with no collision, LMB digs a ball of voxels, RMB builds one.
+## It digs terrain and torn-off parts alike, and finds everything it needs at runtime, so no other node or script
+## knows of it: take the node out of the scene and the game plays exactly as before.
 ##
 ## It flies by writing the player's global position while the player is held still (`active = false`), which keeps
 ## the VoxelViewer on the player, so chunks keep streaming. Mouse look is the player's own.
@@ -16,17 +16,15 @@ const MAX_BRUSH := 5.0 ## m
 const REPEAT := 0.07 ## seconds between held clicks
 const TIME_STEP := 30.0 ## seconds stepped by [ and ] while creative mode is on
 const PHASE_NAMES := ["DAY", "DUSK", "NIGHT", "DAWN"]
-const BUCKET := preload("res://game/items/bucket.tscn")
 
 var on := false
 var brush := 1.6
 var material := Mat.CONCRETE
-var item := &"" ## empty while RMB builds the material; otherwise what RMB spawns
+var item := &"" ## empty while RMB builds the material
 var player: Player
 var camera: Camera3D
 var world: VoxelWorld
-var bridge: VoxelBridge
-var bonds: BondServer
+var bodies: Bodies
 var clock: RunClock
 
 var _cooldown := 0.0
@@ -42,7 +40,7 @@ func _ready() -> void:
 			break
 		await get_tree().process_frame
 	if not _wire(): # no city to fly in: leave the game alone
-		push_warning("CreativeMode: needs a VoxelWorld, a VoxelBridge and a camera to aim with; it stays off.")
+		push_warning("CreativeMode: needs a VoxelWorld, Bodies and a camera to aim with; it stays off.")
 		queue_free()
 		return
 	ui.build(world.material_set.materials, material)
@@ -137,11 +135,9 @@ func step_time(delta_seconds: float) -> bool:
 	return true
 
 
-## What RMB can spawn: a bucket and every device of the table.
+## Spawnable items (none currently).
 static func items() -> Array[StringName]:
-	var out: Array[StringName] = [&"bucket"]
-	out.append_array(DeviceTable.NAMES)
-	return out
+	return []
 
 
 func dig() -> bool:
@@ -167,44 +163,27 @@ func place() -> bool:
 	return place_ray(camera.global_position, -camera.global_basis.z)
 
 
-## Builds a ball of the chosen material, or spawns the chosen item, on the terrain `dir` from `from` meets. A part is
-## not a foundation.
+## Builds a ball of the chosen material on the terrain `dir` from `from` meets. A part is not a foundation.
 func place_ray(from: Vector3, dir: Vector3) -> bool:
 	var hit := aim(from, dir)
 	if hit.is_empty() or hit.fragment != null:
 		return false
 	_cooldown = REPEAT
-	if item != &"":
-		spawn(hit.position + hit.normal * 0.5, hit.normal)
-	else:
-		world.build_sphere(hit.position + hit.normal * brush * 0.5, brush, material)
+	world.build_sphere(hit.position + hit.normal * brush * 0.5, brush, material)
 	return true
-
-
-## A new bucket or device standing on `at`, in the group that keeps it from falling through terrain that is not
-## loaded. Its half height lifts it clear of the ground it stands on.
-func spawn(at: Vector3, up: Vector3) -> RigidBody3D:
-	var n: RigidBody3D = BUCKET.instantiate() if item == &"bucket" else DeviceTable.scene(item).instantiate()
-	n.add_to_group(&"kept")
-	(bridge.parts_parent if bridge.parts_parent else world.get_parent()).add_child(n)
-	n.global_position = at + up * n.get_meta(&"half_height", 0.35)
-	return n
 
 
 ## The nearer of the terrain surface and a part, as `{position, normal, fragment}`. Rays pass through water, so
 ## the bed is what gets aimed at. Empty when nothing is in reach.
 func aim(from: Vector3, dir: Vector3) -> Dictionary:
 	var terrain := world.raycast(from, dir, REACH)
-	# Parts sit on the solid layer with the terrain's chunks: only a hit the bridge can name is a part.
+	# Parts sit on the solid layer with the terrain's chunks: only a hit Bodies can name is a part.
 	var q := PhysicsRayQueryParameters3D.create(from, from + dir.normalized() * REACH, 1)
 	if player:
 		q.exclude = [player.get_rid()]
 	var hit := world.get_world_3d().direct_space_state.intersect_ray(q)
-	if not hit.is_empty() and bonds and bridge:
-		var p: RigidBody3D = bonds.part_from_hit(hit.collider, hit.shape)
-		var f: VoxelFragment = null
-		if p:
-			f = bridge.fragment_of(p) as VoxelFragment
+	if not hit.is_empty() and bodies:
+		var f := bodies.fragment_of(hit.collider)
 		if f and (terrain.is_empty() or from.distance_to(hit.position) < from.distance_to(terrain.position)):
 			return {position = hit.position, normal = hit.normal, fragment = f}
 	if terrain.is_empty():
@@ -231,18 +210,16 @@ func _wire() -> bool:
 		player = get_tree().get_first_node_in_group(&"player") as Player
 		if player:
 			camera = player.camera
-	if world == null or bridge == null or clock == null:
+	if world == null or bodies == null or clock == null:
 		for n in get_tree().root.find_children("*", "", true, false):
 			if world == null and n is VoxelWorld:
 				world = n
-			elif bridge == null and n is VoxelBridge:
-				bridge = n
+			elif bodies == null and n is Bodies:
+				bodies = n
 			elif clock == null and n is RunClock:
 				clock = n
-	if bonds == null and bridge:
-		bonds = bridge.bonds if bridge.bonds else get_tree().get_first_node_in_group(&"bond_server") as BondServer
 	if camera == null:
 		for n in get_tree().root.find_children("*", "Camera3D", true, false):
 			camera = n
 			break
-	return world != null and bridge != null and camera != null
+	return world != null and bodies != null and camera != null

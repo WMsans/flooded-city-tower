@@ -1,8 +1,6 @@
 # tests/run.sh oil
-# Oil chemistry in the game: drum splatter on blast, oil-capable bucket, oiled surfaces/bodies, grip loss, and wind vapour.
+# Oil chemistry in the game: drum splatter on blast, oiled surfaces/bodies, grip loss, and wind vapour.
 extends TestLib
-
-const BUCKET := preload("res://game/items/bucket.tscn")
 
 
 func _run() -> void:
@@ -31,39 +29,21 @@ func _run() -> void:
 
 	print("non-fuel blast does not splatter oil")
 	var bomb_pad := pad + Vector3(8, 0.25, 0)
-	var bomb: RigidBody3D = DeviceTable.scene(&"time_bomb").instantiate()
-	c.parts.add_child(bomb)
-	bomb.global_position = bomb_pad + Vector3(0, 0.7, 0)
-	bomb.freeze = true
-	DeviceTable.device(bomb).active = true
-	await wait(3.5)
+	c.world.explode(bomb_pad + Vector3(0, 0.7, 0), 2.5, 250)
+	await wait(1.0)
 	var oil_near_bomb: float = c.world.get_chemistry(bomb_pad + Vector3(1.5, 0.0, 0)).get("oil", 0.0)
 	check(oil_near_bomb < 0.05, "non-fuel explosion does not splatter oil (%.2f)" % oil_near_bomb)
 
-	print("oil bucket")
-	var fuel_src := pad + Vector3(-2, 1.0, 3)
-	c.world.build_cylinder(Transform3D(Basis(), fuel_src), 0.45, 0.6, Mat.FUEL, true)
-	await settle(c.world)
-	var bucket := BUCKET.instantiate() as Bucket
-	c.parts.add_child(bucket)
-	bucket.freeze = true
-	bucket.global_position = fuel_src + Vector3(0, 1.0, 0)
-	check(bucket.fill(c, fuel_src), "bucket fills from a fuel drum")
-	check(bucket.full and bucket.contents == &"oil", "bucket contents is oil (%s)" % [bucket.contents])
-	var splash_at := pad + Vector3(2, 0.25, 3)
-	bucket.splash(c, splash_at)
-	check(not bucket.full and bucket.contents == &"", "bucket empties after splash")
+	print("oiled concrete")
+	var slick_at := pad + Vector3(2, 0.25, 3)
+	c.world.add_element_sphere(slick_at, 0.8, {"oil": 1.0}, 0.5, 20.0)
 	await wait(0.6)
-	var splashed_oil: float = c.world.get_chemistry(splash_at).get("oil", 0.0)
-	check(splashed_oil > 0.3, "oil splash coats concrete (%.2f)" % splashed_oil)
-	c.world.add_element_sphere(splash_at, 0.7, {"temperature": 600.0, "fire_strength": 1.0}, 0.6, 10.0)
+	var coated_oil: float = c.world.get_chemistry(slick_at).get("oil", 0.0)
+	check(coated_oil > 0.3, "oil coats concrete (%.2f)" % coated_oil)
+	c.world.add_element_sphere(slick_at, 0.7, {"temperature": 600.0, "fire_strength": 1.0}, 0.6, 10.0)
 	await wait(0.8)
-	check(c.world.get_chemistry(splash_at).get("burning", false), "oiled concrete ignites and burns")
-	check(c.world.get_density(splash_at) > 0.5, "concrete voxel stays intact while oil burns on it")
-
-	# Bucket still fills water from the flood.
-	check(bucket.fill(c, Vector3(0, -1.0, 0)), "bucket still fills from flood")
-	check(bucket.full and bucket.contents == &"water", "flood fill sets contents to water (%s)" % [bucket.contents])
+	check(c.world.get_chemistry(slick_at).get("burning", false), "oiled concrete ignites and burns")
+	check(c.world.get_density(slick_at) > 0.5, "concrete voxel stays intact while oil burns on it")
 
 	print("oiled surface and body")
 	check(Surface.is_slick({"material": Mat.CONCRETE, "wetness": 0.0, "frost": 0.0, "oil": 0.5}), "oiled surface is slick")
@@ -105,29 +85,12 @@ func _run() -> void:
 	check(m2.chem.oiled < oiled_before - 0.002, "stationary oiled climber decays instead of locking at 1.0 (%.4f -> %.4f)" % [oiled_before, m2.chem.oiled])
 	m2.queue_free()
 
-	print("bucket oil from ground and onto climber")
-	var oiled_ground := pad + Vector3(5, 0.25, 3)
-	c.world.add_element_sphere(oiled_ground, 0.7, {"oil": 1.0}, 0.5, 20.0)
-	await wait(0.6)
-	bucket.contents = &""
-	check(bucket.fill(c, oiled_ground + Vector3(0, 0.4, 0)) and bucket.contents == &"oil", "bucket fills oil from oiled ground")
-	var m3 := climber_scene.instantiate() as Climber
-	m3.city = c
-	m3.idle = true
-	c.parts.add_child(m3)
-	m3.global_position = pad + Vector3(6, 1.0, -3)
-	m3.freeze = true
-	await step(2)
-	bucket.splash(c, m3.global_position)
-	check(m3.chem.oiled > 0.8, "oil bucket splash coats climber directly (%.2f)" % m3.chem.oiled)
-	m3.queue_free()
-
 	print("fuel fragment blast splatter")
 	var fpad := pad + Vector3(0, 0, -10)
 	c.world.build_box(Transform3D(Basis(), fpad), Vector3(5, 0.5, 5), Mat.CONCRETE, true)
 	c.world.build_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(0.75, 0.75, 0.75), Mat.FUEL, true)
 	await settle(c.world)
-	var fuel_frag := c.bridge.tear_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(0.45, 0.45, 0.45), 250)
+	var fuel_frag := c.bodies.tear_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(0.45, 0.45, 0.45), 250)
 	c.world.dig_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(1.0, 1.0, 1.0), 250, true)
 	await settle(c.world)
 	if fuel_frag:

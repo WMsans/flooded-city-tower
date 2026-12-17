@@ -1,16 +1,14 @@
 # LIMIT=3000 tests/run.sh sweep   (about 25 minutes; not in the default run)
-# LIMIT=3000 tests/run.sh sweep -- --table=devices --device=cannon   (one table, or one device of it)
-# The behaviour sweep: every element on every material (dry, wet, frozen); every device glued to every material in
-# every state; every material touching every other in each state. A cell is alive when something happens that the
-# pieces apart do not do. Writes docs/sweep-report.md. Fails on an error, on energy that keeps growing once the inputs
-# stop, or on a runaway budget.
+# LIMIT=3000 tests/run.sh sweep -- --table=elements   (or --table=pairs)
+# The behaviour sweep: every element on every material (dry, wet, frozen); every material touching every other in each
+# state. A cell is alive when something happens that the pieces apart do not do. Writes docs/sweep-report.md. Fails on
+# an error, on energy that keeps growing once the inputs stop, or on a runaway budget.
 extends TestLib
 
 const MATS: Array[int] = [Mat.CONCRETE, Mat.BROKEN_CONCRETE, Mat.BRICK, Mat.ROCK, Mat.MOSS_STONE, Mat.WEATHERED_STONE,
 	Mat.RUBBLE, Mat.SAND, Mat.TIMBER, Mat.OVERGROWTH, Mat.FOLIAGE, Mat.CHAR, Mat.STEEL, Mat.RUSTED_STEEL, Mat.RUBBER,
 	Mat.FOAM, Mat.GLASS, Mat.ICE, Mat.SNOW, Mat.PERMAFROST, Mat.SLUDGE]
 const STATES := ["dry", "wet", "frozen"]
-const BODY_STATES := ["dry", "wet", "frozen", "burning", "charged"]
 const ELEMENTS := {"fire": {"temperature": 600.0, "fire_strength": 1.0}, "water": {"wetness": 1.0},
 	"charge": {"charge": 1.0}, "frost": {"temperature": -60.0}, "wind": {}}
 const UP := 45.0 ## metres: everything is built in the air (the world ends just under 60), above the flood plane, in
@@ -25,7 +23,6 @@ var alive_total := 0
 var cells_total := 0
 var stage := 0
 var elements: Array[int] = [] ## what the sweep put in the world, taken out between batches
-var some_devices: Array = [] ## --device=a,b: only these
 
 
 func _run() -> void:
@@ -45,12 +42,8 @@ func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--table="):
 			only = a.trim_prefix("--table=")
-		elif a.begins_with("--device="):
-			some_devices = Array(a.trim_prefix("--device=").split(",")).map(func(x: String) -> StringName: return StringName(x))
 	if only in ["", "elements"]:
 		await elements_table()
-	if only in ["", "devices"]:
-		await devices_table()
 	if only in ["", "pairs"]:
 		await pairs_table()
 	var share := float(alive_total) / maxf(cells_total, 1.0)
@@ -247,134 +240,6 @@ func elements_table() -> void:
 				why[[names[e[0]], "%s/%s" % [el, e[1]]]] = "shatters"
 		await settles("elements: %s" % el)
 	table("Elements on materials", MATS.map(func(m: int) -> String: return names[m]), cols, alive, why)
-
-
-# ---- device x material x state (glued) ----
-
-## Loose pieces, one per [material, at], frozen where they are put.
-func pieces(list: Array) -> Array:
-	var out: Array = []
-	var made: Array = []
-	for i in list.size():
-		var spot_at := Vector3(-36 + (i % 24) * 3.0, UP + 8.0, -36 + (i / 24) * 3.0)
-		c.world.build_box(Transform3D(Basis(), spot_at), Vector3(0.75, 0.75, 0.75), list[i][0], true)
-		made.append(spot_at)
-	await settle(c.world)
-	for i in list.size():
-		var p := c.bridge.tear_box(Transform3D(Basis(), made[i]), Vector3(0.5, 0.5, 0.5), 250)
-		c.world.dig_box(Transform3D(Basis(), made[i]), Vector3(1.0, 1.0, 1.0), 250, true)
-		if p:
-			p.global_position = list[i][1]
-			p.freeze = true
-		out.append(p)
-	return out
-
-
-func piece_look(p: Variant) -> Dictionary:
-	if not is_instance_valid(p) or c.bridge.fragment_of(p) == null:
-		return {"t": 20.0, "wet": 0.0, "frost": 0.0, "charge": 0.0, "burning": false, "material": -1, "top": 0.0}
-	var f: VoxelFragment = c.bridge.fragment_of(p)
-	var ch := f.get_chemistry(p.global_position)
-	var mats := f.get_materials()
-	var most := -1
-	for k in mats:
-		if most < 0 or mats[k] > mats[most]:
-			most = k
-	return {"t": ch.get("temperature", 20.0), "wet": f.get_wetness(), "frost": ch.get("frost", 0.0), "charge": f.get_charge(),
-		"burning": f.is_burning(), "material": most, "top": f.get_volume()}
-
-
-func devices_table() -> void:
-	var alive := {}
-	var why := {}
-	var cols: Array = []
-	for m in MATS:
-		cols.append(names[m])
-	var rows: Array = []
-	for d: StringName in DeviceTable.NAMES:
-		for st: String in BODY_STATES:
-			rows.append("%s/%s" % [d, st])
-	for dname: StringName in DeviceTable.NAMES:
-		if not some_devices.is_empty() and not some_devices.has(dname):
-			continue
-		await clear_area()
-		var list: Array = []
-		var n := MATS.size() * BODY_STATES.size()
-		for i in n * 2:
-			list.append([MATS[(i % n) / BODY_STATES.size()], spot(i, n * 2, 3.0, 3.0)])
-		var ps: Array = await pieces(list) # untyped: a piece may burn away mid-sweep
-		for i in n * 2:
-			if is_instance_valid(ps[i]):
-				pre_state(ps[i].global_position, BODY_STATES[(i % n) % BODY_STATES.size()], 0.9)
-		await wait(3.5)
-		var lone: RigidBody3D = DeviceTable.scene(dname).instantiate() # the device on nothing
-		c.parts.add_child(lone)
-		lone.global_position = Vector3(0, UP + 10.0, 0)
-		lone.freeze = true
-		var on := dname in [&"trigger", &"flame", &"chiller", &"shock"] # sensors and pourers are tried switched on
-		var devs: Array = [] # untyped, for the same reason
-		var size: Vector3 = DeviceTable.SPECS[dname][2]
-		for i in n:
-			var dev: RigidBody3D = null
-			if is_instance_valid(ps[i]):
-				dev = DeviceTable.scene(dname).instantiate()
-				c.parts.add_child(dev)
-				var b: Borrow = dev.get_node_or_null(^"Borrow")
-				var mouth: Vector3 = b.mouth if b and b.mouth != Vector3.ZERO else Vector3.DOWN
-				var basis := Basis(Quaternion(mouth.normalized(), Vector3.DOWN)) # its mouth on the piece
-				dev.global_transform = Transform3D(basis, ps[i].global_position + Vector3.UP * (0.5 + absf(mouth.normalized().dot(size * 0.5)) - 0.02)) # just touching: glue wants a touch
-				dev.freeze = true
-			devs.append(dev)
-		await step(2)
-		for i in n:
-			if devs[i] and is_instance_valid(devs[i]) and is_instance_valid(ps[i]):
-				var ok := c.bonds.bond(devs[i], ps[i])
-				if not some_devices.is_empty() and i % 5 == 0 and i < 40:
-					print("  %s on %s: glued %s, device at %s, piece at %s, source %s" % [dname, names[list[i][0]], ok, devs[i].global_position, ps[i].global_position, (devs[i].get_node(^"Borrow") as Borrow).source().get("material")])
-				DeviceTable.device(devs[i]).active = on
-		DeviceTable.device(lone).active = on
-		await wait(1.5)
-		var ld := DeviceTable.device(lone)
-		var prop: String = DeviceStates.OUTPUT.get(dname, "")
-		for i in n:
-			var m: int = list[i][0]
-			var st: String = BODY_STATES[i % BODY_STATES.size()]
-			var key := ["%s/%s" % [dname, st], names[m]]
-			var d := ""
-			if devs[i] != null and is_instance_valid(devs[i]):
-				var dv := DeviceTable.device(devs[i])
-				var sts: DeviceStates = devs[i].get_node(^"States")
-				var b: Borrow = devs[i].get_node_or_null(^"Borrow")
-				if not is_equal_approx(sts.factor, 1.0):
-					d = "x%.1f" % sts.factor
-				elif prop and not is_equal_approx(dv.get(prop), ld.get(prop)):
-					d = "%s x%.1f" % [prop, dv.get(prop) / maxf(ld.get(prop), 0.001)]
-				elif dv.active != ld.active:
-					d = "on" if dv.active else "off"
-				elif dv is Fan and not (devs[i].get_node(^"Wind") as WindCone).carry.is_empty():
-					d = "blows %s" % (devs[i].get_node(^"Wind") as WindCone).carry.keys()[0]
-				elif dv is Rocket and dv.durability != ld.durability:
-					d = "lasts x%.1f" % (dv.durability / ld.durability)
-				elif dv is Wheel and not is_equal_approx(dv.friction, (ld as Wheel).friction):
-					d = "grip x%.2f" % (dv.friction / (ld as Wheel).friction)
-				elif dv is Balloon and b and b.get(&"_fire") != null and (b.get(&"_fire") as Node).is_in_group(&"tk_fire"):
-					d = "hot air"
-				elif dv is TkTrigger and b and (b.get(&"_was") as Dictionary).values().has(true):
-					d = "senses"
-				elif dv is Stabilizer and b and b.get(&"_locked") != null:
-					d = "locks"
-				elif (dv is Cannon or dv is TimeBomb) and b and b.source().get("material", -1) == m:
-					d = "of %s" % names[m]
-			if d == "":
-				d = differs(piece_look(ps[i]), piece_look(ps[i + n])) # what it did to the piece
-			alive[key] = d != ""
-			why[key] = d
-		for dv in devs:
-			if dv and is_instance_valid(dv):
-				dv.queue_free()
-		lone.queue_free()
-		await settles("devices: %s" % dname)
-	table("Devices glued to materials", rows, cols, alive, why)
 
 
 # ---- material x material by touch ----

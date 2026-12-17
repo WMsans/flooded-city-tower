@@ -1,6 +1,5 @@
 # tests/run.sh water
-# The flood: what floats and what sinks, a raft under way, and a tower's drowned foot
-# culled without the rest of it moving.
+# The flood: what floats and what sinks, and bodies wholly deep under the flood culled unless a player stands on them.
 extends TestLib
 
 var c: CityWorld
@@ -12,7 +11,7 @@ func piece(material: int, half: Vector3, at: Vector3) -> RigidBody3D:
 	var spot := Vector3(-4, 2.0 + half.y + 0.5, -4)
 	c.world.build_box(Transform3D(Basis(), spot), half + Vector3(0.5, 0.5, 0.5), material, true)
 	await settle(c.world)
-	var p := c.bridge.tear_box(Transform3D(Basis(), spot), half, 250)
+	var p := c.bodies.tear_box(Transform3D(Basis(), spot), half, 250)
 	c.world.dig_box(Transform3D(Basis(), spot), half + Vector3(0.6, 0.6, 0.6), 250, true)
 	p.global_position = at
 	return p
@@ -39,91 +38,33 @@ func _run() -> void:
 	await wait(1.5)
 	check(p.floor_collider() == raft and p.state == Player.WALK, "and carries a player")
 	p.queue_free()
-
-	print("under way")
-	var fan: RigidBody3D = DeviceTable.scene(&"fan").instantiate()
-	c.parts.add_child(fan)
-	fan.global_transform = Transform3D(Basis(Vector3.UP, -PI / 2.0), raft.global_position + Vector3(-0.6, 0.75, 0)) # thrust along its -Z: +X, out to sea
-	await step(2)
-	c.bonds.bond(fan, raft)
-	DeviceTable.device(fan).active = true
-	var fastest := [0.0]
-	var t_end := Time.get_ticks_msec() + 10000
-	while Time.get_ticks_msec() < t_end and is_instance_valid(raft):
-		var rb := c.bonds.body_of(raft)
-		fastest[0] = maxf(fastest[0], Vector2(rb.linear_velocity.x, rb.linear_velocity.z).length())
-		await physics_frame
-	check(is_instance_valid(raft), "the raft is still there")
-	check(fastest[0] >= 3.0, "one fan drives the raft at 3 m/s within 10 s (%.1f)" % fastest[0])
-	DeviceTable.device(fan).active = false
-	c.bonds.unbond(fan)
-	fan.queue_free()
-	await wait(2.0)
-	var balloons: Array[RigidBody3D] = []
-	for i in 2:
-		var b: RigidBody3D = DeviceTable.scene(&"balloon").instantiate()
-		c.parts.add_child(b)
-		b.global_position = c.bonds.get_part_transform(raft).origin + Vector3(i * 1.2 - 0.6, 0.55, 0)
-		balloons.append(b)
-	await step(2)
-	c.bonds.bond_all([[balloons[0], raft], [balloons[1], raft]])
-	for b in balloons:
-		DeviceTable.device(b).active = true
-	var lifted := await until(8.0, func() -> bool:
-		return c.bonds.get_part_transform(raft).origin.y - 0.25 > 0.5)
-	check(lifted, "two balloons lift it clear")
-	for b in balloons:
-		b.queue_free()
 	raft.queue_free()
+	concrete.queue_free()
+	steel.queue_free()
 
 	print("culling")
-	var tower: Array[RigidBody3D] = []
-	for i in 10: # 2 m storeys from the foundation up: [2, 4], [4, 6] ... [20, 22]
-		tower.append(box(Vector3(-5, 3 + i * 2.0, 5), 400.0, Vector3(2, 2, 2)))
-		tower[-1].reparent(c.parts) # before welding: a welded part may not leave the tree
-	await step(2)
-	var pairs := []
-	for i in 9:
-		pairs.append([tower[i], tower[i + 1]])
-	c.bonds.bond_all(pairs)
-	c.bonds.set_anchored(tower[0], true)
+	var deep := box(Vector3(20, 3.0, 0), 50.0, Vector3(2, 2, 2))
+	deep.freeze = true
+	deep.reparent(c.parts)
+	var shallow := box(Vector3(20, 5.5, 4), 50.0, Vector3(2, 2, 2))
+	shallow.freeze = true
+	shallow.reparent(c.parts)
+	var stood := box(Vector3(-5, 3.0, 5), 400.0, Vector3(2, 2, 2))
+	stood.freeze = true
+	stood.reparent(c.parts)
+	var stander := player(c, stood.global_position + Vector3(0, 1.1, 0))
+	stander.active = true
 	await wait(0.5)
-	var before := tower.map(func(t: RigidBody3D) -> Vector3: return c.bonds.get_part_transform(t).origin)
 	var cull: TowerCull = c.get_node("TowerCull")
 	c.flood.level = 13.0
 	var removed := cull.sweep()
 	await step(3)
-	check(c.bonds.is_anchored(tower[5]) and tower[5].freeze, "the storey across the waterline is pinned itself (12-14)")
-	check(removed >= 1 and not is_instance_valid(tower[0]), "the storey wholly 8 m under the water is gone (and what sank before: %d)" % removed)
-	check(is_instance_valid(tower[1]), "the next one, reaching within 8 m, stays")
-	await wait(1.0)
-	var still := true
-	for i in range(1, 10):
-		still = still and c.bonds.get_part_transform(tower[i]).origin.distance_to(before[i]) < 0.01
-	check(still, "nothing of the rest moved")
-	var docked := box(Vector3(-3, 13.0, 5), 200.0, Vector3(2, 1, 2)) # docked beside it, across the waterline
-	docked.reparent(c.parts)
-	await step(2)
-	c.bonds.bond(docked, tower[5])
-	cull.sweep()
-	await step(3)
-	check(c.bonds.is_anchored(docked), "a raft glued to the tower across the waterline is pinned with it")
-	c.bonds.unbond_pair(docked, tower[5]) # undocked
-	await wait(1.5)
-	check(not c.bonds.is_anchored(docked) and not docked.freeze, "undocked, the raft is let go of its pin")
-	docked.queue_free()
-	c.bonds.unbond_pair(tower[7], tower[8])
-	c.bonds.body_of(tower[8]).linear_velocity = Vector3(4, 0, 0) # unglued, a stacked top still sits there: shove it off
-	await wait(1.0)
-	check(c.bonds.get_part_transform(tower[9]).origin.y < before[9].y - 0.5, "cut above the water, the top falls")
-	check(c.bonds.get_part_transform(tower[7]).origin.distance_to(before[7]) < 0.01, "and only the top")
-	var deep := box(Vector3(20, -9, 0), 50.0, Vector3(1, 1, 1))
-	deep.freeze = true
-	deep.reparent(c.parts)
-	deep.set_meta(&"tk_held", 1.0)
-	cull.sweep()
-	await step(2)
-	check(is_instance_valid(deep), "a part in someone's hand is not removed")
+	check(removed >= 1 and not is_instance_valid(deep), "a body wholly CULL_DEPTH under the flood is gone (%d)" % removed)
+	check(is_instance_valid(shallow), "a body reaching within CULL_DEPTH of the flood stays")
+	check(is_instance_valid(stood), "a deep body a player stands on stays")
+	stander.queue_free()
+	shallow.queue_free()
+	stood.queue_free()
 	c.flood.level = 0.0
 
 	print("cost")

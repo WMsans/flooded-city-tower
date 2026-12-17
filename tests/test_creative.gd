@@ -1,5 +1,5 @@
 # tests/run.sh creative
-# The debug creative mode on a small world: it finds its own world and bridge, digs and builds terrain, and digs a
+# The debug creative mode on a small world: it finds its own world and bodies, digs and builds terrain, and digs a
 # torn-off part. Its UI is its own scene; no game node knows it exists.
 extends TestLib
 
@@ -13,7 +13,7 @@ func _run() -> void:
 	_root.add_child(mode)
 	await step(2)
 	var world: VoxelWorld = w.world
-	check(mode.world == world and mode.bridge == w.bridge, "finds the world and the bridge on its own")
+	check(mode.world == world and mode.bodies == w.bodies, "finds the world and bodies on its own")
 	check(mode.ui.button_count() == world.material_set.materials.size(), "the palette has every material (%d)" % world.material_set.materials.size())
 	check(not mode.on, "starts off")
 
@@ -33,14 +33,14 @@ func _run() -> void:
 	var at := Vector3(24, 20, 8)
 	world.build_box(Transform3D(Basis(), at), Vector3(2, 1, 2), Mat.TIMBER, true)
 	await settle(world)
-	var part: RigidBody3D = w.bridge.tear_box(Transform3D(Basis(), at), Vector3(1, 1, 1), 250)
+	var part: RigidBody3D = w.bodies.tear_box(Transform3D(Basis(), at), Vector3(1, 1, 1), 250)
 	check(part != null, "a timber part")
 	if part == null:
 		return
 	part.global_position = Vector3(40, 24, 40) # clear of the terrain it came out of
-	w.bonds.set_anchored(part, true)
+	part.freeze = true
 	await settle(world)
-	var f: VoxelFragment = w.bridge.fragment_of(part)
+	var f: VoxelFragment = w.bodies.fragment_of(part)
 	check(f != null, "with its voxels")
 	var volume: float = f.get_volume()
 	var from := part.global_position + Vector3(0, 8, 0)
@@ -60,16 +60,7 @@ func _run() -> void:
 	check(mode.material == Mat.ICE, "and the palette's signal reaches the mode")
 
 	print("items")
-	check(mode.ui.item_count() == CreativeMode.items().size() and CreativeMode.items().has(&"hover_plate"),
-		"an item for each thing that can be spawned (%d)" % CreativeMode.items().size())
-	mode.ui.item_chosen.emit(&"time_bomb")
-	check(mode.item == &"time_bomb", "an item can be chosen")
-	check(mode.place_ray(Vector3(8, 14, 8), Vector3.DOWN), "and RMB spawns it where the aim meets the ground")
-	var bombs: Array = _root.get_children().filter(func(n: Node) -> bool:
-		return DeviceTable.device(n) is TimeBomb and n.get_parent() == _root)
-	check(bombs.size() == 1, "one time bomb (%d)" % bombs.size())
-	mode.ui.material_chosen.emit(Mat.TIMBER)
-	check(mode.item == &"" and mode.material == Mat.TIMBER, "and picking a material unpicks the item")
+	check(mode.ui.item_count() == 0 and CreativeMode.items().is_empty(), "no legacy spawnable items remain")
 
 	print("time scrub")
 	check(mode.clock == null and not mode.step_time(30.0), "without a RunClock, creative stays clean and step_time returns false")

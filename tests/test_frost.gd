@@ -61,12 +61,12 @@ func _run() -> void:
 	print("touching pieces")
 	block(Vector3(20, 4, 28), Mat.STEEL, Vector3(1.5, 0.5, 0.5))
 	await settle(world)
-	var a: RigidBody3D = w.bridge.tear_box(Transform3D(Basis(), Vector3(19.5, 4, 28)), Vector3(0.5, 0.5, 0.5), 250)
-	var b: RigidBody3D = w.bridge.tear_box(Transform3D(Basis(), Vector3(20.5, 4, 28)), Vector3(0.5, 0.5, 0.5), 250)
+	var a: RigidBody3D = w.bodies.tear_box(Transform3D(Basis(), Vector3(19.5, 4, 28)), Vector3(0.5, 0.5, 0.5), 250)
+	var b: RigidBody3D = w.bodies.tear_box(Transform3D(Basis(), Vector3(20.5, 4, 28)), Vector3(0.5, 0.5, 0.5), 250)
 	for p in [a, b]:
 		p.freeze = true
-	var fa: VoxelFragment = w.bridge.fragment_of(a)
-	var fb: VoxelFragment = w.bridge.fragment_of(b)
+	var fa: VoxelFragment = w.bodies.fragment_of(a)
+	var fb: VoxelFragment = w.bodies.fragment_of(b)
 	check(world.fragments_touch(fa, fb), "two steel pieces side by side")
 	world.add_element_sphere(a.global_position, 0.7, {"frost": 1.0}, 4.0, 8.0) # all of a, its face against b too
 	check(await until(8.0, func() -> bool: return fb.get_chemistry(b.global_position + Vector3(-0.25, 0, 0)).get("frost", 0.0) > 0.2),

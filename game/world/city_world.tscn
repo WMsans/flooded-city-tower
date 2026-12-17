@@ -1,7 +1,7 @@
 [gd_scene format=4 uid="uid://dfab2b832b3uc"]
 
 [ext_resource type="Texture2D" uid="uid://cn2ljikl3pnic" path="res://game/look/cel/cel_ramp.tres" id="2_k6hpn"]
-[ext_resource type="Script" uid="uid://dikrw2cajhx7u" path="res://addons/tk_build/voxel/voxel_bridge.gd" id="bridge"]
+[ext_resource type="Script" uid="uid://bl08eaq7yr6ml" path="res://game/world/bodies.gd" id="bodies"]
 [ext_resource type="Script" uid="uid://darwr3e8cwdxv" path="res://game/physics/buoyancy.gd" id="buoy"]
 [ext_resource type="Script" uid="uid://8ne5rvyaxgaf" path="res://game/look/cel/cel_effect.gd" id="cel_fx"]
 [ext_resource type="Script" uid="uid://bo6t7onwqaqah" path="res://game/world/city_world.gd" id="city"]
@@ -130,15 +130,12 @@ flood_height = nan
 material = SubResource("terrain")
 material_set = ExtResource("mats")
 
-[node name="Bonds" type="BondServer" parent="." unique_id=899467237]
-
 [node name="Parts" type="Node3D" parent="." unique_id=2021965558]
 
-[node name="Bridge" type="Node" parent="." unique_id=342119164 node_paths=PackedStringArray("world", "bonds", "parts_parent")]
-script = ExtResource("bridge")
+[node name="Bodies" type="Node" parent="." unique_id=342119164 node_paths=PackedStringArray("world", "parent")]
+script = ExtResource("bodies")
 world = NodePath("../World")
-bonds = NodePath("../Bonds")
-parts_parent = NodePath("../Parts")
+parent = NodePath("../Parts")
 
 [node name="Debris" type="Node3D" parent="." unique_id=1046185465 node_paths=PackedStringArray("world")]
 script = ExtResource("debris")

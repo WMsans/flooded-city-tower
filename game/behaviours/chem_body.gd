@@ -1,9 +1,9 @@
 class_name ChemBody
 extends Node
-## The four states of a body that is not voxels (a climber, a player, a device): burning, wet, charged and frozen, each
+## The four states of a body that is not voxels (a climber, a player): burning, wet, charged and frozen, each
 ## 0..1. They meet each other on the body (fire and water cancel in a burst of steam; fire and frost cancel into
 ## water; frost bites twice as deep into a wet body), and they cross both ways with what the body touches: the voxels
-## under and beside it, other bodies close by, a flame or a chiller's cone, a shock pulse, the flood.
+## under and beside it, other bodies close by, and the flood.
 
 signal changed(state: StringName, value: float)
 
@@ -28,13 +28,9 @@ static var _all: Array[ChemBody] = []
 static var _frame := -1
 static var _acc := 0
 static var _grid := {} ## this frame's bodies by TOUCH-sized cell: who is near whom without asking everyone
-static var _devices: Array = [] ## this frame's devices that are on
 
 var burning := 0.0
-var wet := 0.0:
-	set(v):
-		wet = v
-		_conductive()
+var wet := 0.0
 var charged := 0.0
 var frozen := 0.0
 var oiled := 0.0
@@ -53,7 +49,6 @@ func _ready() -> void:
 	if body is CollisionObject3D:
 		_ray.exclude = [(body as CollisionObject3D).get_rid()]
 	_all.append(self)
-	_conductive()
 
 
 func _exit_tree() -> void:
@@ -133,7 +128,7 @@ static func _cell(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / TOUCH), floori(p.z / TOUCH))
 
 
-## Once a frame: where everyone is, and which devices are on.
+## Once a frame: where everyone is.
 static func _index() -> void:
 	var f := Engine.get_physics_frames()
 	if f == _frame:
@@ -148,25 +143,11 @@ static func _index() -> void:
 			if not _grid.has(k):
 				_grid[k] = []
 			_grid[k].append(b)
-	_devices.clear()
-	var tree := Engine.get_main_loop() as SceneTree
-	for d in tree.get_nodes_in_group(&"tk_device"):
-		if (d as TkDevice).active and (d as TkDevice).part != null:
-			_devices.append(d)
 
 
 func _steam(amount: float) -> void:
 	if amount > 0.05 and city:
 		Steam.burst(city, body.global_position, amount)
-
-
-func _conductive() -> void:
-	if body == null:
-		return
-	if wet > WRITE: # a wet body carries charge: shock emitters find it
-		body.set_meta(&"tk_conductive", true)
-	elif body.has_meta(&"tk_conductive"):
-		body.remove_meta(&"tk_conductive")
 
 
 func _physics_process(dt: float) -> void:
@@ -220,7 +201,6 @@ func _look_round() -> void:
 		_give(hit.position, s)
 	if burning > WRITE or frozen > WRITE or oiled > WRITE: # charge passes on by itself (_pass_charge)
 		_to_neighbours()
-	_from_devices()
 
 
 func _to_neighbours() -> void:
@@ -231,32 +211,6 @@ func _to_neighbours() -> void:
 			other.add(&"frozen", minf(0.1, frozen - PASS_DOWN - other.frozen))
 		if oiled > WRITE and other.oiled < oiled - PASS_DOWN:
 			other.add(&"oiled", minf(0.2, oiled - PASS_DOWN - other.oiled))
-
-
-func _from_devices() -> void:
-	var at := body.global_position
-	for d in _devices:
-		var dev := d as TkDevice
-		if not is_instance_valid(dev) or dev.part == body or not dev.active:
-			continue # the list is this frame's: one switched off since is passed over
-		var to := at - dev.part.global_position
-		if dev is FlameEmitter and _in_cone(to, dev.part, dev.range, dev.angle):
-			add(&"burning", 0.3)
-		elif dev is Chiller and _in_cone(to, dev.part, dev.range, dev.angle):
-			add(&"frozen", 0.3)
-		elif dev is ShockEmitter and to.length() < dev.radius and not _run_by_charge(dev):
-			add(&"charged", 1.0 if wet > WRITE else 0.3)
-
-
-## A shock emitter running only because it is charged pulses into the voxels but charges no body: two of them would
-## charge each other for ever.
-static func _run_by_charge(dev: TkDevice) -> bool:
-	var st := dev.part.get_node_or_null(^"States") as DeviceStates
-	return st != null and st._forced
-
-
-static func _in_cone(to: Vector3, part: Node3D, reach: float, angle: float) -> bool:
-	return to.length() < reach and to.normalized().dot(-part.global_basis.z.normalized()) >= cos(deg_to_rad(angle))
 
 
 ## What it gives to the voxels it touches at `at`, whose state is `s`.

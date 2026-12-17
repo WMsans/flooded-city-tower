@@ -31,4 +31,4 @@ static func find(g: CityTerrainGenerator) -> Vector3:
 static func wreck(city: CityWorld, at: Vector3) -> RigidBody3D:
 	var xf := Transform3D(Basis(), at + Vector3(0, 0.4, 0))
 	city.world.build_box(xf, WRECK, Mat.TIMBER, true)
-	return city.bridge.tear_box(xf, WRECK, 5)
+	return city.bodies.tear_box(xf, WRECK, 5)

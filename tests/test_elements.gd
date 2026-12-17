@@ -156,7 +156,7 @@ func _run() -> void:
 	var c := await city()
 	c.world.build_box(Transform3D(Basis(), Vector3(-4, 3, -4)), Vector3(1, 0.75, 1), Mat.FOAM, true)
 	await settle(c.world)
-	var foam: RigidBody3D = c.bridge.tear_box(Transform3D(Basis(), Vector3(-4, 3, -4)), Vector3(0.75, 0.5, 0.75), 250)
+	var foam: RigidBody3D = c.bodies.tear_box(Transform3D(Basis(), Vector3(-4, 3, -4)), Vector3(0.75, 0.5, 0.75), 250)
 	foam.global_position = Vector3(16, 1, 0)
 	await wait(2.0)
 	check(foam.global_position.y > -0.5, "dry foam floats (%.1f)" % foam.global_position.y)

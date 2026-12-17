@@ -12,14 +12,14 @@ func piece(material: int, at: Vector3, half: Vector3) -> RigidBody3D:
 	stage += 1
 	c.world.build_box(Transform3D(Basis(), spot), half + Vector3(0.25, 0.25, 0.25), material, true)
 	await settle(c.world)
-	var p := c.bridge.tear_box(Transform3D(Basis(), spot), half, 250)
+	var p := c.bodies.tear_box(Transform3D(Basis(), spot), half, 250)
 	c.world.dig_box(Transform3D(Basis(), spot), half + Vector3(0.5, 0.5, 0.5), 250, true)
 	p.global_position = at
 	return p
 
 
 func frag(p: RigidBody3D) -> VoxelFragment:
-	return c.bridge.fragment_of(p)
+	return c.bodies.fragment_of(p)
 
 
 func _run() -> void:
@@ -39,12 +39,11 @@ func _run() -> void:
 	for row: Array in [[Mat.STEEL, -6.0], [Mat.TIMBER, 0.0]]:
 		var slab := await piece(row[0], Vector3(-5, 3.85, row[1]), Vector3(0.5, 0.25, 0.5))
 		await rest([slab])
-		var b := c.bonds.body_of(slab) if c.bonds.body_of(slab) else slab
 		var burnt := false
 		for i in 120: # dragged east at 4 m/s, pressed down
 			await physics_frame
-			b.linear_velocity = Vector3(4, minf(b.linear_velocity.y, 0.0), 0)
-			b.apply_central_force(Vector3.DOWN * b.mass * 10.0)
+			slab.linear_velocity = Vector3(4, minf(slab.linear_velocity.y, 0.0), 0)
+			slab.apply_central_force(Vector3.DOWN * slab.mass * 10.0)
 			burnt = burnt or not c.world.get_burning_points(AABB(Vector3(-6, 3.1, row[1] + 0.15), Vector3(12, 1.1, 0.7)), 1).is_empty()
 		lit[row[0]] = burnt
 		slab.queue_free()
@@ -89,34 +88,6 @@ func _run() -> void:
 	for p in [rubber, target]:
 		p.queue_free()
 
-	print("ice weld")
-	var a := await piece(Mat.TIMBER, Vector3(4, 2.6, 4), Vector3(0.5, 0.25, 0.5))
-	await rest([a])
-	var b2 := await piece(Mat.TIMBER, a.global_position + Vector3(0, 0.55, 0), Vector3(0.5, 0.25, 0.5))
-	await rest([a, b2])
-	c.world.add_element_sphere(a.global_position + Vector3(0, 0.25, 0), 1.2, {"wetness": 1.0}, 1.0, 8.0)
-	await wait(1.2)
-	c.world.add_element_sphere(a.global_position + Vector3(0, 0.25, 0), 1.2, {"temperature": -60.0}, 2.0, 8.0)
-	check(await until(5.0, func() -> bool: return c.bonds.get_bonds(a).has(b2)), "two wet slabs frozen together weld")
-	await wait(1.0) # the cold gone
-	c.world.add_element_sphere(a.global_position + Vector3(0, 0.25, 0), 1.2, {"temperature": 200.0}, 6.0, 8.0)
-	check(await until(8.0, func() -> bool: return not c.bonds.get_bonds(a).has(b2)), "and let go when it thaws")
-
-	print("frozen to a tower")
-	var tower := await piece(Mat.TIMBER, Vector3(-4, 2.3, -2.5), Vector3(1.5, 0.25, 1.5))
-	await rest([tower])
-	c.bridge.anchor(tower)
-	var raft := await piece(Mat.TIMBER, tower.global_position + Vector3(0, 0.55, 0), Vector3(1.0, 0.25, 1.0))
-	await rest([raft])
-	var weight := box(raft.global_position + Vector3(0, 0.9, 0), 1000000.0, Vector3(1.2, 1.2, 1.2)) # presses it to the tower
-	await wait(1.0)
-	c.world.add_element_sphere(raft.global_position + Vector3(0, -0.25, 0), 1.5, {"wetness": 1.0}, 1.0, 8.0)
-	await wait(1.2)
-	c.world.add_element_sphere(raft.global_position + Vector3(0, -0.25, 0), 1.5, {"temperature": -60.0}, 2.0, 8.0)
-	await wait(4.0)
-	check(c.bonds.get_bonds(raft).has(tower), "a wet raft frosted against the tower freezes to it")
-	weight.queue_free()
-
 	print("smoke")
 	var player: Player = await player(c, Vector3(-1, 3, 3))
 	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
@@ -129,34 +100,6 @@ func _run() -> void:
 	check(await until(2.0, func() -> bool: return k.target != player), "and loses it behind smoke")
 	k.queue_free()
 	player.queue_free()
-
-	print("weld cost")
-	var spots: Array[Vector3] = []
-	for i in 200:
-		var at := Vector3(-30 + (i % 20) * 3.0, 12.0, 20 + (i / 20) * 3.0)
-		c.world.build_box(Transform3D(Basis(), at), Vector3(0.75, 0.75, 0.75), Mat.TIMBER, true)
-		spots.append(at)
-	await settle(c.world)
-	var cold_ones: Array[RigidBody3D] = []
-	for at in spots:
-		var p := c.bridge.tear_box(Transform3D(Basis(), at), Vector3(0.5, 0.5, 0.5), 250)
-		c.world.dig_box(Transform3D(Basis(), at), Vector3(1, 1, 1), 250, true)
-		if p:
-			p.global_position = at + Vector3(0, 10, 0) # in the air, apart: none touch
-			p.freeze = true
-			cold_ones.append(p)
-			c.world.add_element_sphere(p.global_position, 0.9, {"temperature": -60.0}, 4.0, 8.0)
-	await wait(4.0)
-	var fw2 := c.get_node(^"FreezeWeld") as FreezeWeld
-	var worst := 0
-	for i in 3:
-		fw2._clock = 0.0
-		var t0 := Time.get_ticks_usec()
-		fw2._physics_process(0.0)
-		worst = maxi(worst, Time.get_ticks_usec() - t0)
-	check(worst <= 8000, "200 frosted pieces apart: a weld look costs %.1f ms (at most 8)" % (worst / 1000.0))
-	for p in cold_ones:
-		p.queue_free()
 
 	print("budget")
 	var done: Array[int] = [0]

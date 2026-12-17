@@ -8,7 +8,7 @@ const OFFSET_EMPTY := 20.0
 const OFFSET_HOLDING := 30.0
 
 var _pill_default: StyleBoxFlat
-var _pill_glue: StyleBoxFlat
+var _pill_accent: StyleBoxFlat
 var _keycap_style: StyleBoxFlat
 var _pills: Array[PanelContainer] = []
 
@@ -80,10 +80,10 @@ func _build_styles() -> void:
 	_pill_default.shadow_size = 4
 	_pill_default.shadow_offset = Vector2(0, 2)
 
-	_pill_glue = _pill_default.duplicate() as StyleBoxFlat
-	_pill_glue.bg_color = Color(0.08, 0.28, 0.19, 0.90)
-	_pill_glue.border_color = Color(0.49, 0.95, 0.66, 1.0)
-	_pill_glue.shadow_color = Color(0.40, 0.94, 0.61, 0.35)
+	_pill_accent = _pill_default.duplicate() as StyleBoxFlat
+	_pill_accent.bg_color = Color(0.08, 0.28, 0.19, 0.90)
+	_pill_accent.border_color = Color(0.49, 0.95, 0.66, 1.0)
+	_pill_accent.shadow_color = Color(0.40, 0.94, 0.61, 0.35)
 
 	_keycap_style = StyleBoxFlat.new()
 	_keycap_style.bg_color = Color(0.95, 0.97, 0.98, 1.0)
@@ -141,7 +141,7 @@ func _make_pill(secondary: bool) -> PanelContainer:
 	return pill
 
 
-func set_prompts(items: Array[Dictionary], holding: bool) -> void:
+func set_prompts(items: Array[Dictionary], holding := false) -> void:
 	offset_left = OFFSET_HOLDING if holding else OFFSET_EMPTY
 	var count := mini(items.size(), MAX_PILLS)
 	for i in MAX_PILLS:
@@ -153,7 +153,7 @@ func set_prompts(items: Array[Dictionary], holding: bool) -> void:
 		var key_str: String = item.get("key", "")
 		var label_str: String = item.get("label", "")
 		var accent: StringName = item.get("accent", &"")
-		pill.add_theme_stylebox_override(&"panel", _pill_glue if accent == &"glue" else _pill_default)
+		pill.add_theme_stylebox_override(&"panel", _pill_accent if accent != &"" else _pill_default)
 		var keycap: Control = pill.get_node(^"Row/Keycap")
 		var mouse := pill.get_node(^"Row/Mouse") as MouseGlyph
 		var is_mouse := key_str == "LMB" or key_str == "RMB" or key_str == "MMB"

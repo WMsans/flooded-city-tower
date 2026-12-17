@@ -2,7 +2,7 @@ class_name Climber
 extends RigidBody3D
 ## The mutant of the first night: it swims up out of the flood and crawls up any surface that is not slick, toward
 ## the nearest player it can see, and bites. Slick walls shed it; what stops it long enough, it chews through, but never
-## at or under the waterline. It is a rigid body, so springs, blasts, falling slabs and the hand all move it.
+## at or under the waterline. It is a rigid body, so blasts and falling slabs all move it.
 
 signal died(climber: Climber)
 
@@ -67,8 +67,6 @@ var _ray := PhysicsRayQueryParameters3D.new()
 
 func _ready() -> void:
 	add_to_group(&"mutant")
-	set_meta(&"tk_no_bond", true)
-	set_meta(&"tk_no_grab", true) # no hand takes hold of one
 	collision_layer = 4
 	collision_mask = 1 # not each other: a crowd that knocks itself off a wall never reaches anything, and costs more
 	mass = 80.0
@@ -341,12 +339,11 @@ func _gnaw(hit: Dictionary) -> void:
 		return
 	var body := hit.collider as RigidBody3D
 	if body:
-		var part := city.bonds.part_from_hit(body, hit.shape)
-		var f := city.bridge.fragment_of(part) if part else null
+		var f := city.bodies.fragment_of(body)
 		if f == null:
 			return
-		var low := (part.get_node(^"VoxelMesh") as MeshInstance3D)
-		if low and (city.bonds.get_part_transform(part) * low.get_aabb()).position.y < city.flood.level:
+		var low := body.get_node_or_null(^"VoxelMesh") as MeshInstance3D
+		if low and (body.global_transform * low.get_aabb()).position.y < city.flood.level:
 			return # the drowned foot of a tower: never
 		f.dig_sphere(at, CHEW_RADIUS, CHEW_POWER)
 	else:

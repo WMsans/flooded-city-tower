@@ -76,7 +76,7 @@ func box(pos: Vector3, mass := 1.0, size := Vector3.ONE) -> RigidBody3D:
 	return b
 
 
-## An empty bounded voxel world with the city's materials, a bond server and the bridge between them.
+## An empty bounded voxel world with the city's materials and the fragment-body layer over it.
 func small_world() -> Dictionary:
 	var world := VoxelWorld.new()
 	world.cell_size = 0.5
@@ -88,15 +88,12 @@ func small_world() -> Dictionary:
 	viewer.chemistry_distance = 40.0
 	viewer.position = Vector3(32, 16, 32)
 	_root.add_child(viewer)
-	var bonds := BondServer.new()
-	_root.add_child(bonds)
-	var bridge := VoxelBridge.new()
-	bridge.world = world
-	bridge.bonds = bonds
-	bridge.parts_parent = _root
-	_root.add_child(bridge)
+	var bodies := Bodies.new()
+	bodies.world = world
+	bodies.parent = _root
+	_root.add_child(bodies)
 	await settle(world)
-	return {"world": world, "bonds": bonds, "bridge": bridge, "viewer": viewer}
+	return {"world": world, "bodies": bodies, "viewer": viewer}
 
 
 ## The real city scene, seed 7, ready to play on: the foundation (16 x 16 m, top y = 2) at the origin, open water round it.

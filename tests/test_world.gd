@@ -22,19 +22,18 @@ func _run() -> void:
 	check(await until(5.0, func() -> bool: return player.active), "then the player may move")
 	await wait(2.0)
 	check(player.is_on_floor() and player.floor_collider() == main.wreck, "standing on the wreck (%s)" % [player.floor_collider()])
-	check(player.is_in_group(&"player") and player.is_in_group(&"tk_rider"), "in its groups")
+	check(player.is_in_group(&"player"), "in its group")
 	check(city.foundation_aabb().has_point(Vector3(0, 1, 0)) and not city.foundation_aabb().has_point(Vector3(9, 1, 0)), "the foundation's box")
-	check(city.world.has_meta(&"tk_anchor"), "builds can be pinned to the city")
 	check(is_equal_approx(city.flood.level, 0.0) and is_equal_approx(city.world.flood_height, 0.0), "the flood starts at 0")
 
 	print("flood")
 	var at := Vector3(-5, 3, 0)
 	city.world.build_box(Transform3D(Basis(), at), Vector3(1.5, 1.0, 1.5), Mat.TIMBER, true)
 	await settle(city.world)
-	var part: RigidBody3D = city.bridge.tear_box(Transform3D(Basis(), at), Vector3(0.5, 0.5, 0.5), 250)
+	var part: RigidBody3D = city.bodies.tear_box(Transform3D(Basis(), at), Vector3(0.5, 0.5, 0.5), 250)
 	check(part != null, "a timber part on the foundation")
-	var f: VoxelFragment = city.bridge.fragment_of(part)
-	city.bonds.set_anchored(part, true)
+	var f: VoxelFragment = city.bodies.fragment_of(part)
+	part.freeze = true
 	city.world.add_element_sphere(part.global_position, 1.5, {"temperature": 600.0, "fire_strength": 1.0}, 1.0)
 	check(await until(5.0, func() -> bool: return f.is_burning()), "burns")
 	city.flood.level = 5.0
@@ -56,27 +55,20 @@ func _run() -> void:
 	for n in _root.get_children():
 		if n is VoxelViewer:
 			viewer = n
-	var parts: Array[RigidBody3D] = []
-	for i in 2:
-		var spot := Vector3(-10 + i * 3.0, 12, 10)
-		c.world.build_box(Transform3D(Basis(), spot), Vector3(0.75, 0.5, 0.75), Mat.TIMBER, true)
-		await settle(c.world)
-		var torn := c.bridge.tear_box(Transform3D(Basis(), spot), Vector3(0.5, 0.25, 0.5), 250)
-		c.world.dig_box(Transform3D(Basis(), spot), Vector3(1, 1, 1), 250, true)
-		torn.global_position = Vector3(-3 + i * 1.0, 2.3, -3)
-		parts.append(torn)
-	await rest(parts)
-	c.bonds.bond(parts[0], parts[1])
+	var spot := Vector3(-10, 12, 10)
+	c.world.build_box(Transform3D(Basis(), spot), Vector3(0.75, 0.5, 0.75), Mat.TIMBER, true)
+	await settle(c.world)
+	var body := c.bodies.tear_box(Transform3D(Basis(), spot), Vector3(0.5, 0.25, 0.5), 250)
+	c.world.dig_box(Transform3D(Basis(), spot), Vector3(1, 1, 1), 250, true)
+	body.global_position = Vector3(-3, 2.3, -3)
+	await rest([body])
 	await wait(0.5)
-	var build_part := parts[0]
 	viewer.global_position = Vector3(300, 4, 0)
-	for i in 6: # something nudges it while no one is near: a sleeping build would never notice the ground gone
+	for i in 6: # something nudges it while no one is near: a sleeping body would never notice the ground gone
 		await wait(0.5)
-		var body := c.bonds.body_of(build_part)
-		if body:
-			body.sleeping = false
+		body.sleeping = false
 	viewer.global_position = Vector3(0, 4, 0)
 	await until(10.0, func() -> bool: return c.world.is_area_ready(AABB(Vector3(-6, -1, -6), Vector3(12, 4, 12)), true))
 	await wait(1.0)
-	check(build_part.global_position.y > 1.5, "the build is still on the pad (%.1f)" % build_part.global_position.y)
-	check(not c.bonds.is_anchored(build_part), "and loose again")
+	check(body.global_position.y > 1.5, "the body is still on the pad (%.1f)" % body.global_position.y)
+	check(not body.freeze, "and loose again")

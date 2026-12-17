@@ -37,7 +37,7 @@ func _run() -> void:
 	print("under a raft")
 	c.world.build_box(Transform3D(Basis(), Vector3(-30, 12, 30)), Vector3(1.75, 0.5, 1.75), Mat.TIMBER, true)
 	await settle(c.world)
-	var raft := c.bridge.tear_box(Transform3D(Basis(), Vector3(-30, 12, 30)), Vector3(1.5, 0.25, 1.5), 250)
+	var raft := c.bodies.tear_box(Transform3D(Basis(), Vector3(-30, 12, 30)), Vector3(1.5, 0.25, 1.5), 250)
 	c.world.dig_box(Transform3D(Basis(), Vector3(-30, 12, 30)), Vector3(2, 1, 2), 250, true)
 	raft.global_position = Vector3(60, 0.5, 0)
 	await wait(2.0)
@@ -77,20 +77,17 @@ func _run() -> void:
 
 	print("fire and charge")
 	var floor := Vector3(-4, 2.0, 4)
+	c.world.build_box(Transform3D(Basis(), floor + Vector3(0, 0.5, 0)), Vector3(1.5, 0.5, 1.5), Mat.TIMBER, true)
+	await settle(c.world)
+	c.world.add_element_sphere(floor + Vector3(0, 0.9, 0), 1.5, {"temperature": 600.0, "fire_strength": 1.0}, 4.0, 8.0)
+	await until(5.0, func() -> bool: return c.world.get_chemistry(floor + Vector3(0, 0.75, 0)).burning)
 	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
 	k.city = c
 	k.idle = true
 	_root.add_child(k)
-	k.global_position = floor + Vector3(0, 0.6, 0)
+	k.global_position = floor + Vector3(0, 1.65, 0)
 	k.wet = false
-	await wait(0.5)
-	var flame: RigidBody3D = DeviceTable.scene(&"flame").instantiate()
-	c.parts.add_child(flame)
-	flame.global_transform = Transform3D(Basis(), floor + Vector3(0, 0.6, 2.5)) # facing -Z, at the climber
-	flame.freeze = true
-	DeviceTable.device(flame).active = true
-	check(await until(6.0, func() -> bool: return k.health < Climber.HEALTH), "a flame cone burns a dry climber (%.0f)" % k.health)
-	DeviceTable.device(flame).active = false
+	check(await until(6.0, func() -> bool: return k.health < Climber.HEALTH), "fire burns a dry climber (%.0f)" % k.health)
 	var wet: Climber = load("res://game/mutants/climber.tscn").instantiate()
 	wet.city = c
 	wet.idle = true
@@ -98,14 +95,10 @@ func _run() -> void:
 	wet.global_position = floor + Vector3(3, 0.6, 0)
 	await wait(0.5)
 	check(wet.wet, "climbers come wet")
-	var shock: RigidBody3D = DeviceTable.scene(&"shock").instantiate()
-	c.parts.add_child(shock)
-	shock.global_position = wet.global_position + Vector3(0, 0, 1.5)
-	shock.freeze = true
-	DeviceTable.device(shock).active = true
-	check(await until(2.0, func() -> bool: return wet.mode == Climber.STUNNED), "a shock pulse stuns a wet one")
-	DeviceTable.device(shock).active = false
-	shock.queue_free()
+	c.world.add_element_sphere(wet.global_position + Vector3(0, -0.5, 0), 1.5, {"charge": 1.0}, 0.5, 10.0)
+	check(await until(2.0, func() -> bool: return wet.mode == Climber.STUNNED), "a charge stuns a wet one")
+	k.queue_free()
+	wet.queue_free()
 
 	print("by a wall, and by what was built")
 	var wall := Vector3(40, 0, -20)

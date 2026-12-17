@@ -78,7 +78,7 @@ func _run() -> void:
 	bait.global_position = Vector3(30, 6, 30)
 	var foot := box(Vector3(14, 0.0, 6), 500.0, Vector3(4, 2, 4))
 	foot.reparent(c.parts)
-	c.bonds.set_anchored(foot, true)
+	foot.freeze = true
 	var gnaw: Array[Climber] = []
 	for i in 4:
 		gnaw.append(climber(Vector3(14 + i, -0.3, 9)))
@@ -110,33 +110,19 @@ func _run() -> void:
 	if is_instance_valid(k):
 		k.queue_free()
 
-	print("the hand")
-	var p := player(c, Vector3(0, 2.1, 6))
-	k = climber(Vector3(0, 2.7, 3.5), true)
-	await wait(0.5)
-	p.look_at_point(k.global_position)
-	await step(2)
-	check(not p.hand.grab(), "a climber cannot be taken hold of")
-	p.queue_free()
-	k.queue_free()
-
 	print("cut loose")
-	var parts: Array[RigidBody3D] = []
-	for i in 3:
-		var b := box(Vector3(8, 3 + i * 3.0, -8), 2000.0, Vector3(3, 3, 3))
-		b.reparent(c.parts)
-		parts.append(b)
+	var block := box(Vector3(8, 6.0, -8), 2000.0, Vector3(3, 9, 3))
+	block.reparent(c.parts)
+	block.freeze = true
 	await step(2)
-	c.bonds.bond_all([[parts[0], parts[1]], [parts[1], parts[2]]])
-	c.bonds.set_anchored(parts[0], true)
 	bait.global_position = Vector3(8, 10.5, -8)
 	var many: Array[Climber] = []
 	for i in 30:
 		var a := TAU * i / 30.0
 		many.append(climber(Vector3(8 + cos(a) * 3.5, 2.6, -8 + sin(a) * 3.5)))
 	await wait(6.0)
-	c.bonds.unbond_pair(parts[0], parts[1])
-	c.bonds.body_of(parts[1]).linear_velocity = Vector3(3, 0, 0)
+	block.freeze = false
+	block.linear_velocity = Vector3(3, 0, 0)
 	await wait(1.0)
 	var bad := 0
 	for m in many:
@@ -150,52 +136,32 @@ func _run() -> void:
 	for m in many:
 		if is_instance_valid(m):
 			m.queue_free()
-	for b in parts:
-		if is_instance_valid(b):
-			b.queue_free()
+	if is_instance_valid(block):
+		block.queue_free()
 	bait.global_position = Vector3(30, 6, 30)
 	await step(2)
-
-	print("the shove")
-	p = player(c, Vector3(7.4, 2.1, 0)) # on the pad's edge
-	p.active = false
-	k = climber(Vector3(8.7, -0.5, 0)) # comes up the pad's side for the player
-	check(await until(8.0, func() -> bool: return k.mode == Climber.CRAWL and k.global_position.distance_to(p.camera.global_position) < 2.3),
-		"it climbs the pad's side to within reach (%s)" % k.global_position.snappedf(0.1))
-	p.look_at_point(k.global_position)
-	var shove: Shove = p.get_node(^"Shove")
-	check(shove.shove() == 1, "one climber shoved")
-	check(await until(0.5, func() -> bool: return k.mode == Climber.LOOSE), "knocked off its wall")
-	check(shove.shove() == 0, "not again within 0.5 s")
-	k.queue_free()
-	p.queue_free()
 
 	print("from height")
 	pillar(Vector3(0, 17, 0), Vector3(1, 15, 1)) # 30 m above the pad
 	c.world.build_box(Transform3D(Basis(), Vector3(0, 1, -17)), Vector3(5, 1, 9), Mat.CONCRETE, true) # concrete beyond the pad's edge
 	await settle(c.world)
-	p = player(c, Vector3(0, 32.1, 0.5))
-	p.active = false
 	k = climber(Vector3(0, 32.7, -0.5), true)
 	await wait(0.5)
-	p.look_at_point(k.global_position)
-	await wait(0.6)
-	check(p.get_node(^"Shove").shove() == 1, "shoved off the top")
+	k.knock()
+	k.linear_velocity = Vector3(0, 2, -5)
 	check(await until(6.0, func() -> bool: return not is_instance_valid(k) or k.mode == Climber.DEAD), "a 30 m fall onto concrete kills it")
 	if is_instance_valid(k):
 		k.queue_free()
 	k = climber(Vector3(0.5, 32.7, 0), true)
-	p.global_position = Vector3(-0.5, 32.1, 0)
-	await wait(0.6)
-	p.look_at_point(k.global_position)
-	check(p.get_node(^"Shove").shove() == 1, "shoved off the other side")
+	await wait(0.5)
+	k.knock()
+	k.linear_velocity = Vector3(6, 2, 0)
 	await wait(6.0)
 	check(is_instance_valid(k) and k.mode != Climber.DEAD and k.global_position.x > 8.0, "into deep water it lives (%s)" % k.global_position.snappedf(0.1))
 	k.queue_free()
-	p.queue_free()
 
 	print("no pushing")
-	p = player(c, Vector3(-4, 2.1, 4))
+	var p := player(c, Vector3(-4, 2.1, 4))
 	p.intent = {"move": Vector2.ZERO, "jump": false}
 	await wait(1.0)
 	var stood := p.global_position

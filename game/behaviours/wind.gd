@@ -2,7 +2,7 @@ class_name WindCone
 extends Node3D
 ## Wind along this node's -Z: a cone that pushes bodies by their face against their weight (foam flies, timber
 ## drifts, steel stays), dries what it blows over, carries `carry` (a spray, cold, ...) down its length, fans fire
-## downwind, and raises dust off rubble. A fan holds one; anything else may.
+## downwind, and raises dust off rubble.
 
 const EVERY := 0.1 ## seconds between its work on the voxels
 const MOUTH := 1.0 ## metres: the cone's least half-width, at its mouth
@@ -15,7 +15,6 @@ const DUSTY: Array[int] = [Mat.RUBBLE, Mat.SAND, Mat.BROKEN_CONCRETE, Mat.CHAR]
 
 var blowing := false
 @export var carry := {} ## element values the wind carries with it
-var device: TkDevice ## the device it hangs on, if any: it blows while that is on, and never pushes its build
 
 var _clock := 0.0
 var _bodies: Array = [] ## [body, face m2], what the cone covers, refreshed with the voxels
@@ -23,14 +22,7 @@ var _ball := SphereShape3D.new()
 var _query := PhysicsShapeQueryParameters3D.new()
 
 
-func _ready() -> void:
-	if device == null:
-		device = DeviceTable.device(get_parent()) # a packed scene keeps no node references: find it again
-
-
 func _physics_process(dt: float) -> void:
-	if device:
-		blowing = device.active
 	if not blowing:
 		return
 	var city := get_tree().get_first_node_in_group(&"city") as CityWorld
@@ -73,10 +65,9 @@ func _find_bodies(city: CityWorld) -> void:
 	_query.transform = Transform3D(Basis(), global_position - global_basis.z.normalized() * length * 0.5)
 	_query.collision_mask = 1 | 2 | 4
 	var seen := {}
-	for hit in TkDevice.rigid_hits(get_world_3d().direct_space_state, _query, true):
+	for hit in Steam.rigid_hits(get_world_3d().direct_space_state, _query, true):
 		var b: Node3D = hit.collider
-		var part: Node3D = city.bonds.part_from_hit(b, hit.shape) if b is RigidBody3D else b
-		if seen.has(b) or (device and b == device.island) or not _in_cone(part.global_position if part else b.global_position, length):
+		if seen.has(b) or not _in_cone(b.global_position, length):
 			continue
 		seen[b] = true
 		_bodies.append([b, _face(city, b)])
@@ -84,7 +75,7 @@ func _find_bodies(city: CityWorld) -> void:
 
 ## A body's face to the wind, square metres: a piece's from its voxels, anything else's from its shape.
 func _face(city: CityWorld, b: Node3D) -> float:
-	var f := city.bridge.fragment_of(b as RigidBody3D) if b is RigidBody3D else null
+	var f := city.bodies.fragment_of(b as RigidBody3D) if b is RigidBody3D else null
 	if f:
 		return pow(f.get_volume(), 2.0 / 3.0)
 	if b is CharacterBody3D or b is Climber:
