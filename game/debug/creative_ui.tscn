@@ -57,13 +57,8 @@ text = "Material"
 layout_mode = 2
 columns = 2
 
-[node name="ItemTitle" type="Label" parent="Palette/Margin/Scroll/VBox" unique_id=63193466]
+[node name="Rows" type="VBoxContainer" parent="Palette/Margin/Scroll/VBox" unique_id=843390924]
 layout_mode = 2
-text = "Item"
-
-[node name="Items" type="GridContainer" parent="Palette/Margin/Scroll/VBox" unique_id=843390924]
-layout_mode = 2
-columns = 2
 
 [node name="Readout" type="Label" parent="." unique_id=1458119351]
 anchors_preset = 2

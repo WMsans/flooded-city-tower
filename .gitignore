@@ -6,8 +6,6 @@
 addons/*/bin/
 addons/dk_voxel/build/
 addons/dk_voxel/thirdparty/
-native/build/
-native/thirdparty/
 .sconsign.dblite
 .superpowers/
 tools/play/out/

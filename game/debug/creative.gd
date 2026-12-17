@@ -1,6 +1,8 @@
 class_name CreativeMode
 extends Node
 ## Debug only: F1 flies the player through the city with no collision, LMB digs a ball of voxels, RMB builds one.
+## With the mouse free (Esc) its palette is the sprayer's sandbox: any material in any state into the active chamber,
+## any pressure, every nozzle and chamber, and tonight's weather. What it grants stays when flying stops.
 ## It digs terrain and torn-off parts alike, and finds everything it needs at runtime, so no other node or script
 ## knows of it: take the node out of the scene and the game plays exactly as before.
 ##
@@ -16,16 +18,20 @@ const MAX_BRUSH := 5.0 ## m
 const REPEAT := 0.07 ## seconds between held clicks
 const TIME_STEP := 30.0 ## seconds stepped by [ and ] while creative mode is on
 const PHASE_NAMES := ["DAY", "DUSK", "NIGHT", "DAWN"]
+const STATES := {"Burning": {&"temperature": 600.0, &"fire_strength": 1.0}, "Red hot": {&"temperature": 900.0},
+	"Wet": {&"wetness": 1.0}, "Oiled": {&"oil": 1.0}, "Frozen": {&"temperature": -40.0, &"frost": 1.0},
+	"Charged": {&"charge": 1.0}} ## what a chamber can be filled with; several at once, a later one's temperature winning
 
 var on := false
 var brush := 1.6
 var material := Mat.CONCRETE
-var item := &"" ## empty while RMB builds the material
+var states: Array[String] = [] ## the STATES a filled chamber carries
 var player: Player
 var camera: Camera3D
 var world: VoxelWorld
 var bodies: Bodies
 var clock: RunClock
+var weather: Weather ## found when first asked for: the run makes it after this is ready
 
 var _cooldown := 0.0
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
@@ -44,9 +50,15 @@ func _ready() -> void:
 		queue_free()
 		return
 	ui.build(world.material_set.materials, material)
-	ui.build_items(items())
+	ui.add_row("Chamber", ["Fill chamber"], false, func(_name: String, _on: bool) -> void: grant())
+	ui.add_row("Grant", ["+ Chamber"], false, func(_name: String, _on: bool) -> void: grant_chamber())
+	ui.add_row("Nozzles", ["All nozzles"], false, func(_name: String, _on: bool) -> void: grant_nozzles())
+	ui.add_row("State", STATES.keys(), true, set_state)
+	ui.add_row("Pressure", ["1", "2", "3", "4", "5"], false, func(tier: String, _on: bool) -> void:
+		set_pressure(int(tier)))
+	ui.add_row("Tonight", Weather.FRONTS.map(func(f: StringName) -> String: return String(f).capitalize()), true,
+		func(front: String, on_now: bool) -> void: set_front(StringName(front.to_lower()), on_now))
 	ui.material_chosen.connect(set_material)
-	ui.item_chosen.connect(set_item)
 	ui.set_on(false)
 	set_physics_process(false)
 	_refresh()
@@ -116,14 +128,61 @@ func set_brush(r: float) -> void:
 func set_material(id: int) -> void:
 	if world and id >= 0 and id < world.material_set.materials.size():
 		material = id
-		item = &""
 		_refresh()
 
 
-func set_item(name: StringName) -> void:
-	if items().has(name):
-		item = name
-		_refresh()
+func set_state(name: String, carried: bool) -> void:
+	states.erase(name)
+	if carried and STATES.has(name):
+		states.append(name)
+
+
+## Fills the active chamber with the chosen material in the chosen states. Whether there was a tank to fill.
+func grant() -> bool:
+	if player == null:
+		return false
+	var chamber := player.sprayer.active_chamber()
+	var state := {}
+	for n in states:
+		state.merge(STATES[n], true)
+	chamber.take(chamber.amount)
+	chamber.fill(material, state, Chamber.CAPACITY)
+	player.sprayer.changed.emit()
+	return true
+
+
+## Intake Pressure at `tier`, up or down.
+func set_pressure(tier: int) -> void:
+	if player:
+		player.sprayer.pressure = clampi(tier, 1, SiphonSprayer.REACH.size())
+		player.sprayer.changed.emit()
+
+
+func grant_chamber() -> void:
+	if player:
+		player.sprayer.add_chamber()
+
+
+func grant_nozzles() -> void:
+	if player:
+		for n in Nozzles.ALL:
+			player.sprayer.add_nozzle(n)
+
+
+## Puts `front` in tonight's weather or takes it out; it lasts until the night changes. Whether there is weather.
+func set_front(front: StringName, blowing: bool) -> bool:
+	if weather == null:
+		for n in get_tree().root.find_children("*", "Node", true, false):
+			if n is Weather:
+				weather = n
+	if weather == null:
+		return false
+	var fronts := weather.tonight.duplicate()
+	fronts.erase(front)
+	if blowing:
+		fronts.append(front)
+	weather.tonight = fronts
+	return true
 
 
 ## Steps the run clock backward or forward silently by `delta_seconds` when present. Returns whether a clock was stepped.
@@ -133,11 +192,6 @@ func step_time(delta_seconds: float) -> bool:
 	clock.step_time(delta_seconds, true)
 	_refresh()
 	return true
-
-
-## Spawnable items (none currently).
-static func items() -> Array[StringName]:
-	return []
 
 
 func dig() -> bool:
@@ -193,9 +247,7 @@ func aim(from: Vector3, dir: Vector3) -> Dictionary:
 
 func _refresh() -> void:
 	var pick := "?"
-	if item != &"":
-		pick = String(item).replace("_", " ").capitalize()
-	elif world and world.material_set and material < world.material_set.materials.size():
+	if world and world.material_set and material < world.material_set.materials.size():
 		pick = str(world.material_set.materials[material].name)
 	var time_label := ""
 	if clock:

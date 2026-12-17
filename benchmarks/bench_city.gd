@@ -1,22 +1,25 @@
 extends SceneTree
-## The performance gate: the city at 1080p, bare and under a siege's load, in a real window.
+## The performance gate: the city at 1080p, bare and under a night's load, in a real window.
 ##   godot --path . --script benchmarks/bench_city.gd [-- --seed=7 --frames=240 --load-only --only=flight --shadow=160 --far=2 --view=128]
-## The load is a 300-part timber and steel tower on the foundation with about 30 parts burning, and 60 stand-in
-## crawlers (rigid capsules feeling with 6 rays a tick). Then the elements: the crawlers give way to 60 real climbers
-## (states on their bodies), and the tower's parts are kept 100 burning, 100 frozen and 100 charged. VSync off,
-## dynamic resolution on.
-## Writes benchmarks/results/city_<time>.json and prints one line a row.
+## The load is a night with a thunder and wind storm blowing, a 120 m3 timber raft (the largest the sprayer grows) and
+## 32 hazard zones on the water round it, kept up. Then 60 climbers join. VSync off, dynamic resolution on.
+## Three costs are also taken alone: the storm against the same view by day, MAX_BODIES fragment bodies afloat, and the
+## dry run of a chewer's bite it refuses under 216 m3 of concrete.
+## Writes benchmarks/results/city_<time>.json, the machine it ran on with it, and prints one line a row.
 
 const TARGET := 16.7
-const PART := Vector3(2, 1, 2)
+const RAFT := Vector3(5, 1, 3) ## half extents: 10 x 2 x 6 m
+const RAFT_AT := Vector3(22, 0.5, 0) ## open water east of the foundation
+const DECK_EYE := Vector3(36, 6, 12)
 
 var city: CityWorld
+var main: Node
 var player: Player
 var rows := {}
 var frames := 240
 var only := ""
-var crawlers: Array[RigidBody3D] = []
-var tower: Array[RigidBody3D] = []
+var raft: RigidBody3D
+var _zones := false
 
 
 func _initialize() -> void:
@@ -35,7 +38,7 @@ func _initialize() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	var t0 := Time.get_ticks_msec()
-	var main: Node = load("res://game/main.tscn").instantiate()
+	main = load("res://game/main.tscn").instantiate()
 	city = main.get_node("City")
 	city.run_seed = run_seed
 	player = main.get_node("Player")
@@ -72,15 +75,23 @@ func _initialize() -> void:
 	var load_ms := Time.get_ticks_msec() - t0
 	player.active = false
 	await settle()
+	main.get_node("RunClock").running = false # the bench sets the hour itself
+	rows["machine"] = {"os": OS.get_name(), "cpu": OS.get_processor_name(), "gpu": RenderingServer.get_video_adapter_name(), "godot": Engine.get_version_info().string}
+	print(rows["machine"])
 	print("load %d ms to playable, %d ms to quiet, window %s" % [load_ms, Time.get_ticks_msec() - t0, DisplayServer.window_get_size()])
 	rows["load"] = {"playable_ms": load_ms, "quiet_ms": Time.get_ticks_msec() - t0, "window": str(DisplayServer.window_get_size())}
 	if not "--load-only" in OS.get_cmdline_user_args():
 		await all_views("bare")
 	await add_load()
 	await all_views("load")
-	if not "--no-elements" in OS.get_cmdline_user_args():
-		await add_elements()
-		await all_views("elements")
+	await storm_cost()
+	if not "--no-climbers" in OS.get_cmdline_user_args():
+		await add_climbers()
+		await all_views("climbers")
+		for m in get_nodes_in_group(&"mutant"):
+			m.queue_free()
+	await bodies_cost()
+	await chew_cost()
 	var worst := 0.0
 	for k: String in rows:
 		worst = maxf(worst, rows[k].get("p99", 0.0))
@@ -106,7 +117,9 @@ func _first_poi(kind: StringName) -> Dictionary:
 
 
 func all_views(tag: String) -> void:
-	var eye := Vector3(0, 4.0, 12.0) if tag == "load" else Vector3(0, 4.0, 0)
+	var eye := Vector3(0, 4.0, 0) if tag == "bare" else Vector3(0, 4.0, 12.0)
+	if tag != "bare" and is_instance_valid(raft):
+		await view("%s raft" % tag, DECK_EYE, raft.global_position)
 	for kind: StringName in [&"island", &"ship", &"wall", &"floating_island", &"spire"]:
 		var p := _first_poi(kind)
 		if not p.is_empty():
@@ -175,6 +188,7 @@ func moving(tag: String, seconds: float, path: Callable) -> void:
 ## Frame times over n frames, or over `seconds`, with the render scale and the chemistry ticks seen meanwhile.
 func measure(tag: String, n: int, each: Callable, seconds := 0.0) -> void:
 	var times := PackedFloat64Array()
+	var physics := PackedFloat64Array()
 	var ticks := PackedFloat64Array()
 	var gpu := PackedFloat64Array()
 	var cpu := PackedFloat64Array()
@@ -188,6 +202,8 @@ func measure(tag: String, n: int, each: Callable, seconds := 0.0) -> void:
 		await process_frame
 		var now := Time.get_ticks_usec()
 		times.append((now - last) / 1000.0)
+		player.health = 100.0 # the climbers bite: the bench does not die
+		physics.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
 		last = now
 		gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 		cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(root.get_viewport_rid()))
@@ -197,14 +213,11 @@ func measure(tag: String, n: int, each: Callable, seconds := 0.0) -> void:
 		ticks.append(city.world.get_stats().get("chem_tick_ms", 0.0))
 	var row := {"p50": percentile(times, 50), "p99": percentile(times, 99), "max": percentile(times, 100), "scale": scale, "scale_p50": percentile(scales, 50),
 		"tick_p95": percentile(ticks, 95), "gpu_p50": percentile(gpu, 50), "gpu_p99": percentile(gpu, 99),
-		"cpu_p50": percentile(cpu, 50), "cpu_p99": percentile(cpu, 99), "process_p99": percentile(process, 99), "physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0}
+		"cpu_p50": percentile(cpu, 50), "cpu_p99": percentile(cpu, 99), "process_p50": percentile(process, 50), "process_p99": percentile(process, 99),
+		"physics_p50": percentile(physics, 50), "physics_p99": percentile(physics, 99)}
 	rows[tag] = row
-	if tag.begins_with("load") or tag.begins_with("elements"):
-		row["parts"] = tower.filter(func(p: Variant) -> bool: return is_instance_valid(p)).size()
-		row["burning"] = rows.get("burning", {}).get("parts", 0)
-		print("    parts %d, burning %d" % [row.parts, row.burning])
-	print("%-24s p50 %5.1f  p99 %5.1f  max %5.1f  scale %.2f (p50 %.2f)  tick p95 %4.1f  physics %.1f  gpu %.1f/%.1f  cpu %.1f/%.1f" %
-		[tag, row.p50, row.p99, row.max, row.scale, row.scale_p50, row.tick_p95, row.physics_ms, row.gpu_p50, row.gpu_p99, row.cpu_p50, row.cpu_p99])
+	print("%-24s p50 %5.1f  p99 %5.1f  max %5.1f  scale %.2f (p50 %.2f)  tick p95 %4.1f  physics %.1f/%.1f  gpu %.1f/%.1f  cpu %.1f/%.1f" %
+		[tag, row.p50, row.p99, row.max, row.scale, row.scale_p50, row.tick_p95, row.physics_p50, row.physics_p99, row.gpu_p50, row.gpu_p99, row.cpu_p50, row.cpu_p99])
 
 
 func percentile(samples: PackedFloat64Array, p: float) -> float:
@@ -213,101 +226,110 @@ func percentile(samples: PackedFloat64Array, p: float) -> float:
 	return s[clampi(int(round(p / 100.0 * (s.size() - 1))), 0, s.size() - 1)]
 
 
-## The siege: the tower in one block of the foundation, its foot anchored, timber of it on fire, and the crawlers.
+## The night's load: the storm, the largest raft and every hazard zone.
 func add_load() -> void:
-	player.global_position = Vector3(0, 2, 12)
-	await settle()
 	var w := city.world
-	var base := Vector3(-5, 2, -5)
-	for i in 300:
-		var at := base + Vector3(i % 5, floorf(i / 25.0), (i / 5) % 5) * PART + PART * 0.5
-		w.build_box(Transform3D(Basis(), at), PART * 0.5, Mat.STEEL if i % 3 == 0 else Mat.TIMBER, true)
+	await loaded(Vector3(0, 4, 12), RAFT_AT)
+	var xf := Transform3D(Basis(), RAFT_AT)
+	w.build_box(xf, RAFT, Mat.TIMBER, true)
 	await settle()
-	for i in 300:
-		var at := base + Vector3(i % 5, floorf(i / 25.0), (i / 5) % 5) * PART + PART * 0.5
-		var p: RigidBody3D = city.bridge.tear_box(Transform3D(Basis(), at), PART * 0.5, 250)
-		if p == null:
-			continue
-		p.freeze = true
-		tower.append(p)
-	w.dig_box(Transform3D(Basis(), base + Vector3(5, 6.5, 5)), Vector3(6, 6.4, 6), 250, true) # the tear's leavings
+	raft = city.bodies.tear_box(xf, RAFT + Vector3.ONE * 0.05, 250)
+	_keep_zones()
+	storm(true)
 	await settle()
-	var pairs := []
-	for a in tower:
-		for b in tower:
-			if a.get_instance_id() < b.get_instance_id() and a.global_position.distance_to(b.global_position) < 2.3:
-				pairs.append([a, b])
-	city.bonds.bond_all(pairs)
-	for p in tower:
-		if p.global_position.y > 3.2:
-			city.bonds.set_anchored(p, false)
-	for i in 60:
-		var c := RigidBody3D.new()
-		c.set_script(load("res://benchmarks/crawler.gd"))
-		c.set(&"turn", TAU * i / 60.0)
-		city.add_child(c)
-		crawlers.append(c)
-	player.global_position = Vector3(0, 2, 12)
-	_keep_burning()
-	print("%d parts, %d bonds, %d crawlers" % [tower.size(), city.bonds.get_bond_count(), crawlers.size()])
+	print("raft %.0f m3, %d zones, storm %s" % [city.bodies.fragment_of(raft).get_volume(), city.hazards.zones.size(), main.get_node("Weather").tonight])
+	rows["setup"] = {"raft_m3": city.bodies.fragment_of(raft).get_volume(), "zones": city.hazards.zones.size()}
 
 
-## The elements: real climbers for the crawlers, and a third of the tower each burning, frozen and charged.
-func add_elements() -> void:
-	_states = true
-	for c in crawlers:
-		c.queue_free()
-	crawlers.clear()
+## The player at `from`, once the ground round `at` is there to build on.
+func loaded(from: Vector3, at: Vector3) -> void:
+	look(from, at)
+	while not city.world.is_area_ready(AABB(at - Vector3(8, 6, 8), Vector3(16, 12, 16)), true):
+		await process_frame
+	await settle()
+
+
+## A view held for 8 s: the physics monitor moves about once a second.
+func steady(tag: String, from: Vector3, at: Vector3) -> void:
+	look(from, at)
+	await settle()
+	await create_timer(3.0).timeout
+	await measure(tag, -1, func(_s: float) -> void: pass, 8.0)
+
+
+## Night with thunder and wind blowing, or a clear day.
+func storm(on: bool) -> void:
+	var clock: RunClock = main.get_node("RunClock")
+	var weather: Weather = main.get_node("Weather")
+	var fronts: Array[StringName] = []
+	if on:
+		fronts = [&"thunder", &"wind"]
+	clock.set_phase_progress(RunClock.NIGHT if on else RunClock.DAY, 0.3, true) # silently: no rise, no swarm
+	weather.tonight = fronts
+
+
+## Slicks (alight), shock rings, scalding and chilled water, 32 round the raft, renewed before the shortest fades.
+func _keep_zones() -> void:
+	_zones = true
+	var kinds: Array = [[Mat.FUEL, {"fire_strength": 1.0}], [Mat.WATER, {"charge": 1.0}],
+		[Mat.WATER, {"temperature": 90.0}], [Mat.WATER, {"frost": 1.0}]]
+	while _zones:
+		for i in FloodHazards.MAX_ZONES:
+			var a := TAU * i / FloodHazards.MAX_ZONES
+			var k: Array = kinds[i % kinds.size()]
+			city.hazards.add(RAFT_AT + Vector3(cos(a) * 9.0, -0.5, sin(a) * 9.0), k[0], k[1], 1.6)
+		await create_timer(1.0).timeout
+
+
+func add_climbers() -> void:
 	for i in 60:
 		var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
 		k.city = city
 		city.add_child(k)
-		k.global_position = Vector3(cos(TAU * i / 60.0) * 9.0, 2.6, sin(TAU * i / 60.0) * 9.0)
-	_keep_states()
+		k.global_position = RAFT_AT + Vector3(cos(TAU * i / 60.0) * 8.0, 1.0, sin(TAU * i / 60.0) * 8.0)
 	await settle()
-	print("elements: 60 climbers; parts kept 100 burning, 100 frozen, 100 charged")
+	print("60 climbers")
 
 
-var _states := false
+## The front alone: one view of the raft by day and in the storm.
+func storm_cost() -> void:
+	for on: bool in [false, true]:
+		storm(on)
+		await steady("storm %s" % ("on" if on else "off"), DECK_EYE, RAFT_AT)
 
 
-func _keep_states() -> void:
-	while true:
-		var live: Array = tower.filter(func(p: Variant) -> bool: return is_instance_valid(p))
-		var burning := 0
-		for i in live.size():
-			var p: RigidBody3D = live[i]
-			var f: VoxelFragment = city.bridge.fragment_of(p)
-			if f == null:
-				continue
-			match i % 3:
-				0:
-					if f.is_burning():
-						burning += 1
-					elif f.get_materials().has(Mat.TIMBER):
-						city.world.add_element_sphere(p.global_position, 0.8, {"temperature": 600.0, "fire_strength": 1.0}, 0.5)
-				1:
-					city.world.add_element_sphere(p.global_position, 0.9, {"temperature": -60.0}, 1.2, 4.0)
-				2:
-					city.world.add_element_sphere(p.global_position, 0.9, {"charge": 1.0}, 1.2, 8.0)
-		rows["burning"] = {"parts": burning}
-		await create_timer(1.0).timeout
+## As many fragment bodies as the game allows, afloat in sight.
+func bodies_cost() -> void:
+	_zones = false
+	storm(false)
+	await loaded(DECK_EYE, RAFT_AT)
+	for i in Bodies.MAX_BODIES * 2:
+		if city.bodies.all().size() >= Bodies.MAX_BODIES:
+			break
+		city.bodies.spawn(RAFT_AT + Vector3(i % 8 * 2.0, 0.3, 8.0 + i / 8 * 2.0), 0.6, Mat.FOAM)
+	print("%d fragment bodies" % city.bodies.all().size())
+	await steady("%d bodies" % city.bodies.all().size(), DECK_EYE, RAFT_AT + Vector3(7, 0, 14))
 
 
-## About 30 timber parts alight for as long as the rows take: relit, as they burn away in seconds.
-func _keep_burning() -> void:
-	while not _states:
-		var burning := 0
-		var cold: Array[RigidBody3D] = []
-		for p: Variant in tower:
-			if not is_instance_valid(p):
-				continue
-			var f: VoxelFragment = city.bridge.fragment_of(p)
-			if f and f.is_burning():
-				burning += 1
-			elif f and f.get_materials().has(Mat.TIMBER):
-				cold.append(p)
-		for i in mini(30 - burning, mini(cold.size(), 3)):
-			city.world.add_element_sphere(cold[i].global_position, 0.8, {"temperature": 600.0, "fire_strength": 1.0}, 0.5)
-		rows["burning"] = {"parts": burning}
-		await create_timer(1.0).timeout
+## The worst bite to refuse: the stalk under a 6 m cube of concrete, all of it inside the loosening box, so the dry run
+## follows the whole cube before it says no.
+func chew_cost() -> void:
+	var at := Vector3(-30, 0, -30)
+	var bite := at + Vector3(0, 7, 0)
+	await loaded(at + Vector3(14, 14, 14), bite)
+	city.world.build_box(Transform3D(Basis(), at + Vector3(0, 4, 0)), Vector3(0.25, 4, 0.25), Mat.CONCRETE, true)
+	city.world.build_box(Transform3D(Basis(), at + Vector3(0, 10.75, 0)), Vector3(3, 3, 3), Mat.CONCRETE, true)
+	await settle()
+	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
+	k.city = city
+	city.add_child(k)
+	k.freeze = true
+	k.set_physics_process(false)
+	var ms := PackedFloat64Array()
+	var refused := true
+	for i in 11:
+		var t := Time.get_ticks_usec()
+		refused = k._undermines(bite) and refused
+		ms.append((Time.get_ticks_usec() - t) / 1000.0)
+	rows["chew dry run"] = {"refused": refused, "ms_p50": percentile(ms, 50), "ms_max": percentile(ms, 100)}
+	print("chew dry run: refused %s, p50 %.1f ms, max %.1f ms" % [refused, percentile(ms, 50), percentile(ms, 100)])

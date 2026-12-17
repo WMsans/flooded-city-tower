@@ -31,7 +31,7 @@ func _run() -> void:
 	viewer.view_distance = 64.0
 	viewer.chemistry_distance = 40.0
 	viewer.position = Vector3(0, UP, 0)
-	c.world.dig_box(Transform3D(Basis(), Vector3(0, UP + 4.0, 0)), Vector3(38, 7, 38), 250, true) # the city's tops
+	wipe() # the city's tops
 	await settle(c.world)
 	_root.add_child(viewer)
 	var consts: Dictionary = (load("res://game/materials/material_ids.gd") as Script).get_script_constant_map()
@@ -69,11 +69,25 @@ func clear_area() -> void:
 	for id in elements: # a held charge would charge the next batch's bars
 		c.world.remove_element(id)
 	elements.clear()
-	c.world.dig_box(Transform3D(Basis(), Vector3(0, UP + 4.0, 0)), Vector3(38, 7, 38), 250, true)
+	wipe()
 	for p in c.parts.get_children():
 		p.queue_free()
 	await settle(c.world)
 	await wait(0.5)
+
+
+## The sweep's volume emptied, and a floor laid under it that stands on the foundation by a leg in one corner.
+func wipe() -> void:
+	c.world.dig_box(Transform3D(Basis(), Vector3(0, UP + 4.0, 0)), Vector3(38, 7, 38), 250, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(37, (UP - 2.0) / 2.0, 37)), Vector3(0.5, (UP - 2.0) / 2.0, 0.5), Mat.FOUNDATION, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(0, UP - 2.0, 0)), Vector3(37.5, 0.25, 37.5), Mat.FOUNDATION, true)
+
+
+## A bar of `m` up in the air, on a post down to the floor: terrain that hangs on nothing is cut loose by the next edit
+## near it.
+func bar(at: Vector3, m: int) -> void:
+	c.world.build_box(Transform3D(Basis(), at + Vector3.DOWN * 1.125), Vector3(0.25, 0.875, 0.25), Mat.FOUNDATION, true)
+	c.world.build_box(Transform3D(Basis(), at), Vector3(1.0, 0.5, 0.5), m, true)
 
 
 ## The state of terrain round a point: what the sweep compares.
@@ -185,7 +199,7 @@ func elements_table() -> void:
 				var a := spot(i, n * 2, 3.5, 2.5)
 				var b := spot(i + n, n * 2, 3.5, 2.5)
 				for at in [a, b]:
-					c.world.build_box(Transform3D(Basis(), at), Vector3(1.0, 0.5, 0.5), m, true)
+					bar(at, m)
 				cells.append([m, st, a, b])
 				i += 1
 		await settle(c.world)
@@ -262,14 +276,14 @@ func pairs_table() -> void:
 			for a in MATS:
 				for b in bs:
 					var at := spot(i, n + bs.size(), 5.5, 2.5)
-					c.world.build_box(Transform3D(Basis(), at + Vector3(-1.0, 0, 0)), Vector3(1.0, 0.5, 0.5), a, true)
-					c.world.build_box(Transform3D(Basis(), at + Vector3(1.0, 0, 0)), Vector3(1.0, 0.5, 0.5), b, true)
+					bar(at + Vector3(-1.0, 0, 0), a)
+					bar(at + Vector3(1.0, 0, 0), b)
 					cells.append([a, b, at + Vector3(-1.0, 0, 0), at + Vector3(1.0, 0, 0)])
 					i += 1
 			var alone := {}
 			for b in bs:
 				var at := spot(i, n + bs.size(), 5.5, 2.5) + Vector3(1.0, 0, 0)
-				c.world.build_box(Transform3D(Basis(), at), Vector3(1.0, 0.5, 0.5), b, true)
+				bar(at, b)
 				alone[b] = at
 				i += 1
 			await settle(c.world)

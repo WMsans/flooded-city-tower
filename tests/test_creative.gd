@@ -1,6 +1,7 @@
 # tests/run.sh creative
-# The debug creative mode on a small world: it finds its own world and bodies, digs and builds terrain, and digs a
-# torn-off part. Its UI is its own scene; no game node knows it exists.
+# The debug creative mode on a small world: it finds its own world and bodies, digs and builds terrain, digs a
+# torn-off part, and as the sprayer's sandbox grants chambers, states, nozzles, pressure and weather. Its UI is its
+# own scene; no game node knows it exists.
 extends TestLib
 
 
@@ -59,8 +60,51 @@ func _run() -> void:
 	mode.ui.material_chosen.emit(Mat.ICE)
 	check(mode.material == Mat.ICE, "and the palette's signal reaches the mode")
 
-	print("items")
-	check(mode.ui.item_count() == 0 and CreativeMode.items().is_empty(), "no legacy spawnable items remain")
+	print("sprayer sandbox")
+	check(not mode.grant(), "without a player there is no tank to fill")
+	var p: Player = load("res://game/player/player.tscn").instantiate()
+	p.is_local = false
+	p.position = Vector3(56, 20, 56)
+	_root.add_child(p)
+	mode.player = p
+	var tank := p.sprayer
+	mode.set_material(Mat.SAND)
+	mode.set_state("Red hot", true)
+	mode.set_state("Wet", true)
+	mode.set_state("Wet", false)
+	check(mode.grant(), "fills the active chamber")
+	var ch := tank.active_chamber()
+	check(ch.material == Mat.SAND and ch.amount == Chamber.CAPACITY, "with the chosen material, full (%d x%d)" % [ch.material, ch.amount])
+	check(is_equal_approx(ch.state.temperature, 900.0) and is_zero_approx(ch.state.wetness), "in the chosen state only (%s)" % ch.state)
+	mode.set_state("Red hot", false)
+	mode.set_material(Mat.STEEL)
+	press(mode, "Fill chamber")
+	check(ch.material == Mat.STEEL and ch.amount == Chamber.CAPACITY, "a full chamber is refilled with another material")
+	check(is_equal_approx(ch.state.temperature, 20.0), "at rest with no state chosen (%s)" % ch.state)
+	press(mode, "Charged")
+	press(mode, "Fill chamber")
+	check(is_equal_approx(ch.state.charge, 1.0), "the state toggles reach the tank")
+	mode.set_pressure(5)
+	check(tank.pressure == 5, "pressure can be set")
+	press(mode, "2")
+	check(tank.pressure == 2, "and set back down")
+	press(mode, "All nozzles")
+	check(tank.nozzles.size() == Nozzles.ALL.size(), "every nozzle (%s)" % [tank.nozzles])
+	for i in 3:
+		press(mode, "+ Chamber")
+	check(tank.chambers.size() == SiphonSprayer.MAX_CHAMBERS, "chambers up to the most (%d)" % tank.chambers.size())
+
+	print("weather")
+	check(not mode.set_front(&"surge", true), "no weather in this scene to set")
+	var sky := Weather.new()
+	mode.weather = sky
+	press(mode, "Surge")
+	press(mode, "Fog")
+	check(sky.tonight.has(&"surge") and sky.tonight.has(&"fog"), "tonight's fronts are picked (%s)" % [sky.tonight])
+	press(mode, "Surge")
+	check(sky.tonight.size() == 1 and sky.tonight[0] == &"fog", "and unpicked (%s)" % [sky.tonight])
+	sky._cone.free() # never in the tree, so never adopted
+	sky.free()
 
 	print("time scrub")
 	check(mode.clock == null and not mode.step_time(30.0), "without a RunClock, creative stays clean and step_time returns false")
@@ -80,3 +124,15 @@ func _run() -> void:
 	check(clock.phase == RunClock.DAY and is_equal_approx(clock.phase_progress(), 0.0),
 		"step_time clamps backward at DAY 0%%")
 	clock.queue_free()
+
+
+## Presses the palette's button of that text, as a click would.
+func press(mode: CreativeMode, text: String) -> void:
+	for b: Button in mode.ui.find_children("*", "Button", true, false):
+		if b.text == text:
+			if b.toggle_mode:
+				b.button_pressed = not b.button_pressed
+			else:
+				b.pressed.emit()
+			return
+	check(false, "a '%s' button" % text)

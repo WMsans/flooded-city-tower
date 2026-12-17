@@ -1,5 +1,28 @@
 # Benchmarks
 
+## The sprayer game (2026-12-17)
+
+The load is now a night under a thunder and wind front, the largest sprayed raft (125 m3) and 32 hazard zones, then 60
+climbers; the welded tower and stand-in crawlers below went with the old game. Three costs are taken alone, and each
+result file names its machine. `results/city_2026-12-17T06-35-34.json`, **not the M1 target**: Linux, i7-13620H, RTX 4070
+Laptop, Godot 4.8 editor binary, 1920x1080, seed 7, one run.
+
+| views | p50 ms | p99 ms | median render scale |
+|---|---|---|---|
+| bare | 2.4-3.9 | 6.8-13.1 | 0.70-1.00 |
+| raft, zones, storm | 2.3-3.5 | 6.0-14.1 | 0.70 |
+| and 60 climbers | 2.4-4.3 | 9.6-15.2 (ship flyby) | 0.70 |
+
+| taken alone (8 s each) | physics p50 / p99 ms | frame p99 ms | chemistry tick p95 ms |
+|---|---|---|---|
+| raft by day | 1.1 / 3.4 | 8.9 | 7.2 |
+| raft in the storm | 1.5 / 2.1 | 8.7 | 8.9 |
+| 64 fragment bodies (`Bodies.MAX_BODIES`) | 3.9 / 4.9 | 9.5 | 10.6 |
+
+A chewer's refused bite over 216 m3 (the dry run): p50 3.5 ms, max 5.5 ms. One 192 ms hitch in the first view after the
+60 climbers appear. The loaded views sit at the 0.70 floor with 2-4 ms median frames: spikes, not the average, hold
+dynamic resolution down, so watch the scale on the M1.
+
 ## The city gate (plan 1, task 5)
 
 ```
