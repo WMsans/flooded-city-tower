@@ -197,6 +197,19 @@ func _run() -> void:
 	check(shot.scale.x < 0.1, "small while it is at the eye (%.2f)" % shot.scale.x)
 	await wait(0.4)
 	check(is_equal_approx(shot.scale.x, 1.0), "and its own size once away (%.2f)" % shot.scale.x)
+	p.sprayer.chambers[0].fill(Mat.FOAM, {}, 1)
+	p.look_at_point(p.camera.global_position + Vector3(0, 20, 1))
+	await step(2)
+	check(p.sprayer.spray_once(), "a shot straight up")
+	shot = p.sprayer._projectiles[-1].node
+	var top := [0.0, 1.0] # how high, and its size there
+	await until(2.2, func() -> bool:
+		if is_instance_valid(shot) and shot.global_position.y >= top[0]:
+			top[0] = shot.global_position.y
+			top[1] = shot.scale.x
+		return false)
+	check(top[0] > p.camera.global_position.y + 15.0 and is_equal_approx(top[1], 1.0),
+		"its own size at the top of its arc too (%.2f, %.0f m up)" % [top[1], top[0] - p.camera.global_position.y])
 
 	print("self-guard")
 	p.sprayer.vent()

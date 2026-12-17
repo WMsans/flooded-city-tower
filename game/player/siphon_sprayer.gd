@@ -9,7 +9,6 @@ const MAX_CHAMBERS := 3
 const REACH: Array[float] = [4.0, 5.0, 6.0, 7.0, 8.0]
 const SIPHON_RATE: Array[float] = [6.0, 8.0, 10.0, 12.0, 14.0]
 const UNIT_RADIUS := 0.5
-const SELF_GUARD := 1.3
 const UNIT_VOLUME := 0.52
 const TAP := 0.15
 const CLOSE_RANGE := 1.5
@@ -184,6 +183,7 @@ func spray_once() -> bool:
 	_projectiles.append({
 		"node": mesh,
 		"pos": origin,
+		"from": origin,
 		"vel": dir * speed,
 		"gravity": grav,
 		"radius": radius,
@@ -345,7 +345,7 @@ func _physics_process(dt: float) -> void:
 			node.global_position = next_pos
 			node.rotate_x(dt * 8.0)
 			node.rotate_y(dt * 6.0)
-			node.scale = Vector3.ONE * (float(proj.radius) / UNIT_RADIUS) * clampf(vel.length() * life / MUZZLE, 0.05, 1.0)
+			node.scale = Vector3.ONE * (float(proj.radius) / UNIT_RADIUS) * clampf(next_pos.distance_to(proj.from) / MUZZLE, 0.05, 1.0)
 		i -= 1
 
 
