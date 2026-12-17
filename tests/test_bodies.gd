@@ -183,3 +183,33 @@ func _run() -> void:
 		"dropping steel onto glass terrain shatters the terrain")
 	if is_instance_valid(steel):
 		steel.queue_free()
+
+	print("at the cap")
+	for b in bodies.all():
+		b.free()
+	await step(2) # and those already going
+	var me: Player = load("res://game/player/player.tscn").instantiate()
+	me.is_local = false
+	_root.add_child(me)
+	me.global_position = Vector3(4, 10, 4)
+	var retired: Array = []
+	bodies.body_gone.connect(func(b: RigidBody3D) -> void: retired.append(b))
+	var hold := func(b: RigidBody3D) -> RigidBody3D:
+		if b:
+			b.freeze = true
+		return b
+	for i in Bodies.MAX_BODIES - 2: # near the player, and the smallest there are
+		hold.call(bodies.spawn(Vector3(2 + i % 8 * 1.5, 20, 2 + i / 8 * 1.5), 0.5, Mat.FOAM))
+	var small: RigidBody3D = hold.call(bodies.spawn(Vector3(58, 20, 58), 0.6, Mat.FOAM)) # far off
+	var big: RigidBody3D = hold.call(bodies.spawn(Vector3(58, 20, 50), 0.9, Mat.FOAM))
+	check(bodies.all().size() == Bodies.MAX_BODIES, "%d bodies, the cap (%d)" % [Bodies.MAX_BODIES, bodies.all().size()])
+	var next: RigidBody3D = hold.call(bodies.spawn(Vector3(20, 30, 20), 0.5, Mat.FOAM))
+	check(next != null and retired == [small] and bodies.all().size() == Bodies.MAX_BODIES,
+		"one more retires the smallest more than 40 m from every player, by the gone signal (%s)" % [retired])
+	await step(1)
+	check(not is_instance_valid(small), "and frees it")
+	next = hold.call(bodies.spawn(Vector3(22, 30, 20), 0.5, Mat.FOAM))
+	check(next != null and retired == [small, big], "then the next smallest far off")
+	next = bodies.spawn(Vector3(24, 30, 20), 0.5, Mat.FOAM)
+	check(next == null and retired.size() == 2 and bodies.all().size() == Bodies.MAX_BODIES, "with none far off, it refuses")
+	me.queue_free()

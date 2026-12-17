@@ -6,7 +6,8 @@ extends Node
 const SETTLE := 4.0 ## physics steps of its own weight a body may land with and not be a blow (about 0.65 m/s)
 const BLAST_IMPULSE := 4000.0 ## N*s at the centre of a world explosion
 const BLAST_SPEED := 12.0 ## m/s it may give a body at most
-const MAX_BODIES := 64 ## live fragment bodies past which spawn() refuses
+const MAX_BODIES := 64 ## live fragment bodies past which spawn() makes room, or refuses
+const ROOM := 40.0 ## metres from every player a body must be for spawn() to retire it to make room
 const NUDGE_STEP := 0.25 ## m between the places spawn() tries
 
 signal body_made(body: RigidBody3D, fragment: VoxelFragment)
@@ -65,11 +66,38 @@ func tear_box(xf: Transform3D, half: Vector3, power := 0) -> RigidBody3D:
 
 
 ## A loose sphere of `material` at `at`, or the nearest spot within about its own diameter where it overlaps nothing.
-## Null when there is no such spot or MAX_BODIES are already live. Never touches terrain.
+## At MAX_BODIES it first retires the smallest body far from every player. Null when there is no such spot, or no
+## room. Never touches terrain.
 func spawn(at: Vector3, radius: float, material: int) -> RigidBody3D:
-	if _fragment.size() >= MAX_BODIES:
-		return null
 	var r := clampf(radius, 0.5, 8.0)
+	var p: Variant = _spot(at, r)
+	if p == null or (_fragment.size() >= MAX_BODIES and not _make_room()):
+		return null
+	return make(world.spawn_sphere(p, r, material), p)
+
+
+## Retires the smallest body more than ROOM from every player and stood on by none. False when there is none.
+func _make_room() -> bool:
+	var players := get_tree().get_nodes_in_group(&"player")
+	var held := players.map(func(p: Player) -> Object: return p.floor_collider())
+	var best: RigidBody3D = null
+	var least := INF
+	for b: RigidBody3D in _fragment:
+		if not is_instance_valid(b) or b.is_queued_for_deletion() or held.has(b) \
+				or players.any(func(p: Player) -> bool: return p.global_position.distance_to(b.global_position) <= ROOM):
+			continue
+		var v := (_fragment[b] as VoxelFragment).get_volume()
+		if v < least:
+			least = v
+			best = b
+	if best == null:
+		return false
+	_retire(best)
+	return true
+
+
+## The nearest place to `at`, within about a diameter, where a ball of radius `r` overlaps nothing; null if none.
+func _spot(at: Vector3, r: float) -> Variant:
 	var reach := 2.0 * r + NUDGE_STEP # a diameter, and the slack two hulls need to come apart
 	# ponytail: nearest spot by straight offset, so it can cross a wall thinner than the raft; path-check if that shows
 	for i in ceili(reach / NUDGE_STEP) + 1:
@@ -81,7 +109,7 @@ func spawn(at: Vector3, radius: float, material: int) -> RigidBody3D:
 						continue
 					var p := at + d.normalized() * minf(i * NUDGE_STEP, reach)
 					if _fits(p, r):
-						return make(world.spawn_sphere(p, r, material), p)
+						return p
 	return null
 
 
