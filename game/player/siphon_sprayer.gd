@@ -25,6 +25,7 @@ const STAMP_RADIUS := 0.6
 const STAMP_LIFETIME := 0.5
 const STAMP_RATE := 10.0
 const VENT_DROP := 8
+const MUZZLE := 4.0 ## metres out at which a shot is drawn full size: it leaves from the eye
 
 var player: Player
 var chambers: Array[Chamber] = []
@@ -177,7 +178,7 @@ func spray_once() -> bool:
 	mesh.mesh = player.city.debris.shard_mesh(_shard_idx)
 	_shard_idx += 1
 	mesh.material_override = player.city.debris.shard_material(mat)
-	mesh.scale = Vector3.ONE * (radius / UNIT_RADIUS)
+	mesh.scale = Vector3.ONE * 0.05
 	add_child(mesh)
 	mesh.global_position = origin
 	_projectiles.append({
@@ -344,6 +345,7 @@ func _physics_process(dt: float) -> void:
 			node.global_position = next_pos
 			node.rotate_x(dt * 8.0)
 			node.rotate_y(dt * 6.0)
+			node.scale = Vector3.ONE * (float(proj.radius) / UNIT_RADIUS) * clampf(vel.length() * life / MUZZLE, 0.05, 1.0)
 		i -= 1
 
 
