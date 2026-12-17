@@ -186,8 +186,11 @@ func look_at_part(part) -> bool: ## untyped: a freed part must reach the check, 
 		log_line("look", "at a part that is gone")
 		return false
 	var what := String(part.name)
-	await _turn_to(func() -> Vector3: return part.global_position if _alive(part) else player.camera.global_position - player.camera.global_basis.z)
-	if not _alive(part):
+	var ref: WeakRef = weakref(part)
+	await _turn_to(func() -> Vector3:
+		var p: Variant = ref.get_ref()
+		return (p as Node3D).global_position if _alive(p) else player.camera.global_position - player.camera.global_basis.z)
+	if not _alive(ref.get_ref()):
 		log_line("look", "at %s: it went while turning" % what)
 		return false
 	log_line("look", "at %s" % what)
