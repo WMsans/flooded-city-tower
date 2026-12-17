@@ -32,6 +32,9 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 			clusters.append(here[i])
 		else:
 			spots.get_or_add(pois[i].kind, []).append_array(here[i])
+	var start := Start.find(g) # the islands' are the early ones: those nearest where the run starts come first
+	spots.get(&"island", []).sort_custom(func(a: Vector3, b: Vector3) -> bool:
+		return Vector2(a.x - start.x, a.z - start.z).length_squared() < Vector2(b.x - start.x, b.z - start.z).length_squared())
 
 	var mid := 3 + rng.randi() % 2 # ships get one of tiers 3 and 4, seawalls the other
 	var rows := {
@@ -52,7 +55,7 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 		var free: Array = spots.get(kind, [])
 		for item: Array in rows[kind]:
 			if not free.is_empty():
-				# the islands' are the early ones and the spire's go on the Beacon: both take the nearest the middle first
+				# the islands' go nearest the start, the spire's on the Beacon (the nearest the middle) while it has room
 				var i := 0 if kind in [&"island", &"spire"] else rng.randi() % free.size()
 				out.append({"what": item[0], "value": item[1], "at": free.pop_at(i)})
 

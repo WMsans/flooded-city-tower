@@ -2,8 +2,8 @@
 # Upgrade pickups: where a seed deals them, what taking one does, and that they appear as their ground loads.
 extends TestLib
 
-const EARLY := 800.0 ## metres from the start every island upgrade must lie within
-const EARLY_MEDIAN := 350.0 ## and half of them within this
+## metres from the start each island upgrade lies within over seeds 1..20: [median, worst]
+const EARLY := {&"chamber": [250.0, 550.0], &"pressure": [290.0, 600.0], &"nozzle": [470.0, 600.0]}
 
 var c: CityWorld
 
@@ -19,8 +19,7 @@ func _run() -> void:
 	var g := CityTerrainGenerator.new()
 	var missing: Array[String] = []
 	var misplaced: Array[String] = []
-	var early: Array[float] = []
-	var far_off: Array[String] = []
+	var early := {&"chamber": [], &"pressure": [], &"nozzle": []} # the island ones' distances from the start
 	var jets := 0
 	for s in range(1, 21):
 		g.seed = s
@@ -41,17 +40,15 @@ func _run() -> void:
 			misplaced.append("seed %d two on one spot" % s)
 		var start := Start.find(g)
 		for e in plan.slice(0, 3): # the island row is dealt first
-			var d := Vector2(e.at.x - start.x, e.at.z - start.z).length()
-			early.append(d)
-			if d > EARLY:
-				far_off.append("seed %d %s %s %.0f m" % [s, e.what, e.value, d])
+			early[e.what].append(Vector2(e.at.x - start.x, e.at.z - start.z).length())
 		jets += int(have.count("nozzle jet") > 1)
 	check(missing.is_empty(), "seeds 1..20 all deal 3 nozzles, 2 chambers and pressures 2-5 (%s missing)" % [missing])
 	check(misplaced.is_empty(), "pressure 5 only on a floating island or a spire, one pickup a spot (%s)" % [misplaced])
-	early.sort()
-	var median := early[early.size() / 2]
-	check(far_off.is_empty() and median <= EARLY_MEDIAN,
-		"the island upgrades lie near the start (median %.0f m, beyond %.0f m: %s)" % [median, EARLY, far_off])
+	for what: StringName in EARLY:
+		var d: Array = early[what]
+		d.sort()
+		check(d.size() == 20 and d[10] <= EARLY[what][0] and d[-1] <= EARLY[what][1],
+			"the island %s lies near the start (median %.0f m, max %.0f m)" % [what, d[10], d[-1]])
 	check(jets < 20, "not every seed has a second jet (%d do)" % jets)
 	g.seed = 7
 	check(Pickups.deal(g) == Pickups.deal(g), "one seed, one deal")
