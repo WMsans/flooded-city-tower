@@ -35,6 +35,7 @@ const WAKE := 30.0 ## seconds down by day before waking
 const WAKE_REACH := 60.0 ## metres round where it fell that footing to wake on is looked for
 const WAKE_CLIMB := 3.0 ## metres above where it fell (or the flood) that footing may be: waking is no free climb
 const WAKE_DEPTH := 1.5 ## metres under the flood a swimmer's middle floats: no one wakes deeper
+const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
 
 @export var is_local := true ## driven by this machine's input
 
@@ -394,6 +395,9 @@ func _handle_sprayer_input(e: InputEvent) -> bool:
 	if e.is_action_pressed(&"vent"):
 		sprayer.vent()
 		return true
+	if e.is_action_pressed(&"interact"):
+		interact()
+		return true
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if e.is_action_pressed(&"chamber_next"):
 			sprayer.select(posmod(sprayer.active + 1, sprayer.chambers.size()))
@@ -402,6 +406,20 @@ func _handle_sprayer_input(e: InputEvent) -> bool:
 			sprayer.select(posmod(sprayer.active - 1, sprayer.chambers.size()))
 			return true
 	return false
+
+
+## Takes the nearest pickup within PICKUP_REACH, if there is one.
+func interact() -> void:
+	var chest := global_position + Vector3.UP * CHEST
+	var best: Pickup = null
+	var reach := PICKUP_REACH
+	for p: Pickup in get_tree().get_nodes_in_group(&"pickup"):
+		var d := chest.distance_to(p.global_position)
+		if d <= reach and not p.is_queued_for_deletion():
+			best = p
+			reach = d
+	if best:
+		best.take(self)
 
 
 func _add_vignette() -> void:

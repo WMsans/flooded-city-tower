@@ -13,6 +13,7 @@
 [ext_resource type="Script" uid="uid://dp7n6furbmiwc" path="res://game/world/flood_hazards.gd" id="hazards"]
 [ext_resource type="Script" uid="uid://b06suk8yhino" path="res://game/world/keeper.gd" id="keeper"]
 [ext_resource type="Script" uid="uid://d2s0qmtrb6i30" path="res://game/world/landmarks.gd" id="landmarks"]
+[ext_resource type="Script" uid="uid://dyce3b1dinp1t" path="res://game/world/pickups.gd" id="pickups"]
 [ext_resource type="VoxelMaterialSet" uid="uid://hc3qrqu3g7s0" path="res://game/materials/city_materials.tres" id="mats"]
 [ext_resource type="Shader" uid="uid://btm5lbw3oouf8" path="res://addons/dk_voxel/voxel_terrain.gdshader" id="shader"]
 [ext_resource type="Script" uid="uid://brrcqw2huongj" path="res://game/look/underwater.gd" id="under"]
@@ -165,6 +166,10 @@ script = ExtResource("hazards")
 
 [node name="Landmarks" type="Node" parent="." node_paths=PackedStringArray("city")]
 script = ExtResource("landmarks")
+city = NodePath("..")
+
+[node name="Pickups" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("pickups")
 city = NodePath("..")
 
 [node name="Underwater" type="Node" parent="." unique_id=859501168 node_paths=PackedStringArray("flood")]
