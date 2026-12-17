@@ -280,6 +280,54 @@ void VoxelWorld::apply(dkv::WorldState::Result &r) {
 	dkv::chunk_changed(*st, 0, c.key, &c);
 }
 
+static void shift_seed_cells(std::vector<dkv::chem::SeedCell> &cells, const int lo[3]) {
+	if (!lo[0] && !lo[1] && !lo[2]) return;
+	for (dkv::chem::SeedCell &c : cells) {
+		c.x += lo[0];
+		c.y += lo[1];
+		c.z += lo[2];
+	}
+	std::sort(cells.begin(), cells.end(), [](const dkv::chem::SeedCell &a, const dkv::chem::SeedCell &b) {
+		return dkv::chem::cell_key(a.x, a.y, a.z) < dkv::chem::cell_key(b.x, b.y, b.z);
+	});
+}
+
+static void shift_snapshot_piece(dkv::ChemState::Snapshot &snap, int frag_id, const int lo[3]) {
+	auto pit = snap.pieces.find(frag_id);
+	if (pit != snap.pieces.end()) shift_seed_cells(pit->second.cells, lo);
+	auto cit = snap.fragment_changes.find(frag_id);
+	if (cit != snap.fragment_changes.end()) {
+		for (dkv::chem::CellChange &c : cit->second) {
+			c.x += lo[0];
+			c.y += lo[1];
+			c.z += lo[2];
+		}
+	}
+}
+
+void VoxelWorld::on_fragment_grown(VoxelFragment &f, const int lo[3]) {
+	if (!st->chem || !f.core) return;
+	const uint64_t seq = st->chem->grow_fragment((int)f.id, f.core, lo);
+	if (f.chem_put_seq != 0) f.chem_put_seq = std::max(f.chem_put_seq, seq);
+	if (!lo[0] && !lo[1] && !lo[2]) return;
+	f.chem_grows.push_back({seq, {lo[0], lo[1], lo[2]}});
+	shift_seed_cells(f.chem_seed, lo);
+	f.shift_chem_cells(lo);
+	shift_snapshot_piece(st->chem->latest, (int)f.id, lo);
+	for (dkv::ChemState::PendingChange &pc : st->chem->gathered_frags)
+		if (pc.fragment == (int)f.id) {
+			pc.c.x += lo[0];
+			pc.c.y += lo[1];
+			pc.c.z += lo[2];
+		}
+	for (dkv::ChemState::PendingChange &pc : st->chem->frag_pending)
+		if (pc.fragment == (int)f.id) {
+			pc.c.x += lo[0];
+			pc.c.y += lo[1];
+			pc.c.z += lo[2];
+		}
+}
+
 void VoxelWorld::queue_fragment_job(const Ref<VoxelFragment> &parent, const Dictionary &result, const std::vector<Ref<VoxelFragment>> &pieces) {
 	if (!parent.is_valid() || !parent->core) return;
 	dkv::WorldState::Job j;
@@ -1029,6 +1077,7 @@ void VoxelWorld::track_fragment(const Ref<VoxelFragment> &f, Node3D *node) {
 	const dkv::Pose p = f->pose();
 	bool start_live = false;
 	if (f->core && st->frag_refs.find(f->id) == st->frag_refs.end()) {
+		f->chem_grows.clear();
 		std::vector<dkv::chem::SeedCell> seeds = tear_seeds(*f.ptr());
 		f->chem_seed = seeds;
 		st->chem->put_fragment((int)f->id, f->core, p, std::move(seeds));
@@ -1422,6 +1471,19 @@ void VoxelWorld::chem_process(double delta) {
 	}
 	const bool took = st->chem->take(st->generation);
 	if (took) { // a snapshot from another generation is dropped in take()
+		const uint64_t snap_seq = st->chem->latest.op_seq;
+		for (const FragmentTrack &t : tracks) {
+			VoxelFragment *f = t.fragment.ptr();
+			if (!f || f->chem_grows.empty()) continue;
+			for (const VoxelFragment::GrowShift &gs : f->chem_grows) {
+				if (snap_seq >= gs.seq) continue;
+				shift_snapshot_piece(st->chem->latest, (int)f->id, gs.lo);
+			}
+			f->chem_grows.erase(
+					std::remove_if(f->chem_grows.begin(), f->chem_grows.end(),
+							[snap_seq](const VoxelFragment::GrowShift &gs) { return snap_seq >= gs.seq; }),
+					f->chem_grows.end());
+		}
 		for (const dkv::chem::CellChange &c : st->chem->latest.changes) st->chem->gathered.push_back({0, c});
 		for (const auto &kv : st->chem->latest.fragment_changes)
 			for (const dkv::chem::CellChange &c : kv.second) st->chem->gathered_frags.push_back({kv.first, c});

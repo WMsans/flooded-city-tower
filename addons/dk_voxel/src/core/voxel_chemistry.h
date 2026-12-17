@@ -132,6 +132,7 @@ struct ChemState {
 	// A tracked fragment's per-cell chemistry. put() seeds it from the snapshot cells the caller gathered;
 	// move() is a latest-value map (the thread reads it each tick), remove() is an op.
 	void put_fragment(int id, std::shared_ptr<FragmentCore> core, const Pose &pose, std::vector<chem::SeedCell> seed);
+	uint64_t grow_fragment(int id, std::shared_ptr<FragmentCore> core, const int lo[3]);
 	void move_fragment(int id, const Pose &pose);
 	void move_fragments(const std::vector<std::pair<int, Pose>> &moves);
 	void remove_fragment(int id);
@@ -172,13 +173,14 @@ struct ChemState {
 
 private:
 	struct Op {
-		enum Kind : uint8_t { ADD_ELEMENT, MOVE_ELEMENT, REMOVE_ELEMENT, PUT_FRAGMENT, REMOVE_FRAGMENT, SEED_TERRAIN } kind = ADD_ELEMENT;
+		enum Kind : uint8_t { ADD_ELEMENT, MOVE_ELEMENT, REMOVE_ELEMENT, PUT_FRAGMENT, GROW_FRAGMENT, REMOVE_FRAGMENT, SEED_TERRAIN } kind = ADD_ELEMENT;
 		uint64_t gen = 0; // queued for a generation that a reset() dropped: the thread skips it
 		uint64_t seq = 0;
 		int id = 0;
 		chem::Element element;
 		std::shared_ptr<FragmentCore> core;
 		Pose pose;
+		int lo[3] = {0, 0, 0};
 		std::vector<chem::SeedCell> seed;
 		Vec3 center;
 		float basis[9] = {};

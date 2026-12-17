@@ -85,6 +85,8 @@ public:
 	// `rules` runs the rule list; `end` settles and appends the transitions to `out`. `tick` is the three.
 	// `extra` elements run for this tick only: they are not stored and need no id.
 	void set_voxels(const std::vector<Voxel> &src, const int src_size[3]);
+	// Resizes a bounded grid to `new_size` while shifting stored cells, seeds, and pending transitions by `+shift`.
+	void rebase(const int new_size[3], const int shift[3]);
 	void begin(const Volume &vol, const std::vector<Zone> &zones, const std::vector<Element> &extra, float dt);
 	void begin(const std::vector<Zone> &zones, const std::vector<Element> &extra, float dt); // bounded, using set_voxels
 	void rules(float dt);

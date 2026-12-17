@@ -72,6 +72,11 @@ public:
 	// carries the state. The live per-cell state is in the world's snapshot after that.
 	std::vector<dkv::chem::SeedCell> chem_seed;
 	uint64_t chem_put_seq = 0; // ChemState op seq of put_fragment; cleared once a snapshot sees >= this seq
+	struct GrowShift {
+		uint64_t seq = 0;
+		int lo[3] = {0, 0, 0};
+	};
+	std::vector<GrowShift> chem_grows; // queued negative-side shifts waiting for a snapshot >= seq
 
 	// The body this fragment follows, and the world it was torn from. Empty/null when untracked.
 	ObjectID node;
@@ -110,6 +115,8 @@ public:
 	// like VoxelWorld::dig_sphere's, plus "empty".
 	Dictionary dig_sphere(Vector3 global_center, float radius, int power = 0);
 	Dictionary dig_box(const Transform3D &global_xf, Vector3 half, int power = 0, bool sharp = false);
+	// Builds a sphere of `material` in global space, growing the core if needed (refused past MAX_FRAGMENT_CELLS).
+	Dictionary build_sphere(Vector3 global_center, float radius, int material);
 	// A blow of `impulse` N*s at a global point: material whose shatter_impulse it reaches breaks away there.
 	// Returns the dig dictionary (changed = false when it held).
 	Dictionary impact(Vector3 global_pos, float impulse);
@@ -125,6 +132,7 @@ public:
 	void update_vertex_chemistry();
 	// Recomputes volume, materials and the local centre of mass from the core.
 	void refresh_state(const dkv::PhysicalProps *props = nullptr); // null = the world's
+	void shift_chem_cells(const int lo[3]);
 
 private:
 	Dictionary dig(dkv::Shape s, const Transform3D &global_xf, Vector3 half, int power, bool sharp);

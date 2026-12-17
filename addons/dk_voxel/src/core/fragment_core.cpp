@@ -25,6 +25,33 @@ inline int8_t sd_of(const Voxel &v) {
 	return (int8_t)std::clamp(k, -127, 127);
 }
 
+bool compute_grow_chunks(const int bmax[3], const int lo[3], const int hi[3], int nc[3]) {
+	int64_t total = 1;
+	for (int a = 0; a < 3; a++) {
+		const int64_t need = (int64_t)bmax[a] * CHUNK + lo[a] + hi[a];
+		const int64_t c = (need + CHUNK - 1) / CHUNK;
+		if (c <= 0 || c > MAX_FRAGMENT_CELLS / CHUNK) return false;
+		nc[a] = (int)c;
+		total *= c * CHUNK;
+		if (total > MAX_FRAGMENT_CELLS) return false;
+	}
+	return total <= MAX_FRAGMENT_CELLS;
+}
+
+void shift_grown_state(FragmentCore::Bounds &b, Vec3 &origin, int shift_total[3], float cell, const int lo[3]) {
+	for (int a = 0; a < 3; a++) {
+		origin[a] -= lo[a] * cell;
+		shift_total[a] += lo[a];
+		b.origin[a] = origin[a];
+		b.shift[a] = shift_total[a];
+		if (b.hi[0] >= b.lo[0]) {
+			b.lo[a] += lo[a];
+			b.hi[a] += lo[a];
+		}
+	}
+	b.version++;
+}
+
 // Copies every sample of a bounded volume out, index x + nx * (y + ny * z).
 // shortcut: assumes bmin = 0, as every volume build() makes; index from bmin if a fragment is ever moved.
 void read_samples(const Volume &v, std::vector<Voxel> &out) {
@@ -152,15 +179,89 @@ EditResult FragmentCore::dig(Shape s, Vec3 local_center, Vec3 half, const float 
 	return r;
 }
 
+bool FragmentCore::grow(const int lo[3], const int hi[3]) {
+	for (int a = 0; a < 3; a++)
+		if (lo[a] < 0 || hi[a] < 0) return false;
+	if (!lo[0] && !lo[1] && !lo[2] && !hi[0] && !hi[1] && !hi[2]) return true;
+	std::unique_lock lk(mtx);
+	int nc[3];
+	if (!compute_grow_chunks(vol.bmax, lo, hi, nc)) return false;
+	Volume next(nc[0], nc[1], nc[2], vol.cell);
+	std::copy(vol.hardness, vol.hardness + 256, next.hardness);
+	std::copy(vol.inner, vol.inner + 256, next.inner);
+	next.expose_inner = vol.expose_inner;
+	next.water_id = vol.water_id;
+	next.copy_shifted_from(vol, lo);
+	vol.take_bounded(next);
+	shift_grown_state(b, origin, shift_total, vol.cell, lo);
+	return true;
+}
+
+std::shared_ptr<FragmentCore> FragmentCore::grown(const int lo[3], const int hi[3]) const {
+	for (int a = 0; a < 3; a++)
+		if (lo[a] < 0 || hi[a] < 0) return nullptr;
+	std::shared_lock lk(mtx);
+	int nc[3];
+	if (!compute_grow_chunks(vol.bmax, lo, hi, nc)) return nullptr;
+	auto f = std::make_shared<FragmentCore>(nc[0], nc[1], nc[2], vol.cell);
+	f->copy_rules(vol);
+	f->vol.water_id = vol.water_id;
+	f->vol.copy_shifted_from(vol, lo);
+	f->b = b;
+	f->origin = origin;
+	for (int a = 0; a < 3; a++) f->shift_total[a] = shift_total[a];
+	shift_grown_state(f->b, f->origin, f->shift_total, vol.cell, lo);
+	return f;
+}
+
+bool FragmentCore::sphere_grow(Vec3 local_center, float radius, int lo[3], int hi[3]) const {
+	lo[0] = lo[1] = lo[2] = 0;
+	hi[0] = hi[1] = hi[2] = 0;
+	if (!(radius > 0.0f) || !std::isfinite(radius) || !std::isfinite(local_center.x) ||
+			!std::isfinite(local_center.y) || !std::isfinite(local_center.z))
+		return false;
+	std::shared_lock lk(mtx);
+	const float cell = vol.cell;
+	const Vec3 c = local_center - origin;
+	for (int a = 0; a < 3; a++) {
+		const double span_lo = ((double)c[a] - (double)radius) / (double)cell - 2.0;
+		const double span_hi = ((double)c[a] + (double)radius) / (double)cell + 2.0;
+		if (!std::isfinite(span_lo) || !std::isfinite(span_hi) || span_hi - span_lo > (double)MAX_FRAGMENT_CELLS) return false;
+		if (span_lo < -(double)MAX_FRAGMENT_CELLS || span_hi > (double)MAX_FRAGMENT_CELLS * 2.0) return false;
+		const int wlo = (int)std::floor((c[a] - radius) / cell) - 2;
+		const int whi = (int)std::ceil((c[a] + radius) / cell) + 2;
+		const int g_lo = wlo < 1 ? 1 - wlo : 0;
+		const int cur_n = vol.bmax[a] * CHUNK;
+		const int64_t want_hi = (int64_t)whi + g_lo;
+		const int64_t g_hi = want_hi > cur_n - 2 ? want_hi - (cur_n - 2) : 0;
+		if (g_lo > MAX_FRAGMENT_CELLS || g_hi > MAX_FRAGMENT_CELLS) return false;
+		lo[a] = g_lo;
+		hi[a] = (int)g_hi;
+	}
+	int nc[3];
+	return compute_grow_chunks(vol.bmax, lo, hi, nc);
+}
+
+EditResult FragmentCore::build_sphere(Vec3 local_center, float radius, uint8_t material) {
+	int lo[3], hi[3];
+	if (!sphere_grow(local_center, radius, lo, hi)) return {};
+	if ((lo[0] || lo[1] || lo[2] || hi[0] || hi[1] || hi[2]) && !grow(lo, hi)) return {};
+	const EditResult r = vol.edit(SPHERE, BUILD, local_center - origin, Vec3(radius, radius, radius), ID, material, 0, 1, false);
+	if (r.changed) rebuild_bounds();
+	return r;
+}
+
 EditResult FragmentCore::apply(const std::vector<chem::CellChange> &changes) {
 	const EditResult r = vol.apply_cells(changes);
 	if (r.changed) rebuild_bounds();
 	return r;
 }
 
-uint64_t FragmentCore::copy(std::vector<Voxel> &out, int size[3]) const {
+uint64_t FragmentCore::copy(std::vector<Voxel> &out, int size[3], Bounds *bounds_out) const {
 	// Read the version before the voxels so a racing write invalidates this copy on the next tick.
-	const Bounds cur = bounds();
+	std::shared_lock lk(mtx);
+	const Bounds cur = b;
+	if (bounds_out) *bounds_out = cur;
 	for (int a = 0; a < 3; a++) size[a] = std::max(0, cur.hi[a] + 1);
 	if (size[0] == 0 || size[1] == 0 || size[2] == 0) {
 		out.clear();
@@ -205,11 +306,14 @@ void FragmentCore::rebuild_bounds() {
 						nb.hi[a] = std::max(nb.hi[a], v[a]);
 					}
 	std::unique_lock lk(mtx);
+	nb.origin = origin;
+	for (int a = 0; a < 3; a++) nb.shift[a] = shift_total[a];
 	nb.version = b.version + 1;
 	b = nb;
 }
 
 float FragmentCore::solid(Vec3 &center, float *per_material) const {
+	std::shared_lock lk(mtx);
 	const float voxel = vol.cell * vol.cell * vol.cell;
 	std::vector<Voxel> s;
 	read_samples(vol, s);
@@ -231,6 +335,7 @@ float FragmentCore::solid(Vec3 &center, float *per_material) const {
 }
 
 int FragmentCore::solid_cells() const {
+	std::shared_lock lk(mtx);
 	std::vector<Voxel> s;
 	read_samples(vol, s);
 	int n = 0;
@@ -239,6 +344,7 @@ int FragmentCore::solid_cells() const {
 }
 
 SdfGrid FragmentCore::grid() const {
+	std::shared_lock lk(mtx);
 	SdfGrid g;
 	g.cell = vol.cell;
 	for (int a = 0; a < 3; a++) {
@@ -258,12 +364,14 @@ SdfGrid FragmentCore::grid() const {
 }
 
 void FragmentCore::samples(std::vector<Voxel> &out, int &nx, int &ny) const {
+	std::shared_lock lk(mtx);
 	read_samples(vol, out);
 	nx = vol.bmax[0] * CHUNK;
 	ny = vol.bmax[1] * CHUNK;
 }
 
 MeshData FragmentCore::mesh() const { // the volume's own samples: a rebuild through grid() would requantize a dig's densities
+	std::shared_lock lk(mtx);
 	MeshData out, m;
 	for (int z = 0; z < vol.bmax[2]; z++)
 		for (int y = 0; y < vol.bmax[1]; y++)
@@ -284,6 +392,7 @@ MeshData FragmentCore::mesh() const { // the volume's own samples: a rebuild thr
 }
 
 std::vector<LocalBox> FragmentCore::boxes() const {
+	std::shared_lock lk(mtx);
 	std::vector<Voxel> s;
 	read_samples(vol, s);
 	const int nx = vol.bmax[0] * CHUNK, ny = vol.bmax[1] * CHUNK, nz = vol.bmax[2] * CHUNK;

@@ -26,6 +26,8 @@ bool nearest_cell(const Volume &v, Vec3 p, const bool want[256], int out[3]);
 
 struct LocalBox { Vec3 min, max; }; // metres, local frame
 
+constexpr int MAX_FRAGMENT_CELLS = 64 * 64 * 64;
+
 class FragmentCore {
 public:
 	// The chunk count must cover the samples plus the 1-voxel air border a bounded volume keeps; make() is the
@@ -37,6 +39,8 @@ public:
 
 	struct Bounds {
 		int lo[3], hi[3];
+		Vec3 origin;
+		int shift[3] = {0, 0, 0};
 		// Bumped by every rebuild: SimSet caches the world AABB keyed on it, so a dig invalidates that cache.
 		uint64_t version = 0;
 	}; // inclusive solid sample bounds; lo > hi when empty
@@ -47,9 +51,13 @@ public:
 	void copy_rules(const Volume &v); // hardness, inner, expose_inner
 	Vec3 sample_pos(int x, int y, int z) const;
 	EditResult dig(Shape s, Vec3 local_center, Vec3 half, const float basis[9], int power, bool sharp);
+	bool grow(const int lo[3], const int hi[3]);
+	std::shared_ptr<FragmentCore> grown(const int lo[3], const int hi[3]) const;
+	bool sphere_grow(Vec3 local_center, float radius, int lo[3], int hi[3]) const;
+	EditResult build_sphere(Vec3 local_center, float radius, uint8_t material);
 	EditResult apply(const std::vector<chem::CellChange> &changes);
 	// Reads bounds().version before copying voxels [0, size), so a racing write is copied again next tick.
-	uint64_t copy(std::vector<Voxel> &out, int size[3]) const;
+	uint64_t copy(std::vector<Voxel> &out, int size[3], Bounds *bounds_out = nullptr) const;
 
 	struct Split {
 		std::vector<std::shared_ptr<FragmentCore>> pieces;
@@ -79,6 +87,7 @@ private:
 
 	mutable std::shared_mutex mtx;
 	Bounds b = {{0, 0, 0}, {-1, -1, -1}};
+	int shift_total[3] = {0, 0, 0};
 };
 
 // `pose` maps vol metres to common space. For each of the 6 axes whose neighbour sample is air, the surface

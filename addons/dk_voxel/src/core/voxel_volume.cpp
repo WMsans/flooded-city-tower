@@ -308,6 +308,58 @@ bool Volume::copy_chunk(int cx, int cy, int cz, Voxel out[CHUNK * CHUNK * CHUNK]
 	return true;
 }
 
+void Volume::copy_shifted_from(const Volume &src, const int shift[3]) {
+	if (&src == this || !bounded || !src.bounded) return;
+	std::shared_lock src_lk(src.mtx);
+	std::unique_lock dst_lk(mtx);
+	for (const auto &kv : src.chunks) {
+		const ChunkKey &ck = kv.first;
+		const Chunk &sc = *kv.second;
+		for (int bi = 0; bi < 8; bi++) {
+			const Block *b = sc.b[bi].get();
+			const Voxel u = sc.uniform[bi];
+			if (!b && u == Voxel{}) continue;
+			const int bx = ck.x * CHUNK + (bi & 1) * BLOCK;
+			const int by = ck.y * CHUNK + ((bi >> 1) & 1) * BLOCK;
+			const int bz = ck.z * CHUNK + (bi >> 2) * BLOCK;
+			for (int vz = 0; vz < BLOCK; vz++)
+				for (int vy = 0; vy < BLOCK; vy++)
+					for (int vx = 0; vx < BLOCK; vx++) {
+						const int sx = bx + vx, sy = by + vy, sz = bz + vz;
+						if (!src.in_world(sx, sy, sz)) continue;
+						const Voxel v = b ? b->v[vidx(vx, vy, vz)] : u;
+						const uint8_t *sh = (b && b->hermite) ? (b->hermite.get() + vidx(vx, vy, vz) * 9) : nullptr;
+						const bool has_h = sh && (sh[0] || sh[3] || sh[6]);
+						if (v == Voxel{} && !has_h) continue;
+						const int dx = sx + shift[0], dy = sy + shift[1], dz = sz + shift[2];
+						if (!(v == Voxel{})) {
+							Chunk *ch = nullptr;
+							if (Voxel *dst = writable(dx, dy, dz, &ch)) {
+								ch->track_water(*dst, v);
+								*dst = v;
+							}
+						}
+						if (has_h) {
+							if (uint8_t *dh = hermite_at(dx, dy, dz, true)) memcpy(dh, sh, 9);
+						}
+					}
+		}
+	}
+}
+
+void Volume::take_bounded(Volume &src) {
+	if (&src == this || !bounded || !src.bounded) return;
+	std::unique_lock dst_lk(mtx, std::defer_lock);
+	std::unique_lock src_lk(src.mtx, std::defer_lock);
+	std::lock(dst_lk, src_lk);
+	chunks = std::move(src.chunks);
+	for (int a = 0; a < 3; a++) {
+		bmin[a] = src.bmin[a];
+		bmax[a] = src.bmax[a];
+	}
+	for (auto &kv : chunks) kv.second->stamp = ++next_stamp_;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Editing
 // ---------------------------------------------------------------------------------------------

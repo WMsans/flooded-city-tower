@@ -122,6 +122,7 @@ void SimSet::put(int id, std::shared_ptr<FragmentCore> core, const Pose &pose, s
 	f.pose = pose;
 	f.seed = std::move(seed);
 	const FragmentCore::Bounds b = f.core->bounds();
+	f.origin = b.origin;
 	const int size[3] = {std::max(0, b.hi[0] + 1), std::max(0, b.hi[1] + 1), std::max(0, b.hi[2] + 1)};
 	f.sim = std::make_unique<Sim>(cell_, size);
 	std::copy(props_, props_ + 256, f.sim->props);
@@ -138,6 +139,28 @@ void SimSet::put(int id, std::shared_ptr<FragmentCore> core, const Pose &pose, s
 	f.vox_valid = false;
 	f.rest_valid = false;
 	if (!f.seed.empty()) f.sim->seed(f.seed);
+}
+
+void SimSet::grow(int id, std::shared_ptr<FragmentCore> core, const int lo[3]) {
+	auto it = frags_.find(id);
+	if (it == frags_.end() || !core) return;
+	contacts_.drop(id);
+	Frag &f = it->second;
+	f.core = std::move(core);
+	const FragmentCore::Bounds b = f.core->bounds();
+	f.origin = b.origin;
+	const int new_size[3] = {std::max(0, b.hi[0] + 1), std::max(0, b.hi[1] + 1), std::max(0, b.hi[2] + 1)};
+	for (SeedCell &s : f.seed) {
+		s.x += lo[0];
+		s.y += lo[1];
+		s.z += lo[2];
+	}
+	f.sim->rebase(new_size, lo);
+	f.aabb_valid = false;
+	f.local_valid = false;
+	f.vox_version = 0;
+	f.vox_valid = false;
+	f.rest_valid = false;
 }
 
 void SimSet::move(int id, const Pose &pose) {
@@ -172,7 +195,7 @@ bool SimSet::pose(int id, Pose &out) const {
 bool SimSet::frag_volume_pose(int id, Pose &out) const {
 	auto it = frags_.find(id);
 	if (it == frags_.end() || !it->second.core) return false;
-	out = volume_pose(it->second.pose, it->second.core->origin);
+	out = volume_pose(it->second.pose, it->second.origin);
 	return true;
 }
 
@@ -195,14 +218,18 @@ bool SimSet::frag_aabb(Frag &f, Vec3 &lo, Vec3 &hi) {
 			std::vector<Voxel> local_scratch;
 			int size[3] = {0, 0, 0};
 			uint64_t ver = b.version;
+			Vec3 orig = b.origin;
 			if (f.vox_valid && f.vox_version == b.version) {
 				vox = f.sim->flat_voxels();
 				const int *gs = f.sim->grid_size();
 				size[0] = gs[0];
 				size[1] = gs[1];
 				size[2] = gs[2];
+				orig = f.origin;
 			} else {
-				ver = f.core->copy(local_scratch, size);
+				FragmentCore::Bounds cb;
+				ver = f.core->copy(local_scratch, size, &cb);
+				orig = cb.origin;
 				vox = local_scratch.data();
 			}
 			int slo_i[3] = {size[0], size[1], size[2]};
@@ -225,8 +252,8 @@ bool SimSet::frag_aabb(Frag &f, Vec3 &lo, Vec3 &hi) {
 				f.local_lo = Vec3(0, 0, 0);
 				f.local_hi = Vec3(-1, -1, -1);
 			} else {
-				f.local_slo = f.core->sample_pos(slo_i[0], slo_i[1], slo_i[2]);
-				f.local_shi = f.core->sample_pos(shi_i[0], shi_i[1], shi_i[2]);
+				f.local_slo = orig + Vec3(slo_i[0] * cell_, slo_i[1] * cell_, slo_i[2] * cell_);
+				f.local_shi = orig + Vec3(shi_i[0] * cell_, shi_i[1] * cell_, shi_i[2] * cell_);
 				f.local_lo = Vec3(slo_i[0] * cell_, slo_i[1] * cell_, slo_i[2] * cell_);
 				f.local_hi = Vec3(shi_i[0] * cell_, shi_i[1] * cell_, shi_i[2] * cell_);
 			}
@@ -261,7 +288,14 @@ void SimSet::ensure_voxels(Frag &f) {
 	if (f.vox_valid && f.core->bounds().version == f.vox_version) return;
 	int size[3];
 	std::vector<Voxel> scratch;
-	f.vox_version = f.core->copy(scratch, size);
+	FragmentCore::Bounds b;
+	f.vox_version = f.core->copy(scratch, size, &b);
+	f.origin = b.origin;
+	const int *gs = f.sim->grid_size();
+	if (size[0] != gs[0] || size[1] != gs[1] || size[2] != gs[2]) {
+		const int zero[3] = {0, 0, 0};
+		f.sim->rebase(size, zero);
+	}
 	f.sim->set_voxels(scratch, size);
 	f.vox_valid = true;
 	f.rest_valid = false;
@@ -271,7 +305,7 @@ void SimSet::setup_zones(Frag &f, const std::vector<Zone> &zones) {
 	if (f.zones_ready) return;
 	f.zones.clear();
 	f.zones.reserve(zones.size());
-	const Pose vp = volume_pose(f.pose, f.core->origin);
+	const Pose vp = volume_pose(f.pose, f.origin);
 	const Vec3 shift(cell_ * 0.5f, cell_ * 0.5f, cell_ * 0.5f);
 	for (const Zone &z : zones) {
 		Zone l;
@@ -309,7 +343,7 @@ void SimSet::setup_water_hook(Frag &f, const Volume &vol, const std::unordered_s
 	}
 	if (need_flood || need_water) {
 		const Volume *volp = &vol;
-		const Pose vp = volume_pose(f.pose, f.core->origin);
+		const Pose vp = volume_pose(f.pose, f.origin);
 		const Vec3 shift(cell_ * 0.5f, cell_ * 0.5f, cell_ * 0.5f);
 		f.sim->outside_water = [this, volp, vp, shift, need_flood, need_water](Vec3 local) {
 			const Vec3 world = vp.to(local - shift);
@@ -424,7 +458,7 @@ void SimSet::tick(const Volume &vol, const std::vector<Zone> &zones, float dt, s
 			has = frag_aabb(f, lo, hi);
 			have_aabb = true;
 			if (has) {
-				const Pose vp = volume_pose(f.pose, f.core->origin);
+				const Pose vp = volume_pose(f.pose, f.origin);
 				for (const auto &ekv : elems) {
 					const Element &e = ekv.second;
 					const float R = e.shape == SPHERE ? e.half.x : e.shape == CYLINDER ? std::sqrt(e.half.x * e.half.x + e.half.y * e.half.y) : e.half.len();
@@ -613,7 +647,7 @@ void SimSet::contact_pass(const Volume &vol, const std::vector<Zone> &zones, flo
 	};
 	std::vector<Ranked> order;
 	order.reserve(frags_.size());
-	for (const auto &kv : frags_) order.push_back({volume_pose(kv.second.pose, kv.second.core->origin), kv.first});
+	for (const auto &kv : frags_) order.push_back({volume_pose(kv.second.pose, kv.second.origin), kv.first});
 	std::sort(order.begin(), order.end(), [](const Ranked &p, const Ranked &q) {
 		for (int a = 0; a < 3; a++)
 			if (p.vp.t[a] != q.vp.t[a]) return p.vp.t[a] < q.vp.t[a];

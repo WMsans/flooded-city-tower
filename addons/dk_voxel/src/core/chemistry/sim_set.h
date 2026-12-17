@@ -22,6 +22,7 @@ public:
 	void set_helpers(int n);
 	Sim &terrain() { return terrain_; }
 	void put(int id, std::shared_ptr<FragmentCore> core, const Pose &pose, std::vector<SeedCell> seed);
+	void grow(int id, std::shared_ptr<FragmentCore> core, const int lo[3]);
 	void move(int id, const Pose &pose);
 	void remove(int id);
 	const Sim *fragment(int id) const;
@@ -45,6 +46,7 @@ private:
 	struct Frag {
 		std::shared_ptr<FragmentCore> core;
 		Pose pose;
+		Vec3 origin;
 		std::unique_ptr<Sim> sim;
 		std::vector<SeedCell> seed;
 		std::vector<Zone> zones;       // local, this tick

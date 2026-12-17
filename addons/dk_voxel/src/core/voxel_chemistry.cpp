@@ -199,6 +199,19 @@ void ChemState::put_fragment(int id, std::shared_ptr<FragmentCore> core, const P
 	}
 }
 
+uint64_t ChemState::grow_fragment(int id, std::shared_ptr<FragmentCore> core, const int lo[3]) {
+	std::lock_guard lk(m);
+	Op o;
+	o.kind = Op::GROW_FRAGMENT;
+	o.gen = gen;
+	o.seq = ++next_op_seq;
+	o.id = id;
+	o.core = std::move(core);
+	for (int a = 0; a < 3; a++) o.lo[a] = lo[a];
+	ops.push_back(o);
+	return o.seq;
+}
+
 void ChemState::move_fragment(int id, const Pose &pose) {
 	std::lock_guard lk(m);
 	auto it = frag_poses.find(id);
@@ -282,6 +295,7 @@ void ChemState::apply(Op &o) {
 	case Op::MOVE_ELEMENT: sim->terrain().move_element(o.id, o.center, o.basis); break;
 	case Op::REMOVE_ELEMENT: sim->terrain().remove_element(o.id); break;
 	case Op::PUT_FRAGMENT: sim->put(o.id, o.core, o.pose, std::move(o.seed)); break;
+	case Op::GROW_FRAGMENT: sim->grow(o.id, o.core, o.lo); break;
 	case Op::REMOVE_FRAGMENT: sim->remove(o.id); break;
 	case Op::SEED_TERRAIN: sim->terrain().seed(std::move(o.seed)); break;
 	}

@@ -937,6 +937,101 @@ int main() {
 		printf("  flush at 0/30/45 deg and 0/0.1/0.25 m: touched; one cell apart: clear\n");
 	}
 
+	printf("fragment grow\n");
+	{ // a 4^3-cell core grown by 3 cells on +x (and -x) keeps every old cell's material and density at the same global place
+		const Volume rules(1, 1, 1, 0.5f);
+		SdfGrid g = box_grid({1.5f, 1.5f, 1.5f}, 0.5f, 3);
+		g.mat[2 + g.n[0] * (2 + g.n[1] * 2)] = 5; // distinct material inside the 4^3 core
+		auto f = FragmentCore::make(g, {0.75f, 0.75f, 0.75f}, rules);
+		const int cells0 = f->solid_cells();
+		CHECK(cells0 == 64, "expected 64 solid cells in 4^3 core, got %d", cells0);
+		auto snap = [](const FragmentCore &core, int &nx, int &ny, int &nz, std::vector<Voxel> &vox, std::vector<Vec3> &pos) {
+			nx = core.vol.bmax[0] * CHUNK;
+			ny = core.vol.bmax[1] * CHUNK;
+			nz = core.vol.bmax[2] * CHUNK;
+			vox.resize((size_t)nx * ny * nz);
+			pos.resize((size_t)nx * ny * nz);
+			for (int z = 0; z < nz; z++)
+				for (int y = 0; y < ny; y++)
+					for (int x = 0; x < nx; x++) {
+						const size_t k = (size_t)x + (size_t)nx * (y + (size_t)ny * z);
+						vox[k] = core.vol.get(x, y, z);
+						pos[k] = core.sample_pos(x, y, z);
+					}
+		};
+		int ox = 0, oy = 0, oz = 0;
+		std::vector<Voxel> vox0;
+		std::vector<Vec3> pos0;
+		snap(*f, ox, oy, oz, vox0, pos0);
+		Vec3 com0;
+		const float vol0 = f->solid(com0, nullptr);
+
+		int lo_p[3] = {0, 0, 0}, hi_p[3] = {3, 0, 0};
+		CHECK(f->grow(lo_p, hi_p), "grow +x by 3 failed");
+		CHECK(f->vol.bmax[0] * CHUNK >= ox + 3, "+x grow did not expand x capacity (%d vs %d)", f->vol.bmax[0] * CHUNK, ox + 3);
+		int mismatch = 0, pos_mismatch = 0, extra_solid = 0;
+		for (int z = 0; z < f->vol.bmax[2] * CHUNK; z++)
+			for (int y = 0; y < f->vol.bmax[1] * CHUNK; y++)
+				for (int x = 0; x < f->vol.bmax[0] * CHUNK; x++) {
+					const Voxel got = f->vol.get(x, y, z);
+					if (x < ox && y < oy && z < oz) {
+						const size_t k = (size_t)x + (size_t)ox * (y + (size_t)oy * z);
+						if (got.d != vox0[k].d || got.m != vox0[k].m) mismatch++;
+						if ((f->sample_pos(x, y, z) - pos0[k]).len() > 1e-6f) pos_mismatch++;
+					} else if (got.d >= 128) {
+						extra_solid++;
+					}
+				}
+		CHECK(mismatch == 0 && pos_mismatch == 0 && extra_solid == 0,
+				"+x grow: %d voxel mismatches, %d pos mismatches, %d extra solids", mismatch, pos_mismatch, extra_solid);
+		Vec3 com1;
+		const float vol1 = f->solid(com1, nullptr);
+		CHECK(f->solid_cells() == cells0 && std::fabs(vol1 - vol0) < 1e-5f && (com1 - com0).len() < 1e-5f,
+				"+x grow changed solid mass/com (%d vs %d, %.4f vs %.4f)", f->solid_cells(), cells0, vol1, vol0);
+		const Soup soup_p = mesh_soup(f->mesh());
+		CHECK(soup_p.open_edges == 0 && soup_p.bad_normals == 0, "+x grow mesh invalid (%ld open, %ld flipped)", soup_p.open_edges, soup_p.bad_normals);
+
+		// Grow on -x: origin shifts left and every old cell moves +3 in x to keep its global position
+		snap(*f, ox, oy, oz, vox0, pos0);
+		const Vec3 origin_before = f->origin;
+		int lo_m[3] = {3, 0, 0}, hi_m[3] = {0, 0, 0};
+		CHECK(f->grow(lo_m, hi_m), "grow -x by 3 failed");
+		CHECK((f->origin - (origin_before - Vec3(3 * 0.5f, 0, 0))).len() < 1e-6f, "-x grow did not shift origin");
+		mismatch = pos_mismatch = extra_solid = 0;
+		for (int z = 0; z < f->vol.bmax[2] * CHUNK; z++)
+			for (int y = 0; y < f->vol.bmax[1] * CHUNK; y++)
+				for (int x = 0; x < f->vol.bmax[0] * CHUNK; x++) {
+					const Voxel got = f->vol.get(x, y, z);
+					const int sx = x - 3;
+					if (sx >= 0 && sx < ox && y < oy && z < oz) {
+						const size_t k = (size_t)sx + (size_t)ox * (y + (size_t)oy * z);
+						if (got.d != vox0[k].d || got.m != vox0[k].m) mismatch++;
+						if ((f->sample_pos(x, y, z) - pos0[k]).len() > 1e-6f) pos_mismatch++;
+					} else if (got.d >= 128) {
+						extra_solid++;
+					}
+				}
+		CHECK(mismatch == 0 && pos_mismatch == 0 && extra_solid == 0,
+				"-x grow: %d voxel mismatches, %d pos mismatches, %d extra solids", mismatch, pos_mismatch, extra_solid);
+
+		// Long raft past 64 cells on +x succeeds while sx*sy*sz <= MAX_FRAGMENT_CELLS
+		const EditResult long_r = f->build_sphere(Vec3(35.0f, 0.0f, 0.0f), 0.6f, 4);
+		CHECK(long_r.changed && f->vol.bmax[0] * CHUNK > 64,
+				"long raft build past 64 cells on +x failed (changed=%d, bmax.x=%d)", long_r.changed, f->vol.bmax[0]);
+
+		// Builds past MAX_FRAGMENT_CELLS are refused and leave the core intact
+		const int cells_pre_refuse = f->solid_cells();
+		const int bx_pre = f->vol.bmax[0], by_pre = f->vol.bmax[1], bz_pre = f->vol.bmax[2];
+		const Vec3 orig_pre = f->origin;
+		int over_lo[3] = {0, 0, 0}, over_hi[3] = {64, 64, 64};
+		CHECK(!f->grow(over_lo, over_hi), "grow past MAX_FRAGMENT_CELLS was allowed");
+		CHECK(!f->build_sphere(Vec3(0.0f, 0.0f, 0.0f), 25.0f, 3).changed, "3D build_sphere past MAX_FRAGMENT_CELLS was allowed");
+		CHECK(!f->build_sphere(Vec3(600.0f, 0.0f, 0.0f), 0.6f, 3).changed, "1D build_sphere past MAX_FRAGMENT_CELLS was allowed");
+		CHECK(f->solid_cells() == cells_pre_refuse && f->vol.bmax[0] == bx_pre && f->vol.bmax[1] == by_pre && f->vol.bmax[2] == bz_pre &&
+				(f->origin - orig_pre).len() < 1e-6f,
+				"refused build mutated the core");
+	}
+
 	printf("water voxels\n");
 	{ // water is a bit on air: the terrain mesh and every density stay as they were, with it and after draining it
 		Volume v(2, 2, 2, 0.5f); // 16 m cube, 32 cells a side

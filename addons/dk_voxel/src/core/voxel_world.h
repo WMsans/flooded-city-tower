@@ -76,6 +76,8 @@ class VoxelWorld : public Node3D {
 	void apply_fragment_results(uint64_t start_usec, uint64_t budget_usec);
 	// Queues one urgent remesh job for a parent and its new pieces, and keeps the result to announce.
 	void queue_fragment_job(const Ref<VoxelFragment> &parent, const Dictionary &result, const std::vector<Ref<VoxelFragment>> &pieces);
+	// Queues chemistry sync and shifts cached main-thread cell coords after a fragment core grows.
+	void on_fragment_grown(VoxelFragment &f, const int lo[3]);
 	// Re-packs the textures and re-applies hardness when the material set or any def in it changes.
 	void _materials_changed();
 

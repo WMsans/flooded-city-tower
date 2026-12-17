@@ -265,6 +265,60 @@ void Sim::set_voxels(const std::vector<Voxel> &src, const int src_size[3]) {
 				flat_vox[flat_idx(x, y, z)] = src[(size_t)x + (size_t)snx * ((size_t)y + (size_t)sny * (size_t)z)];
 }
 
+void Sim::rebase(const int new_size[3], const int shift[3]) {
+	if (!bounded) return;
+	const int old_nx = size_[0], old_ny = size_[1];
+	const int nx = std::max(0, new_size[0]), ny = std::max(0, new_size[1]), nz = std::max(0, new_size[2]);
+	const size_t new_total = (size_t)nx * (size_t)ny * (size_t)nz;
+	if (shift[0] != 0 || shift[1] != 0 || shift[2] != 0) {
+		for (SeedCell &s : seeds) {
+			s.x += shift[0];
+			s.y += shift[1];
+			s.z += shift[2];
+		}
+		if (!removing.empty()) {
+			std::unordered_map<uint64_t, int16_t> next_rem;
+			next_rem.reserve(removing.size());
+			for (const auto &kv : removing) {
+				const int x = (int)(kv.first & 0x1fffff) - (1 << 20);
+				const int y = (int)((kv.first >> 21) & 0x1fffff) - (1 << 20);
+				const int z = (int)((kv.first >> 42) & 0x1fffff) - (1 << 20);
+				next_rem.emplace(key(x + shift[0], y + shift[1], z + shift[2]), kv.second);
+			}
+			removing.swap(next_rem);
+		}
+	}
+	if (flat_fields) {
+		if (new_total == 0) {
+			flat_fields.reset();
+		} else if (nx != old_nx || ny != old_ny || nz != size_[2] || shift[0] != 0 || shift[1] != 0 || shift[2] != 0) {
+			auto nf = std::make_unique<FlatFields>();
+			nf->v = std::make_unique<float[]>(new_total * FIELD_COUNT);
+			nf->dv = std::make_unique<float[]>(new_total);
+			nf->is_active = std::make_unique<uint8_t[]>(new_total);
+			nf->active.reserve(flat_fields->active.size());
+			for (const int old_idx : flat_fields->active) {
+				const int ox = old_idx % old_nx;
+				const int oy = (old_idx / old_nx) % old_ny;
+				const int oz = old_idx / (old_nx * old_ny);
+				const int dx = ox + shift[0], dy = oy + shift[1], dz = oz + shift[2];
+				if ((unsigned)dx >= (unsigned)nx || (unsigned)dy >= (unsigned)ny || (unsigned)dz >= (unsigned)nz) continue;
+				const size_t nidx = (size_t)dx + (size_t)nx * ((size_t)dy + (size_t)ny * (size_t)dz);
+				nf->is_active[nidx] = 1;
+				nf->active.push_back((int)nidx);
+				for (int f = 0; f < FIELD_COUNT; f++) nf->v[nidx * FIELD_COUNT + f] = flat_fields->v[(size_t)old_idx * FIELD_COUNT + f];
+				nf->dv[nidx] = flat_fields->dv[old_idx];
+			}
+			flat_fields = std::move(nf);
+		}
+	}
+	size_[0] = nx;
+	size_[1] = ny;
+	size_[2] = nz;
+	total_ = new_total;
+	if (total_ == 0) flat_vox.clear();
+}
+
 void Sim::copy_voxels(const Volume &vol, const std::vector<Element> &extra) {
 	if (bounded) {
 		if (total_ == 0) {

@@ -20,7 +20,7 @@ public:
 
 	const float cell;
 	const bool bounded;
-	const int bmin[3], bmax[3]; // chunk bounds, exclusive max; unused when endless
+	int bmin[3], bmax[3]; // chunk bounds, exclusive max; unused when endless
 	float lod_error[3] = {0.0f, 0.02f, 0.12f}; // QEF error budget per LOD (cells^2)
 	uint8_t hardness[256] = {}; // erase needs power >= hardness
 	int water_id = -1; // the material set's liquid; -1 = none, and the liquid bit means nothing
@@ -79,6 +79,10 @@ public:
 	Voxel get(int x, int y, int z) const; // missing chunk or outside bounds = air, locked against fill_chunk
 	// Copy one chunk's voxels out, index x + 16 * (y + 16 * z): one shared lock, false if the chunk is missing.
 	bool copy_chunk(int cx, int cy, int cz, Voxel out[CHUNK * CHUNK * CHUNK]) const;
+	// Copies every in-world voxel (and Hermite edge data) from `src`, shifted by `+shift` samples.
+	void copy_shifted_from(const Volume &src, const int shift[3]);
+	// Replaces this bounded volume's chunks and bounds from `src`.
+	void take_bounded(Volume &src);
 
 private:
 	struct Chunk; // defined in voxel_volume.cpp

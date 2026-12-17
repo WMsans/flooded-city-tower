@@ -81,6 +81,7 @@ void VoxelFragment::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_density", "global_pos"), &VoxelFragment::get_density);
 	ClassDB::bind_method(D_METHOD("dig_sphere", "global_center", "radius", "power"), &VoxelFragment::dig_sphere, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("dig_box", "global_xf", "half", "power", "sharp"), &VoxelFragment::dig_box, DEFVAL(0), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("build_sphere", "global_center", "radius", "material"), &VoxelFragment::build_sphere);
 	ClassDB::bind_method(D_METHOD("impact", "global_pos", "impulse"), &VoxelFragment::impact);
 	ClassDB::bind_method(D_METHOD("get_mass"), &VoxelFragment::get_mass);
 	ClassDB::bind_method(D_METHOD("get_friction"), &VoxelFragment::get_friction);
@@ -336,6 +337,59 @@ void VoxelFragment::update_vertex_chemistry() {
 		chem_bytes(v, aw + (size_t)i * chem_stride + chem_aoff);
 	}
 	RenderingServer::get_singleton()->mesh_surface_update_attribute_region(mesh->get_rid(), 0, 0, chem_attr);
+}
+
+void VoxelFragment::shift_chem_cells(const int lo[3]) {
+	if (!lo[0] && !lo[1] && !lo[2]) return;
+	for (uint64_t &k : chem_cells) {
+		if (k == 0) continue;
+		const int x = (int)(k & 0x1fffff) - (1 << 20);
+		const int y = (int)((k >> 21) & 0x1fffff) - (1 << 20);
+		const int z = (int)((k >> 42) & 0x1fffff) - (1 << 20);
+		k = dkv::chem::cell_key(x + lo[0], y + lo[1], z + lo[2]);
+	}
+}
+
+Dictionary VoxelFragment::build_sphere(Vector3 global_center, float radius, int material) {
+	Dictionary out;
+	out["changed"] = false;
+	out["volume"] = 0.0;
+	Node3D *n = node3d();
+	if (!core || !world || !n) {
+		UtilityFunctions::push_error("VoxelFragment: build_sphere needs a fragment tracked to a body in a VoxelWorld");
+		return out;
+	}
+	if (!(radius > 0.0f) || !std::isfinite(radius) || !global_center.is_finite() || material < 0 || material > 255) {
+		return out;
+	}
+	const Vector3 l = to_local().xform(global_center);
+	const dkv::Vec3 lc((float)l.x, (float)l.y, (float)l.z);
+	int lo[3], hi[3];
+	if (!core->sphere_grow(lc, radius, lo, hi)) return out;
+
+	const float start = volume;
+	const bool grew = lo[0] || lo[1] || lo[2] || hi[0] || hi[1] || hi[2];
+	dkv::EditResult r;
+	if (grew) {
+		std::shared_ptr<dkv::FragmentCore> next = core->grown(lo, hi);
+		if (!next) return out;
+		r = next->build_sphere(lc, radius, (uint8_t)material);
+		if (!r.changed) return out;
+		core = std::move(next);
+		world->on_fragment_grown(*this, lo);
+	} else {
+		r = core->build_sphere(lc, radius, (uint8_t)material);
+		if (!r.changed) return out;
+	}
+
+	carved = true;
+	version++;
+	refresh_state();
+	const float added = std::max(0.0f, volume - start);
+	out["changed"] = true;
+	out["volume"] = added;
+	world->queue_fragment_job(Ref<VoxelFragment>(this), out, {});
+	return out;
 }
 
 Dictionary VoxelFragment::dig_sphere(Vector3 global_center, float radius, int power) {
