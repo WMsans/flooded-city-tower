@@ -135,6 +135,28 @@ func set_back() -> void:
 	bait.global_position = Vector3(30, 6, 30)
 
 
+func tall_wall() -> void:
+	var at := Vector3(-30, 4, 30) # the floor of a hollow room, the tower going on 9 m above it
+	c.world.build_box(Transform3D(Basis(), Vector3(at.x, 0.5, at.z)), Vector3(3, 14.5, 3), Mat.RUBBLE, true)
+	c.world.dig_box(Transform3D(Basis(), at + Vector3(0, 1.25, 0)), Vector3(1.5, 1.25, 1.5), 250, true)
+	await settle(c.world)
+	for from: float in [-0.4, 9.0]: # up out of the water past the room, and already on the wall above it
+		print("a room in a tower, a chewer from y %.1f" % from)
+		bait.health = 100.0
+		bait.state = Player.WALK
+		bait.global_position = at
+		var k := climber(Vector3(at.x + 3.45, from, at.z), false, &"chewer")
+		if from > 0.0: # it holds the face already
+			k.normal = Vector3.RIGHT
+			k.mode = Climber.CRAWL
+		check(await until(40.0, func() -> bool: return near(k, at, 1.3)), "it chews through to them (%s)" % k.global_position.snappedf(0.1))
+		k.queue_free()
+		c.world.build_box(Transform3D(Basis(), Vector3(at.x, 0.5, at.z)), Vector3(3, 14.5, 3), Mat.RUBBLE, true) # whole again
+		c.world.dig_box(Transform3D(Basis(), at + Vector3(0, 1.25, 0)), Vector3(1.5, 1.25, 1.5), 250, true)
+		await settle(c.world)
+	bait.global_position = Vector3(30, 6, 30)
+
+
 func kills_pay() -> void:
 	print("kills pay")
 	for n in c.debris.get_children():
@@ -301,4 +323,5 @@ func _run() -> void:
 
 	await chewing()
 	await set_back()
+	await tall_wall()
 	await kills_pay()

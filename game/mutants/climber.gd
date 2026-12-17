@@ -25,6 +25,8 @@ var _dir := Vector3.FORWARD
 var _out := Vector3.ZERO ## on a ceiling: the way out from under it (the face it came from faces this way)
 var _best := INF ## the nearest it has been to its target
 var _stalled := 0.0 ## seconds since it got nearer
+var _still := 0.0 ## seconds it has crawled without getting away from _stood
+var _stood := Vector3.ZERO
 var _chew := 0.0 ## seconds into the bite
 var _balk := 0.0
 var _seen := {} ## a surface's reading by where it is (0.5 m cells of the touched point), for SENSE_EVERY seconds
@@ -118,12 +120,31 @@ func _crawl(dt: float) -> void:
 	var hold: Vector3 = _carry(under) + _drift() - under.normal * (gap - STAND) * 6.0 # how it stays put to chew
 	if role == &"chewer" and target:
 		var aim := target.global_position + Vector3.UP * 0.5 - global_position
+		# Level with them, on a wall it can bite (or in its hole in one) that goes on above between: there is no over to
+		# climb, so through.
+		var through: bool = under.normal.y < 0.7 and absf(aim.y) < 1.0 and _bite_time(under) < INF \
+				and _goes_on(Vector3(aim.x, 0.0, aim.z).normalized())
+		var ahead_of := aim.normalized()
 		var way := _cast(global_position, global_position + aim.limit_length(FEEL))
-		# What shuts it off: a wall or a roof square between, with the target not up above (that it climbs to). The face
-		# it holds is its road, unless that is the roof over the target.
-		if aim.y < 1.0 and not way.is_empty() and way.normal.y > -0.7 and way.normal.dot(aim.normalized()) < -0.6 \
-				and (way.normal.dot(under.normal) < 0.8 or (under.normal.y > 0.7 and aim.y < 0.0)) and _gnaw(way, dt):
+		# What shuts it off: a wall or a roof square between. The face it holds is its road, unless the way is through it,
+		# or it is the roof over the target.
+		var shut: bool = not way.is_empty() and way.normal.y > -0.7 and way.normal.dot(ahead_of) < -0.6 \
+				and (through or way.normal.dot(under.normal) < 0.8 or (under.normal.y > 0.7 and aim.y < 0.0))
+		# Stopped: whatever its body runs into shuts it off too, head or feet in its own hole, where no ray from its middle
+		# looks. A floor only when it is going down into it, unless it is going through: then a lip underfoot is in the way.
+		_still += dt
+		if global_position.distance_to(_stood) > 0.3:
+			_stood = global_position
+			_still = 0.0
+		var bump := _bumps(ahead_of * 0.3) if _still > 0.5 else {}
+		if not bump.is_empty() and (through or bump.normal.y < 0.7 or bump.normal.dot(ahead_of) < -0.6):
+			way = bump
+			shut = true
+		if shut and aim.y < 1.0 and _gnaw(way, dt): # not with the target up above: that it climbs to
 			linear_velocity = hold
+			return
+		if through:
+			linear_velocity = aim.normalized() * CHEW_SPEED + _drift()
 			return
 	if under.normal.y < 0.7 and _is_slick(under): # a slick wall or underside: it cannot hold on
 		var up := under.duplicate()
@@ -135,16 +156,21 @@ func _crawl(dt: float) -> void:
 		return
 	_set_normal(under.normal)
 	var to := (target.global_position - global_position) if target else Vector3.ZERO
-	if normal.y < -0.3 and _out != Vector3.ZERO:
-		to = _out # under a ceiling the target is above it: the way is out to its edge
+	if role == &"chewer" and target and normal.y < 0.5 and to.y <= 0.0 and Vector2(to.x, to.z).length() < 1.5:
+		var seen := _cast(global_position, target.global_position + Vector3.UP * 0.5)
+		if seen.is_empty() or seen.collider == target:
+			mode = LOOSE # in the room with them, on a wall or the ceiling: drop
+			return
+	if normal.y < -0.3 and _out != Vector3.ZERO and (to.y > 0.5 or role != &"chewer"):
+		to = _out # under a ceiling with the target above it: the way is out to its edge
 	var dir := _along(to)
 	var ahead := _cast(global_position, global_position + dir * 0.8)
 	var turns: bool = not ahead.is_empty() and ahead.normal.angle_to(normal) > deg_to_rad(35.0)
-	var shut: bool = turns and _is_slick(ahead) and ahead.normal.y < 0.7
-	if not ahead.is_empty() and (shut or not turns) and _stalled > CHEW_AFTER and _gnaw(ahead, dt):
+	var slick: bool = turns and _is_slick(ahead) and ahead.normal.y < 0.7
+	if not ahead.is_empty() and (slick or not turns) and _stalled > CHEW_AFTER and _gnaw(ahead, dt):
 		linear_velocity = hold
 		return
-	if turns and not shut:
+	if turns and not slick:
 		_set_normal(ahead.normal) # a wall ahead: up it
 		dir = _along(to)
 	_dir = dir
@@ -152,12 +178,29 @@ func _crawl(dt: float) -> void:
 	linear_velocity = dir * go - normal * (gap - STAND) * 6.0 + _carry(under) + _drift()
 
 
-## `to` laid flat on the surface it clings to. On a wall with the target behind it, or straight at it, the way is up.
+## Whether there is wall well above it `toward` the target, seen from outside: a lip it can climb over has none.
+func _goes_on(toward: Vector3) -> bool:
+	var above := global_position + Vector3.UP * 1.5
+	return not _cast(above - toward * FEEL, above + toward * FEEL).is_empty()
+
+
+## What its body runs into going `motion`, as a ray would report it: the rim of its own bite catches head or feet.
+func _bumps(motion: Vector3) -> Dictionary:
+	var k := KinematicCollision3D.new()
+	if not test_move(global_transform, motion, k):
+		return {}
+	return {"position": k.get_position(), "normal": k.get_normal(), "collider": k.get_collider()}
+
+
+## `to` laid flat on the surface it clings to. On a wall with the target behind it, or straight at it, the way is up; for
+## a chewer well above them with the wall going on higher still, down to their level, to bite through there.
 func _along(to: Vector3) -> Vector3:
 	var d := to - normal * to.dot(normal)
 	var wall := absf(normal.y) < 0.7
 	if wall and (to.dot(normal) < -0.3 * to.length() or d.length() < 0.2 * to.length()):
 		d = Vector3.UP - normal * normal.y # the target is behind the wall, or straight at it: up and over
+		if role == &"chewer" and to.y < -1.5 and _goes_on(Vector3(to.x, 0.0, to.z).normalized()):
+			d = -d
 	return d.normalized() if d.length() > 0.01 else _dir
 
 
@@ -170,36 +213,42 @@ func _set_normal(n: Vector3) -> void:
 	normal = n
 
 
-## A chewer's jaws on `hit`, terrain or a part: true while there is something there to chew, which it hangs on to
-## until the bite is through, CHEW_TIME by hardness.
-func _gnaw(hit: Dictionary, dt: float) -> bool:
-	if role != &"chewer" or _balk > 0.0:
-		return false
-	var at: Vector3 = hit.position
-	if at.y - CHEW_RADIUS <= city.flood.level:
-		return false
-	var f: VoxelFragment = null
+## Seconds a chewer's bite into `hit` takes, terrain or a part, by hardness; INF for what it never bites.
+func _bite_time(hit: Dictionary) -> float:
+	if role != &"chewer" or _balk > 0.0 or (hit.position as Vector3).y - CHEW_RADIUS <= city.flood.level:
+		return INF
 	var body := hit.collider as RigidBody3D
 	if body:
-		f = city.bodies.fragment_of(body)
-		if f == null:
-			return false
+		if city.bodies.fragment_of(body) == null:
+			return INF
 		var low := body.get_node_or_null(^"VoxelMesh") as MeshInstance3D
 		if low and (body.global_transform * low.get_aabb()).position.y < city.flood.level:
-			return false # the drowned foot of a tower: never
+			return INF # the drowned foot of a tower: never
+	var hardness := _hardness(hit)
+	return CHEW_TIME[hardness - 1] if hardness >= 1 and hardness <= CHEW_TIME.size() else INF
+
+
+func _hardness(hit: Dictionary) -> int:
 	var material: int = _read(hit).material
-	if material < 0:
-		return false
-	var hardness: int = city.world.material_set.materials[material].hardness
-	if hardness < 1 or hardness > CHEW_TIME.size() or CHEW_TIME[hardness - 1] == INF:
+	return city.world.material_set.materials[material].hardness if material >= 0 else 0
+
+
+## A chewer's jaws on `hit`: true while there is something there to chew, which it hangs on to until the bite is through.
+func _gnaw(hit: Dictionary, dt: float) -> bool:
+	var time := _bite_time(hit)
+	if time == INF:
 		return false
 	_chew += dt
-	if _chew < CHEW_TIME[hardness - 1]:
+	if _chew < time:
 		return true
 	_chew = 0.0
+	var at: Vector3 = hit.position
+	var body := hit.collider as RigidBody3D
+	var f: VoxelFragment = city.bodies.fragment_of(body) if body else null
 	if f == null and _undermines(at):
 		_balk = BALK
 		return false
+	var hardness := _hardness(hit)
 	var bite: Dictionary = f.dig_sphere(at, CHEW_RADIUS, hardness) if f else city.world.dig_sphere(at, CHEW_RADIUS, hardness)
 	if not bite.get("changed", false):
 		_balk = BALK # what is read there is softer than what is there
