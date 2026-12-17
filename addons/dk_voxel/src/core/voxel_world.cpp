@@ -533,7 +533,7 @@ void VoxelWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_water_in_view"), &VoxelWorld::is_water_in_view);
 	ClassDB::bind_method(D_METHOD("get_density", "position"), &VoxelWorld::get_density);
 	ClassDB::bind_method(D_METHOD("add_element_sphere", "center", "radius", "values", "lifetime", "rate"), &VoxelWorld::add_element_sphere, DEFVAL(4.0));
-	ClassDB::bind_method(D_METHOD("add_element_box", "transform", "half_extents", "values", "lifetime", "rate"), &VoxelWorld::add_element_box, DEFVAL(4.0));
+	ClassDB::bind_method(D_METHOD("add_element_box", "transform", "half_extents", "values", "lifetime", "rate", "only"), &VoxelWorld::add_element_box, DEFVAL(4.0), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("move_element", "id", "transform"), &VoxelWorld::move_element);
 	ClassDB::bind_method(D_METHOD("remove_element", "id"), &VoxelWorld::remove_element);
 	ClassDB::bind_method(D_METHOD("get_chemistry", "position"), &VoxelWorld::get_chemistry);
@@ -1451,7 +1451,7 @@ int VoxelWorld::add_element_sphere(Vector3 center, float radius, const Dictionar
 	return st->chem->add_element(e);
 }
 
-int VoxelWorld::add_element_box(const Transform3D &xf, Vector3 half, const Dictionary &values, float lifetime, float rate) {
+int VoxelWorld::add_element_box(const Transform3D &xf, Vector3 half, const Dictionary &values, float lifetime, float rate, int only) {
 	ensure_volume();
 	ERR_FAIL_COND_V_MSG(lifetime <= 0.0f, -1, "VoxelWorld: add_element: lifetime must be > 0");
 	const Transform3D l = gx().affine_inverse() * xf;
@@ -1460,6 +1460,7 @@ int VoxelWorld::add_element_box(const Transform3D &xf, Vector3 half, const Dicti
 	e.shape = dkv::BOX;
 	e.center = {(float)l.origin.x, (float)l.origin.y, (float)l.origin.z};
 	e.half = {(float)half.x, (float)half.y, (float)half.z};
+	e.only = (int8_t)CLAMP(only, -1, 1);
 	for (int i = 0; i < 9; i++) e.basis[i] = (float)b[i / 3][i % 3]; // row-major, as shape_sdf reads it
 	return st->chem->add_element(e);
 }

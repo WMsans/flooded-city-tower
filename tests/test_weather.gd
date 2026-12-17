@@ -49,6 +49,7 @@ func _run() -> void:
 	await _thunder()
 	await _cold()
 	await _by_height()
+	await _no_pull_back()
 	await _heat_and_fog()
 	await _wind()
 	_surge()
@@ -211,6 +212,32 @@ func _by_height() -> void:
 	await wait(3.0)
 	check(float(chem(cold_high).frost) > 0.5, "the high ice stays with the player low (%.2f)" % chem(cold_high).frost)
 	await day()
+
+
+## The temperature of a fresh roof's top cell six seconds after it was driven with `values`, under `fronts`.
+func after(at: Vector3, fronts: Array, values: Dictionary) -> float:
+	var top := roof(at)
+	await settle(c.world)
+	night(fronts, top.y) # full strength
+	c.world.add_element_sphere(top, 1.5, values, 1.0, 8.0)
+	await wait(7.0)
+	var t := float(chem(top).temperature)
+	await day()
+	return t
+
+
+## A front only takes a place toward its own temperature, never back from past it.
+func _no_pull_back() -> void:
+	print("never the other way")
+	p.global_position = Vector3(0, 2.1, 0)
+	var hot := {"temperature": 700.0}
+	var clear := await after(Vector3(-6, 4, -13), [], hot)
+	var heat := await after(Vector3(6, 4, -13), [&"heat"], hot)
+	check(clear > 200.0 and heat >= clear * 0.95, "a hot roof cools no faster under a heat front (%.0f, clear %.0f)" % [heat, clear])
+	var bitter := {"temperature": -60.0, "wetness": 0.8}
+	clear = await after(Vector3(-6, 4, 13), [], bitter)
+	var cold := await after(Vector3(6, 4, 13), [&"cold"], bitter)
+	check(clear < -30.0 and cold <= clear * 0.95, "a bitter one warms no faster under a cold front (%.0f, clear %.0f)" % [cold, clear])
 
 
 func _heat_and_fog() -> void:

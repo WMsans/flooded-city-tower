@@ -99,6 +99,7 @@ struct Zone {
 
 // A shape that drives one set of fields, e.g. a torch: solid cells whose centre is inside it are pulled
 // towards `target` (absolute values) by `rate` per second. `life` is seconds left; it is removed at 0.
+// `only` > 0 raises a field that is below its target and never lowers one; < 0 is the reverse; 0 pulls both ways.
 struct Element {
 	Shape shape;
 	Vec3 center, half;
@@ -106,6 +107,7 @@ struct Element {
 	float target[FIELD_COUNT];
 	uint64_t mask; // bit f = write field f
 	float rate, life;
+	int8_t only = 0;
 };
 
 struct CellChange {

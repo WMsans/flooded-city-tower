@@ -268,6 +268,7 @@ target) at `rate` per second: the game's fire arrow, rain, frost or lightning. T
 ```gdscript
 var fire := world.add_element_sphere(hit, 0.6, {temperature = 600.0, fire_strength = 1.0}, 3.0)
 world.add_element_box(xf, Vector3(20, 1, 20), {wetness = 1.0}, 5.0)   # rain over an area
+world.add_element_box(xf, Vector3(1, 1, 1), {temperature = 45.0}, 0.1, 4.0, 1) # only 1: raises, never lowers (-1: the reverse)
 world.add_element_sphere(hit, 1.5, {charge = 1.0}, 0.2)              # a lightning strike
 world.move_element(fire, new_xf)
 world.remove_element(fire)

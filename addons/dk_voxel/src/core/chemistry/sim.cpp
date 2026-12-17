@@ -516,6 +516,7 @@ void Sim::write_element(const Volume *vol, const Element &e, float dt) {
 		for (int f = 0; f < FIELD_COUNT; f++) {
 			if (!((e.mask >> f) & 1)) continue;
 			const float a = absolute(*cell, (FieldId)f);
+			if (e.only * (e.target[f] - a) < 0) continue; // it lies past the target, on the side this element leaves alone
 			set_absolute(*cell, (FieldId)f, a + (e.target[f] - a) * std::min(1.0f, e.rate * dt));
 		}
 	};

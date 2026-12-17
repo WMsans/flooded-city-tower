@@ -1858,6 +1858,32 @@ int main() {
 		CHECK(s.chunk_count() == 0 && s.active_count() == 0, "settled world keeps %zu chunks", s.chunk_count());
 		CHECK(out.empty(), "inert material transitioned");
 
+		{ // raise-only and lower-only: a cell past the target is left as it was, one short of it is pulled
+			auto after = [&](float target, int only, float lead) { // the cell, driven to `lead` and then pulled to `target`
+				chem::Sim p(0.5f);
+				p.props[1].thermal_conductivity = 0.1f; // concrete's: the cell keeps most of what it is driven to
+				chem::Element drive = e;
+				drive.target[chem::F_temperature] = lead;
+				p.add_element(drive);
+				for (int i = 0; i < 10; i++) p.tick(v, z, 0.1f, out);
+				if (only != 2) { // 2: no second element, the control
+					chem::Element pull = e;
+					pull.target[chem::F_temperature] = target;
+					pull.only = (int8_t)only;
+					p.add_element(pull);
+				}
+				for (int i = 0; i < 10; i++) p.tick(v, z, 0.1f, out);
+				return p.field(16, 27, 16, chem::F_temperature);
+			};
+			const float cooling = after(0, 2, 600), freezing = after(0, 2, -60); // deviations from the rest at 20
+			CHECK(after(45, 0, 600) < cooling * 0.5f, "a two-way pull does not cool a hot cell");
+			CHECK(after(45, 1, 600) >= cooling, "raise-only cooled a hot cell: %.1f < %.1f", after(45, 1, 600), cooling);
+			CHECK(after(45, 1, -60) > freezing + 20, "raise-only did not warm a cold cell");
+			CHECK(after(-15, 0, -60) > freezing + 5, "a two-way pull does not warm a cold cell");
+			CHECK(after(-15, -1, -60) <= freezing, "lower-only warmed a cold cell: %.1f > %.1f", after(-15, -1, -60), freezing);
+			CHECK(after(-15, -1, 600) < cooling - 100, "lower-only did not cool a hot cell");
+		}
+
 		chem::Sim q(0.5f); // outside every zone: nothing happens
 		q.add_element(e);
 		q.tick(v, {{{100, 100, 100}, 5}}, 0.1f, out);

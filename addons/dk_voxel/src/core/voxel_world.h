@@ -203,7 +203,8 @@ public:
 	// target: temperature, wetness, charge, fire_strength, burn), for `lifetime` seconds at `rate` per second. The
 	// id comes back at once; an unknown field name is reported and ignored. A lifetime <= 0 returns -1.
 	int add_element_sphere(Vector3 center, float radius, const Dictionary &values, float lifetime, float rate = 4.0);
-	int add_element_box(const Transform3D &xf, Vector3 half, const Dictionary &values, float lifetime, float rate = 4.0);
+	int add_element_box(const Transform3D &xf, Vector3 half, const Dictionary &values, float lifetime, float rate = 4.0,
+			int only = 0); // only: 1 raises and never lowers, -1 lowers and never raises
 	void move_element(int id, const Transform3D &xf);
 	void remove_element(int id);
 	// The fields at a point: {temperature (absolute), wetness, charge, fire_strength, burning}. Decoded from the

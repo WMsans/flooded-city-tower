@@ -195,7 +195,7 @@ func _patch(at: Vector3, rain: bool) -> void:
 		var deep := Transform3D(Basis(), hit.position - hit.normal * DEEP)
 		var half := Vector3(STEP / 2.0, DEEP + 0.05, STEP / 2.0)
 		city.world.add_element_box(deep, half, {"wetness": 0.0}, LIFE, DRY_RATE * s)
-		city.world.add_element_box(deep, half, {"temperature": HEAT}, LIFE, HEAT_RATE * s)
+		city.world.add_element_box(deep, half, {"temperature": HEAT}, LIFE, HEAT_RATE * s, 1) # warms; never quenches
 	if tonight.has(&"cold"):
 		_chill(hit, s)
 
@@ -208,7 +208,7 @@ func _chill(hit: Dictionary, s: float) -> void:
 		var skin := Surface.read_hit(city, spot, false)
 		if skin.wetness > DAMP or skin.frost > 0.1:
 			city.world.add_element_box(Transform3D(Basis(), spot.position - hit.normal * DEEP), Vector3(STEP / 4.0, DEEP + 0.05, STEP / 4.0),
-				{"temperature": COLD}, LIFE, COLD_RATE * s)
+				{"temperature": COLD}, LIFE, COLD_RATE * s, -1) # chills; never warms what is colder
 
 
 ## Looks at `n` more places for the highest steel within reach of a player.
