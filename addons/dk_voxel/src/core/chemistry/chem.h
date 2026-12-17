@@ -63,6 +63,8 @@ struct MaterialProps {
 	int16_t frosted_material = KEEP; // fully frosted, it becomes this (KEEP = stays itself)
 	bool frosted_needs_wet = false; // ...only if it was wet when it froze
 	int16_t soaked_material = KEEP; // soaked through, it becomes this
+	int16_t dried_material = KEEP; // dried below threshold, it becomes this (KEEP = stays itself)
+	int16_t refined_material = KEEP; // held >= REFINE_HEAT for REFINE_TIME, it becomes this (KEEP = stays itself)
 	float shock_delta = NAN; // a fall in temperature this sharp in one tick cracks it (26_thermal_shock); NaN = never
 	bool oily = false; // seeds oil when stirred (22_oil)
 };
@@ -79,9 +81,11 @@ constexpr float WET_IGNITION = 0.3f; // wetter than this never ignites
 constexpr float WET_OUT = 0.5f;      // wetter than this puts a burning cell or body out
 constexpr float OIL_IGNITION = 0.2f; // oiled at or above this ignites regardless of wetness or material
 constexpr float OIL_IGNITION_TEMP = 120.0f;
-constexpr float OIL_BURN_TEMP = 850.0f;
+constexpr float OIL_BURN_TEMP = 900.0f;
 constexpr float OIL_BURN_RATE = 0.15f; // oil consumed per second while burning
 constexpr float OIL_FROST_GEL = 0.3f;  // frost above this gels oil (no seep, no ignition)
+constexpr float REFINE_HEAT = 850.0f;  // C: above timber fire (700 C) and HOT_FROM (750 C); reachable by boiler/oil (900 C)
+constexpr float REFINE_TIME = 4.0f;    // seconds at or above REFINE_HEAT to refine
 
 inline bool ignites(const MaterialProps &p, float offer, float wetness, float temperature) {
 	return !std::isnan(p.ignition_temperature) && offer >= MIN_OFFER && wetness < WET_IGNITION &&

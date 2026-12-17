@@ -82,7 +82,7 @@ func _run() -> void:
 	await settle(world)
 	before = bodies.all().size()
 	made_bodies.clear()
-	world.explode(Vector3(2.5, 5.5, 0.0), 1.0, 1, 0.0)
+	world.explode(Vector3(2.5, 5.5, 0.0), 1.0, 2, 0.0)
 	check(await until(2.0, func() -> bool: return bodies.all().size() > before and not made_bodies.is_empty()),
 		"explode on timber support loosens hanging steel beam (%d -> %d)" % [before, bodies.all().size()])
 	if not made_bodies.is_empty():

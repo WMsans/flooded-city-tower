@@ -83,3 +83,19 @@ DKV_CHEM_RULE(seep) {
 		if (have < wr.to) have += (wr.to - have) * f;
 	}
 }
+
+static const float DRY_BELOW = 0.1f; // wetness at or below this lets a wet-formed material dry back (above epsilon 0.001)
+
+// Drying back: a wet-formed material (sludge) returns to its dry material (rubble) once its wetness falls
+// below DRY_BELOW while unfrozen and away from water.
+DKV_CHEM_RULE(dried) {
+	sim.each_active([&](Sim::Cell &c) {
+		const MaterialProps &p = c.p;
+		if (p.dried_material == KEEP || p.dried_material == c.material ||
+				(p.dried_material < 0 && p.dried_material != REMOVE))
+			return;
+		if (c.v[F_wetness] > DRY_BELOW || c.v[F_frost] >= 0.3f || sim.absolute(c, F_temperature) < 0.0f) return;
+		if (sim.touches_water(c.x, c.y, c.z)) return;
+		sim.transition(c, p.dried_material);
+	});
+}

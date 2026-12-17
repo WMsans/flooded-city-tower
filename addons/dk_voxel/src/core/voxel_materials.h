@@ -64,6 +64,8 @@ class VoxelMaterialDef : public Resource {
 	int frosted_material = -2; // fully frosted it becomes this; -2 = stays itself, -1 = removed
 	bool frosted_needs_wet = false; // ...only if it was wet when it froze
 	int soaked_material = -2; // soaked through it becomes this; -2 = stays itself
+	int dried_material = -2; // dried below threshold it becomes this; -2 = stays itself, -1 = removed
+	int refined_material = -2; // held >= REFINE_HEAT for REFINE_TIME it becomes this; -2 = stays itself, -1 = removed
 	float shock_delta = 0.0f; // degrees of cooling in one tick that crack it (26_thermal_shock); 0 = never
 	bool oily = false; // seeds oil when stirred (22_oil)
 	int explosion_power = 2; // dig power of that explosion
@@ -145,6 +147,10 @@ public:
 	bool get_frosted_needs_wet() const { return frosted_needs_wet; }
 	void set_soaked_material(int v) { soaked_material = CLAMP(v, -2, 255); emit_changed(); }
 	int get_soaked_material() const { return soaked_material; }
+	void set_dried_material(int v) { dried_material = CLAMP(v, -2, 255); emit_changed(); }
+	int get_dried_material() const { return dried_material; }
+	void set_refined_material(int v) { refined_material = CLAMP(v, -2, 255); emit_changed(); }
+	int get_refined_material() const { return refined_material; }
 	void set_shock_delta(float v) { shock_delta = MAX(v, 0.0f); emit_changed(); }
 	float get_shock_delta() const { return shock_delta; }
 	void set_oily(bool v) { oily = v; emit_changed(); }

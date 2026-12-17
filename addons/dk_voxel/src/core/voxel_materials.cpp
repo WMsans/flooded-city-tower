@@ -216,6 +216,8 @@ void dkv::apply_chem_props(WorldState &st) {
 		p.frosted_material = (int16_t)d->get_frosted_material();
 		p.frosted_needs_wet = d->get_frosted_needs_wet();
 		p.soaked_material = (int16_t)d->get_soaked_material();
+		p.dried_material = (int16_t)d->get_dried_material();
+		p.refined_material = (int16_t)d->get_refined_material();
 		p.shock_delta = d->get_shock_delta() > 0.0f ? d->get_shock_delta() : NAN;
 		p.oily = d->get_oily();
 	}
@@ -305,6 +307,8 @@ void VoxelMaterialDef::_bind_methods() {
 	CHEM_PROP(Variant::INT, frosted_material)
 	CHEM_PROP(Variant::BOOL, frosted_needs_wet)
 	CHEM_PROP(Variant::INT, soaked_material)
+	CHEM_PROP(Variant::INT, dried_material)
+	CHEM_PROP(Variant::INT, refined_material)
 	CHEM_PROP(Variant::FLOAT, shock_delta)
 	CHEM_PROP(Variant::BOOL, oily)
 #undef CHEM_PROP

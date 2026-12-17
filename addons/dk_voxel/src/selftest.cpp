@@ -3202,6 +3202,184 @@ int main() {
 		}
 	}
 
+	printf("chemistry refine and transitions\n");
+	{
+		// 1 = sand, 2 = glass, 3 = rusted steel, 4 = steel, 5 = rubble, 6 = sludge,
+		// 7 = permafrost, 8 = concrete, 9 = foam, 10 = rubber, 11 = water.
+		auto props = [](chem::Sim &s, int water = -1) {
+			s.water_id = water;
+			s.props[1].heat_capacity = 1.5f;
+			s.props[1].thermal_conductivity = 0.1f;
+			s.props[1].frosted_material = 7;
+			s.props[1].soaked_material = 6;
+			s.props[1].refined_material = 2;
+			s.props[2].thermal_conductivity = 0.2f;
+			s.props[2].shock_delta = 250.0f;
+			s.props[3].heat_capacity = 1.5f;
+			s.props[3].thermal_conductivity = 2.0f;
+			s.props[3].electrical_resistivity = 0.6f;
+			s.props[3].refined_material = 4;
+			s.props[4].heat_capacity = 1.5f;
+			s.props[4].thermal_conductivity = 3.0f;
+			s.props[4].electrical_resistivity = 0.1f;
+			s.props[5].frosted_material = 7;
+			s.props[5].soaked_material = 6;
+			s.props[6].dried_material = 5;
+			s.props[8].heat_capacity = 2.0f;
+			s.props[8].thermal_conductivity = 0.1f;
+			s.props[8].frosted_material = 5;
+			s.props[8].frosted_needs_wet = true;
+			s.props[9].thermal_conductivity = 0.02f; // non-flammable foam
+			s.props[10].thermal_conductivity = 0.1f; // insulator rubber
+		};
+		auto ball = [](Vec3 c, int field, float value, float life, float r = 1.5f, float rate = 20.0f) {
+			chem::Element e{SPHERE, c, {r, r, r}, {1, 0, 0, 0, 1, 0, 0, 0, 1}, {}, 1ull << field, rate, life};
+			e.target[field] = value;
+			return e;
+		};
+		std::vector<chem::Zone> z{{{16, 8, 16}, 60}};
+		std::vector<chem::CellChange> out;
+
+		// 1. Sand -> glass and rusted steel -> steel at >= REFINE_HEAT for REFINE_TIME; timber-fire heat (700 C) leaves sand.
+		{
+			Volume v(4, 2, 2, 0.5f);
+			v.edit(BOX, BUILD, {6, 8, 8}, {1.5f, 1.5f, 1.5f}, ID, 1, 0, 1, false);   // sand (hot)
+			v.edit(BOX, BUILD, {12, 8, 8}, {1.5f, 1.5f, 1.5f}, ID, 3, 0, 1, false);  // rusted steel (hot)
+			v.edit(BOX, BUILD, {18, 8, 8}, {1.5f, 1.5f, 1.5f}, ID, 1, 0, 1, false);  // sand (timber fire temp)
+			chem::Sim s(0.5f);
+			props(s);
+			s.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_temperature, chem::REFINE_HEAT + 50.0f, chem::REFINE_TIME + 2.0f));
+			s.add_element(ball({12.25f, 8.25f, 8.25f}, chem::F_temperature, chem::REFINE_HEAT + 50.0f, chem::REFINE_TIME + 2.0f));
+			s.add_element(ball({18.25f, 8.25f, 8.25f}, chem::F_temperature, 700.0f, 20.0f));
+			bool early_refine = false;
+			const int half_ticks = (int)(chem::REFINE_TIME * 5); // half of REFINE_TIME at 10 Hz
+			for (int i = 0; i < 200; i++) {
+				out.clear();
+				s.tick(v, z, 0.1f, out);
+				v.apply_cells(out);
+				if (i < half_ticks && (mat_of(v.get(12, 16, 16)) == 2 || mat_of(v.get(24, 16, 16)) == 4)) early_refine = true;
+			}
+			CHECK(!early_refine, "refining should not complete before REFINE_TIME");
+			CHECK(mat_of(v.get(12, 16, 16)) == 2, "sand should refine to glass: got %d", mat_of(v.get(12, 16, 16)));
+			CHECK(mat_of(v.get(24, 16, 16)) == 4, "rusted steel should refine to steel: got %d", mat_of(v.get(24, 16, 16)));
+			CHECK(mat_of(v.get(36, 16, 16)) == 1, "700 C for 20 s should leave sand as sand: got %d", mat_of(v.get(36, 16, 16)));
+		}
+
+		// 2. Partial refine cools back and settles; oil fire (>= REFINE_HEAT) refines sand -> glass.
+		{
+			Volume v(2, 2, 2, 0.5f);
+			v.edit(BOX, BUILD, {6, 8, 8}, {1.5f, 1.5f, 1.5f}, ID, 1, 0, 1, false);
+			chem::Sim part(0.5f);
+			props(part);
+			part.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_temperature, chem::REFINE_HEAT + 50.0f, chem::REFINE_TIME * 0.5f));
+			for (int i = 0; i < 1500; i++) {
+				out.clear();
+				part.tick(v, z, 0.1f, out);
+				v.apply_cells(out);
+			}
+			CHECK(mat_of(v.get(12, 16, 16)) == 1, "short intense heat should not refine sand: got %d", mat_of(v.get(12, 16, 16)));
+			CHECK(part.active_count() == 0, "cooled partial refine should settle: %zu active", part.active_count());
+
+			chem::Sim oil_sim(0.5f);
+			props(oil_sim);
+			oil_sim.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_oil, 1.0f, 1.0f, 1.5f, 20.0f));
+			for (int i = 0; i < 6; i++) { out.clear(); oil_sim.tick(v, z, 0.1f, out); v.apply_cells(out); }
+			oil_sim.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_temperature, 600.0f, 0.5f, 1.5f, 20.0f));
+			oil_sim.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_fire_strength, 1.0f, 0.5f, 1.5f, 20.0f));
+			for (int i = 0; i < 80; i++) { out.clear(); oil_sim.tick(v, z, 0.1f, out); v.apply_cells(out); }
+			CHECK(mat_of(v.get(12, 16, 16)) == 2, "oil fire on sand should refine center to glass: got %d", mat_of(v.get(12, 16, 16)));
+		}
+
+		// 3. Rubble + wet -> sludge -> dries back to rubble (unless touching water); rubble + frost -> permafrost; wet vs dry concrete + frost.
+		{
+			Volume v(4, 2, 2, 0.5f);
+			v.water_id = 11;
+			v.edit(BOX, BUILD, {6, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 5, 0, 1, false);   // rubble (wet -> sludge -> dry)
+			v.edit(BOX, BUILD, {12, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 5, 0, 1, false);  // rubble (frosted -> permafrost)
+			v.edit(BOX, BUILD, {18, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 8, 0, 1, false);  // wet concrete -> rubble
+			v.edit(BOX, BUILD, {24, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 8, 0, 1, false);  // dry concrete -> stays concrete
+			v.edit(BOX, BUILD, {30, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 6, 0, 1, false);  // sludge touching water stays sludge
+			v.edit(BOX, BUILD, {30, 6.5f, 8}, {1.0f, 0.5f, 1.0f}, ID, 11, 0, 1, false);
+			chem::Sim s(0.5f);
+			props(s, 11);
+			s.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_wetness, 1.0f, 1.0f));
+			s.add_element(ball({18.25f, 8.25f, 8.25f}, chem::F_wetness, 1.0f, 1.0f));
+			for (int i = 0; i < 12; i++) { out.clear(); s.tick(v, z, 0.1f, out); v.apply_cells(out); }
+			CHECK(mat_of(v.get(12, 16, 16)) == 6, "wet rubble should become sludge: got %d", mat_of(v.get(12, 16, 16)));
+
+			s.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_temperature, 200.0f, 2.0f)); // dry out sludge
+			s.add_element(ball({30.25f, 7.25f, 8.25f}, chem::F_temperature, 60.0f, 2.0f)); // warm sludge touching water
+			s.add_element(ball({12.25f, 8.25f, 8.25f}, chem::F_temperature, -60.0f, 5.0f));
+			s.add_element(ball({18.25f, 8.25f, 8.25f}, chem::F_temperature, -60.0f, 5.0f));
+			s.add_element(ball({24.25f, 8.25f, 8.25f}, chem::F_temperature, -60.0f, 5.0f));
+			bool wet_concrete_cracked = false;
+			for (int i = 0; i < 50; i++) {
+				out.clear();
+				s.tick(v, z, 0.1f, out);
+				for (const auto &ch : out)
+					if (ch.x == 36 && ch.y == 16 && ch.z == 16 && ch.from == 8 && ch.to == 5) wet_concrete_cracked = true;
+				v.apply_cells(out);
+			}
+			CHECK(mat_of(v.get(12, 16, 16)) == 5, "dried sludge should return to rubble: got %d", mat_of(v.get(12, 16, 16)));
+			CHECK(mat_of(v.get(60, 14, 16)) == 6, "sludge touching water should stay sludge: got %d", mat_of(v.get(60, 14, 16)));
+			CHECK(mat_of(v.get(24, 16, 16)) == 7, "frosted rubble should become permafrost: got %d", mat_of(v.get(24, 16, 16)));
+			CHECK(wet_concrete_cracked, "wet concrete + frost should crack to rubble (final mat %d)", mat_of(v.get(36, 16, 16)));
+			CHECK(mat_of(v.get(48, 16, 16)) == 8, "dry concrete + frost should stay concrete: got %d", mat_of(v.get(48, 16, 16)));
+		}
+
+		// 4. Foam non-flammable; glass thermal shock; rubber insulates against charged steel; rusted steel conducts.
+		{
+			Volume v(4, 2, 2, 0.5f);
+			v.edit(BOX, BUILD, {6, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 9, 0, 1, false);  // foam
+			v.edit(BOX, BUILD, {12, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 2, 0, 1, false); // glass shock
+			v.edit(BOX, BUILD, {18, 8, 8}, {1.0f, 1.0f, 1.0f}, ID, 2, 0, 1, false); // glass slow cool
+			v.edit(BOX, BUILD, {24, 8, 8}, {2.0f, 0.5f, 0.5f}, ID, 3, 0, 1, false); // rusted steel bar
+			chem::Sim s(0.5f);
+			props(s);
+			s.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_temperature, 600.0f, 2.0f));
+			s.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_fire_strength, 1.0f, 2.0f));
+			s.add_element(ball({12.25f, 8.25f, 8.25f}, chem::F_temperature, 600.0f, 1.5f));
+			s.add_element(ball({18.25f, 8.25f, 8.25f}, chem::F_temperature, 600.0f, 1.5f));
+			for (int i = 0; i < 16; i++) { out.clear(); s.tick(v, z, 0.1f, out); v.apply_cells(out); }
+			CHECK(s.field(12, 16, 16, chem::F_burn) <= 0.0f && mat_of(v.get(12, 16, 16)) == 9, "foam should not ignite");
+			s.add_element(ball({12.25f, 8.25f, 8.25f}, chem::F_temperature, -60.0f, 0.5f, 1.5f, 40.0f));
+			for (int i = 0; i < 10; i++) { out.clear(); s.tick(v, z, 0.1f, out); v.apply_cells(out); }
+			CHECK(v.get(24, 16, 16).d < 128, "quenched hot glass should shatter by thermal shock");
+			CHECK(v.get(36, 16, 16).d >= 128, "slowly cooling glass should stay intact");
+
+			s.add_element(ball({22.25f, 8.25f, 8.25f}, chem::F_charge, 1.0f, 0.5f, 0.6f, 20.0f));
+			for (int i = 0; i < 3; i++) { out.clear(); s.tick(v, z, 0.1f, out); }
+			CHECK(s.field(50, 16, 16, chem::F_charge) > 0.1f, "rusted steel should conduct charge: %.2f", s.field(50, 16, 16, chem::F_charge));
+
+			// Charged steel plate does not charge rubber fragment laid on it.
+			chem::SimSet ss(0.5f);
+			ss.set_rules(s.props, s.world, -1);
+			const Volume rules(1, 1, 1, 0.5f);
+			auto steel_frag = FragmentCore::make(box_grid({2.0f, 1.0f, 1.0f}, 0.5f, 4), {1.0f, 0.5f, 0.5f}, rules);
+			auto rubber_frag = FragmentCore::make(box_grid({1.0f, 1.0f, 1.0f}, 0.5f, 10), {0.5f, 0.5f, 0.5f}, rules);
+			const FragmentCore::Bounds sb = steel_frag->bounds();
+			const int sy = (sb.lo[1] + sb.hi[1]) / 2, sz = (sb.lo[2] + sb.hi[2]) / 2;
+			int sx0 = sb.lo[0], sx1 = sb.hi[0];
+			while (sx0 <= sx1 && steel_frag->vol.get(sx0, sy, sz).d < 128) sx0++;
+			while (sx1 >= sx0 && steel_frag->vol.get(sx1, sy, sz).d < 128) sx1--;
+			std::vector<chem::SeedCell> seeds;
+			seeds.push_back({sx0, sy, sz, {}});
+			seeds.back().v[chem::F_charge] = 1.0f;
+			ss.put(1, steel_frag, {{0, 0, 0}, {1, 0, 0, 0, 1, 0, 0, 0, 1}}, seeds);
+			ss.put(2, rubber_frag, {{0.5f, 1.0f, 0}, {1, 0, 0, 0, 1, 0, 0, 0, 1}}, {});
+			std::unordered_map<int, std::vector<chem::CellChange>> fout;
+			for (int i = 0; i < 3; i++) ss.tick(v, {{{0, 0, 0}, 20.0f}}, 0.1f, out, fout);
+			float steel_near = ss.fragment(1)->field(sx1, sy, sz, chem::F_charge);
+			float max_rubber = 0.0f;
+			const FragmentCore::Bounds rb = rubber_frag->bounds();
+			for (int cz = 0; cz <= rb.hi[2]; cz++)
+				for (int cy = 0; cy <= rb.hi[1]; cy++)
+					for (int cx = 0; cx <= rb.hi[0]; cx++)
+						max_rubber = std::max(max_rubber, ss.fragment(2)->field(cx, cy, cz, chem::F_charge));
+			CHECK(steel_near > 0.2f && max_rubber < 0.01f, "charged steel (%.2f) should not charge rubber on it (%.2f)", steel_near, max_rubber);
+		}
+	}
+
 	printf("chemistry simset\n");
 	{
 		// 1 wood (burns away), 2 grass (burns to soil), 3 soil, 4 metal (conducts charge), 5 ice (melts to
