@@ -487,6 +487,7 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 
 
 func _on_flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int) -> void:
+	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	if not mat in BUOYANT_RAFT_MATS:
 		return
 	var spawn_at := point + Vector3.UP * 0.3

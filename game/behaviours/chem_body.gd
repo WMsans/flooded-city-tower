@@ -3,7 +3,7 @@ extends Node
 ## The four states of a body that is not voxels (a climber, a player): burning, wet, charged and frozen, each
 ## 0..1. They meet each other on the body (fire and water cancel in a burst of steam; fire and frost cancel into
 ## water; frost bites twice as deep into a wet body), and they cross both ways with what the body touches: the voxels
-## under and beside it, other bodies close by, and the flood.
+## under and beside it, other bodies close by, the flood and the hazards floating on it.
 
 signal changed(state: StringName, value: float)
 
@@ -22,6 +22,7 @@ const DISCHARGE := 3.0
 const THAW := 1.0 / 40.0
 const OIL_DECAY := 0.005
 const OIL_BURN := 0.15
+const SCALD := 5.0 ## damage a second in scalding water
 
 static var last_usec := 0 ## all bodies' work in the last physics frame
 static var _all: Array[ChemBody] = []
@@ -167,7 +168,7 @@ func _physics_process(dt: float) -> void:
 	charged = maxf(charged - DISCHARGE * span, 0.0)
 	frozen = maxf(frozen - THAW * span, 0.0)
 	oiled = maxf(oiled - (OIL_BURN if burning > WRITE else OIL_DECAY) * span, 0.0)
-	_look_round()
+	_look_round(span)
 	_count(Time.get_ticks_usec() - t0)
 
 
@@ -176,10 +177,21 @@ static func _count(usec: int) -> void:
 	_acc += usec
 
 
-func _look_round() -> void:
+func _look_round(span: float) -> void:
 	var at := body.global_position
-	if city.flood.depth_at(at) > 0.3: # the flood: wet through, and out
+	if city.flood.depth_at(at) > 0.3: # the flood: wet through, and out, unless what floats on it says otherwise
+		var zone := city.hazards.at(at)
+		add(&"oiled", zone.oil) # before the water, which cannot put out what is oiled
 		add(&"wet", 1.0)
+		if zone.burning:
+			add(&"burning", 0.5)
+		elif zone.oil > 0.0 and burning > WRITE:
+			city.hazards.ignite(at)
+		add(&"charged", zone.charge)
+		if zone.temperature < 0.0:
+			add(&"frozen", 0.2)
+		elif zone.temperature > FloodHazards.HOT:
+			_scald(SCALD * span)
 	var space := body.get_world_3d().direct_space_state
 	var into: Vector3 = -body.normal if &"normal" in body else Vector3.DOWN # a climber feels the wall it clings to
 	_ray.from = at
@@ -201,6 +213,13 @@ func _look_round() -> void:
 		_give(hit.position, s)
 	if burning > WRITE or frozen > WRITE or oiled > WRITE: # charge passes on by itself (_pass_charge)
 		_to_neighbours()
+
+
+func _scald(damage: float) -> void:
+	if body is Player:
+		(body as Player).hurt(damage)
+	elif body is Climber:
+		(body as Climber).hurt(damage, &"scald")
 
 
 func _to_neighbours() -> void:

@@ -26,13 +26,20 @@ static func aim_dir(aim_basis: Basis, delivery: StringName, rng: RandomNumberGen
 	return dir
 
 
-## Delivers a Wide Coat cone within WIDE_COAT_RANGE: paints terrain/fragments and applies carried state only to bodies.
+## Delivers a Wide Coat cone within WIDE_COAT_RANGE: paints terrain/fragments, applies carried state only to bodies,
+## and leaves what a liquid leaves on open water.
 static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3,
 		exclude: Array[RID], radius: float, mat: int, state: Dictionary, stamp_fn: Callable, chem_fn: Callable) -> void:
 	var terrain := _cone_nearest(origin, dir, func(d: Vector3) -> Dictionary: return city.world.raycast(origin, d, WIDE_COAT_RANGE))
 	var frag_hit := _cone_nearest(origin, dir, func(d: Vector3) -> Dictionary: return _cast_fragment(city, space, origin, origin + d * WIDE_COAT_RANGE, exclude))
 	var d_terr := origin.distance_to(terrain.position) if not terrain.is_empty() else INF
 	var d_frag := origin.distance_to(frag_hit.position) if not frag_hit.is_empty() else INF
+
+	if dir.y < -0.0001:
+		var d_water := (city.flood.level - origin.y) / dir.y
+		# a deck riding awash just past the water is not open water
+		if d_water >= 0.0 and d_water <= WIDE_COAT_RANGE and d_water < d_terr and d_water + SiphonSprayer.AWASH_REACH < d_frag:
+			city.hazards.add(origin + dir * d_water, mat, state)
 
 	if d_frag <= d_terr and not frag_hit.is_empty():
 		var frag := city.bodies.fragment_of(frag_hit.collider)
