@@ -39,9 +39,9 @@ func dies_of(what: String, at: Vector3, kill: Callable, dive := false) -> void:
 	var deaths := [0, 0] # how often it died, and what the tank held the first time
 	p.died.connect(func(_p: Player) -> void:
 		if deaths[0] == 0:
-			deaths[1] = p.sprayer.chambers[0].amount
+			deaths[1] = p.sprayer.tank.total()
 		deaths[0] += 1)
-	p.sprayer.chambers[0].fill(Mat.FOAM, {}, Chamber.CAPACITY)
+	stock(p, Mat.FOAM, Tank.BASE_CAPACITY)
 	p.health = 1.0
 	p.intent = {"move": Vector2(0, -1), "jump": false, "dive": dive, "spray": true}
 	kill.call(p)
@@ -49,8 +49,8 @@ func dies_of(what: String, at: Vector3, kill: Callable, dive := false) -> void:
 	var lay := p.global_position
 	await wait(1.0)
 	check(p.state == Player.DEAD and deaths[0] == 1, "%s kills once and for good (state %d, died %d times)" % [what, p.state, deaths[0]])
-	check(p.global_position == lay and p.sprayer.chambers[0].amount == deaths[1],
-		"and the body neither moves nor sprays (%.2f m, %d units)" % [p.global_position.distance_to(lay), deaths[1] - p.sprayer.chambers[0].amount])
+	check(p.global_position == lay and p.sprayer.tank.total() == deaths[1],
+		"and the body neither moves nor sprays (%.2f m, %d units)" % [p.global_position.distance_to(lay), deaths[1] - p.sprayer.tank.total()])
 	p.queue_free()
 
 

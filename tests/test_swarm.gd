@@ -153,7 +153,7 @@ func _run() -> void:
 
 	print("the roof of seed 7's tallest ruin, 205 m up")
 	await until(20.0, func() -> bool: return swarm.alive() == 0)
-	var roof := Vector3(121, 205, -351) # the balance test's ruin bot's
+	var roof := Vector3(121, 205, -351) # a ruin about 205 m up (seed 7)
 	var top := player(c, roof + Vector3(0, 1, 0))
 	top.active = false
 	await until(90.0, func() -> bool: return c.world.is_area_ready(AABB(roof - Vector3(8, 6, 8), Vector3(16, 12, 16)), true))

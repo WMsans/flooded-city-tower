@@ -1,27 +1,27 @@
 # Siphon-Sprayer playtests (first full run)
 
 The rewrite to the GDD (`docs/design-docs/flooded_city_tower_gdd.md`), solo: one tool, five nights to a rescue, the
-first death ends the run. Claude cannot play; the runs are the creator's to fill in. What the bots and the benchmark
-say is at the bottom.
+first death ends the run. Claude cannot play; the runs are the creator's to fill in. What the benchmark says is at the
+bottom.
 
-**Controls:** LMB siphon, RMB spray (a short press at arm's length is the close blast), 1-3 or the mouse's side buttons
-chamber, R nozzle, F vent, E take, WASD/Space/Shift/Ctrl move, F5 restart. Debug: F1 flies; with the mouse free (Esc)
-its palette fills a chamber with any material and state, grants pressure, nozzles and chambers, and sets tonight's
-weather; `[` and `]` scrub time (silently: no flood rise, no swarm).
+**Controls:** LMB siphon, RMB spray (a short press at arm's length is the close blast), E take a relic,
+WASD/Space/Shift/Ctrl move, F5 restart. There is one tank, a mix of what you siphoned, and the relics you find change
+its numbers. Debug: F1 flies; with the mouse free (Esc) its palette fills the tank with any material and state, grants
+relics by name (and "+10 Deep Tank"), and sets tonight's weather; `[` and `]` scrub time (silently: no flood rise, no swarm).
 
 ## What to try, by GDD pillar
 
 **One tool, many uses**
 - Siphon the sea and spray it at a wall, a climber, the flood, your own feet.
-- Carry a material to a live source (boiler on a ship, cryo-vault on a seawall, mast on the Spire, island embers) and
-  hold LMB: does the infusion read? Then water at the vault (ice), sand at the boiler (glass).
+- Siphon what a live source has made (the matter round a boiler on a ship, a cryo-vault on a seawall, a mast on the
+  Spire, island embers): does the carried state read in the tank's dots and on the spray?
 - Burn the timber under a steel thing and see it drop.
-- Each nozzle on the same target. Wide Coat a slick apron; Jet for speed on a raft.
-- Swap chambers mid-climb; carve a foothold; spray a ledge.
+- Each shape-changing relic (Wide Coat, Mortar, Jet) on the same target. Wide Coat a slick apron; Jet for speed on a raft.
+- Spray a mix; carve a foothold mid-climb; spray a ledge.
 
 **The archipelago pulls you**
 - Start: paddle for the ruin you can see by spraying water behind you, or stay.
-- Is there a reason to sail to each kind of place? Find a chamber, a pressure tier, a nozzle. Time each trip.
+- Is there a reason to sail to each kind of place? Find relics, and the four that raise carving hardness. Time each trip.
 - A day is five minutes: how far do you get, and do you make it somewhere before dusk?
 
 **No dominant strategy** (one run each, same seed, then another seed)
@@ -38,7 +38,7 @@ weather; `[` and `]` scrub time (silently: no flood rise, no swarm).
 
 Never looked at on screen by a person:
 - Landmarks and pickups: do you see them, and tell what each is, from a boat?
-- The HUD: chamber lines, state dots, nozzle and pressure. Enough? Legible against sky and water?
+- The HUD: the tank number and mix bar, state dots, the relic row and pickup toast. Enough? Legible against sky and water?
 
 **Found while writing this, fixed in the final review (2026-12-17):**
 - **Above about 40 m, nothing could reach you.** Terrain collides only within 40 m of a player, so climbers far below
@@ -57,10 +57,10 @@ Never looked at on screen by a person:
 
 **Open:**
 - **The M1 frame time is unmeasured.** Every benchmark figure here is from a Linux laptop; see Benchmark below.
-- **Painting then siphoning can dig through steel at Pressure 1.** A coat turns the surface it lands on, steel
+- **Painting then siphoning can dig through steel at hardness 1.** A coat turns the surface it lands on, steel
   included, into the sprayed material, so the siphon then takes that layer as the softer one. It makes no material
-  (Wide Coat is priced by the volume it paints, and a dig credits only whole units), but it opens steel that
-  Pressure 1 should not. Painting has no hardness limit, by decision.
+  (a Wide Coat is priced by the volume it paints, and a dig credits only whole units), but it opens steel that
+  hardness 1 should not. Painting has no hardness limit, by decision.
 
 Known gaps and tuning questions:
 - Pre-existing char burns at 900 C, above the 750 C relay line, so any flame on a char island spreads across it.
@@ -70,8 +70,29 @@ Known gaps and tuning questions:
 - Health never regenerates. Five nights on one bar: tension or a slow death sentence?
 - A landing at 10 m/s or less does not hurt.
 - Chewers stay on ceilings higher than about 3.95 m.
-- Sea water knocks climbers off but never hurts, and a tank is 60 shots (about 5 s held down). Is restocking a rhythm
-  or a chore? From a high roof the sea is out of reach: what do you fight with up there?
+- Sea water knocks climbers off but never hurts, and a base tank is 300 shots (about 24 s held down; about 6 s to fill
+  digging). Is restocking a rhythm or a chore? From a high roof the sea is out of reach: what do you fight with up there?
+
+## Relic feel
+
+Placeholder relics only (the pool is the creator's pass); run each in creative mode and by hand:
+- How fast does the tank fill and empty at base (about 6 s digging, about 24 s spraying a Stream)?
+- Does a stacked tank feel like progress (the number rolling up, K/M/B), or does it only get longer to fill?
+- Does a 30 m dig hold 60 fps, and do the chunks load in time? (5, 15 and 30 m, on rock and on a tower.)
+- What does a fully stacked run look like: 12 Deep Tank stacks, a mixed spray onto the sea, Wide Coat plus Mortar?
+- Does four Intake relics being guaranteed feel like a goal or a chore to hunt?
+
+**Hand check, 2026-12-17** (`tools/play/play.sh handcheck`, seed 7, Linux laptop, a 60 x 40 x 28 m concrete block built next
+to the foundation because the playground city has no ruin; frame figures are while holding siphon for 2 s, which is 12
+pulses into the same face; the worst frame is the one that carves):
+- Dig radius 5.4 m (12 Wide Bore): 2.6 ms mean, 10.5 ms worst; 3434 units taken; no fragments left loose.
+- 16.4 m (20 stacks): 2.5 ms mean, 28.2 ms worst; 23 577 units taken.
+- 30 m (25 stacks, the cap): 2.8 ms mean, 110.7 ms worst, a visible hitch on the first pulse; 81 078 units taken. Worth a
+  look by hand; unmeasured on an M1.
+- Fragment count stayed 1 (the player's wreck) at every radius: the block is one solid, so nothing went loose.
+- 12 Deep Tank: capacity 1 228 800, the HUD shows "737.3K"-style numbers and a mix bar; relic row reads "Deep Tank x12".
+- A mixed spray (200 foam, 100 concrete) onto the sea fires both; Wide Coat with Mortar fires a glob (the last delivery).
+- Not checked by a person: how any of it feels. Fill the table below.
 
 ## Runs
 
@@ -79,27 +100,6 @@ Known gaps and tuning questions:
 |---|---|---|---|---|---|---|
 | | | | | | | |
 | | | | | | | |
-
-## What the bots say
-
-`LIMIT=4000 tests/run.sh balance`: seed 7, day 30 s, dusk 5 s, night 150 s, the flood rising 16/20/24/28/32 m.
-
-| Bot | Night 1 | 2 | 3 | 4 | 5 | End | Kills |
-|---|---|---|---|---|---|---|---|
-| idle (does nothing) | died at 12 s | | | | | dead | 1 |
-| claim a ruin (about 205 m up) | died at 83 s | | | | | dead | 4 |
-| live on a raft | died at 77-80 s | | | | | dead | 17-19 |
-| migrate nightly to a low roof | died at 41 s | | | | | dead | 1 |
-
-After the final review's fixes (2026-12-17). Before them the ruin bot lived four nights at full health and the raft
-bot died at 25-32 s to bites through its own deck: the ruin's free nights were the 40 m bug, not a strong strategy.
-Now climbers come up the ruin's walls (36 knocked off before it died), and on the raft they board from the side, which
-the bot's spray answers (86-88 knocks). One seed; the times move by several seconds from run to run, so the raft and
-migrate bots are only asserted to knock climbers off with the spray (46 to 88 a run; none with it forced off).
-
-The bots aim well (a head that turns at 8 rad/s, leading the shot), travel by teleport, and use no pickup, landmark,
-pressure upgrade or nozzle but the Stream. They measure holding a place, not getting to it, and not what a player with
-chemistry can do.
 
 ## Benchmark
 

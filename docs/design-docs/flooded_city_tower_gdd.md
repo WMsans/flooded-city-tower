@@ -2,9 +2,9 @@
 
 ## 1. Overview & Intent
 
-**High Concept:** A 2–4 player co-op roguelike survival party game (with true-permadeath solo mode) set in a permanently flooding ruined metropolis. Armed with **one tool—the State-Carrying Voxel Siphon-Sprayer**—players sail a procedural skyscraper archipelago by day to siphon functional materials, live elemental sources, sprayer nozzles, and extra tank chambers, then sculpt defenses, traps, and high perches to survive five escalating nights of mutants and weather until rescue arrives at dawn 6.
+**High Concept:** A 2–4 player co-op roguelike survival party game (with true-permadeath solo mode) set in a permanently flooding ruined metropolis. Armed with **one tool—the State-Carrying Voxel Siphon-Sprayer**—players sail a procedural skyscraper archipelago by day to siphon functional materials, live elemental sources, and relics that rewrite the sprayer's numbers, then sculpt defenses, traps, and high perches to survive five escalating nights of mutants and weather until rescue arrives at dawn 6.
 
-**The Why (Core Fantasy):** A **purified, multiplicative** game experience. Modular contraption systems (like *Tears of the Kingdom*'s Zonai devices) are *additive*: ten bespoke parts doing ten isolated tricks dilute focus into widget management. Cutting all contraptions, gluing, and side-tools leaves **one core mechanic** whose combinations multiply across every system—**Material × Live Chemistry State × Nozzle × World Target × Teammates**. Every traversal problem, sea crossing, defense, rescue, and kill grows out of what you siphon and how you spray it.
+**The Why (Core Fantasy):** A **purified, multiplicative** game experience. Modular contraption systems (like *Tears of the Kingdom*'s Zonai devices) are *additive*: ten bespoke parts doing ten isolated tricks dilute focus into widget management. Cutting all contraptions, gluing, and side-tools leaves **one core mechanic** whose combinations multiply across every system—**Material × Live Chemistry State × Relics × World Target × Teammates**. Every traversal problem, sea crossing, defense, rescue, and kill grows out of what you siphon and how you spray it.
 
 **Target Experience:**
 
@@ -19,10 +19,10 @@
 ### Goals
 
 * **One-mechanic multiplicative depth:** Every core verb—harvesting, ocean travel, climbing support, shelter sculpting, elemental chemistry, combat, and co-op rescue—flows through the Siphon-Sprayer.
-* ***Wind Waker* archipelago pull:** Exploring distant landmarks rewards players with genuine multipliers for the sprayer (functional materials, live elemental sources, nozzles, chambers, and intake pressure), not just a linear mining-power ladder.
+* ***Wind Waker* archipelago pull:** Exploring distant landmarks rewards players with genuine multipliers for the sprayer (functional materials, live elemental sources, and relics that multiply tank, dig and shot), not just a linear mining-power ladder.
 * **No dominant survival strategy:** Claiming a ruin, living on a sprayed floating raft, or migrating nightly between perches must all remain viable, with their worth shifting by seed, flood height, and tonight's weather.
 * **Readable, untaught systemic world:** Every material and chemistry state is visibly legible in the world; same cause always yields the same result; players carry only knowledge between runs.
-* **Slapstick co-op synergy:** Proximity-voice teamwork where even Day-1 single-chamber teammates naturally form multi-chamber chemical combos and improvised spray rescues.
+* **Slapstick co-op synergy:** Proximity-voice teamwork where even Day-1 teammates carrying different mixes naturally form combined chemical combos and improvised spray rescues.
 
 ### Non-Goals
 
@@ -38,7 +38,7 @@
 * **One solved strategy:** A single build (e.g., an unkillable raft, a cheap rubble tower, or permanent high-perch camping) winning regardless of seed and weather.
 * **Teaching clutter:** Tutorials, tip popups, interaction compendiums, or recipe UIs. Minimal control prompts only; the world and mutants demonstrate every rule in plain sight *(Proposed Call)*.
 * **Surprise weather:** Tonight's weather front must always be readable on the horizon from midday before dusk locks in.
-* **Free high-tier materials:** Base intake pressure must never trivially strip concrete or steel out of the starting ruins without either chemistry knowledge or exploration upgrades.
+* **Free high-tier materials:** Base carving hardness must never trivially strip concrete or steel out of the starting ruins without either chemistry knowledge or exploration (the relics that raise it).
 * **Physics/FPS collapse:** Unlimited fragments, shards, or raft sizes tanking below 60 fps at 1080p on target hardware.
 
 ---
@@ -74,54 +74,54 @@ Every player carries one tool: the **Siphon-Sprayer**. There is no ability wheel
 
 ### 4.1 The Two Halves: Siphon ↔ Spray
 
-* **Siphon (`LMB` hold):** Draws matter and live chemistry state from `VoxelWorld` terrain, loose `VoxelFragment`s, debris shards, open flood water, or live elemental landmarks into the active **Tank Chamber**.
-  * *Unified Carrier Schema & State Capture:* Every non-empty Tank Chamber **always holds a real carrier material** (`material_id`, `chem_state`, `amount`)—there are no matter-less elemental beams.
-    * **Carvable targets (hardness ≤ Intake Pressure, loose shards, or sea water):** Siphoning pulls both the target's `material_id` and its live `dk_voxel` chemistry snapshot (`temperature`, `wetness`, `oil`, `fire_strength`, `frost`, `charge`) into the chamber.
-    * **Uncarvable live elemental landmarks (boilers, cryo-vaults, lightning masts, or active surfaces above Intake Pressure):** Siphoning **infuses the carrier material already loaded in the active chamber**, respecting real material chemistry (e.g., infusing **Water** at a cryo-vault freezes it into **Ice**; infusing **Water** at a boiler creates scalding/hot water; infusing **Timber/Fuel/Rubble** at a boiler yields burning or red-hot stock; infusing **Steel/Rubber/Water** at a lightning mast yields **Charged** stock; infusing **Sand** with intense heat refines **Glass**). Elemental landmarks remain **persistent re-siphonable sources** until permanently drowned by the flood *(Proposed Call)*.
-  * *Intake Pressure (Absolute Tiers 1–5 by POI Risk):* Determines the maximum intact-terrain hardness the siphon can directly carve, plus siphon reach and pull rate. Pressure pickups are **absolute tiers** (finding Pressure 5 on the Beacon Spire on Day 1 jumps straight from 1 → 5).
-    * **Base Intake (Pressure 1):** Draws sea water, loose debris shards of *any* material, weak terrain (hardness ≤ 1: **foam**, rubble, sand, sludge, char, snow, overgrowth), and infuses live elemental states into the active chamber's carrier.
-    * **Upgraded Intake (Pressures 2–5, found at POIs):** Directly carves harder intact materials (2: timber/rubber/ice/glass/fuel; 3: concrete/brick/permafrost; 4: rusted steel/rock; 5: steel).
-  * *Chemistry-First Bypass:* Players never *have* to wait for a Pressure upgrade to obtain strong materials. Using chemistry to weaken or transform matter lets base intake harvest early (e.g., wetting + frosting concrete cracks it to rubble; heating sand produces glass).
+* **Siphon (`LMB` hold):** Pulses along the aim, within **reach**, carving a ball of the **dig radius** from `VoxelWorld` terrain, or taking loose `VoxelFragment`s, debris shards, or open flood water, into the one **Tank**. Base: radius 1 m, 6 pulses/s, reach 4 m, hardness 1.
+  * *Material only, and it mixes:* The tank holds a **mix** of materials, each with the live `dk_voxel` chemistry snapshot (`temperature`, `wetness`, `oil`, `fire_strength`, `frost`, `charge`) it was taken with. Element states arrive only on matter: siphon the burning timber, not the fire. There is no infusion and no landmark "refining"; a live source's core is simply too hard to carve, and the matter round it carries its state.
+  * *A dig never needs room:* The ball's whole volume leaves the world; the units that fit go to the tank (volume ÷ 0.52 m³) and the rest are lost. Sea water adds the units of one dig ball per pulse (8 at base), with the sea's state, so it keeps pace with digging at every relic level.
+  * *Carving hardness (1–5, a relic stat):* Base **1** draws sea water, loose debris shards of *any* material, and weak terrain (foam, rubble, sand, sludge, char, snow, overgrowth). Each **Intake**-style relic raises it by one: 2: timber/rubber/ice/glass/fuel; 3: concrete/brick/permafrost; 4: rusted steel/rock; 5: steel. Hardness 5 is reachable only through relics; the dealer guarantees at least four in every seed.
+  * *Chemistry-First Bypass:* Players never *have* to wait for a relic to obtain strong materials. Using chemistry to weaken or transform matter lets base hardness harvest early (e.g., wetting + frosting concrete cracks it to rubble; heating sand produces glass).
 
-* **Spray (`RMB` hold):** Ejects the active Tank Chamber's `(material, chem_state)` into the world shaped by the equipped **Nozzle**.
-  * *On Static Terrain (`VoxelWorld`):* Fuses new voxels (`build_sphere`) and stamps the chamber's carried chemistry state (`add_element_sphere`), growing pillars, stairs, walls, bridges, and roofs—or painting thin functional skins via Wide Coat.
+* **Spray (`RMB` hold):** Fires one unit from the tank, drawn at random weighted by what it holds (a mixed tank sprays a mixed stream), as a **shot** that relics may reshape; with fewer units than a shot costs, it fires at full size and takes what is left. Only an empty tank cannot fire.
+  * *On Static Terrain (`VoxelWorld`):* Fuses new voxels (`build_sphere`) and stamps the shot's carried chemistry state (`add_element_sphere`), growing pillars, stairs, walls, bridges, and roofs—or painting thin functional skins via the Wide Coat relic.
   * *On Open Water & Rafts:*
     * **Buoyant solids** (foam, timber, rubber, ice) spawn a new floating `VoxelFragment` raft at impact; subsequent shots hitting that fragment fuse into and expand its local voxel grid (`VoxelFragment::build_sphere`), immediately recalculating mass, center of mass, and buoyancy.
     * **Separate Bodies (No `BondServer` Merging) *(Proposed Call)*:** Sprayed shots only grow whichever body they strike—rafts never auto-fuse into static `VoxelWorld` terrain and never auto-merge with other rafts. Anchoring a raft against Wind is purely emergent physics: tucking into a leeward cove/ruin or spraying dense ballast (rubble/concrete/steel) onto the deck to weigh or ground it, then siphoning the ballast off to sail again.
     * **Dense solids** (rubble, concrete, steel) sink on open water unless sprayed onto an already-buoyant raft (where their real weight pushes the raft deeper or tips it).
     * **Open-Water Liquids & States *(Proposed Call)*:** Spraying non-solid liquids/states (fuel/oil, charged water, hot/chilled water) onto the flat flood plane creates lightweight timed GDScript flood-surface hazard zones (floating burning oil slicks, shock rings that zap Swimmers and touching hulls, chill splashes) without freezing the flat global ocean into static terrain.
   * *On Mutants & Teammates:* Every shot applies physical impulse and its carried chemistry state. Damage scales steeply with material hardness (weak materials push without killing; concrete/steel deal lethal kinetic impact), while water/oil/frost/fire/charge apply directly to the target's `ChemBody`.
-  * *Close-Range Pressure Blast (No Separate Shove Tool) *(Proposed Call)*:* A short-range spray pulse (or tapping Spray with sea water / any material at melee distance) knocks clinging climbers off walls and shoves threats over edges without requiring a separate melee gadget.
+  * *Close-Range Blast (No Separate Shove Tool) *(Proposed Call)*:* A short-range spray pulse (or tapping Spray with sea water / any material at melee distance) knocks clinging climbers off walls and shoves threats over edges without requiring a separate melee gadget.
 
-### 4.2 Tank Chambers & State Lifecycle *(Proposed Calls)*
+### 4.2 The Tank & State Lifecycle *(Proposed Calls)*
 
-* **Chambers (1 → 3):** Players start every run with **1 Tank Chamber** (holding one `(material_id, chem_state)` stack, e.g., 60 units). Finding a **2nd** or **3rd Chamber** at POIs lets one player swap mid-action (`Scroll` / `1–3`) for instant multi-step combos (spray oil → ignite with burning timber; spray sea water → freeze with ice/frosted stock; spray foam raft → armor its rim with steel).
-* **Chamber Rules:** Siphoning into a chamber holding the same material tops it up (blending/refreshing live state); siphoning a different material into a non-empty chamber either targets an empty chamber automatically or requires venting (`F`) the current chamber.
-* **Live State Decay:** Extreme captured states (burning, hot, frosted, charged) gradually cool/discharge inside a chamber over time (a few minutes, tuned in playtesting) unless refreshed at a live source—giving expeditions to bring fire or frost home real urgency, and rewarding players who keep a burning timber hearth or ice-pit alive at camp.
+* **One Tank:** Every player holds one tank of **300 units** at base (1 unit = 0.52 m³), a mix of whatever was siphoned, with no chambers, no picking and no venting. **Deep Tank** relics multiply it, and the HUD shows the total as a big number (K/M/B past a thousand) over a bar of what it is made of.
+* **Mixing:** Siphoning a material already held tops it up and blends its live state (weighted by amounts); a different material joins the mix. Spray draws units weighted by amount, so the mix comes out as it went in.
+* **Live State Decay:** Extreme captured states (burning, hot, frosted, charged) gradually cool/discharge inside the tank over time (a few minutes, tuned in playtesting) unless refreshed at a live source—giving expeditions to bring fire or frost home real urgency, and rewarding players who keep a burning timber hearth or ice-pit alive at camp.
 * **Self-Guard:** Spraying solid terrain cannot entomb the player's own capsule (within self-guard radius, shots refund or push harmlessly).
 
-### 4.3 The Four Nozzles (`Nozzle × Material × State`)
+### 4.3 Relics (`Relic × Material × State`)
 
-Players start with **Stream** and discover up to 3 additional nozzles as individual POI pickups during a run (cycled via `R` or dedicated keys; all run-scoped):
+Progression is **relics**, found as run-scoped pickups across the archipelago (about 30 a seed, dealt from the seed, more at riskier places) in the manner of *Risk of Rain 2* items: stack them and the numbers climb. A relic is a GDScript class on one interface, not data: stat modifiers (`tank_capacity`, `dig_radius`, `dig_rate`, `carve_hardness`, `reach`, `fire_rate`, `shot_radius`, `shot_speed`, `recoil`, folded in pickup order when used) and hooks (`on_gain`, `on_shot`, `on_impact`, `on_siphon`, `on_close_blast`, `on_kill`, `on_tick`) that may keep state of their own, so "each spray raises the dig radius by 0.1%" is a few lines. Taking the same relic again adds a stack. Everything starts as the **Stream**: a rapid pinpoint sphere on a light gravity arc, with baseline sea-water recoil for Day-1 raft propulsion.
 
-| Nozzle | Geometry & Delivery | Multiplicative Uses |
+The pool is **placeholder** until the creator's relic pass; what ships so every old capability survives:
+
+| Relic | Effect | Multiplicative Uses |
 |---|---|---|
-| **Stream** *(Start)* | Rapid pinpoint spheres along a light gravity arc, with **baseline water-recoil thrust** for Day-1 raft propulsion. | Pillars, bridges, ladders, patching holes, precision ammo, aiming water/infused shots at threats, and baseline sea-water raft steering/propulsion from Minute 1. |
-| **Wide Coat** | Short-range cone applying a thin surface veneer (low ammo per area). | Rapidly skin a ruin wall in slick ice/glass to shed climbers, paint a rubber bounce-wall, coat an approach in oil, or lay conductive steel paths. |
-| **Mortar Glob** | Slow, high-arc heavy mass (consumes multiple units per shot). | Instant boulder barricades, heavy area knockback, lobbing burning fuel/oil bombs over obstacles, seeding a wide foam raft hull in one shot. |
-| **High-Pressure Jet** | High-velocity, high-recoil continuous beam/stream. | **Upgraded recoil propulsion:** high-speed jet-skiing on heavy armored rafts, water-hover/boosting up cliffs, blasting whole climber packs off ledges, firing high-velocity steel slugs. |
+| **Deep Tank**, **Wide Bore**, **Quick Pull**, **Long Reach** | Tank ×2, dig radius +15%, dig rate +25%, reach +25% per stack | Massive destruction and building: stacked, a dig is a crater and a tank is a number with a suffix. |
+| **Intake** | Carving hardness +1 per stack (to 5) | Concrete, then steel, are yours to carve. |
+| **Heavy Shot**, **Fast Trigger**, **Backdraft** | Shot radius +15%, fire rate +25%, recoil +30% | Bigger, faster shots; recoil propulsion for rafts and cliffs. |
+| **Wide Coat** | Delivery becomes a short-range cone applying a thin surface veneer | Skin a ruin wall in slick ice/glass to shed climbers, paint a rubber bounce-wall, coat an approach in oil, or lay conductive steel paths. |
+| **Mortar** | A slow, high-arc heavy mass costing 4 units | Instant boulder barricades, heavy knockback, lobbing burning fuel/oil bombs, seeding a wide foam raft hull in one shot. |
+| **Jet** | High-velocity, high-recoil beam | Jet-skiing on heavy rafts, boosting up cliffs, blasting climber packs off ledges, steel slugs. |
+
+When several delivery relics are held the last picked up sets the delivery; every other field multiplies or adds.
 
 ### 4.4 Cohesive Zero-Mode Controls *(Proposed Call)*
 
-* `LMB` (hold): Siphon / Carve into active chamber
-* `RMB` (hold): Spray from active chamber through active nozzle
-* `Scroll` / `1–3`: Switch Tank Chamber
-* `R` (tap/wheel): Cycle unlocked Nozzles
-* `F`: Vent / Dump active chamber onto the ground
+* `LMB` (hold): Siphon / Carve into the tank
+* `RMB` (hold): Spray from the tank (tap: close-range blast)
 * `WASD` / `Space` / `Shift` / `Ctrl`: Move, fluid auto-latch climbing (all-directional on non-slick voxels, wall-jump, auto-mantle), sprint, dive/let go
-* `E`: Interact (pick up nozzle/chamber/pressure upgrades, revive downed teammate)
+* `E`: Interact (pick up relics, revive downed teammate)
 
-Siphoning, spraying, and cycling chambers/nozzles all work while clinging to a wall so players can carve footholds, spray ledges, or coat walls mid-climb.
+Siphoning and spraying both work while clinging to a wall so players can carve footholds, spray ledges, or coat walls mid-climb.
 
 ---
 
@@ -129,8 +129,8 @@ Siphoning, spraying, and cycling chambers/nozzles all work while clinging to a w
 
 ### 5.1 The 5-Night Run
 
-* **Start:** Dawn of Day 1 on a small floating timber wreck surrounded by loose floating buoyant shards near ruins of varied heights and at least one visible Island/landmark. Hands hold only the base Siphon-Sprayer (1 chamber, Stream nozzle with baseline sea-water recoil, Intake Pressure 1).
-* **Day (~5:00) — Sail, Siphon & Explore:** Propel your starting wreck (or spray fresh foam rafts) across flooded channels by spraying sea water backward, or hop ruins via climbing, ice slides, and rubber bounce-pads. Harvest functional materials, infuse carriers at live elemental landmarks, and hunt POIs for individual nozzles, chambers, and absolute Pressure upgrades. At **midday**, tonight's **Weather Front** appears clearly on the horizon.
+* **Start:** Dawn of Day 1 on a small floating timber wreck surrounded by loose floating buoyant shards near ruins of varied heights and at least one visible Island/landmark. Hands hold only the base Siphon-Sprayer (an empty 300-unit tank, the Stream with baseline sea-water recoil, hardness 1, no relics).
+* **Day (~5:00) — Sail, Siphon & Explore:** Propel your starting wreck (or spray fresh foam rafts) across flooded channels by spraying sea water backward, or hop ruins via climbing, ice slides, and rubber bounce-pads. Harvest functional materials, siphon matter that carries state from live elemental landmarks, and hunt POIs for relics. At **midday**, tonight's **Weather Front** appears clearly on the horizon.
 * **Dusk (~1:00) — Read the Sky & Prepare:** Siren, darkening sky, and rising swell warn of nightfall. Players decide where to hold tonight—a fortified ruin perch, a sheltered/ballasted raft, or an improvised high ledge—sculpt defenses, coat slick aprons, light hearths, and rescue lagging teammates.
 * **Night (~2:30) — Rising Flood, Weather & Mutants:** The flat flood plane rises permanently over the night (`16 / 20 / 24 / 28 / 32 m` across nights 1–5; `120 m` total, +50% on Surge nights *(Proposed Call)*). Submerged static voxels below `water_y - cull_depth` cull cleanly; as the waterline rises, already-loose buoyant fragments float upward and lightweight dawn `TerrainDebris` flotsam spawns near loaded waterlines within the piece budget *(Proposed Call)*. Weather hits hardest at altitude while mutants emerge from the nearest water to hunt players.
 * **Dawn — Survive & Ascend:** Surviving mutants retreat into the sea. In co-op, any unrescued downed players wake near the squad (having lost their tank contents). Lower city floors are gone forever; upper towers, skybridges, and floating islands are now closer to the new waterline.
@@ -159,7 +159,7 @@ The city uses `city_materials.tres`'s full natural palette for visual richness, 
 
 | Material Group | Hardness | Buoyancy | Movement / Physical Role | Key Chemistry Rules |
 |---|---|---|---|---|
-| **Sea Water** | — | — | Infinite propellant (baseline recoil on Stream, high-thrust on Jet), knockback wash, dousing. | Wets surfaces (conducts charge, turns rubble/sand to slick sludge, primes concrete for frost-crack), freezes to Ice when infused with frost or in cold. |
+| **Sea Water** | — | — | Infinite propellant (baseline recoil on Stream, high-thrust on Jet), knockback wash, dousing. | Wets surfaces (conducts charge, turns rubble/sand to slick sludge, primes concrete for frost-crack), freezes to Ice when frosted or in cold. |
 | **Rubble / Sand / Snow / Char** | 1 (Weak) | Sinks | Free emergency stairs/patch stock; soft landing cushion; chewed very fast. | Rubble/sand + wet → slick **Sludge** (dries back); sand + intense heat → **Glass**; rubble/sand + frost → hard **Permafrost** (3); burnt char crumbles away. |
 | **Foam** *(Proposed Call: Hardness 1)* | 1 | **Floats** | Immediate Day-1 **sprayed raft** stock and light sea stepping-stones; soft landing, chewed fast. | Resists water soak, maximizes buoyant lift, non-flammable. |
 | **Timber** | 2 | **Floats** | Sturdier **sprayed raft** hulls, light bridges, and hearth fuel. | Burns cleanly into char (fueling camp hearths). |
@@ -173,16 +173,16 @@ The city uses `city_materials.tres`'s full natural palette for visual richness, 
 
 A 4×-scale procedural flooded metropolis framed by organic *Breath of the Wild*-style dense ruined-skyscraper ridges (no forced sightline hacks, no enterable interiors) and *PEAK*-style chaotic exterior geometry. Every POI archetype yields a distinct combination of **functional materials**, **live elemental sources**, and **sprayer upgrades** so sailing farther always unlocks new multipliers:
 
-| Landmark (POI) | Functional Materials | Live Elemental Source | Sprayer Upgrades Found *(Proposed Call)* |
+| Landmark (POI) | Functional Materials | Live Elemental Source | Relics Found *(Proposed Call)* |
 |---|---|---|---|
-| **Islands** *(Early, Low Stake)* | Foam, timber, rubber, sand | Occasional driftwood embers | **2nd Tank Chamber**, **Intake Pressure 2**, early **Wide Coat** |
-| **Wrecked Ships** *(Mid, Mid Stake)* | Fuel/oil drums, rusted steel, steel beams, rubber fenders | **Smoldering boilers & burning oil slicks** (live Fire/Heat) | **High-Pressure Jet** or **Mortar Glob**, **Intake Pressure 3–4** |
-| **Seawalls** *(Mid–Late, Mid–High Stake)* | Concrete slabs, ice blocks, glass panes | **Ruptured cryo-vaults / high frost shelves** (live Deep Frost) | **Wide Coat** / **Mortar Glob**, **2nd/3rd Chamber**, **Intake Pressure 3–4** |
-| **Ruin Clusters & Skyline Ridges** *(Everywhere)* | Rubble, concrete, brick, scattered timber | Ambient only (weather-driven) | Occasional stray upgrade caches |
-| **Floating Islands** *(Late, High Stake)* | Pure steel, glass, foam/rubber remnants | Exposed to **high-altitude storm charge & frost** | **3rd Tank Chamber**, **Intake Pressure 5**, rare **Jet** |
-| **Beacon Spire** *(Anytime Magnet, Extreme Stake)* | Pure steel, glass, upper-altitude ice | **Crackling lightning mast** (live Charge) & peak frost | Guaranteed top-tier **Intake Pressure 5** + **3rd Chamber** + missing Nozzles |
+| **Islands** *(Early, Low Stake)* | Foam, timber, rubber, sand | Occasional driftwood embers | **A few early relics (tank, bore, Wide Coat)** |
+| **Wrecked Ships** *(Mid, Mid Stake)* | Fuel/oil drums, rusted steel, steel beams, rubber fenders | **Smoldering boilers & burning oil slicks** (live Fire/Heat) | **Mid relics (Mortar, Jet, Intake)** |
+| **Seawalls** *(Mid–Late, Mid–High Stake)* | Concrete slabs, ice blocks, glass panes | **Ruptured cryo-vaults / high frost shelves** (live Deep Frost) | **Mid–late relics (Wide Coat, Mortar, Deep Tank, Intake)** |
+| **Ruin Clusters & Skyline Ridges** *(Everywhere)* | Rubble, concrete, brick, scattered timber | Ambient only (weather-driven) | **Occasional stray relics** |
+| **Floating Islands** *(Late, High Stake)* | Pure steel, glass, foam/rubber remnants | Exposed to **high-altitude storm charge & frost** | **The most relics, and the rare ones** |
+| **Beacon Spire** *(Anytime Magnet, Extreme Stake)* | Pure steel, glass, upper-altitude ice | **Crackling lightning mast** (live Charge) & peak frost | **The richest relic cache** |
 
-Every seed guarantees all 4 nozzles, chamber upgrades, all Intake Pressure tiers, and all three persistent live elemental sources exist in the archipelago. Upgrades are **individual pickups** (claimed by one player—encouraging early squad role-splitting and wider exploration, with POI spawn counts scaled for squad size) and Intake Pressure pickups grant **absolute tiers by POI risk** (so a daring Day-1 Spire climb jumps straight from Pressure 1 → 5).
+Every seed deals about 30 relics, always including at least four **Intake** relics (so hardness 5 can be reached), and all three persistent live elemental sources exist in the archipelago. Relics are **individual pickups** (claimed by one player—encouraging early squad role-splitting and wider exploration, with POI spawn counts scaled for squad size); the same relic taken twice stacks.
 
 ---
 
@@ -194,7 +194,7 @@ With automated traps gone, surviving a night is a live test of **geometry, mater
 
 Mutants obey the exact same physics, fall-hardness, slickness, and chemistry rules as players, serving as live demonstrations of world rules:
 
-* **Climbers (Every Night):** Fast surface-crawlers rising from the nearest waterline and scaling rough walls toward players. *Sprayer counters:* Wide Coat slick skins (ice, glass, wet steel), rubber bumper walls, close-range pressure/water knocks onto hard concrete aprons, burning oil trails, charged wet steel, or hard-material Stream/Jet slugs.
+* **Climbers (Every Night):** Fast surface-crawlers rising from the nearest waterline and scaling rough walls toward players. *Sprayer counters:* the Wide Coat relic's slick skins (ice, glass, wet steel), rubber bumper walls, close-range pressure/water knocks onto hard concrete aprons, burning oil trails, charged wet steel, or hard-material Stream or Jet slugs.
 * **Chewers (Night 2+, ~10% of wave):** Slower climbers that aggressively chew through solid voxels blocking their path. Chew time scales sharply with hardness (fast through rubble/timber, slow through concrete, **never** steel)—breaking lazy single-material rubble boxes.
 * **Swimmers (Night 2+, ~10% of wave):** Fast aquatic hunters that never climb; they grab swimming players or latch onto the hulls of sprayed rafts to drag them downward. *Sprayer counters:* Recoil-jetting away, shocking the surrounding water, floating oil fires, or coating raft undersides slick/spiked with hard shots.
 * **Kills Pay:** Dead mutants burst into collectible floating **fuel/oil** shards (`TerrainDebris`), rewarding aggressive night defense with tomorrow's fire and blast stock.
@@ -210,7 +210,7 @@ Night 1 is clear. Nights 2–5 roll weather from the run seed (Nights 4–5 can 
 | **Thunderstorm** | Rain + periodic lightning striking the highest conductive point near players (charge + heat). | Camping on high steel perches. | Insulated rubber canopies, lower perches, harvesting free live Charge. |
 | **Wind** | Directional wind force pushing light bodies/rafts and fanning fire downwind. | Light, unsheltered/unballasted rafts, fire upwind, exposed high perches. | Downwind fire walls, sailing rafts with the wind, leeward coves & ballasted rafts. |
 | **Cold Snap** | Ambient temperature drops; wet voxels freeze to ice/permafrost. | Wet climbs, icy raft handling, high-altitude exposure. | Free instant ice skirts (just spray sea water!), hardening rubble into permafrost. |
-| **Heat** | Ambient temperature rises; rapid drying and low ignition thresholds. | Timber forts and rafts. | Igniting approaches effortlessly, refining glass/steel with less heat. |
+| **Heat** | Ambient temperature rises; rapid drying and low ignition thresholds. | Timber forts and rafts. | Igniting approaches effortlessly. |
 | **Fog** | Short sightlines for players and mutants; fire glow cuts through. | Visual navigation and early threat spotting. | Sprayed burning beacons, close-range Wide Coat traps. |
 | **Surge** | Tonight's flood rises 50% higher than baseline. | Low or barely-tall ruin perches. | Sprayed rafts, high ruins, proactive vertical migration. |
 
@@ -218,7 +218,7 @@ Night 1 is clear. Nights 2–5 roll weather from the run seed (Nights 4–5 can 
 
 ## 8. Co-op Party Dynamics & Replayability
 
-* **Day-1 Multi-Chamber Teamwork:** Because each player starts with 1 chamber, squads organically specialize on the fly—one player siphons sea water, another carries live embers from a wreck, a third hauls foam or steel—turning two players' sprays into live multiplicative combos from minute one.
+* **Day-1 Mixed-Tank Teamwork:** Because every tank holds whatever its owner siphoned, squads organically specialize on the fly—one player siphons sea water, another carries live embers from a wreck, a third hauls foam or steel—turning two players' sprays into live multiplicative combos from minute one.
 * **Shared Sprayed Rafts:** Multiple teammates can simultaneously sculpt onto the same floating raft and twin-jet backward to haul heavier armored hulls across wide channels at speed.
 * **Physical Comedy & Rescues:** Chemistry, slick surfaces, rubber bounces, and jet splashes affect friends and foes alike. Catching a falling teammate on a sprayed rubber pad, floating a downed friend on sprayed foam, or accidentally dousing the squad's only campfire drives *PEAK*-style proximity-voice comedy.
 * **Roguelike Replayability:** Seeded procedural cities, weather schedules, and landmark upgrade distributions allow friend groups to share and replay seeds (or race fresh seeds) with instant run restarts.
@@ -230,8 +230,8 @@ Night 1 is clear. Nights 2–5 roll weather from the run seed (Nights 4–5 can 
 The following implementation details and tuning curves are explicitly left to the builder to iterate on during playtesting:
 
 * Exact day/dusk/night durations, per-night flood rise meters, and `cull_depth` threshold.
-* Exact chamber capacities, nozzle ammo-consumption ratios, Wide Coat veneer thickness/brush implementation, and recoil thrust curves per material/nozzle.
-* Exact live-state decay timers inside Tank Chambers and exact Intake Pressure carve rates/reaches.
+* Exact tank and relic numbers (the pool itself is the creator's separate pass), Wide Coat veneer thickness/brush implementation, and recoil thrust curves per material.
+* Exact live-state decay timers inside the tank and exact dig rates, radii and reaches.
 * Exact rubber restitution bounce velocity, hardness-to-damage curve, chew times per hardness, and mutant wave counts/caps.
-* Visual/audio presentation of Tank Chamber material + live chemistry states (diegetic nozzle/tank glow, frost, sparks, steam, drips), weather front silhouettes, HUD minimalism, and online co-op networking layer architecture (Phase 2+ after solo validation).
+* Visual/audio presentation of Tank material + live chemistry states (diegetic tank glow, frost, sparks, steam, drips), weather front silhouettes, HUD minimalism, and online co-op networking layer architecture (Phase 2+ after solo validation).
 * Phased migration plan from the current repo state (stripping `addons/tk_build` and `native/`, replacing `DigTool`/`GameHand`/`Bucket` with `SiphonSprayer`, adding `VoxelFragment::build_sphere` and loosening in `addons/dk_voxel`, and updating headless tests and balance bots).

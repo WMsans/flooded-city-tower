@@ -1,8 +1,8 @@
 class_name CreativeMode
 extends Node
 ## Debug only: F1 flies the player through the city with no collision, LMB digs a ball of voxels, RMB builds one.
-## With the mouse free (Esc) its palette is the sprayer's sandbox: any material in any state into the active chamber,
-## any pressure, every nozzle and chamber, and tonight's weather. What it grants stays when flying stops.
+## With the mouse free (Esc) its palette is the sprayer's sandbox: any material in any state into the tank, and
+## tonight's weather. What it grants stays when flying stops.
 ## It digs terrain and torn-off parts alike, and finds everything it needs at runtime, so no other node or script
 ## knows of it: take the node out of the scene and the game plays exactly as before.
 ##
@@ -20,12 +20,12 @@ const TIME_STEP := 30.0 ## seconds stepped by [ and ] while creative mode is on
 const PHASE_NAMES := ["DAY", "DUSK", "NIGHT", "DAWN"]
 const STATES := {"Burning": {&"temperature": 600.0, &"fire_strength": 1.0}, "Red hot": {&"temperature": 900.0},
 	"Wet": {&"wetness": 1.0}, "Oiled": {&"oil": 1.0}, "Frozen": {&"temperature": -40.0, &"frost": 1.0},
-	"Charged": {&"charge": 1.0}} ## what a chamber can be filled with; several at once, a later one's temperature winning
+	"Charged": {&"charge": 1.0}} ## what the tank can be filled with; several at once, a later one's temperature winning
 
 var on := false
 var brush := 1.6
 var material := Mat.CONCRETE
-var states: Array[String] = [] ## the STATES a filled chamber carries
+var states: Array[String] = [] ## the STATES a filled tank carries
 var player: Player
 var camera: Camera3D
 var world: VoxelWorld
@@ -50,12 +50,14 @@ func _ready() -> void:
 		queue_free()
 		return
 	ui.build(world.material_set.materials, material)
-	ui.add_row("Chamber", ["Fill chamber"], false, func(_name: String, _on: bool) -> void: grant())
-	ui.add_row("Grant", ["+ Chamber"], false, func(_name: String, _on: bool) -> void: grant_chamber())
-	ui.add_row("Nozzles", ["All nozzles"], false, func(_name: String, _on: bool) -> void: grant_nozzles())
+	ui.add_row("Tank", ["Fill tank"], false, func(_name: String, _on: bool) -> void: grant())
+	var relics := Relics.ids().map(func(id: StringName) -> String: return Relics.make(id).title())
+	ui.add_row("Relics", relics + ["+10 Deep Tank"], false, func(name: String, _on: bool) -> void:
+		if name == "+10 Deep Tank":
+			grant_relic(&"deep_tank", 10)
+		else:
+			grant_relic(Relics.ids()[relics.find(name)]))
 	ui.add_row("State", STATES.keys(), true, set_state)
-	ui.add_row("Pressure", ["1", "2", "3", "4", "5"], false, func(tier: String, _on: bool) -> void:
-		set_pressure(int(tier)))
 	ui.add_row("Tonight", Weather.FRONTS.map(func(f: StringName) -> String: return String(f).capitalize()), true,
 		func(front: String, on_now: bool) -> void: set_front(StringName(front.to_lower()), on_now))
 	ui.material_chosen.connect(set_material)
@@ -137,36 +139,26 @@ func set_state(name: String, carried: bool) -> void:
 		states.append(name)
 
 
-## Fills the active chamber with the chosen material in the chosen states. Whether there was a tank to fill.
+## Empties the tank and fills it with the chosen material in the chosen states. Whether there was a tank to fill.
 func grant() -> bool:
 	if player == null:
 		return false
-	var chamber := player.sprayer.active_chamber()
 	var state := {}
 	for n in states:
 		state.merge(STATES[n], true)
-	chamber.take(chamber.amount)
-	chamber.fill(material, state, Chamber.CAPACITY)
+	var tank := player.sprayer.tank
+	tank.held.clear()
+	tank.fill(material, state, tank.capacity)
 	player.sprayer.changed.emit()
 	return true
 
 
-## Intake Pressure at `tier`, up or down.
-func set_pressure(tier: int) -> void:
-	if player:
-		player.sprayer.pressure = clampi(tier, 1, SiphonSprayer.REACH.size())
-		player.sprayer.changed.emit()
-
-
-func grant_chamber() -> void:
-	if player:
-		player.sprayer.add_chamber()
-
-
-func grant_nozzles() -> void:
-	if player:
-		for n in Nozzles.ALL:
-			player.sprayer.add_nozzle(n)
+## `stacks` of the relic `id` for the player; nothing for an id that is no relic or with no player.
+func grant_relic(id: StringName, stacks := 1) -> void:
+	if player == null or not Relics.ids().has(id):
+		return
+	for i in stacks:
+		player.sprayer.relics.add(id)
 
 
 ## Puts `front` in tonight's weather or takes it out; it lasts until the night changes. Whether there is weather.

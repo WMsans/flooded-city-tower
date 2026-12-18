@@ -1,9 +1,13 @@
 class_name Pickups
 extends Loot
-## Where a seed's upgrades lie (GDD 6.2): tank chambers, Intake Pressure tiers and nozzles, the better ones at the
-## riskier places. Like Loot, each appears only once its ground is loaded.
+## Where a seed's relics lie: about 30, on the generator's crate spots, more on the riskier places (one on a low spot,
+## two on a mid one, three on a high one), and at least four Intake relics so that hardness 5 can be reached. Like Loot,
+## each appears only once its ground is loaded.
 
-const NOZZLES: Array[StringName] = [&"wide_coat", &"mortar", &"jet"]
+const TARGET := 30 ## relics a seed deals, fewer when it has fewer spots
+const GUARANTEED := &"intake"
+const GUARANTEED_COUNT := 4
+const PER_SPOT := {&"crate_low": 1, &"crate_mid": 2, &"crate_high": 3}
 
 
 func _ready() -> void:
@@ -15,70 +19,45 @@ func lay() -> void:
 	_waiting.assign(range(plan.size()))
 
 
-## The layout for a city: [{what: &"chamber" | &"pressure" | &"nozzle", value: Variant, at: Vector3}]. Solo: one set
-## for each kind of place, not one for each place.
+## The layout for a city: [{what: &"relic", value: the relic's id, at: Vector3}]. Solo: one deal for the seed.
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = g.seed
-	var pois := g.get_pois().filter(func(p: Dictionary) -> bool: return p.kind != &"skyline")
-	pois.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Landmarks._out(a) < Landmarks._out(b))
-	var here: Array = pois.map(func(_p: Dictionary) -> Array: return []) # the spawn points of each place
-	for at in g.get_spawn_points(&"crate"): # the low, mid and high ones
-		here[_nearest(pois, at)].append(at)
-	var spots := {} # {kind: its points, those nearest the middle first}
-	var clusters: Array = []
-	for i in pois.size():
-		if pois[i].kind == &"ruin_cluster":
-			clusters.append(here[i])
-		else:
-			spots.get_or_add(pois[i].kind, []).append_array(here[i])
-	var start := Start.find(g) # the islands' are the early ones: those nearest where the run starts come first
-	spots.get(&"island", []).sort_custom(func(a: Vector3, b: Vector3) -> bool:
-		return Vector2(a.x - start.x, a.z - start.z).length_squared() < Vector2(b.x - start.x, b.z - start.z).length_squared())
-
-	var mid := 3 + rng.randi() % 2 # ships get one of tiers 3 and 4, seawalls the other
-	var rows := {
-		&"island": [[&"chamber", null], [&"pressure", 2], [&"nozzle", &"wide_coat"]],
-		&"ship": [[&"nozzle", [&"jet", &"mortar"][rng.randi() % 2]], [&"pressure", mid]],
-		&"wall": [[&"nozzle", [&"wide_coat", &"mortar"][rng.randi() % 2]], [&"chamber", null], [&"pressure", 7 - mid]],
-		&"floating_island": [[&"chamber", null], [&"pressure", 5]],
-		&"spire": [[&"pressure", 5], [&"chamber", null]], # and every nozzle no row above has dealt
-	}
-	if rng.randi() % 3 == 0:
-		rows[&"floating_island"].append([&"nozzle", &"jet"])
+	var spots: Array[Dictionary] = [] # [{at, slots}]
+	for tier: StringName in PER_SPOT:
+		for at: Vector3 in g.get_spawn_points(tier):
+			spots.append({"at": at, "slots": PER_SPOT[tier]})
+	for i in range(spots.size() - 1, 0, -1): # shuffled by the seed (Array.shuffle uses the global generator)
+		var j := rng.randi() % (i + 1)
+		var kept := spots[i]
+		spots[i] = spots[j]
+		spots[j] = kept
+	var pool: Array[StringName] = []
+	var total := 0.0
+	for id in Relics.ids():
+		var w := Relics.make(id).weight()
+		if w > 0.0:
+			pool.append(id)
+			total += w
 	var out: Array[Dictionary] = []
-	for kind: StringName in rows:
-		if kind == &"spire":
-			for n in NOZZLES:
-				if not out.any(func(e: Dictionary) -> bool: return e.what == &"nozzle" and e.value == n):
-					rows[kind].append([&"nozzle", n])
-		var free: Array = spots.get(kind, [])
-		for item: Array in rows[kind]:
-			if not free.is_empty():
-				# the islands' go nearest the start, the spire's on the Beacon (the nearest the middle) while it has room
-				var i := 0 if kind in [&"island", &"spire"] else rng.randi() % free.size()
-				out.append({"what": item[0], "value": item[1], "at": free.pop_at(i)})
-
-	var strays := [[&"chamber", null], [&"pressure", 2], [&"pressure", 3], [&"pressure", 4]]
-	strays.append_array(NOZZLES.map(func(n: StringName) -> Array: return [&"nozzle", n]))
-	for k in range(0, clusters.size(), 4): # one ruin cluster in four
-		if not clusters[k].is_empty():
-			var item: Array = strays[rng.randi() % strays.size()]
-			out.append({"what": item[0], "value": item[1], "at": clusters[k][rng.randi() % clusters[k].size()]})
+	for i in spots.size():
+		var at: Vector3 = spots[i].at
+		for k in int(spots[i].slots):
+			if out.size() >= TARGET:
+				return out
+			var offset := Vector3.ZERO if k == 0 else Vector3.RIGHT.rotated(Vector3.UP, PI * (k - 1))
+			var id := GUARANTEED if i < GUARANTEED_COUNT and k == 0 else _weighted(pool, total, rng)
+			out.append({"what": &"relic", "value": id, "at": at + offset})
 	return out
 
 
-## The index of the place whose box is nearest `at`.
-static func _nearest(pois: Array, at: Vector3) -> int:
-	var best := 0
-	var near := INF
-	for i in pois.size():
-		var box: AABB = pois[i].aabb
-		var d := at.distance_squared_to(at.clamp(box.position, box.end))
-		if d < near:
-			near = d
-			best = i
-	return best
+static func _weighted(pool: Array[StringName], total: float, rng: RandomNumberGenerator) -> StringName:
+	var at := rng.randf() * total
+	for id in pool:
+		at -= Relics.make(id).weight()
+		if at < 0.0:
+			return id
+	return pool[-1]
 
 
 func _spawn(e: Dictionary) -> void:

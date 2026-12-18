@@ -91,7 +91,6 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	Landmarks.heat_active = false # both are static: they would outlive the run
 	Sight.reach = INF
 	if is_instance_valid(city):
 		city.underwater.set_air_fog_density(_fog)
@@ -169,7 +168,6 @@ func _world_wide(on: bool, players: Array) -> void:
 	var fog := on and tonight.has(&"fog")
 	city.underwater.set_air_fog_density(_fog + (FOG * s if fog else 0.0))
 	Sight.reach = FOG_SIGHT / s if fog else INF
-	Landmarks.heat_active = heat_active()
 
 
 ## The first thing a ray finds looking down at (x, z) from well over `y`, or {}.

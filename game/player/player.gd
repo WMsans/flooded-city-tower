@@ -359,30 +359,10 @@ func _carry(wall: Dictionary) -> Vector3:
 	return s.get_velocity_at_local_position(wall.position - body.global_position) if s else Vector3.ZERO
 
 
-const CHAMBER_ACTIONS: Array[StringName] = [&"chamber_1", &"chamber_2", &"chamber_3"]
-
-
 func _handle_sprayer_input(e: InputEvent) -> bool:
-	for i in CHAMBER_ACTIONS.size():
-		if e.is_action_pressed(CHAMBER_ACTIONS[i]):
-			sprayer.select(i)
-			return true
-	if e.is_action_pressed(&"nozzle_cycle"):
-		sprayer.cycle_nozzle()
-		return true
-	if e.is_action_pressed(&"vent"):
-		sprayer.vent()
-		return true
 	if e.is_action_pressed(&"interact"):
 		interact()
 		return true
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if e.is_action_pressed(&"chamber_next"):
-			sprayer.select(posmod(sprayer.active + 1, sprayer.chambers.size()))
-			return true
-		if e.is_action_pressed(&"chamber_prev"):
-			sprayer.select(posmod(sprayer.active - 1, sprayer.chambers.size()))
-			return true
 	return false
 
 

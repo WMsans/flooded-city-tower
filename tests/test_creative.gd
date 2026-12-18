@@ -1,6 +1,6 @@
 # tests/run.sh creative
 # The debug creative mode on a small world: it finds its own world and bodies, digs and builds terrain, digs a
-# torn-off part, and as the sprayer's sandbox grants chambers, states, nozzles, pressure and weather. Its UI is its
+# torn-off part, and as the sprayer's sandbox fills the tank with any state, and sets the weather. Its UI is its
 # own scene; no game node knows it exists.
 extends TestLib
 
@@ -67,32 +67,37 @@ func _run() -> void:
 	p.position = Vector3(56, 20, 56)
 	_root.add_child(p)
 	mode.player = p
-	var tank := p.sprayer
+	var tank := p.sprayer.tank
 	mode.set_material(Mat.SAND)
 	mode.set_state("Red hot", true)
 	mode.set_state("Wet", true)
 	mode.set_state("Wet", false)
-	check(mode.grant(), "fills the active chamber")
-	var ch := tank.active_chamber()
-	check(ch.material == Mat.SAND and ch.amount == Chamber.CAPACITY, "with the chosen material, full (%d x%d)" % [ch.material, ch.amount])
-	check(is_equal_approx(ch.state.temperature, 900.0) and is_zero_approx(ch.state.wetness), "in the chosen state only (%s)" % ch.state)
+	check(mode.grant(), "fills the tank")
+	check(tank.amount_of(Mat.SAND) == tank.capacity and tank.total() == tank.capacity, "with the chosen material, full (%d)" % tank.total())
+	check(is_equal_approx(tank.state_of(Mat.SAND).temperature, 900.0) and is_zero_approx(tank.state_of(Mat.SAND).wetness), "in the chosen state only (%s)" % tank.state_of(Mat.SAND))
 	mode.set_state("Red hot", false)
 	mode.set_material(Mat.STEEL)
-	press(mode, "Fill chamber")
-	check(ch.material == Mat.STEEL and ch.amount == Chamber.CAPACITY, "a full chamber is refilled with another material")
-	check(is_equal_approx(ch.state.temperature, 20.0), "at rest with no state chosen (%s)" % ch.state)
+	press(mode, "Fill tank")
+	check(tank.amount_of(Mat.STEEL) == tank.capacity and tank.total() == tank.capacity, "a full tank is refilled with another material")
+	check(is_equal_approx(tank.state_of(Mat.STEEL).temperature, 20.0), "at rest with no state chosen (%s)" % tank.state_of(Mat.STEEL))
 	press(mode, "Charged")
-	press(mode, "Fill chamber")
-	check(is_equal_approx(ch.state.charge, 1.0), "the state toggles reach the tank")
-	mode.set_pressure(5)
-	check(tank.pressure == 5, "pressure can be set")
-	press(mode, "2")
-	check(tank.pressure == 2, "and set back down")
-	press(mode, "All nozzles")
-	check(tank.nozzles.size() == Nozzles.ALL.size(), "every nozzle (%s)" % [tank.nozzles])
-	for i in 3:
-		press(mode, "+ Chamber")
-	check(tank.chambers.size() == SiphonSprayer.MAX_CHAMBERS, "chambers up to the most (%d)" % tank.chambers.size())
+	press(mode, "Fill tank")
+	check(is_equal_approx(tank.state_of(Mat.STEEL).charge, 1.0), "the state toggles reach the tank")
+
+	print("relics")
+	var titles := Relics.ids().map(func(id: StringName) -> String: return Relics.make(id).title())
+	var buttons := mode.ui.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	check(titles.all(func(t: String) -> bool: return buttons.has(t)) and buttons.has("+10 Deep Tank"),
+		"a button for each of the %d relics and for +10 Deep Tank" % titles.size())
+	mode.grant_relic(&"deep_tank", 3)
+	check(p.sprayer.relics.stacks_of(&"deep_tank") == 3, "grant_relic gives its stacks")
+	mode.grant_relic(&"no_such_relic", 2)
+	check(p.sprayer.relics.items.size() == 1, "an unknown relic changes nothing")
+	press(mode, "+10 Deep Tank")
+	check(p.sprayer.relics.stacks_of(&"deep_tank") == 13, "the button gives ten more")
+	mode.player = null
+	mode.grant_relic(&"deep_tank")
+	mode.player = p
 
 	print("weather")
 	check(not mode.set_front(&"surge", true), "no weather in this scene to set")

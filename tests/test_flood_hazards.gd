@@ -34,13 +34,13 @@ func _shooter(at: Vector3, target: Vector3, mat: int, state: Dictionary, units :
 	p.active = false
 	await step(2)
 	p.look_at_point(target)
-	p.sprayer.chambers[0].fill(mat, state, units)
+	stock(p, mat, units, state)
 	return p
 
 
 func _reload(p: Player, mat: int, state: Dictionary) -> void:
-	p.sprayer.chambers[0].take(Chamber.CAPACITY)
-	p.sprayer.chambers[0].fill(mat, state, Nozzles.WIDE_COAT_PULSE) # enough to fire a wide coat
+	empty_tank(p)
+	stock(p, mat, Nozzles.WIDE_COAT_PULSE, state) # enough for a wide coat to paint
 
 
 func _run() -> void:
@@ -63,8 +63,7 @@ func _run() -> void:
 	_clear()
 
 	print("wide coat: liquid carriers make hazards on open water, solids nothing")
-	p.sprayer.add_nozzle(&"wide_coat")
-	p.sprayer.cycle_nozzle()
+	p.sprayer.relics.add(&"wide_coat")
 	p.global_position = Vector3(-20.0, LEVEL - 0.6, 0.0)
 	await step(2)
 	p.look_at_point(Vector3(-21.0, LEVEL, 0.0))
