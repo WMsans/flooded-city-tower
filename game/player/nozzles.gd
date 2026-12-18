@@ -3,7 +3,7 @@ class_name Nozzles
 
 const WIDE_COAT_RANGE := 3.0
 const WIDE_COAT_DEPTH := 0.3
-const WIDE_COAT_PULSE := 14 ## units a cone may take: the most one pulse can paint, half its ball (7.1 m3)
+const WIDE_COAT_PULSE := 14 ## units a base-size cone paints at most (half its ball, 7.1 m3); a bigger cone paints and pays more
 
 
 ## Returns the shot direction for `delivery` along `aim_basis`.

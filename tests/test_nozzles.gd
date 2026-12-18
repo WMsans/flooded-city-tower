@@ -316,4 +316,20 @@ func _run() -> void:
 				await physics_frame
 				got += p.sprayer.siphon_once()
 	check(got > 0 and got <= spent, "siphoned back: %d units of the %d spent" % [got, spent])
+
+	print("a cone grown by Heavy Shot is paid for by all it paints")
+	p.global_position = Vector3(-5.0, 2.1, 2.4)
+	p.velocity = Vector3.ZERO
+	p.sprayer.relics.reset()
+	p.sprayer.relics.add(&"wide_coat")
+	for i in 8:
+		p.sprayer.relics.add(&"heavy_shot")
+	ch.held.clear()
+	stock(p, Mat.FOAM, 200)
+	p.look_at_point(Vector3(-5.0, 3.5, 4.0))
+	await step(2)
+	var before_big := ch.total()
+	p.sprayer.spray_once()
+	await settle(c.world)
+	check(before_big - ch.total() > Nozzles.WIDE_COAT_PULSE, "a cone of radius 4.6 m paints more than a full pulse and pays more than one (%d units)" % (before_big - ch.total()))
 	p.queue_free()

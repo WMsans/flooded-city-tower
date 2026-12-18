@@ -9,6 +9,7 @@ const BASE_DIG_RADIUS := 1.0 ## m, of the ball a siphon pulse digs
 const BASE_DIG_RATE := 6.0 ## pulses a second
 const BASE_REACH := 4.0
 const BASE_HARDNESS := 1.0
+const MAX_CAPACITY := 1e18 ## units: far below an int's limit, so room and fill sums cannot wrap
 const MAX_DIG_RADIUS := 30.0
 const KILL_RANGE := 40.0 ## m within which a mutant's death is a relic's on_kill
 const UNIT_RADIUS := 0.5
@@ -72,7 +73,7 @@ func water_units() -> int:
 
 
 func _sync_capacity() -> void:
-	tank.capacity = int(stat(Stats.TANK_CAPACITY, float(Tank.BASE_CAPACITY)))
+	tank.capacity = int(minf(stat(Stats.TANK_CAPACITY, float(Tank.BASE_CAPACITY)), MAX_CAPACITY)) # past about 9e18 an int wraps
 
 
 ## Damage dealt to a body by a projectile of `hardness`.
@@ -195,7 +196,7 @@ func spray_once() -> bool:
 	var shot := make_shot()
 	if shot == null:
 		return false
-	tank.take_any(shot.cost - 1, shot.material, _rng) # the unit drawn is the first of its cost
+	shot.cost = 1 + tank.take_any(shot.cost - 1, shot.material, _rng) # the unit drawn is the first; the cost is what was there
 	_last_cooldown = shot.cooldown
 	changed.emit()
 
@@ -210,7 +211,7 @@ func spray_once() -> bool:
 		var painted := Nozzles.deliver_cone(player.city, space, origin, aim, [player.get_rid()], shot.radius, shot.material,
 			shot.state, _stamp_state, _apply_chem)
 		# what it painted pays for it, a unit at least; the rest stays in the tank
-		tank.take_any(maxi(clampi(ceili(painted / UNIT_VOLUME), 1, Nozzles.WIDE_COAT_PULSE) - shot.cost, 0), shot.material, _rng)
+		tank.take_any(maxi(maxi(ceili(painted / UNIT_VOLUME), 1) - shot.cost, 0), shot.material, _rng)
 		changed.emit()
 		return true
 

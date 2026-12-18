@@ -243,12 +243,24 @@ func _run() -> void:
 	p.sprayer.relics.add(&"mortar")
 	stock(p, Mat.FOAM, 2)
 	check(p.sprayer.spray_once() and p.sprayer.tank.empty(), "a cost-4 mortar glob fires from 2 units and takes them both")
-	check((p.sprayer._projectiles[-1].shot as Shot).cost == 4 and (p.sprayer._projectiles[-1].shot as Shot).delivery == &"glob" and (p.sprayer._projectiles[-1].shot as Shot).radius == 1.1,
-		"at full size")
+	check((p.sprayer._projectiles[-1].shot as Shot).cost == 2 and (p.sprayer._projectiles[-1].shot as Shot).delivery == &"glob" and (p.sprayer._projectiles[-1].shot as Shot).radius == 1.1,
+		"at full size, costing the 2 units it took")
 	p.sprayer.relics.add(&"wide_coat")
 	stock(p, Mat.FOAM, 1)
 	check(p.sprayer.spray_once() and p.sprayer.tank.empty(), "wide coat then mortar held: the last delivery wins and fires (glob)")
 	check((p.sprayer._projectiles[-1].shot as Shot).delivery == &"glob", "a glob, not a cone")
+	p.sprayer.relics.reset()
+	p.sprayer.relics.add_relic(rec)
+	p.sprayer.relics.add(&"mortar")
+	empty_tank(p)
+	stock(p, Mat.FOAM, 1)
+	p.global_position = Vector3(0.0, 2.1, 1.0)
+	await step(2)
+	p.look_at_point(p.global_position + Vector3(0.0, 0.0, -0.05))
+	await step(2)
+	p.sprayer.spray_once()
+	await wait(0.3)
+	check(p.sprayer.tank.total() <= 1, "a short mortar shot refunded by the self-guard puts back what it took, no more (%d)" % p.sprayer.tank.total())
 	p.sprayer.relics.reset()
 	p.sprayer.relics.add_relic(rec)
 
@@ -260,6 +272,11 @@ func _run() -> void:
 	for i in 40:
 		p.sprayer.relics.add(&"wide_bore")
 	check(p.sprayer.dig_radius() == SiphonSprayer.MAX_DIG_RADIUS, "the dig radius is capped at %d m" % SiphonSprayer.MAX_DIG_RADIUS)
+	for i in 20:
+		p.sprayer.relics.add(&"deep_tank") # 60 stacks in all: 300 * 2^60 is past a 64-bit integer
+	await step(2)
+	check(p.sprayer.tank.capacity > 0 and p.sprayer.tank.room() > 0 and Num.short(p.sprayer.tank.capacity).ends_with("B"),
+		"60 deep tanks: the capacity stays a positive number (%d)" % p.sprayer.tank.capacity)
 	p.sprayer.relics.reset()
 	p.sprayer.relics.add_relic(rec)
 	await step(2)
