@@ -1,3 +1,5 @@
+> **Superseded in part (2026-12-17):** §3 chambers and pressure, §4 nozzles and §6 pickups are replaced by `2026-12-17-tank-and-relics-design.md` (one tank, relics, no bot).
+
 # Siphon-Sprayer rewrite — design
 
 Source of truth for *what the game is*: `docs/design-docs/flooded_city_tower_gdd.md` (rewritten in f7e2b59; "the GDD"
