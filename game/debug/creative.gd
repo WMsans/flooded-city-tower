@@ -51,6 +51,12 @@ func _ready() -> void:
 		return
 	ui.build(world.material_set.materials, material)
 	ui.add_row("Tank", ["Fill tank"], false, func(_name: String, _on: bool) -> void: grant())
+	var relics := Relics.ids().map(func(id: StringName) -> String: return Relics.make(id).title())
+	ui.add_row("Relics", relics + ["+10 Deep Tank"], false, func(name: String, _on: bool) -> void:
+		if name == "+10 Deep Tank":
+			grant_relic(&"deep_tank", 10)
+		else:
+			grant_relic(Relics.ids()[relics.find(name)]))
 	ui.add_row("State", STATES.keys(), true, set_state)
 	ui.add_row("Tonight", Weather.FRONTS.map(func(f: StringName) -> String: return String(f).capitalize()), true,
 		func(front: String, on_now: bool) -> void: set_front(StringName(front.to_lower()), on_now))
@@ -145,6 +151,14 @@ func grant() -> bool:
 	tank.fill(material, state, tank.capacity)
 	player.sprayer.changed.emit()
 	return true
+
+
+## `stacks` of the relic `id` for the player; nothing for an id that is no relic or with no player.
+func grant_relic(id: StringName, stacks := 1) -> void:
+	if player == null or not Relics.ids().has(id):
+		return
+	for i in stacks:
+		player.sprayer.relics.add(id)
 
 
 ## Puts `front` in tonight's weather or takes it out; it lasts until the night changes. Whether there is weather.

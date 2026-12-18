@@ -84,6 +84,21 @@ func _run() -> void:
 	press(mode, "Fill tank")
 	check(is_equal_approx(tank.state_of(Mat.STEEL).charge, 1.0), "the state toggles reach the tank")
 
+	print("relics")
+	var titles := Relics.ids().map(func(id: StringName) -> String: return Relics.make(id).title())
+	var buttons := mode.ui.find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	check(titles.all(func(t: String) -> bool: return buttons.has(t)) and buttons.has("+10 Deep Tank"),
+		"a button for each of the %d relics and for +10 Deep Tank" % titles.size())
+	mode.grant_relic(&"deep_tank", 3)
+	check(p.sprayer.relics.stacks_of(&"deep_tank") == 3, "grant_relic gives its stacks")
+	mode.grant_relic(&"no_such_relic", 2)
+	check(p.sprayer.relics.items.size() == 1, "an unknown relic changes nothing")
+	press(mode, "+10 Deep Tank")
+	check(p.sprayer.relics.stacks_of(&"deep_tank") == 13, "the button gives ten more")
+	mode.player = null
+	mode.grant_relic(&"deep_tank")
+	mode.player = p
+
 	print("weather")
 	check(not mode.set_front(&"surge", true), "no weather in this scene to set")
 	var sky := Weather.new()
