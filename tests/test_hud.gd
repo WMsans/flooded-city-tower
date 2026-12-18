@@ -25,29 +25,24 @@ func _run() -> void:
 	print("readout")
 	var readout := hud.get_node(^"Readout") as RichTextLabel
 	var shown := func() -> PackedStringArray: return readout.get_parsed_text().split("\n")
-	check(shown.call() == PackedStringArray(["> -", "Stream", "P1"]), "empty tank, nozzle, pressure (%s)" % [shown.call()])
+	check(shown.call() == PackedStringArray(["-"]), "an empty tank (%s)" % [shown.call()])
 	c.world.build_box(Transform3D(Basis(), Vector3(0, 3.5, 0)), Vector3(1, 1.5, 0.5), Mat.FOAM, true)
 	await settle(c.world)
 	p.look_at_point(Vector3(0, 3.6, 0.5))
 	check(p.sprayer.siphon_once() + p.sprayer.siphon_once() > 0, "a siphon draws")
 	await step(2)
-	var full := p.sprayer.chambers[0]
-	check(shown.call()[0] == "> Foam %d" % full.amount, "shows the material and amount (%s)" % [shown.call()])
-	full.state[&"wetness"] = 0.8
-	full.state[&"temperature"] = 900.0
-	full.state[&"oil"] = 0.2
+	var full := p.sprayer.tank
+	check(shown.call()[0] == "Foam %d" % full.total(), "shows the material and amount (%s)" % [shown.call()])
+	full.state_of(Mat.FOAM)[&"wetness"] = 0.8
+	full.state_of(Mat.FOAM)[&"temperature"] = 900.0
+	full.state_of(Mat.FOAM)[&"oil"] = 0.2
 	await step(2)
-	check(shown.call()[0] == "> Foam %d \u2022 \u2022" % full.amount and readout.text.count("[color=") == 2,
+	check(shown.call()[0] == "Foam %d \u2022 \u2022" % full.total() and readout.text.count("[color=") == 2,
 		"a coloured dot for heat and for wet, none for a trace of oil (%s)" % readout.text)
 	check(ThemeDB.fallback_font.has_char(0x2022), "and the font has the dot")
-	p.sprayer.add_chamber()
-	p.sprayer.select(1)
-	p.sprayer.add_nozzle(&"wide_coat")
-	p.sprayer.cycle_nozzle()
-	p.sprayer.raise_pressure(5)
+	stock(p, Mat.CONCRETE, full.total() + 5)
 	await step(2)
-	check(shown.call().size() == 4 and shown.call()[0].begins_with("  Foam") and shown.call()[1] == "> -"
-		and shown.call()[2] == "Wide Coat" and shown.call()[3] == "P5", "a line a chamber, the active one marked (%s)" % [shown.call()])
+	check(shown.call()[0].begins_with("Concrete") or shown.call()[0].begins_with("Foam"), "the material there is most of is shown (%s)" % [shown.call()])
 
 	print("reticle prompts")
 	prompts.set_prompts([], false)

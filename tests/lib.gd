@@ -121,6 +121,18 @@ func player(c: CityWorld, at: Vector3) -> Player:
 	return p
 
 
+## `n` units of `material` carrying `state` into `p`'s tank.
+func stock(p: Player, material: int, n: int, state := {}) -> void:
+	p.sprayer.tank.fill(material, state, n)
+	p.sprayer.changed.emit()
+
+
+## `p`'s tank emptied.
+func empty_tank(p: Player) -> void:
+	p.sprayer.tank.held.clear()
+	p.sprayer.changed.emit()
+
+
 ## The material of the solid at `at` (just inside a surface, say), or -1 for none. Tears a 0.6 m sample out to read it:
 ## a raycast reports the material of the air voxel at the surface, which stays what was built there, whatever the
 ## solid under it became.

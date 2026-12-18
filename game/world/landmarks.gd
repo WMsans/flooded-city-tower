@@ -3,13 +3,6 @@ extends Loot
 ## Where a seed's live landmarks stand: a boiler on every ship, a cryo-vault on every seawall, a lightning mast on the
 ## Beacon Spire and driftwood embers on one island in three. Like Loot, each appears only once its ground is loaded.
 
-static var heat_active := false ## a Heat front is up: refining takes 200 C less
-
-
-static func refine_heat() -> float:
-	return Mat.REFINE_HEAT - (200.0 if heat_active else 0.0)
-
-
 func _ready() -> void:
 	pass # the city lays these out, once its seed is set
 

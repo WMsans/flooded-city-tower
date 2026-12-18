@@ -1,5 +1,6 @@
 # tests/run.sh nozzles
-# Nozzles (stream, wide_coat, mortar, jet), recoil on shooter and stood-on fragment, and the close blast.
+# The Stream and the old nozzles as relics (wide_coat, mortar, jet): what each costs and does, recoil on shooter and
+# stood-on fragment, and the close blast.
 extends TestLib
 
 var c: CityWorld
@@ -13,27 +14,17 @@ func _climber_at(at: Vector3) -> Climber:
 	return k
 
 
+## `p` holds just the relic `n` (the Stream, with none, for &"stream").
+func _nozzle(p: Player, n: StringName) -> void:
+	p.sprayer.relics.reset()
+	if n != &"stream":
+		p.sprayer.relics.add(n)
+
+
 func _run() -> void:
-	print("Nozzles definitions and cycle_nozzle")
-	check(Nozzles.ALL == [&"stream", &"wide_coat", &"mortar", &"jet"], "Nozzles.ALL matches four nozzles")
-	var expected := {
-		&"stream": {"cost": 1, "cooldown": 0.08, "speed": 26.0, "gravity": 14.0, "radius": 0.5, "recoil": 0.6, "delivery": &"shot"},
-		&"wide_coat": {"cost": 1, "cooldown": 0.12, "radius": 1.5, "recoil": 0.2, "delivery": &"cone"},
-		&"mortar": {"cost": 4, "cooldown": 0.6, "speed": 14.0, "gravity": 18.0, "radius": 1.1, "recoil": 1.5, "delivery": &"glob"},
-		&"jet": {"cost": 1, "cooldown": 0.03, "speed": 45.0, "gravity": 4.0, "radius": 0.35, "recoil": 2.2, "delivery": &"beam"},
-	}
-	for n: StringName in Nozzles.ALL:
-		var d := Nozzles.def(n)
-		var exp: Dictionary = expected[n]
-		var ok := true
-		for k: String in exp:
-			if not d.has(k):
-				ok = false
-			elif exp[k] is float:
-				ok = ok and is_equal_approx(float(d[k]), float(exp[k]))
-			else:
-				ok = ok and d[k] == exp[k]
-		check(ok, "Nozzles.def(&\"%s\") matches starting values" % n)
+	print("the relic nozzles")
+	for id: StringName in [&"wide_coat", &"mortar", &"jet"]:
+		check(Relics.ids().has(id), "%s is a relic" % id)
 
 	c = await city()
 
@@ -45,44 +36,27 @@ func _run() -> void:
 	var p := player(c, Vector3(-4.0, 2.1, -1.8))
 	await step(4)
 
-	print("cycle_nozzle only cycles through nozzles held")
-	p.sprayer.cycle_nozzle()
-	check(p.sprayer.nozzle == &"stream", "cycle_nozzle stays on stream when only stream is held")
-	p.sprayer.add_nozzle(&"mortar")
-	p.sprayer.add_nozzle(&"mortar")
-	check(p.sprayer.nozzles == [&"stream", &"mortar"], "add_nozzle unlocks without duplicates")
-	p.sprayer.cycle_nozzle()
-	check(p.sprayer.nozzle == &"mortar", "cycle_nozzle advances to mortar")
-	p.sprayer.cycle_nozzle()
-	check(p.sprayer.nozzle == &"stream", "cycle_nozzle wraps to stream without visiting unheld nozzles")
-	p.sprayer.add_nozzle(&"wide_coat")
-	p.sprayer.add_nozzle(&"jet")
-	check(p.sprayer.nozzles.size() == 4, "all four nozzles can be held")
-
 	print("each nozzle consumes cost units per shot")
-	var ch := p.sprayer.chambers[0]
+	var ch := p.sprayer.tank
 	ch.fill(Mat.STEEL, {}, 20) # dense carrier so skyward shots do not spawn a raft on open water mid-test
 	p.look_at_point(p.global_position + Vector3(0.0, 20.0, -10.0))
 	await step(2)
 	var costs := {&"stream": 1, &"wide_coat": 1, &"mortar": 4, &"jet": 1}
-	for n: StringName in Nozzles.ALL:
-		while p.sprayer.nozzle != n:
-			p.sprayer.cycle_nozzle()
-		var before := ch.amount
+	for n: StringName in [&"stream", &"wide_coat", &"mortar", &"jet"]:
+		_nozzle(p, n)
+		var before := ch.total()
 		check(p.sprayer.spray_once(), "%s fires a shot" % n)
-		check(before - ch.amount == int(costs[n]), "%s consumes %d unit(s) (%d -> %d)" % [n, int(costs[n]), before, ch.amount])
+		check(before - ch.total() == int(costs[n]), "%s consumes %d unit(s) (%d -> %d)" % [n, int(costs[n]), before, ch.total()])
 
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 3)
-	while p.sprayer.nozzle != &"mortar":
-		p.sprayer.cycle_nozzle()
-	check(not p.sprayer.spray_once() and ch.amount == 3, "mortar refuses when chamber holds < 4 units")
+	_nozzle(p, &"mortar")
+	check(p.sprayer.spray_once() and ch.empty(), "mortar fires with fewer than 4 units, and takes what is left")
 
 	print("wide_coat repaints concrete wall to glass without changing density")
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.GLASS, {}, Nozzles.WIDE_COAT_PULSE)
-	while p.sprayer.nozzle != &"wide_coat":
-		p.sprayer.cycle_nozzle()
+	_nozzle(p, &"wide_coat")
 	p.global_position = Vector3(-4.0, 2.1, -1.8)
 	p.velocity = Vector3.ZERO
 	await step(2)
@@ -115,7 +89,7 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(frag_body.global_position)
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.GLASS, {}, Nozzles.WIDE_COAT_PULSE)
 	check(p.sprayer.spray_once(), "wide_coat fired at concrete fragment")
 	await settle(c.world)
@@ -131,7 +105,7 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(target_k.global_position)
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.STEEL, {"oil": 1.0}, Nozzles.WIDE_COAT_PULSE)
 	check(p.sprayer.spray_once(), "wide_coat steel+oil fired at climber")
 	await step(4)
@@ -145,10 +119,9 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(Vector3(4.0, 3.8, -4.0))
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 12)
-	while p.sprayer.nozzle != &"mortar":
-		p.sprayer.cycle_nozzle()
+	_nozzle(p, &"mortar")
 	var edit_aabbs: Array[AABB] = []
 	var conn := func(aabb: AABB, _r: Dictionary) -> void:
 		edit_aabbs.append(aabb)
@@ -176,23 +149,21 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(p.global_position + Vector3(0.0, 0.0, -0.05))
 	await step(2)
-	var before_sg := ch.amount
+	var before_sg := ch.total()
 	p.sprayer.spray_once()
 	await wait(0.3)
-	check(ch.amount == before_sg, "mortar self-guard refunds full 4 units (%d == %d)" % [ch.amount, before_sg])
+	check(ch.total() == before_sg, "mortar self-guard refunds full 4 units (%d == %d)" % [ch.total(), before_sg])
 
 	print("jet with water pushes swimming player >= 3x farther in 1 s than stream with water")
 	c.flood.level = 4.0
 	var sw := player(c, Vector3(-12.0, 2.4, 0.0))
-	sw.sprayer.add_nozzle(&"jet")
 	sw.rotation.y = PI * 0.5
 	sw.camera.rotation.x = 0.0
 	await step(6)
 	check(sw.state == Player.SWIM, "player is swimming before recoil test")
 
-	sw.sprayer.chambers[0].fill(Mat.WATER, {}, Chamber.CAPACITY)
-	while sw.sprayer.nozzle != &"stream":
-		sw.sprayer.cycle_nozzle()
+	sw.sprayer.tank.fill(Mat.WATER, {}, Tank.BASE_CAPACITY)
+	_nozzle(sw, &"stream")
 	var x_stream0 := sw.global_position.x
 	sw.intent = {"move": Vector2.ZERO, "spray": true}
 	await step(60)
@@ -204,9 +175,8 @@ func _run() -> void:
 	sw.rotation.y = PI * 0.5
 	sw.camera.rotation.x = 0.0
 	await step(6)
-	sw.sprayer.chambers[0].fill(Mat.WATER, {}, Chamber.CAPACITY)
-	while sw.sprayer.nozzle != &"jet":
-		sw.sprayer.cycle_nozzle()
+	sw.sprayer.tank.fill(Mat.WATER, {}, Tank.BASE_CAPACITY)
+	_nozzle(sw, &"jet")
 	var x_jet0 := sw.global_position.x
 	sw.intent = {"move": Vector2.ZERO, "spray": true}
 	await step(60)
@@ -221,13 +191,13 @@ func _run() -> void:
 	sw.rotation.y = PI * 0.5
 	sw.camera.rotation.x = 0.0
 	await step(6)
-	sw.sprayer.chambers[0].take(Chamber.CAPACITY)
-	sw.sprayer.chambers[0].fill(Mat.WATER, {}, 5)
+	sw.sprayer.tank.held.clear()
+	sw.sprayer.tank.fill(Mat.WATER, {}, 5)
 	sw.sprayer.spray_once()
 	var vx_water := sw.velocity.x
 	sw.velocity = Vector3.ZERO
-	sw.sprayer.chambers[0].take(Chamber.CAPACITY)
-	sw.sprayer.chambers[0].fill(Mat.FOAM, {}, 5)
+	sw.sprayer.tank.held.clear()
+	sw.sprayer.tank.fill(Mat.FOAM, {}, 5)
 	sw.sprayer.spray_once()
 	var vx_foam := sw.velocity.x
 	check(is_equal_approx(vx_foam, vx_water * 0.5),
@@ -245,15 +215,13 @@ func _run() -> void:
 	raft.global_position = Vector3(16.0, 0.8, 0.0)
 	await wait(1.0)
 	var sailor := player(c, raft.global_position + Vector3(0.0, 0.6, 0.0))
-	sailor.sprayer.add_nozzle(&"jet")
-	while sailor.sprayer.nozzle != &"jet":
-		sailor.sprayer.cycle_nozzle()
+	_nozzle(sailor, &"jet")
 	sailor.rotation.y = PI * 0.5
 	sailor.camera.rotation.x = 0.0
 	await until(1.5, func() -> bool: return sailor.floor_collider() == raft)
 	check(sailor.floor_collider() == raft, "sailor stands on fragment body")
 	var raft_x0 := raft.global_position.x
-	sailor.sprayer.chambers[0].fill(Mat.WATER, {}, Chamber.CAPACITY)
+	sailor.sprayer.tank.fill(Mat.WATER, {}, Tank.BASE_CAPACITY)
 	sailor.intent = {"move": Vector2.ZERO, "spray": true}
 	await step(20)
 	sailor.intent = {"move": Vector2.ZERO, "spray": false}
@@ -272,9 +240,8 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(cl.global_position)
 	await step(2)
-	while p.sprayer.nozzle != &"mortar":
-		p.sprayer.cycle_nozzle()
-	ch.take(Chamber.CAPACITY)
+	_nozzle(p, &"mortar")
+	ch.held.clear()
 	ch.fill(Mat.STEEL, {}, 5)
 	p.intent = {"move": Vector2.ZERO, "spray": true}
 	await step(3)
@@ -282,7 +249,7 @@ func _run() -> void:
 	await step(2)
 	check(cl.mode == Climber.LOOSE, "close-blast tap knocks clinging climber to Climber.LOOSE (mode=%d)" % cl.mode)
 	check(is_equal_approx(cl.health, Climber.HEALTH), "close-blast does not deal steel slug damage (hp=%.1f)" % cl.health)
-	check(ch.amount == 4, "close-blast costs 1 unit regardless of nozzle (amt=%d)" % ch.amount)
+	check(ch.total() == 4, "close-blast costs 1 unit regardless of nozzle (amt=%d)" % ch.total())
 	cl.queue_free()
 	bait.queue_free()
 
@@ -309,40 +276,38 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(crate2.global_position)
 	await step(2)
-	while p.sprayer.nozzle != &"mortar":
-		p.sprayer.cycle_nozzle()
-	ch.take(Chamber.CAPACITY)
+	_nozzle(p, &"mortar")
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 8)
 	p.intent = {"move": Vector2.ZERO, "spray": true}
 	await step(12)
 	p.intent = {"move": Vector2.ZERO, "spray": false}
 	await step(2)
-	check(ch.amount == 4, "hold >= TAP fires normal mortar (cost 4 -> amt=%d)" % ch.amount)
+	check(ch.total() == 4, "hold >= TAP fires normal mortar (cost 4 -> amt=%d)" % ch.total())
 	crate2.queue_free()
 
 	print("wide_coat is priced by what it paints, and siphoning it back gives no more")
 	p.global_position = Vector3(-5.0, 2.1, 2.4) # facing the concrete wall the climber was on, 1.6 m off
 	p.velocity = Vector3.ZERO
-	while p.sprayer.nozzle != &"wide_coat":
-		p.sprayer.cycle_nozzle()
-	ch.take(Chamber.CAPACITY)
+	_nozzle(p, &"wide_coat")
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, Nozzles.WIDE_COAT_PULSE - 1)
 	p.look_at_point(Vector3(-5.0, 3.5, 4.0))
 	await step(2)
-	check(not p.sprayer.spray_once() and ch.amount == Nozzles.WIDE_COAT_PULSE - 1, "it needs a full pulse in the chamber to fire")
-	ch.fill(Mat.FOAM, {}, Chamber.CAPACITY)
+	check(p.sprayer.spray_once() and ch.total() < Nozzles.WIDE_COAT_PULSE - 1, "it fires with less than a pulse in the tank, paying for what it paints")
+	ch.fill(Mat.FOAM, {}, Tank.BASE_CAPACITY)
 	var spent := 0
 	var each: Array[int] = []
 	for aim: Vector3 in [Vector3(-5.5, 3.0, 4.0), Vector3(-4.5, 3.0, 4.0), Vector3(-5.0, 4.0, 4.0), Vector3(-5.0, 5.0, 4.0)]:
 		p.look_at_point(aim)
 		await step(2)
-		var before := ch.amount
+		var before := ch.total()
 		p.sprayer.spray_once()
-		each.append(before - ch.amount)
-		spent += before - ch.amount
+		each.append(before - ch.total())
+		spent += before - ch.total()
 	await settle(c.world)
 	check(each.max() > 1 and each.max() < Nozzles.WIDE_COAT_PULSE, "a pulse on a wall costs what it paints, under a full pulse (%s)" % [each])
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	var got := 0
 	for i in 4:
 		for x in range(-13, -6):

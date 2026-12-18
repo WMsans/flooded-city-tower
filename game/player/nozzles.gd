@@ -1,22 +1,9 @@
 class_name Nozzles
-## Nozzle definitions and delivery helpers for the Siphon-Sprayer.
+## Delivery helpers for the Siphon-Sprayer's shots (a relic sets a shot's delivery).
 
-const ALL: Array[StringName] = [&"stream", &"wide_coat", &"mortar", &"jet"]
 const WIDE_COAT_RANGE := 3.0
 const WIDE_COAT_DEPTH := 0.3
-const WIDE_COAT_PULSE := 14 ## units a chamber must hold to fire it: the most one pulse can paint, half its ball (7.1 m3)
-
-const DEFS := {
-	&"stream": {"cost": 1, "cooldown": 0.08, "speed": 26.0, "gravity": 14.0, "radius": 0.5, "recoil": 0.6, "delivery": &"shot"},
-	&"wide_coat": {"cost": 1, "cooldown": 0.12, "speed": 0.0, "gravity": 0.0, "radius": 1.5, "recoil": 0.2, "delivery": &"cone"},
-	&"mortar": {"cost": 4, "cooldown": 0.6, "speed": 14.0, "gravity": 18.0, "radius": 1.1, "recoil": 1.5, "delivery": &"glob"},
-	&"jet": {"cost": 1, "cooldown": 0.03, "speed": 45.0, "gravity": 4.0, "radius": 0.35, "recoil": 2.2, "delivery": &"beam"},
-}
-
-
-## Returns a copy of nozzle `n`'s parameter dictionary, or an empty dictionary if unknown.
-static func def(n: StringName) -> Dictionary:
-	return (DEFS[n] as Dictionary).duplicate() if DEFS.has(n) else {}
+const WIDE_COAT_PULSE := 14 ## units a cone may take: the most one pulse can paint, half its ball (7.1 m3)
 
 
 ## Returns the shot direction for `delivery` along `aim_basis`.

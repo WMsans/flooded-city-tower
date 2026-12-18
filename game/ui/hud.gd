@@ -1,6 +1,6 @@
 extends CanvasLayer
-## The local player's HUD: crosshair, reticle prompts, and what the sprayer holds: a line a chamber with its material,
-## amount and a dot for each state it carries, the active one marked; then the nozzle and the pressure tier.
+## The local player's HUD: crosshair, reticle prompts, and what the tank holds: the material there is most of, the total
+## and a dot for each state it carries.
 
 const SHOWS := 0.3 ## a state above this gets its dot
 const HOT := 100.0 ## degrees C: the temperature's own mark
@@ -22,21 +22,14 @@ func _ready() -> void:
 
 
 func _process(_dt: float) -> void:
-	var sprayer := player.sprayer
-	var lines := PackedStringArray()
-	for i in sprayer.chambers.size():
-		var chamber := sprayer.chambers[i]
-		var line := "> " if i == sprayer.active else "  "
-		if chamber.empty():
-			line += "-"
-		else:
-			line += "%s %d" % [_materials[chamber.material].resource_name, chamber.amount]
-			for f: StringName in DOTS:
-				if float(chamber.state.get(f, 0.0)) > (HOT if f == &"temperature" else SHOWS):
-					line += " [color=#%s]\u2022[/color]" % DOTS[f]
-		lines.append(line)
-	lines.append(String(sprayer.nozzle).capitalize())
-	lines.append("P%d" % sprayer.pressure)
-	var text := "\n".join(lines)
+	var tank := player.sprayer.tank
+	var text := "-"
+	if not tank.empty():
+		var m := tank.dominant()
+		var state := tank.state_of(m)
+		text = "%s %d" % [_materials[m].resource_name, tank.total()]
+		for f: StringName in DOTS:
+			if float(state.get(f, 0.0)) > (HOT if f == &"temperature" else SHOWS):
+				text += " [color=#%s]\u2022[/color]" % DOTS[f]
 	if text != _readout.text:
 		_readout.text = text

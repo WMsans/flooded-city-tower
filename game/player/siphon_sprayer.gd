@@ -1,15 +1,18 @@
 class_name SiphonSprayer
 extends Node
-## The Siphon-Sprayer: draws voxels, debris and flood water with live chemistry state into tank chambers,
-## and sprays them back out through the equipped nozzle.
+## The Siphon-Sprayer: draws voxels, debris and flood water with their chemistry state into one tank, a mix, and
+## sprays it back out a unit at a time, drawn in proportion to what is held. Relics change its stats and behaviour.
 
 signal changed
 
-const MAX_CHAMBERS := 3
-const REACH: Array[float] = [4.0, 5.0, 6.0, 7.0, 8.0]
-const SIPHON_RATE: Array[float] = [6.0, 8.0, 10.0, 12.0, 14.0]
+const BASE_DIG_RADIUS := 1.0 ## m, of the ball a siphon pulse digs
+const BASE_DIG_RATE := 6.0 ## pulses a second
+const BASE_REACH := 4.0
+const BASE_HARDNESS := 1.0
+const MAX_DIG_RADIUS := 30.0
+const KILL_RANGE := 40.0 ## m within which a mutant's death is a relic's on_kill
 const UNIT_RADIUS := 0.5
-const UNIT_VOLUME := 0.52
+const UNIT_VOLUME := Tank.UNIT_VOLUME
 const TAP := 0.15
 const CLOSE_RANGE := 1.5
 const CLOSE_PUSH := 6.0
@@ -25,21 +28,16 @@ const BUOYANT_RAFT_MATS: Array[int] = [Mat.FOAM, Mat.TIMBER, Mat.RUBBER, Mat.ICE
 const STAMP_RADIUS := 0.6
 const STAMP_LIFETIME := 0.5
 const STAMP_RATE := 10.0
-const VENT_DROP := 8
 const MUZZLE := 4.0 ## metres out at which a shot is drawn full size: it leaves from the eye
 
 var player: Player
-var chambers: Array[Chamber] = []
-var active := 0
-var pressure := 1
-var nozzles: Array[StringName] = [&"stream"]
-var nozzle := &"stream"
-
+var tank := Tank.new()
 var relics := RelicSet.new()
 
 var _siphon_cd := 0.0
 var _dug := false ## the last siphon dug something, whether or not it came to a whole unit
 var _spray_cd := 0.0
+var _last_cooldown := 0.08 ## the cooldown of the shot just fired
 var _spray_was := false
 var _spray_hold := 0.0
 var _tap_pending := false
@@ -54,6 +52,29 @@ func stat(name: StringName, base: float) -> float:
 	return relics.modify(name, base)
 
 
+## The radius of the ball a siphon pulse digs, m.
+func dig_radius() -> float:
+	return clampf(stat(Stats.DIG_RADIUS, BASE_DIG_RADIUS), 0.25, MAX_DIG_RADIUS)
+
+
+## The hardest material a siphon pulse digs, 1 to 5.
+func carve_hardness() -> int:
+	return clampi(int(stat(Stats.CARVE_HARDNESS, BASE_HARDNESS)), 1, 5)
+
+
+func reach() -> float:
+	return stat(Stats.REACH, BASE_REACH)
+
+
+## Units of sea water one siphon pulse takes: those of its dig ball.
+func water_units() -> int:
+	return floori(4.0 / 3.0 * PI * pow(dig_radius(), 3.0) / UNIT_VOLUME)
+
+
+func _sync_capacity() -> void:
+	tank.capacity = int(stat(Stats.TANK_CAPACITY, float(Tank.BASE_CAPACITY)))
+
+
 ## Damage dealt to a body by a projectile of `hardness`.
 static func damage(hardness: int) -> float:
 	if hardness <= 1:
@@ -61,14 +82,13 @@ static func damage(hardness: int) -> float:
 	return [5.0, 15.0, 30.0][hardness - 2] if hardness < 5 else 60.0
 
 
-func _init() -> void:
-	chambers = [Chamber.new()]
-
-
 func _ready() -> void:
 	player = get_parent() as Player
 	relics.sprayer = self
 	_rng.randomize()
+	get_tree().node_added.connect(_watch)
+	for m in get_tree().get_nodes_in_group(&"mutant"):
+		_watch(m)
 
 
 func _exit_tree() -> void:
@@ -89,7 +109,7 @@ func step(dt: float, siphon_held: bool, spray_held: bool) -> void:
 		if _siphon_cd <= 0.0:
 			_dug = false
 			if siphon_once() > 0 or _dug: # a dig worth less than a unit is a pulse too
-				var rate := SIPHON_RATE[clampi(pressure - 1, 0, SIPHON_RATE.size() - 1)]
+				var rate := maxf(stat(Stats.DIG_RATE, BASE_DIG_RATE), 0.1)
 				_siphon_cd = maxf(_siphon_cd + 1.0 / rate, 0.0)
 			else:
 				_siphon_cd = 0.0
@@ -114,24 +134,24 @@ func step(dt: float, siphon_held: bool, spray_held: bool) -> void:
 	_spray_was = spray_held
 
 
-## Pulls one siphon pulse along camera aim into the active or first empty chamber, or infuses the active chamber at what
-## cannot be carved. Returns units gained, 1 for an infusion.
+## Pulls one siphon pulse along camera aim into the tank. Returns units gained.
 func siphon_once() -> int:
 	if not _ready_to_act():
 		return 0
+	_sync_capacity()
 	var city := player.city
 	var from := player.camera.global_position
 	var dir := -player.camera.global_basis.z
-	var reach := REACH[clampi(pressure - 1, 0, REACH.size() - 1)]
+	var span := reach()
 	var space := player.get_world_3d().direct_space_state
-	var phys := _cast_live(space, from, from + dir * reach, 1 | TerrainDebris.DEBRIS_LAYER, [player.get_rid()], true)
-	var terrain: Dictionary = city.world.raycast(from, dir, reach)
+	var phys := _cast_live(space, from, from + dir * span, 1 | TerrainDebris.DEBRIS_LAYER, [player.get_rid()], true)
+	var terrain: Dictionary = city.world.raycast(from, dir, span)
 	var d_phys := from.distance_to(phys.position) if not phys.is_empty() else INF
 	var d_terr := from.distance_to(terrain.position) if not terrain.is_empty() else INF
 	var d_water := INF
 	if from.y > city.flood.level and dir.y < -0.0001:
 		var t := (city.flood.level - from.y) / dir.y
-		if t >= 0.0 and t <= reach:
+		if t >= 0.0 and t <= span:
 			d_water = t
 
 	if d_phys <= d_terr and d_phys < d_water and not phys.is_empty():
@@ -146,54 +166,60 @@ func siphon_once() -> int:
 	if d_terr <= d_water and not terrain.is_empty():
 		return _siphon_terrain(terrain)
 
-	if d_water <= reach or (from.y <= city.flood.level and d_phys == INF and d_terr == INF):
+	if d_water <= span or (from.y <= city.flood.level and d_phys == INF and d_terr == INF):
 		return _siphon_flood()
 
 	return 0
 
 
-## Fires one shot from the active chamber along camera aim using the equipped nozzle. Returns whether a shot was fired.
+## Draws one unit from the tank into a shot: the Stream, as the relics change it. Null when the tank is empty.
+func make_shot() -> Shot:
+	var drawn := tank.draw(_rng)
+	if drawn.is_empty():
+		return null
+	var shot := Shot.stream(int(drawn.material), drawn.state)
+	relics.emit(&"on_shot", [shot])
+	shot.radius = stat(Stats.SHOT_RADIUS, shot.radius)
+	shot.speed = stat(Stats.SHOT_SPEED, shot.speed)
+	shot.recoil = stat(Stats.RECOIL, shot.recoil)
+	shot.cooldown = shot.cooldown / maxf(stat(Stats.FIRE_RATE, 1.0), 0.01)
+	return shot
+
+
+## Fires one shot along camera aim. It always flies at full size: with fewer units in the tank than its cost it takes
+## what is left. Returns whether a shot was fired (not with an empty tank).
 func spray_once() -> bool:
 	if not _ready_to_act():
 		return false
-	var def := Nozzles.def(nozzle)
-	if def.is_empty():
+	_sync_capacity()
+	var shot := make_shot()
+	if shot == null:
 		return false
-	var cost := int(def.get("cost", 1))
-	var delivery: StringName = def.get("delivery", &"shot")
-	var pulse := Nozzles.WIDE_COAT_PULSE if delivery == &"cone" else cost # what the chamber must hold to fire
-	var ch := active_chamber()
-	if ch == null or ch.amount < pulse:
-		return false
-	var mat := ch.material
-	var st := ch.state.duplicate()
-	if delivery != &"cone": # a cone is paid for by what it painted, below
-		ch.take(cost)
-		changed.emit()
+	tank.take_any(shot.cost - 1, shot.material, _rng) # the unit drawn is the first of its cost
+	_last_cooldown = shot.cooldown
+	changed.emit()
 
 	var cam := player.camera
 	var origin := cam.global_position
 	var aim_basis := cam.global_basis
 	var aim := -aim_basis.z.normalized()
-	_apply_recoil(aim, float(def.get("recoil", 0.0)) * (1.0 if mat == Mat.WATER else 0.5))
+	_apply_recoil(aim, shot.recoil * (1.0 if shot.material == Mat.WATER else 0.5))
 
-	var radius := float(def.get("radius", UNIT_RADIUS))
-	if delivery == &"cone":
+	if shot.delivery == &"cone":
 		var space := player.get_world_3d().direct_space_state
-		var painted := Nozzles.deliver_cone(player.city, space, origin, aim, [player.get_rid()], radius, mat, st,
-			_stamp_state, _apply_chem)
-		ch.take(clampi(ceili(painted / UNIT_VOLUME), cost, pulse)) # what it painted, its cost at least; the rest stays
+		var painted := Nozzles.deliver_cone(player.city, space, origin, aim, [player.get_rid()], shot.radius, shot.material,
+			shot.state, _stamp_state, _apply_chem)
+		# what it painted pays for it, a unit at least; the rest stays in the tank
+		tank.take_any(maxi(clampi(ceili(painted / UNIT_VOLUME), 1, Nozzles.WIDE_COAT_PULSE) - shot.cost, 0), shot.material, _rng)
 		changed.emit()
 		return true
 
-	var dir := Nozzles.aim_dir(aim_basis, delivery, _rng, SPREAD)
-	var speed := float(def.get("speed", 26.0))
-	var grav := float(def.get("gravity", 14.0))
+	var dir := Nozzles.aim_dir(aim_basis, shot.delivery, _rng, SPREAD)
 	var mesh := MeshInstance3D.new()
 	mesh.top_level = true
 	mesh.mesh = player.city.debris.shard_mesh(_shard_idx)
 	_shard_idx += 1
-	mesh.material_override = player.city.debris.shard_material(mat)
+	mesh.material_override = player.city.debris.shard_material(shot.material)
 	mesh.scale = Vector3.ONE * 0.05
 	add_child(mesh)
 	mesh.global_position = origin
@@ -201,12 +227,8 @@ func spray_once() -> bool:
 		"node": mesh,
 		"pos": origin,
 		"from": origin,
-		"vel": dir * speed,
-		"gravity": grav,
-		"radius": radius,
-		"cost": cost,
-		"mat": mat,
-		"state": st,
+		"vel": dir * shot.speed,
+		"shot": shot,
 		"life": 0.0,
 	})
 	return true
@@ -219,8 +241,7 @@ func close_blast() -> bool:
 	var targets := _close_blast_targets()
 	if targets.is_empty():
 		return false
-	var ch := active_chamber()
-	if ch == null or ch.take(1) <= 0:
+	if tank.take_any(1, tank.dominant(), _rng) <= 0:
 		return false
 	changed.emit()
 	var eye := player.camera.global_position
@@ -236,83 +257,15 @@ func close_blast() -> bool:
 		else:
 			body.sleeping = false
 			body.apply_central_impulse(dir * CLOSE_PUSH * minf(body.mass, PLAYER_MASS))
+	relics.emit(&"on_close_blast", [targets])
 	return true
-
-
-## Dumps up to VENT_DROP units as debris shards at the player's feet and empties the active chamber.
-func vent() -> void:
-	var ch := active_chamber()
-	if ch == null or ch.empty():
-		return
-	var mat := ch.material
-	var drop := mini(ch.amount, VENT_DROP)
-	ch.take(ch.amount)
-	changed.emit()
-	if player == null or player.city == null or not player.is_inside_tree():
-		return
-	if mat == Mat.WATER:
-		player.city.world.add_element_sphere(player.global_position, 0.8, {"wetness": 1.0}, STAMP_LIFETIME, STAMP_RATE)
-		return
-	if player.city.debris == null:
-		return
-	var feet := player.global_position + Vector3.UP * 0.4
-	for i in drop:
-		var a := TAU * float(i) / float(maxi(drop, 1))
-		var out := Vector3(cos(a), 0.0, sin(a))
-		player.city.debris.spawn_piece(feet + out * 0.45, mat, out * 1.6 + Vector3.UP * 1.0)
-
-
-## Selects chamber index `i` as the active chamber.
-func select(i: int) -> void:
-	if i < 0 or i >= chambers.size() or i == active:
-		return
-	active = i
-	changed.emit()
-
-
-## Cycles to the next unlocked nozzle.
-func cycle_nozzle() -> void:
-	if nozzles.size() <= 1:
-		return
-	var idx := nozzles.find(nozzle)
-	nozzle = nozzles[(idx + 1) % nozzles.size()]
-	changed.emit()
-
-
-## Adds an empty tank chamber up to MAX_CHAMBERS. Returns whether one was added.
-func add_chamber() -> bool:
-	if chambers.size() >= MAX_CHAMBERS:
-		return false
-	chambers.append(Chamber.new())
-	changed.emit()
-	return true
-
-
-## Raises Intake Pressure to `tier` if higher than the current tier.
-func raise_pressure(tier: int) -> void:
-	var next := clampi(maxi(pressure, tier), 1, REACH.size())
-	if next != pressure:
-		pressure = next
-		changed.emit()
-
-
-## Unlocks nozzle `n` if not already held.
-func add_nozzle(n: StringName) -> void:
-	if not nozzles.has(n):
-		nozzles.append(n)
-		changed.emit()
-
-
-## Returns the currently active Chamber, or null if out of range.
-func active_chamber() -> Chamber:
-	return chambers[active] if active >= 0 and active < chambers.size() else null
 
 
 func _physics_process(dt: float) -> void:
+	_sync_capacity()
+	relics.emit(&"on_tick", [dt])
 	if player != null and player.city != null and player.active and player.state != Player.DEAD:
-		var ambient := {"temperature": player.city.world.get_ambient_temperature()}
-		for ch in chambers:
-			ch.decay(dt, ambient)
+		tank.decay(dt, {"temperature": player.city.world.get_ambient_temperature()})
 	if _projectiles.is_empty():
 		return
 	if player == null or player.city == null or not player.is_inside_tree():
@@ -331,7 +284,7 @@ func _physics_process(dt: float) -> void:
 			_remove_projectile(i)
 			i -= 1
 			continue
-		var grav := float(proj.get("gravity", 14.0))
+		var grav := (proj.shot as Shot).gravity
 		var vel: Vector3 = proj.vel + Vector3.DOWN * grav * dt
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
@@ -347,15 +300,13 @@ func _physics_process(dt: float) -> void:
 			# a raft riding awash may lie just past where the shot meets the water
 			var under := _cast_live(space, water_pos, water_pos + vel.normalized() * AWASH_REACH, 1, base_exclude, false)
 			if under.is_empty() or city.bodies.fragment_of(under.collider) == null:
-				_on_flood_impact(water_pos, int(proj.mat), proj.state as Dictionary,
-					float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
+				_on_flood_impact(water_pos, proj.shot as Shot)
 				_remove_projectile(i)
 				i -= 1
 				continue
 			hit = under
 		if not hit.is_empty():
-			_on_impact(hit, vel, int(proj.mat), proj.state as Dictionary,
-				float(proj.get("radius", UNIT_RADIUS)), int(proj.get("cost", 1)))
+			_on_impact(hit, vel, proj.shot as Shot)
 			_remove_projectile(i)
 			i -= 1
 			continue
@@ -367,22 +318,22 @@ func _physics_process(dt: float) -> void:
 			node.global_position = next_pos
 			node.rotate_x(dt * 8.0)
 			node.rotate_y(dt * 6.0)
-			node.scale = Vector3.ONE * (float(proj.radius) / UNIT_RADIUS) * clampf(next_pos.distance_to(proj.from) / MUZZLE, 0.05, 1.0)
+			node.scale = Vector3.ONE * ((proj.shot as Shot).radius / UNIT_RADIUS) * clampf(next_pos.distance_to(proj.from) / MUZZLE, 0.05, 1.0)
 		i -= 1
+
+
+func _watch(n: Node) -> void:
+	if n is Mutant and not (n as Mutant).died.is_connected(_on_died):
+		(n as Mutant).died.connect(_on_died)
+
+
+func _on_died(m: Mutant) -> void:
+	if player != null and is_instance_valid(m) and m.global_position.distance_to(player.global_position) <= KILL_RANGE:
+		relics.emit(&"on_kill", [m])
 
 
 func _ready_to_act() -> bool:
 	return player != null and player.city != null and player.camera != null and player.is_inside_tree()
-
-
-func _target_chamber(mat: int) -> Chamber:
-	var cur := active_chamber()
-	if cur != null and cur.accepts(mat):
-		return cur
-	for ch in chambers:
-		if ch.empty() and ch.accepts(mat):
-			return ch
-	return null
 
 
 func _material_def(mat: int) -> VoxelMaterialDef:
@@ -392,15 +343,11 @@ func _material_def(mat: int) -> VoxelMaterialDef:
 
 func _siphon_debris(piece: RigidBody3D, point: Vector3) -> int:
 	var mat := int(piece.get_meta(&"material_id", -1))
-	var target := _target_chamber(mat)
-	if target == null:
+	var gained := tank.fill(mat, player.city.world.get_chemistry(point), int(piece.get_meta(&"piece_value", 1)))
+	if gained <= 0:
 		return 0
-	var st := player.city.world.get_chemistry(point)
-	var gained := target.fill(mat, st, int(piece.get_meta(&"piece_value", 1)))
-	if gained > 0:
-		piece.queue_free()
-		changed.emit()
-	return gained
+	piece.queue_free()
+	return _finish_pulse(&"shard", point, {}, {mat: gained}, 0)
 
 
 func _siphon_fragment(frag: VoxelFragment, point: Vector3, normal: Vector3) -> int:
@@ -408,83 +355,68 @@ func _siphon_fragment(frag: VoxelFragment, point: Vector3, normal: Vector3) -> i
 	var mat := frag.get_material(inside)
 	if mat < 0:
 		mat = frag.get_material(point)
-	var target := _target_chamber(mat)
-	if target == null:
+	if mat < 0:
 		return 0
-	var st := frag.get_chemistry(inside)
-	var res := frag.dig_sphere(point, UNIT_RADIUS, 255)
-	return _store_dig(target, mat, st, res)
+	return _store_dig(&"fragment", point, frag.get_chemistry(inside), frag.dig_sphere(point, dig_radius(), 255))
 
 
 func _siphon_terrain(terrain: Dictionary) -> int:
 	var mat := int(terrain.get("material", -1))
 	var def := _material_def(mat)
-	if def == null:
-		return 0
+	if def == null or def.hardness > carve_hardness():
+		return 0 # too hard: there is no infusing, the siphon only takes material
 	var point: Vector3 = terrain.position
 	var inside := point - (terrain.normal as Vector3) * 0.25
-	if def.hardness > pressure:
-		return _infuse_at(point, inside)
-	var target := _target_chamber(mat)
-	if target == null:
-		return 0
-	var st := player.city.world.get_chemistry(inside)
-	var res := player.city.world.dig_sphere(point, UNIT_RADIUS, pressure)
-	return _store_dig(target, mat, st, res)
-
-
-## Infuses the active chamber from the landmark by `point`, or else from the surface there if its chemistry is live.
-func _infuse_at(point: Vector3, inside: Vector3) -> int:
-	var ch := active_chamber()
-	if ch == null or ch.empty():
-		return 0
-	var source := {}
-	var mark := player.city.landmarks.source_at(point, Landmark.LIVE)
-	if mark != null:
-		source = mark.source()
-	elif player.city.flood.depth_at(point) <= 0.0: # a drowned surface gives nothing
-		var st := player.city.world.get_chemistry(inside)
-		if [&"fire_strength", &"frost", &"charge"].any(func(f: StringName) -> bool: return float(st.get(f, 0.0)) > 0.3):
-			source = st
-	if source.is_empty():
-		return 0
-	var out := Chamber.infuse(ch.material, ch.state, source)
-	ch.material = out[0]
-	ch.state = out[1]
-	changed.emit()
-	return 1
+	var world := player.city.world
+	return _store_dig(&"terrain", point, world.get_chemistry(inside), world.dig_sphere(point, dig_radius(), carve_hardness()))
 
 
 func _siphon_flood() -> int:
-	var target := _target_chamber(Mat.WATER)
-	if target == null:
+	var units := water_units()
+	var gained := tank.fill(Mat.WATER, {"temperature": player.city.world.get_ambient_temperature()}, units)
+	if gained <= 0:
 		return 0
-	var st := {"temperature": player.city.world.get_ambient_temperature()}
-	var gained := target.fill(Mat.WATER, st, 1)
-	if gained > 0:
-		changed.emit()
-	return gained
+	return _finish_pulse(&"water", player.camera.global_position, {}, {Mat.WATER: gained}, units - gained)
 
 
-## Whole units of what a dig took, the fraction of one carried in the chamber to the next.
-func _store_dig(target: Chamber, mat: int, st: Dictionary, res: Dictionary) -> int:
-	var vol := float(res.get("volume", 0.0))
-	if not res.get("changed", false) or vol <= 0.0:
+## What a dig took goes into the tank by material; what does not fit is lost. Units gained.
+func _store_dig(source: StringName, point: Vector3, st: Dictionary, res: Dictionary) -> int:
+	if not res.get("changed", false) or float(res.get("volume", 0.0)) <= 0.0:
 		return 0
 	_dug = true
-	var whole := target.part + vol / UNIT_VOLUME
-	var units := floori(whole)
-	target.part = whole - units
-	var gained := target.fill(mat, st, units)
-	if gained > 0:
-		changed.emit()
-	return gained
+	var removed: Dictionary = res.get("removed", {})
+	var gained := {}
+	var lost := 0
+	for m: int in removed:
+		var stored := tank.store(m, st, float(removed[m]))
+		if int(stored.gained) > 0:
+			gained[m] = int(stored.gained)
+		lost += int(stored.lost)
+	return _finish_pulse(source, point, removed, gained, lost)
 
 
-func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius := UNIT_RADIUS, cost := 1) -> void:
+func _finish_pulse(source: StringName, point: Vector3, removed: Dictionary, gained: Dictionary, lost: int) -> int:
+	var units := 0
+	for m: int in gained:
+		units += int(gained[m])
+	changed.emit()
+	relics.emit(&"on_siphon", [{"source": source, "point": point, "removed": removed, "gained": gained, "lost": lost}])
+	return units
+
+
+## A shot landed: what it did, then the relics' on_impact.
+func _on_impact(hit: Dictionary, vel: Vector3, shot: Shot) -> void:
+	var kind := _impact(hit, vel, shot.material, shot.state, shot.radius, shot.cost)
+	if kind != &"":
+		relics.emit(&"on_impact", [shot, {"kind": kind, "position": hit.position, "normal": hit.normal,
+			"collider": hit.collider, "material": shot.material, "units": shot.cost}])
+
+
+## What a shot of `mat` does where it lands. Returns the kind of thing it hit (see Relic.on_impact), &"" for nothing.
+func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: float, cost: int) -> StringName:
 	var col: Object = hit.collider
 	if col == null:
-		return
+		return &""
 	var def := _material_def(mat)
 	var dmg := damage(def.hardness if def != null else 0)
 	if col is Player:
@@ -492,7 +424,7 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 		p.hurt(dmg)
 		p.velocity += vel.normalized() * PUSH
 		_apply_chem(p.chem, mat, st)
-		return
+		return &"body"
 	if col.has_method(&"hurt"):
 		col.hurt(dmg, &"spray")
 		if col.has_method(&"knock"):
@@ -500,7 +432,7 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 		if col is RigidBody3D:
 			(col as RigidBody3D).linear_velocity += vel.normalized() * PUSH
 		_apply_chem(col.get(&"chem") as ChemBody, mat, st)
-		return
+		return &"mutant" if col is Mutant else &"body"
 
 	var city := player.city
 	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
@@ -512,24 +444,34 @@ func _on_impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius 
 			if mat == Mat.WATER:
 				_stamp_state(hit.position, mat, st, stamp_r)
 				_push_rigid(body, vel)
-				return
+				return &"fragment"
 			_grow_fragment(body, frag, build_at, hit.position, radius, mat, st, cost)
+			return &"fragment"
 		elif mat == Mat.WATER:
 			_push_rigid(body, vel)
-		return
+		return &"body"
 
 	if col == city.world:
 		if mat == Mat.WATER:
 			_stamp_state(hit.position, mat, st, stamp_r)
-			return
+			return &"terrain"
 		if _overlaps_player_capsule(build_at, radius):
 			_refund(mat, st, cost)
-			return
+			return &"terrain"
 		city.world.build_sphere(build_at, radius, mat)
 		_stamp_state(hit.position, mat, st, stamp_r)
+		return &"terrain"
+	return &""
 
 
-func _on_flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int) -> void:
+## A shot met the sea: what it does there, then the relics' on_impact.
+func _on_flood_impact(point: Vector3, shot: Shot) -> void:
+	_flood_impact(point, shot.material, shot.state, shot.radius, shot.cost)
+	relics.emit(&"on_impact", [shot, {"kind": &"water", "position": point, "normal": Vector3.UP, "collider": null,
+		"material": shot.material, "units": shot.cost}])
+
+
+func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	if not mat in BUOYANT_RAFT_MATS:
 		return
@@ -693,8 +635,7 @@ func _overlaps_player_capsule(center: Vector3, radius: float) -> bool:
 
 
 func _refund(mat: int, st: Dictionary, amount := 1) -> void:
-	var target := _target_chamber(mat)
-	if target != null and target.fill(mat, st, amount) > 0:
+	if tank.fill(mat, st, amount) > 0:
 		changed.emit()
 
 
@@ -708,8 +649,7 @@ func _try_fire_spray() -> void:
 	if _spray_cd > 0.0:
 		return
 	if spray_once():
-		var def := Nozzles.def(nozzle)
-		_spray_cd = float(def.get("cooldown", 0.08))
+		_spray_cd = _last_cooldown
 
 
 func _apply_recoil(aim: Vector3, amount: float) -> void:

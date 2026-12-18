@@ -17,14 +17,14 @@ func _play() -> void:
 	player.intent.siphon = true
 	await wait(3.0)
 	player.intent.siphon = false
-	var tank := player.sprayer.active_chamber()
-	expect(tank.material == Mat.WATER and tank.amount > 10, "siphons the sea (%d of material %d)" % [tank.amount, tank.material])
+	var tank := player.sprayer.tank
+	expect(tank.amount_of(Mat.WATER) > 10, "siphons the sea (%d units of water)" % tank.amount_of(Mat.WATER))
 	await shot("full")
 
 	await look_at(player.global_position + Vector3(0, 0.5, -8))
-	var held := tank.amount
+	var held := tank.total()
 	player.intent.spray = true
 	await wait(0.5)
 	await shot("spraying")
 	player.intent.spray = false
-	expect(tank.amount < held, "and sprays it back (%d left of %d)" % [tank.amount, held])
+	expect(tank.total() < held, "and sprays it back (%d left of %d)" % [tank.total(), held])

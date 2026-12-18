@@ -62,7 +62,7 @@ func _run() -> void:
 	print("open-water buoyant spawn vs dense/liquid carriers")
 	var p := player(c, Vector3(6.8, 2.1, 0.0))
 	await step(4)
-	var ch := p.sprayer.chambers[0]
+	var ch := p.sprayer.tank
 
 	# Spray foam onto open water -> spawns a new floating body.
 	ch.fill(Mat.FOAM, {}, 30)
@@ -117,7 +117,7 @@ func _run() -> void:
 	await _clear_bodies()
 	p.global_position = Vector3(6.8, 2.5, 0.0)
 	p.velocity = Vector3.ZERO
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 30)
 	await step(2)
 	for step_i in 6:
@@ -142,7 +142,7 @@ func _run() -> void:
 	var buoyant_mats: Array[int] = [Mat.TIMBER, Mat.RUBBER, Mat.ICE]
 	for idx in buoyant_mats.size():
 		var m := buoyant_mats[idx]
-		ch.take(Chamber.CAPACITY)
+		ch.held.clear()
 		ch.fill(m, {}, 5)
 		p.look_at_point(Vector3(12.5, 0.0, open_z[idx]))
 		await step(2)
@@ -151,7 +151,7 @@ func _run() -> void:
 		check(await until(2.0, func() -> bool: return c.bodies.all().size() == n0 + 1),
 			"buoyant solid mat %d spawns a new body on open water" % m)
 	for m: int in [Mat.FUEL, Mat.WATER, Mat.STEEL]:
-		ch.take(Chamber.CAPACITY)
+		ch.held.clear()
 		ch.fill(m, {}, 5)
 		p.look_at_point(Vector3(12.5, 0.0, 5.0))
 		await step(2)
@@ -161,26 +161,23 @@ func _run() -> void:
 		check(c.bodies.all().size() == n0,
 			"non-raft mat %d on open water creates no body (%d == %d)" % [m, c.bodies.all().size(), n0])
 
-	p.sprayer.add_nozzle(&"jet")
-	while p.sprayer.nozzle != &"jet":
-		p.sprayer.cycle_nozzle()
-	ch.take(Chamber.CAPACITY)
+	p.sprayer.relics.add(&"jet")
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 5)
 	p.look_at_point(Vector3(12.5, 0.0, 5.0))
 	await step(2)
 	var n_jet0 := c.bodies.all().size()
 	p.sprayer.spray_once()
 	check(await until(2.0, func() -> bool: return c.bodies.all().size() == n_jet0 + 1),
-		"jet nozzle spraying foam onto open water creates 1 new body")
-	while p.sprayer.nozzle != &"stream":
-		p.sprayer.cycle_nozzle()
+		"the jet relic spraying foam onto open water creates 1 new body")
+	p.sprayer.relics.reset()
 
 	await _clear_bodies()
 
 	print("steel load lowers a small foam raft")
 	p.global_position = Vector3(6.8, 2.1, 0.0)
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 5)
 	p.look_at_point(Vector3(12.5, 0.0, 0.0))
 	await step(2)
@@ -191,7 +188,7 @@ func _run() -> void:
 	var y_float := small_raft.global_position.y
 	p.global_position = Vector3(small_raft.global_position.x - 3.5, 2.1, small_raft.global_position.z)
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.STEEL, {}, 10)
 	for _i in 6:
 		p.look_at_point(small_raft.global_position + Vector3.UP * 0.2)
@@ -216,10 +213,9 @@ func _run() -> void:
 	p.rotation.y = 0.0 # look along -Z so water recoil pushes raft along +Z
 	p.camera.rotation.x = 0.0
 	check(await until(2.0, func() -> bool: return p.floor_collider() == sail_raft), "player stands on raft before sailing")
-	ch.take(Chamber.CAPACITY)
-	ch.fill(Mat.WATER, {}, Chamber.CAPACITY)
-	while p.sprayer.nozzle != &"stream":
-		p.sprayer.cycle_nozzle()
+	ch.held.clear()
+	ch.fill(Mat.WATER, {}, Tank.BASE_CAPACITY)
+	p.sprayer.relics.reset()
 	var z0 := sail_raft.global_position.z
 	p.intent = {"move": Vector2.ZERO, "spray": true}
 	await wait(3.0)
@@ -249,7 +245,7 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(Vector3(8.5, _top(seam_raft), 0.0))
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 10)
 	check(p.sprayer.spray_once(), "fired at the raft/terrain seam")
 	await wait(0.4)
@@ -294,7 +290,7 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(Vector3(box0.end.x - 0.4, box0.end.y, 0.0))
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 10)
 	var two_before := c.bodies.all().size()
 	check(p.sprayer.spray_once(), "fired at the raft/raft seam")
@@ -329,7 +325,7 @@ func _run() -> void:
 		check(deck_y < c.flood.level, "deck is below water (%.2f)" % deck_y)
 		p.look_at_point(Vector3(11.0, deck_y, 0.0 if m == Mat.FOAM else 1.0)) # steel: bare deck beside the foam
 		await step(2)
-		ch.take(Chamber.CAPACITY)
+		ch.held.clear()
 		ch.fill(m, {}, 10)
 		var v0 := awash_frag.get_volume()
 		var n0 := c.bodies.all().size()
@@ -355,27 +351,27 @@ func _run() -> void:
 	p.velocity = Vector3.ZERO
 	check(await until(2.0, func() -> bool: return p.floor_collider() == deck_raft), "player stands on deck raft")
 	var deck_frag := c.bodies.fragment_of(deck_raft)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 10)
 	var deck_vol0 := deck_frag.get_volume()
-	var amt_deck0 := ch.amount
+	var amt_deck0 := ch.total()
 	p.look_at_point(p.global_position + Vector3(1.0, 0.0, 0.0))
 	await step(2)
 	check(p.sprayer.spray_once(), "sprayed deck 1.0 m from feet")
 	await wait(0.4)
 	await settle(c.world)
-	check(ch.amount == amt_deck0 - 1 and deck_frag.get_volume() > deck_vol0,
-		"deck shot 1.0 m from feet builds (amt %d->%d, vol %.2f->%.2f)" % [amt_deck0, ch.amount, deck_vol0, deck_frag.get_volume()])
+	check(ch.total() == amt_deck0 - 1 and deck_frag.get_volume() > deck_vol0,
+		"deck shot 1.0 m from feet builds (amt %d->%d, vol %.2f->%.2f)" % [amt_deck0, ch.total(), deck_vol0, deck_frag.get_volume()])
 
 	var deck_vol1 := deck_frag.get_volume()
-	var amt_feet0 := ch.amount
+	var amt_feet0 := ch.total()
 	p.look_at_point(p.global_position + Vector3(0.0, 0.0, -0.05))
 	await step(2)
 	p.sprayer.spray_once()
 	await wait(0.3)
 	await settle(c.world)
-	check(ch.amount == amt_feet0 and is_equal_approx(deck_frag.get_volume(), deck_vol1),
-		"straight-down shot at feet refunds without building (amt=%d==%d, vol=%.2f==%.2f)" % [ch.amount, amt_feet0, deck_frag.get_volume(), deck_vol1])
+	check(ch.total() == amt_feet0 and is_equal_approx(deck_frag.get_volume(), deck_vol1),
+		"straight-down shot at feet refunds without building (amt=%d==%d, vol=%.2f==%.2f)" % [ch.total(), amt_feet0, deck_frag.get_volume(), deck_vol1])
 	await _clear_bodies()
 
 	print("Review Focus 3: MAX_RAFT_VOLUME budget refunds and leaves raft unchanged")
@@ -394,16 +390,16 @@ func _run() -> void:
 	await step(2)
 	p.look_at_point(max_raft.global_position + Vector3(0.0, 0.2, 0.0))
 	await step(2)
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 10)
 	var max_vol0 := max_frag.get_volume()
-	var amt_max0 := ch.amount
+	var amt_max0 := ch.total()
 	check(p.sprayer.spray_once(), "fired shot at maxed raft")
 	await wait(0.8)
 	await settle(c.world)
-	check(ch.amount == amt_max0 and is_equal_approx(max_frag.get_volume(), max_vol0),
+	check(ch.total() == amt_max0 and is_equal_approx(max_frag.get_volume(), max_vol0),
 		"shot at MAX_RAFT_VOLUME refunds and leaves raft unchanged (amt=%d==%d, vol=%.2f==%.2f)" % [
-			ch.amount, amt_max0, max_frag.get_volume(), max_vol0])
+			ch.total(), amt_max0, max_frag.get_volume(), max_vol0])
 	await _clear_bodies()
 
 	print("spawn never touches terrain and holds only the sprayed material")
@@ -449,7 +445,7 @@ func _run() -> void:
 	await step(2)
 	for carried: Array in [[Mat.TIMBER, {"temperature": 700.0, "fire_strength": 1.0}, "temperature", 50.0],
 			[Mat.FOAM, {"temperature": -40.0, "frost": 1.0}, "frost", 0.3]]:
-		ch.take(Chamber.CAPACITY)
+		ch.held.clear()
 		ch.fill(carried[0], carried[1], 5)
 		p.look_at_point(Vector3(12.5, 0.0, 0.0))
 		await step(2)
@@ -470,15 +466,15 @@ func _run() -> void:
 		if b != null:
 			b.freeze = true
 	check(c.bodies.all().size() == Bodies.MAX_BODIES, "filled to the cap (%d)" % c.bodies.all().size())
-	ch.take(Chamber.CAPACITY)
+	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 5)
 	p.look_at_point(Vector3(12.5, 0.0, 0.0))
 	await step(2)
-	var amt_cap := ch.amount
+	var amt_cap := ch.total()
 	check(p.sprayer.spray_once(), "fired at open water at the cap")
 	await wait(1.0)
-	check(c.bodies.all().size() == Bodies.MAX_BODIES and ch.amount == amt_cap,
-		"no new raft past the cap and the unit is refunded (bodies %d, amt %d==%d)" % [c.bodies.all().size(), ch.amount, amt_cap])
+	check(c.bodies.all().size() == Bodies.MAX_BODIES and ch.total() == amt_cap,
+		"no new raft past the cap and the unit is refunded (bodies %d, amt %d==%d)" % [c.bodies.all().size(), ch.total(), amt_cap])
 	await _clear_bodies()
 
 	print("persistence: raft 300 m from player keeps floating for 20 s")

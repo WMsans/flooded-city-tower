@@ -271,9 +271,8 @@ func _heat_and_fog() -> void:
 	await wait(3.0)
 	check(w.heat_active() and float(chem(deck).temperature) > 30.0 and c.world.get_ambient_temperature() == 20.0,
 		"at full strength it is hot, the air left alone (%.1f)" % chem(deck).temperature)
-	check(Landmarks.refine_heat() == Mat.REFINE_HEAT - 200.0, "refining takes 200 less")
 	await day()
-	check(not w.heat_active() and Landmarks.refine_heat() == Mat.REFINE_HEAT, "all put back")
+	check(not w.heat_active(), "all put back")
 
 	print("fog")
 	var clear := c.environment.fog_density
@@ -290,7 +289,7 @@ func _heat_and_fog() -> void:
 	await step(3)
 	w.queue_free()
 	await step(3)
-	check(not Landmarks.heat_active and not Sight.blocked(Vector3(0, 30, 0), far),
+	check(not Sight.blocked(Vector3(0, 30, 0), far),
 		"leaving the run clears what outlives it")
 	w = Weather.new()
 	w.city = c
