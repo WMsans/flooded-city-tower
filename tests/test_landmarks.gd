@@ -72,7 +72,7 @@ func _run() -> void:
 			"material siphoned beside the %s carries its %s (%s)" % [row[1], row[1], p.sprayer.tank.state_of(m).get(row[1], 0.0)])
 
 	await _aim(p, cryo_at)
-	check(p.sprayer.siphon_once() == 0 and p.sprayer.tank.empty(), "a landmark's core is not carved, and nothing is infused")
+	check(p.sprayer.siphon_once() == 0 and p.sprayer.tank.empty(), "a landmark's core is not carved, and nothing is taken")
 	var core_before := c.world.get_density(cryo_at)
 	check(core_before > 0.5, "the core is built")
 	var dug: Dictionary = c.world.dig_sphere(cryo_at, 1.0, 5)

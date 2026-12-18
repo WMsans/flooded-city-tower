@@ -82,6 +82,18 @@ Placeholder relics only (the pool is the creator's pass); run each in creative m
 - What does a fully stacked run look like: 12 Deep Tank stacks, a mixed spray onto the sea, Wide Coat plus Mortar?
 - Does four Intake relics being guaranteed feel like a goal or a chore to hunt?
 
+**Hand check, 2026-12-17** (`tools/play/play.sh handcheck`, seed 7, Linux laptop, a 60 x 40 x 28 m concrete block built next
+to the foundation because the playground city has no ruin; frame figures are while holding siphon for 2 s, which is 12
+pulses into the same face; the worst frame is the one that carves):
+- Dig radius 5.4 m (12 Wide Bore): 2.6 ms mean, 10.5 ms worst; 3434 units taken; no fragments left loose.
+- 16.4 m (20 stacks): 2.5 ms mean, 28.2 ms worst; 23 577 units taken.
+- 30 m (25 stacks, the cap): 2.8 ms mean, 110.7 ms worst, a visible hitch on the first pulse; 81 078 units taken. Worth a
+  look by hand; unmeasured on an M1.
+- Fragment count stayed 1 (the player's wreck) at every radius: the block is one solid, so nothing went loose.
+- 12 Deep Tank: capacity 1 228 800, the HUD shows "737.3K"-style numbers and a mix bar; relic row reads "Deep Tank x12".
+- A mixed spray (200 foam, 100 concrete) onto the sea fires both; Wide Coat with Mortar fires a glob (the last delivery).
+- Not checked by a person: how any of it feels. Fill the table below.
+
 ## Runs
 
 | Date | Seed | Strategy | Night reached | What was dull | What was unfair | Notes |

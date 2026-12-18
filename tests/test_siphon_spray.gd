@@ -75,7 +75,7 @@ func _run() -> void:
 	p.look_at_point(Vector3(0.0, 3.2, -4.0))
 	await step(2)
 	var conc_dens_before: float = c.world.get_density(Vector3(0.0, 3.2, -4.0))
-	check(p.sprayer.siphon_once() == 0 and p.sprayer.tank.empty(), "concrete is too hard for hardness 1: nothing taken, nothing infused")
+	check(p.sprayer.siphon_once() == 0 and p.sprayer.tank.empty(), "concrete is too hard for hardness 1: nothing taken")
 	check(is_equal_approx(c.world.get_density(Vector3(0.0, 3.2, -4.0)), conc_dens_before), "concrete density unchanged")
 	p.sprayer.relics.add(&"intake")
 	p.sprayer.relics.add(&"intake")
