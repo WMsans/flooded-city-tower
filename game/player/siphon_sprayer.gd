@@ -35,6 +35,8 @@ var pressure := 1
 var nozzles: Array[StringName] = [&"stream"]
 var nozzle := &"stream"
 
+var relics := RelicSet.new()
+
 var _siphon_cd := 0.0
 var _dug := false ## the last siphon dug something, whether or not it came to a whole unit
 var _spray_cd := 0.0
@@ -45,6 +47,11 @@ var _projectiles: Array[Dictionary] = []
 var _pending_builds: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _shard_idx := 0
+
+
+## `base` of sprayer stat `name` as the relics change it.
+func stat(name: StringName, base: float) -> float:
+	return relics.modify(name, base)
 
 
 ## Damage dealt to a body by a projectile of `hardness`.
@@ -60,6 +67,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	player = get_parent() as Player
+	relics.sprayer = self
 	_rng.randomize()
 
 
