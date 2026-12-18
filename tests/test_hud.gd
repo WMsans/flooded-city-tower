@@ -18,7 +18,7 @@ func _run() -> void:
 	check(hud.get_node_or_null(^"Crosshair") != null, "Crosshair node present")
 	var prompts := hud.get_node_or_null(^"ReticlePrompts") as ReticlePrompts
 	check(prompts != null, "ReticlePrompts node present")
-	check(hud.get_child_count() == 3, "HUD holds only Crosshair, ReticlePrompts and Readout (%d)" % hud.get_child_count())
+	check(hud.get_child_count() == 7, "HUD holds Crosshair, ReticlePrompts, Readout, and the number, bar, relic row and toasts (%d)" % hud.get_child_count())
 	if prompts == null:
 		return
 
@@ -32,17 +32,42 @@ func _run() -> void:
 	check(p.sprayer.siphon_once() + p.sprayer.siphon_once() > 0, "a siphon draws")
 	await step(2)
 	var full := p.sprayer.tank
-	check(shown.call()[0] == "Foam %d" % full.total(), "shows the material and amount (%s)" % [shown.call()])
+	check(shown.call()[0] == "Foam", "shows the material there is most of (%s)" % [shown.call()])
 	full.state_of(Mat.FOAM)[&"wetness"] = 0.8
 	full.state_of(Mat.FOAM)[&"temperature"] = 900.0
 	full.state_of(Mat.FOAM)[&"oil"] = 0.2
 	await step(2)
-	check(shown.call()[0] == "Foam %d \u2022 \u2022" % full.total() and readout.text.count("[color=") == 2,
+	check(shown.call()[0] == "Foam \u2022 \u2022" and readout.text.count("[color=") == 2,
 		"a coloured dot for heat and for wet, none for a trace of oil (%s)" % readout.text)
 	check(ThemeDB.fallback_font.has_char(0x2022), "and the font has the dot")
 	stock(p, Mat.CONCRETE, full.total() + 5)
 	await step(2)
-	check(shown.call()[0].begins_with("Concrete") or shown.call()[0].begins_with("Foam"), "the material there is most of is shown (%s)" % [shown.call()])
+	check(shown.call()[0].begins_with("Concrete"), "the material there is most of is shown (%s)" % [shown.call()])
+
+	print("tank number, mix bar, relics, toast")
+	check(Num.short(999) == "999" and Num.short(1000) == "1.0K" and Num.short(1500) == "1.5K" and Num.short(2_000_000) == "2.0M"
+		and Num.short(3_000_000_000) == "3.0B" and Num.short(300 << 40).ends_with("B"), "Num.short")
+	var number := hud.get_node(^"TankNumber") as Label
+	await wait(0.6)
+	check(number.text == Num.short(p.sprayer.tank.total()), "the number is the tank's total (%s)" % number.text)
+	var bar := hud.get_node(^"MixBar") as HBoxContainer
+	check(bar.get_child_count() == p.sprayer.tank.held.size() and bar.get_child_count() == 2, "a segment for each material held (%d)" % bar.get_child_count())
+	var ratio := (bar.get_child(0) as Control).size_flags_stretch_ratio / (bar.get_child(1) as Control).size_flags_stretch_ratio
+	var held: Array = p.sprayer.tank.held.keys()
+	check(is_equal_approx(ratio, float(p.sprayer.tank.amount_of(held[0])) / float(p.sprayer.tank.amount_of(held[1]))), "wide as its share (%.2f)" % ratio)
+	p.sprayer.relics.add(&"deep_tank")
+	p.sprayer.relics.add(&"deep_tank")
+	await step(2)
+	var row := hud.get_node(^"RelicRow") as HBoxContainer
+	check(row.get_child_count() == 1 and (row.get_child(0) as Label).text == "Deep Tank \u00d72", "the relic row says Deep Tank \u00d72 (%s)" % [row.get_children().map(func(l: Label) -> String: return l.text)])
+	var toasts := hud.get_node(^"Toasts") as VBoxContainer
+	var deep := Relics.make(&"deep_tank")
+	var toast := toasts.get_children().back() as Label
+	check(toast != null and toast.text.contains(deep.title()) and toast.text.contains(deep.blurb()), "a pickup is announced")
+	await wait(3.2)
+	check(not is_instance_valid(toast) or toast.is_queued_for_deletion(), "and the toast goes after 3 s")
+	await step(2)
+	check(number.text == Num.short(p.sprayer.tank.total()), "the number follows a bigger tank (%s)" % number.text)
 
 	print("reticle prompts")
 	prompts.set_prompts([], false)
