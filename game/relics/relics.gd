@@ -1,7 +1,19 @@
 class_name Relics
 ## Every relic that exists: an explicit list (a directory scan does not survive an export).
 
-const ALL: Array[Script] = []
+const ALL: Array[Script] = [
+	preload("res://game/relics/deep_tank_relic.gd"),
+	preload("res://game/relics/wide_bore_relic.gd"),
+	preload("res://game/relics/quick_pull_relic.gd"),
+	preload("res://game/relics/heavy_shot_relic.gd"),
+	preload("res://game/relics/fast_trigger_relic.gd"),
+	preload("res://game/relics/backdraft_relic.gd"),
+	preload("res://game/relics/intake_relic.gd"),
+	preload("res://game/relics/long_reach_relic.gd"),
+	preload("res://game/relics/wide_coat_relic.gd"),
+	preload("res://game/relics/mortar_relic.gd"),
+	preload("res://game/relics/jet_relic.gd"),
+]
 
 static var _by_id := {}
 
