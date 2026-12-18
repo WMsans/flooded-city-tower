@@ -1,10 +1,9 @@
 class_name Pickup
 extends Area3D
-## One upgrade lying in the city, for whoever takes it first. Shape and colour say which kind: a cyan tank is a chamber,
-## an orange ring is Intake Pressure, a magenta cone is a nozzle.
+## One upgrade lying in the city, for whoever takes it first. A glowing ball in the colour of its relic is a relic.
 
-var what: StringName ## &"chamber", &"pressure" or &"nozzle"
-var value: Variant ## the tier of a pressure, the name of a nozzle
+var what: StringName ## &"relic", or &"chamber", &"pressure" or &"nozzle" until the cut-over removes them
+var value: Variant ## a relic's id, the tier of a pressure, the name of a nozzle
 
 
 func _ready() -> void:
@@ -12,6 +11,12 @@ func _ready() -> void:
 	var mesh := MeshInstance3D.new()
 	var color: Color
 	match what:
+		&"relic":
+			var ball := SphereMesh.new()
+			ball.radius = 0.25
+			ball.height = 0.5
+			mesh.mesh = ball
+			color = Relics.make(value).color()
 		&"chamber":
 			var tank := CylinderMesh.new()
 			tank.top_radius = 0.18
@@ -44,6 +49,8 @@ func _ready() -> void:
 ## Gives `p` what this is, and goes.
 func take(p: Player) -> void:
 	match what:
+		&"relic":
+			p.sprayer.relics.add(value)
 		&"chamber":
 			p.sprayer.add_chamber()
 		&"pressure":

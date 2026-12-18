@@ -1,9 +1,6 @@
 # tests/run.sh pickups
-# Upgrade pickups: where a seed deals them, what taking one does, and that they appear as their ground loads.
+# Relic pickups: where a seed deals them, what taking one does, and that they appear as their ground loads.
 extends TestLib
-
-## metres from the start each island upgrade lies within over seeds 1..20: [median, worst]
-const EARLY := {&"chamber": [250.0, 550.0], &"pressure": [290.0, 600.0], &"nozzle": [470.0, 600.0]}
 
 var c: CityWorld
 
@@ -17,41 +14,31 @@ func _put(p: Player, what: StringName, value: Variant, off := Vector3(0, 0, -1))
 func _run() -> void:
 	print("the deal")
 	var g := CityTerrainGenerator.new()
-	var missing: Array[String] = []
-	var misplaced: Array[String] = []
-	var early := {&"chamber": [], &"pressure": [], &"nozzle": []} # the island ones' distances from the start
-	var jets := 0
+	var bad: Array[String] = []
+	var sizes: Array[int] = []
 	for s in range(1, 21):
 		g.seed = s
 		var plan := Pickups.deal(g)
-		var high := g.get_spawn_points(&"crate_high") # floating islands and spires only
-		var have := plan.map(func(e: Dictionary) -> String: return "%s %s" % [e.what, e.value])
-		for want: String in ["nozzle wide_coat", "nozzle mortar", "nozzle jet", "pressure 2", "pressure 3", "pressure 4", "pressure 5"]:
-			if not have.has(want):
-				missing.append("seed %d %s" % [s, want])
-		if have.count("chamber <null>") < 2:
-			missing.append("seed %d chambers" % s)
+		sizes.append(plan.size())
+		var ids := plan.map(func(e: Dictionary) -> StringName: return e.value)
+		if not plan.all(func(e: Dictionary) -> bool: return e.what == &"relic" and Relics.ids().has(e.value)):
+			bad.append("seed %d: an entry is not a known relic" % s)
+		if ids.count(&"intake") < 4:
+			bad.append("seed %d: %d intakes" % [s, ids.count(&"intake")])
+		if plan.size() > 30:
+			bad.append("seed %d: %d relics" % [s, plan.size()])
 		var spots := {}
 		for e in plan:
-			spots[e.at] = true
-			if e.what == &"pressure" and e.value == 5 and not high.has(e.at):
-				misplaced.append("seed %d %s" % [s, e.at])
-		if spots.size() != plan.size():
-			misplaced.append("seed %d two on one spot" % s)
-		var start := Start.find(g)
-		for e in plan.slice(0, 3): # the island row is dealt first
-			early[e.what].append(Vector2(e.at.x - start.x, e.at.z - start.z).length())
-		jets += int(have.count("nozzle jet") > 1)
-	check(missing.is_empty(), "seeds 1..20 all deal 3 nozzles, 2 chambers and pressures 2-5 (%s missing)" % [missing])
-	check(misplaced.is_empty(), "pressure 5 only on a floating island or a spire, one pickup a spot (%s)" % [misplaced])
-	for what: StringName in EARLY:
-		var d: Array = early[what]
-		d.sort()
-		check(d.size() == 20 and d[10] <= EARLY[what][0] and d[-1] <= EARLY[what][1],
-			"the island %s lies near the start (median %.0f m, max %.0f m)" % [what, d[10], d[-1]])
-	check(jets < 20, "not every seed has a second jet (%d do)" % jets)
+			spots[(e.at as Vector3).snapped(Vector3(2, 2, 2))] = spots.get((e.at as Vector3).snapped(Vector3(2, 2, 2)), 0) + 1
+		if spots.values().any(func(n: int) -> bool: return n > 3):
+			bad.append("seed %d: more than 3 on a spot" % s)
+	check(bad.is_empty(), "seeds 1..20: known relics, 4 intakes or more, at most 30, at most 3 a spot (%s)" % [bad])
+	check(sizes.min() >= 8, "every seed deals at least 8 relics (%s)" % [sizes])
 	g.seed = 7
 	check(Pickups.deal(g) == Pickups.deal(g), "one seed, one deal")
+	var other := CityTerrainGenerator.new()
+	other.seed = 8
+	check(Pickups.deal(g) != Pickups.deal(other), "another seed, another deal")
 
 	c = await city()
 	check(c.pickups.plan == Pickups.deal(c.generator) and c.pickups.pending() == c.pickups.plan.size(),
@@ -60,42 +47,34 @@ func _run() -> void:
 	print("taking")
 	var p := player(c, Vector3(0, 2.1, 2))
 	await step(3)
-	var five := _put(p, &"pressure", 5)
-	check(p.sprayer.pressure == 1, "pressure starts at 1")
-	five.take(p)
-	check(p.sprayer.pressure == 5 and five.is_queued_for_deletion(), "a pressure-5 pickup at pressure 1 gives 5, and goes")
-	_put(p, &"pressure", 3).take(p)
-	check(p.sprayer.pressure == 5, "a lower tier takes nothing away")
-	_put(p, &"chamber", null).take(p)
-	_put(p, &"chamber", null).take(p)
-	check(p.sprayer.chambers.size() == 3, "the third chamber makes 3")
-	_put(p, &"chamber", null).take(p)
-	check(p.sprayer.chambers.size() == 3, "a fourth does nothing")
-	_put(p, &"nozzle", &"mortar").take(p)
-	check(p.sprayer.nozzles.has(&"mortar"), "a nozzle pickup adds its nozzle")
+	var tank := _put(p, &"relic", &"deep_tank")
+	tank.take(p)
+	check(p.sprayer.relics.stacks_of(&"deep_tank") == 1 and tank.is_queued_for_deletion(), "a relic pickup gives the relic, and goes")
+	_put(p, &"relic", &"deep_tank").take(p)
+	check(p.sprayer.relics.stacks_of(&"deep_tank") == 2 and p.sprayer.relics.items.size() == 1, "the same relic again is a second stack, not a second relic")
+	p.sprayer.relics.reset()
+	check(p.sprayer.relics.items.is_empty(), "a restart leaves none")
 
 	print("interact")
 	await step(2)
-	var far := _put(p, &"nozzle", &"jet", Vector3(0, 0, -2.5))
+	var far := _put(p, &"relic", &"jet", Vector3(0, 0, -2.5))
 	p.interact()
-	check(not far.is_queued_for_deletion() and not p.sprayer.nozzles.has(&"jet"), "nothing beyond 2 m is taken")
-	var near := _put(p, &"nozzle", &"wide_coat", Vector3(0, 0, 1))
-	var farther := _put(p, &"nozzle", &"jet", Vector3(0, 0, -1.6))
+	check(not far.is_queued_for_deletion() and p.sprayer.relics.stacks_of(&"jet") == 0, "nothing beyond 2 m is taken")
+	var near := _put(p, &"relic", &"wide_coat", Vector3(0, 0, 1))
+	var farther := _put(p, &"relic", &"jet", Vector3(0, 0, -1.6))
 	var e := InputEventAction.new()
 	e.action = &"interact"
 	e.pressed = true
 	p._handle_sprayer_input(e)
-	check(near.is_queued_for_deletion() and p.sprayer.nozzles.has(&"wide_coat") and not farther.is_queued_for_deletion(),
+	check(near.is_queued_for_deletion() and p.sprayer.relics.stacks_of(&"wide_coat") == 1 and not farther.is_queued_for_deletion(),
 		"interact takes the nearest within 2 m, one at a time")
 
 	print("looks")
-	var shapes := {}
 	var colours := {}
-	for what: StringName in [&"chamber", &"pressure", &"nozzle"]:
-		for m: MeshInstance3D in _put(p, what, 2 if what == &"pressure" else &"jet").find_children("*", "MeshInstance3D", true, false):
-			shapes[what] = m.mesh.get_class() + str(m.mesh.get_aabb().size)
-			colours[(m.material_override as StandardMaterial3D).albedo_color] = what
-	check(shapes.size() == 3 and colours.size() == 3, "each kind can be seen, in a shape and colour of its own")
+	for id: StringName in [&"deep_tank", &"intake", &"jet"]:
+		for m: MeshInstance3D in _put(p, &"relic", id).find_children("*", "MeshInstance3D", true, false):
+			colours[(m.material_override as StandardMaterial3D).albedo_color] = id
+	check(colours.size() == 3, "each relic can be seen in a colour of its own")
 	for n in c.pickups.get_children():
 		n.free()
 
