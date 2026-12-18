@@ -1,8 +1,8 @@
 # Siphon-Sprayer playtests (first full run)
 
 The rewrite to the GDD (`docs/design-docs/flooded_city_tower_gdd.md`), solo: one tool, five nights to a rescue, the
-first death ends the run. Claude cannot play; the runs are the creator's to fill in. What the bots and the benchmark
-say is at the bottom.
+first death ends the run. Claude cannot play; the runs are the creator's to fill in. What the benchmark says is at the
+bottom.
 
 **Controls:** LMB siphon, RMB spray (a short press at arm's length is the close blast), 1-3 or the mouse's side buttons
 chamber, R nozzle, F vent, E take, WASD/Space/Shift/Ctrl move, F5 restart. Debug: F1 flies; with the mouse free (Esc)
@@ -79,27 +79,6 @@ Known gaps and tuning questions:
 |---|---|---|---|---|---|---|
 | | | | | | | |
 | | | | | | | |
-
-## What the bots say
-
-`LIMIT=4000 tests/run.sh balance`: seed 7, day 30 s, dusk 5 s, night 150 s, the flood rising 16/20/24/28/32 m.
-
-| Bot | Night 1 | 2 | 3 | 4 | 5 | End | Kills |
-|---|---|---|---|---|---|---|---|
-| idle (does nothing) | died at 12 s | | | | | dead | 1 |
-| claim a ruin (about 205 m up) | died at 83 s | | | | | dead | 4 |
-| live on a raft | died at 77-80 s | | | | | dead | 17-19 |
-| migrate nightly to a low roof | died at 41 s | | | | | dead | 1 |
-
-After the final review's fixes (2026-12-17). Before them the ruin bot lived four nights at full health and the raft
-bot died at 25-32 s to bites through its own deck: the ruin's free nights were the 40 m bug, not a strong strategy.
-Now climbers come up the ruin's walls (36 knocked off before it died), and on the raft they board from the side, which
-the bot's spray answers (86-88 knocks). One seed; the times move by several seconds from run to run, so the raft and
-migrate bots are only asserted to knock climbers off with the spray (46 to 88 a run; none with it forced off).
-
-The bots aim well (a head that turns at 8 rad/s, leading the shot), travel by teleport, and use no pickup, landmark,
-pressure upgrade or nozzle but the Stream. They measure holding a place, not getting to it, and not what a player with
-chemistry can do.
 
 ## Benchmark
 
