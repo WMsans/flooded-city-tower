@@ -1,0 +1,139 @@
+# Diegetic World Readability & Audio-Visual Feedback
+
+Zero-tutorial visual, audio, and minimal-HUD communication contract for **Flooded City Tower**—ensuring every element, surface rule, weather front, squall telegraph, scarce resource, relic tier, and co-op rescue state is readable directly in the world on first sight.
+
+**Parent GDD:** [flooded_city_tower_gdd.md](flooded_city_tower_gdd.md) (§2, §10)  
+**System Dependencies:** [elements-and-materials.md](elements-and-materials.md), [weather-and-nights.md](weather-and-nights.md), [relics.md](relics.md), [archipelago-and-pois.md](archipelago-and-pois.md), [balancing-and-pacing.md](balancing-and-pacing.md)  
+**Engine Reference:** `game/ui/hud.gd`, `game/look/front_sky.gd`, `game/look/sky.gd`, `game/look/voxel_flames.gd`, `game/look/underwater.gd`
+
+---
+
+## 1. Zero-Tutorial UI Split (Minimal HUD vs. Diegetic World)
+
+The game strictly forbids tutorials, popup tips, recipe compendiums, countdown clocks, minimaps, and inventory/mode screens. Information lives on the HUD **only** when the player cannot read it reliably from the 3D world:
+
+### 1.1 Minimal HUD (`hud.gd`)
+| Element | Screen Placement | Behavior & Visibility |
+|---|---|---|
+| **Health Bar** | Bottom-left (under Mix Bar) | Clean solid bar (`0–100 HP`); briefly flashes white on Dawn `100 HP` restore, pulses red below `25 HP`. |
+| **Rolling Tank Number** | Bottom-left | Bold rolling counter scaling cleanly into `K / M / B` (`Num.short`). |
+| **Material Mix Bar** | Bottom-left | Thin proportional color-segmented bar showing exact tank mix at a glance. |
+| **Dominant State Dots** | Bottom-left (next to dominant material name) | Color-coded live chemistry dots (`temperature`, `fire_strength`, `wetness`, `oil`, `frost`, `charge`). |
+| **Relic Row & Pickup Toast** | Top-left (`×N` icons/titles) & Top-center (`3.0 s` toast) | Tier-colored relic entries (White/Green/Gold/Purple) + one-line toast on pickup. |
+| **Climb Grip Arc** | Tight radial arc beside crosshair | ***BotW*-style:** appears **only** while climbing or refilling (`0–7.0 m` budget), flashes red with warning audio in the final `20%` (`~1.4 m`), and fades completely invisible at `100%` on flat ground. |
+| **Exposure & Hazard Vignettes** | Screen edges | Crystalline blue frost rim (Cold Snap), rippling ochre shimmer (Heatwave), dark caustic pulse (Harmful Night Water), fiery edge flicker (Burning body), electric blue flash (Shock). |
+
+### 1.2 Strictly Forbidden on HUD
+* No numeric Day/Dusk/Night countdown clock (sun arc, sky warmth, Dusk siren, and horizon fronts communicate time).
+* No minimap, compass bar, or floating distant POI waypoint icons (layered horizon landmarks & smoke/frost/lightning beacons orient players organically).
+* No crafting/chemistry recipe UI, no material picker, no tutorial text banners.
+
+---
+
+## 2. Diegetic Sprayer & Tank Readability (1st- & 3rd-Person)
+
+Both the local player (first-person nozzle) and co-op teammates (third-person tank/nozzle silhouette) can read what live element someone is carrying at a glance:
+
+| Dominant Carried State | Nozzle / Tank Visual Tell | Subtle Ambient / Spray Audio |
+|---|---|---|
+| **Fire / Hot (`>= 200°C` / burning)** | Glowing ember intake rim + rising orange sparks/heat shimmer | Soft furnace crackle; roaring whoosh on spray |
+| **Frost (`>= 0.3`)** | Frosted pale-cyan nozzle condensation + drifting ice motes | Crisp crystalline chime / cold hiss |
+| **Charge (`>= 0.3`)** | Tiny jumping electric-blue arcs along metal nozzle collar | Quiet high-voltage hum / sharp snap on spray |
+| **Oil (`>= 0.2`)** | Glossy dark-iridescent sheen + slow heavy black drips | Thick viscous glug |
+| **Water / Wet (`>= 0.3`)** | Clean mist spray + bright turquoise droplets | Pressurized water rush |
+| **Mixed-Tank Combo** | Alternating projectile trail colors & sparks reflect the live random weighted draw | Layered impact reactions teach mixed-tank combos instantly |
+
+---
+
+## 3. Time-of-Day & Midday Weather Horizon (`front_sky.gd` & `sky.gd`)
+
+### 3.1 Diegetic Clock (No On-Screen Timer)
+* **Day (`0:00–2:30`):** Bright high coastal sun, crisp turquoise sea, clean blue sky.
+* **Midday (`2:30` into Day):** Subtle distant low horn/wind shift + tonight's weather silhouette(s) rise unmistakably on the **upwind horizon** (`FrontSky`), growing steadily taller as Dusk nears.
+* **Dusk (`5:00–6:00`):** Deep amber-violet sunset, unmistakable **coastal warning siren** at Dusk start, rising ocean swell, and weather particles ramping `0% → 100%`.
+* **Night (`6:00–8:30`):** Dark storm sky, churning Harmful Night Water, active squall/lull audio-visual cycles, and audible rising flood surge.
+* **Dawn (`8:30`):** Warm golden sunbreak chord, clouds part, water calms instantaneously back to turquoise, and Health Bar flashes full `100 HP`.
+
+### 3.2 All 8 Midday Horizon Silhouettes (`front_sky.gd`)
+Every front has a unique, colorblind-friendly **silhouette shape + tint**, anchored **upwind** (`-weather.heading`) so players can read Cyclone's exact incoming direction directly from the sky:
+
+| Front | Role | Horizon Silhouette Shape | Sky Tint |
+|---|---|---|---|
+| **Cold Snap** | Shelter | Jagged sharp ice-tooth peaks | Pale glacial cyan `(0.74, 0.90, 1.0)` |
+| **Storm Debris** *(New)* | Shelter | Broken tumbling shard-bank beneath dark heavy anvil | Slate-amber `(0.48, 0.42, 0.36)` with falling streaks |
+| **Cyclone** | Shelter | High torn diagonal wind-streaks angled in gust direction | Dusty ochre-cream `(0.72, 0.66, 0.50)` |
+| **Surge** | Relocate | Colossal rearing & curling tidal wall along horizon | Deep toxic teal `(0.06, 0.30, 0.30)` |
+| **Thunderstorm** | Relocate | Towering thunderhead anvil over dark rain foot + distant flashes | Deep storm violet `(0.16, 0.12, 0.26)` |
+| **Heatwave** | Relocate | Wide shimmering sun-dome with heat-haze distortion | Blistering orange `(1.0, 0.46, 0.20)` |
+| **Downpour** | Modifier | Low flat heavy rain curtain touching the sea | Cold storm slate `(0.30, 0.36, 0.46)` |
+| **Fog** | Modifier | Solid level pale mist bank swallowing distant towers | Pale mist gray `(0.80, 0.80, 0.78)` |
+
+*When two fronts pair on Nights 3–5, both silhouettes stand side-by-side along the upwind horizon.*
+
+---
+
+## 4. Unmistakable Hazard, Squall & Reaction Telegraphs
+
+Every physical hazard uses a distinct, non-overlapping visual and audio signature so players always react fairly—even in Solo Permadeath:
+
+| Event / State | Visual Tell | Audio Tell | Critical Contrast |
+|---|---|---|---|
+| **Safe Steam Geyser** *(Water + Fire, 0 dmg)* | **Bright clean white** billowing updraft column with upward swirling rings | Buoyant airy rush / soft hiss | Never confused with Surge Flood-Steam. |
+| **Surge Flood-Steam** *(Relocate, 10 HP/s)* | **Dark charcoal-red** dense boiling vapor flecked with scalding orange embers rising from below | Angry pressurized kettle roar + sizzle | Visually screams "lethal—climb out!" |
+| **Daytime Sea vs. Harmful Night Water** | **Day:** calm bright turquoise. **Night:** churning dark ink-indigo chop with glowing caustic teal/amber froth + rising bubbles around eroding hulls | **Day:** gentle coastal lap. **Night:** heavy storm surf rumble + acid-fizz crackle on eroding `Foam`/`Timber` hulls | Unmistakable instant phase shift at Nightfall and Dawn. |
+| **Cyclone Squall** *(2.0 s telegraph)* | White sweeping horizontal wind-ribbons & whistling dust streaks crossing ledges before force hits; leeward safe zones stay visually calm | Rising tonal wind howl peaking right as gust slams | Clearly shows safe leeward shelter pockets! |
+| **Storm Debris Barrage** *(1.2 s telegraph)* | Dark circular sky-shadows expanding rapidly on roofs/ground + tumbling debris silhouettes overhead | Sharp descending whistle → thunderous crunch (solid clang on H5 Steel; shattering crack on H1–H3) | Lets exposed players dive under cover or dodge. |
+| **Thunderstorm Strike** *(2.0 s telegraph)* | Tall vertical blue-white static arcs + crackling sparks climbing the exact highest targeted Steel/wet point | Rising electric whine & Geiger-like snap → deafening thunderclap | Gives a fair 2 s window to leap off charged roofs or slap down Rubber. |
+| **Oil Explosion** *(0.4 s Fire / 0 s Spark)* | Sharp flaring orange-white sizzle & swelling hiss on Fire; instant blinding blue-orange flash on Spark | Rapid rising hiss (`0.4 s`) → booming shockwave | Distinct from calm crackling `Timber`/`Char` hearth fire. |
+| **Gelled Oil (Frost-Defused)** | Glossy black-iridescent oil turns **dull matte pale-slate with white rime crust** | Muted frosty crunch | Immediately tells players the oiled floor is safe from sparks until thawed. |
+| **Charged Rubber Pad** | Matte charcoal Rubber arcs with vibrant electric cyan-white surface ripples & bouncy pulse | Hum + punchy elastic *TWANG* on launch | Clearly separates normal bounce (`6–8 m`) from super-catapult (`14–18 m`). |
+| **Magnetic Charged Steel** | Charged steel hums with subtle violet-blue field rings pulling floating metallic dust/sparks inward | Deep low electromagnetic thrum | Signals both pull reach (~9 m) and barefoot shock danger. |
+
+---
+
+## 5. Surface Grip, Material Scarcity & POI Sea Beacons
+
+### 5.1 Climbing Surface Readability (The Triangle Rule)
+* **Climbable (Dry & Rough):** Crisp high-roughness tactile normal/albedo grain (`Brick`, `Rubble`, `Timber`, `Foam`, `Rock`, `Weathered Stone`). Grabbing gives a solid dry *thud-grip* audio cue.
+* **Unclimbable (Smooth / Slick / Wet / Overhang):**
+  * *Smooth `Concrete` / `Steel` / `Glass`:* Sleek specular highlight sheen.
+  * *Wet (`>= 0.3`):* Glossy dark wetness shader + active downward drips.
+  * *Oiled (`>= 0.2`):* Slick rainbow-black film.
+  * *Frosted (`>= 0.3`):* Crystalline pale-blue ice glaze.
+  * *Immediate Rejection Feedback:* Attempting to cling onto any invalid surface plays a sharp **hand-scrape / slip sound** and puffs tiny water/dust/ice particles as the hands slide off—teaching every climbing constraint in 1 second with zero text.
+
+### 5.2 Scarce Resources & Relic Tier Tells
+* **Scarce `Rubber`:** Distinct deep matte charcoal with ribbed industrial tire/fender treads (visually pops against bright tan `Foam`, warm brown `Timber`, and gray `Concrete`); distinct muffled *boing-thud* when walked or jumped on.
+* **Scarce `Oil / Fuel`:** Bold weathered crimson-and-hazard-band cylinders (`Mat.FUEL` drums) and glossy black-iridescent open pools on Freighter decks.
+* **Relic World Pickups (`pickup.gd`):**
+  * Emit a soft **tier-colored vertical light wisp** readable from **`~80–100 m`** across sea channels and broken balconies:
+    * **Common:** Crisp **White** wisp.
+    * **Uncommon:** Vibrant **Emerald Green** wisp.
+    * **Rare:** Radiant **Gold** wisp + gentle harmonic chime when nearby.
+    * **Chaotic (Lunar):** **Pulsing Violet-Crimson** jagged wisp + low eerie resonant hum (unmistakably flagging double-edged bargains!).
+  * **Opt-In Inspection:** Aiming near a relic within **`~6.0 m`** smoothly fades in a crisp world-space label (**Title** in tier color + **one-line blurb** + `[E]` prompt within `2.5 m`).
+
+### 5.3 POI Macro & Mid-Tier Sea Beacons
+* **Beacon Spire:** Towering `215–290 m` needle wreathed in pulsing blue lightning corona visible from Dawn 1 anywhere on the map.
+* **Floating Islands:** High sky silhouettes (`135–195 m`) ringed by drifting mist halos and gleaming glass/steel undersides.
+* **Fractured Seawalls / Cryo-Vaults:** Monumental horizontal barrier wall spilling shimmering pale-cyan frost plumes downward.
+* **Smoldering Freighters:** Tilted cargo hull silhouette + tall dark-orange smoke plume visible past skyscraper ridges.
+* **Sunken Islands & Wrecked Piers:** Warm low orange ember sparks (on 1/3 islands) + bright yellow-tan `Foam` and charcoal `Rubber` pier trim.
+
+---
+
+## 6. Co-op Party & Rescue Readability
+
+* **Downed Teammate Beacon:** A downed squadmate emits a pulsing high-contrast **amber-white distress flare & silhouette ring** that cuts cleanly through **Fog**, **Cold Snap** whiteouts, and **Night** darkness so teammates can organize heroic Foam-raft catches and revives over proximity voice.
+* **Revive Progress:** Holding `E` near a downed teammate renders a clean diegetic radial progress ring (`3.0 s`) directly over them with rising rescue-chime audio.
+* **Proximity Voice Space:** Natural 3D distance attenuation (slightly muffled in heavy Cyclone/Thunderstorm squalls or thick walls) reinforces sticking together in **Fog** and loud *Overcooked*-style callouts across shared rafts.
+
+---
+
+## 7. Implementation Deltas vs. Current Codebase
+
+1. **`front_sky.gd`:** Add the 8th `&"debris"` silhouette outline (jagged tumbling shard-bank, slate-amber tint) and verify paired fronts always orient accurately upwind (`-weather.heading`).
+2. **`hud.gd`:** Add clean Health Bar, screen-edge thermal/hazard vignettes, and the conditional *BotW*-style Climb Grip radial arc (hidden at 100% grounded).
+3. **`pickup.gd`:** Add tier-colored vertical light wisps (`~90 m` draw distance), Chaotic eerie hum, and look-at world-space `Title + Blurb` preview (`<= 6 m`).
+4. **Nozzle & Surface Shaders / VFX:** Add first- and third-person sprayer nozzle elemental motes/audio for dominant tank state, Frost-gelled matte Oil visual override, Charged Rubber electric-ripple shader, safe white Steam Geyser vs. dark red Surge Flood-Steam VFX, and Daytime Turquoise → Night Indigo-Caustic flood material shift (`flood_material.tres`).
+5. **Audio Telegraph Bank:** Add distinct spatial SFX for Dusk siren, Dawn sunbreak, Cyclone 2 s howl, Storm Debris 1.2 s whistle, Thunderstorm 2 s static rise, Oil 0.4 s sizzle fuse, unclimbable hand-scrape slip, and night-water hull erosion fizz.

@@ -1,0 +1,135 @@
+# Core Balancing, Pacing & Survival Tuning
+
+Numeric tuning baseline for **Flooded City Tower**'s 5-night clock, permanent flood curve, Triangle Rule climbing vs. sprayer economy, Dawn-only health model, fall-damage hardness curve, weather/hazard lethality, and solo-permadeath vs. 2–4 player co-op scaling.
+
+**Parent GDD:** [flooded_city_tower_gdd.md](flooded_city_tower_gdd.md) (§3–§4, §7, §10)  
+**System Dependencies:** [elements-and-materials.md](elements-and-materials.md), [weather-and-nights.md](weather-and-nights.md), [relics.md](relics.md), [archipelago-and-pois.md](archipelago-and-pois.md)  
+**Engine Reference:** `game/run/run_clock.gd`, `game/player/player.gd`, `game/player/siphon_sprayer.gd`, `game/player/tank.gd`, `game/run/weather.gd`
+
+> **Tuning Note:** Per project philosophy, balance is finalized by **hand playtests** (no automated balance bots). Every value below is a coherent, cross-checked starting point designed so all five systems reinforce each other from the first playtest.
+
+---
+
+## 1. Run Clock & 5-Night Flood Curve
+
+### 1.1 Cycle Pacing (~42:30 Total Run to Dawn 6)
+| Phase | Duration | Key Events & Player Verbs |
+|---|---:|---|
+| **Day (Early)** | `2:30` (`150 s`) | Sail, raid low/mid POIs before tonight's flood claims them, harvest scarce Rubber & Oil, gather relics. |
+| **Day (Midday → Dusk)** | `2:30` (`150 s`) | Tonight's weather front(s) & Cyclone heading appear unmistakably on the horizon (`FrontSky`). Choose **Fortify vs. Relocate** and gather required materials/elements. |
+| **Dusk** | `1:00` (`60 s`) | Siren & darkening sky; weather ramps `0% → 100%`; sea remains navigable—final sprint to shelter or tower start. |
+| **Night** | `2:30` (`150 s`) | Permanent flood rises over first `125 s` (`RISE_SHARE = 0.833`); sea turns **Harmful Night Water**; active front(s) run **Squall (`15–20 s`) / Lull (`10–15 s`)** cycles. |
+| **Dawn** | Instant transition | Storm clears, sea calms at permanent new level, **all living players heal to `100 HP`**, downed co-op teammates wake (`100 HP`, empty tank), fresh Foam/Timber flotsam washes up. **Dawn 6 = Rescue (Victory).** |
+
+### 1.2 Permanent Flood Rise Curve (Aligned with `WORLD_SCALE = 1.5`)
+| Night | Base Rise | Cumulative Flood Level | With `Surge` (`1.5×`) | World & Strategic Milestone |
+|---|---:|---:|---:|---|
+| **Start (Dawn 1)** | — | `0 m` | — | Start bay, timber wreck, clear sightlines. |
+| **Night 1 → Dawn 2** | `+22 m` | **`22 m`** | — *(Night 1 Clear)* | Swallows low piers & lower Sunken Island terraces; Freighters remain exposed. |
+| **Night 2 → Dawn 3** | `+32 m` | **`54 m`** | `+48 m` (`70 m`) | **Permanently drowns Sunken Islands & Smoldering Freighters** (and their Rubber/Oil/Boiler sources). |
+| **Night 3 → Dawn 4** | `+42 m` | **`96 m`** | `+63 m` (`117 m`) | **Submerges virtually all conventional city skyscrapers!** Late game shifts to player towers, Seawall crowns, Floating Islands, & Spire. |
+| **Night 4 → Dawn 5** | `+42 m` | **`138 m`** | `+63 m` (`159 m`) | **Drowns Fractured Seawalls & Cryo-Vaults.** Only Floating Islands (`135–195 m`), Beacon Spire (`215–290 m`), and player towers remain dry. |
+| **Night 5 → Dawn 6** | `+42 m` | **`180 m`** | `+63 m` (`201 m`) | Laps upper Floating Islands & Beacon Spire crown; requires high sky-towers or summit survival until Rescue. |
+
+---
+
+## 2. Movement, Constrained Climbing & Sprayer Economy (The Triangle Rule)
+
+Climbing and building are tuned neck-and-neck so reading dry rough routes competes genuinely with spending tank stock:
+
+### 2.1 Player Movement & Short-Burst Climbing (`player.gd`)
+| Parameter | Value | Design Intent |
+|---|---:|---|
+| Walk / Sprint / Swim speed | `5.0` / `8.0` / `3.5 m/s` | Crisp platforming; slow swimming makes rafts essential for archipelago crossings. |
+| Jump velocity / Gravity | `9.0 m/s` / `24.0 m/s²` | Punchy `~1.7 m` vertical hop; `1.5 m` auto-mantle clears broken sills cleanly. |
+| Standard Climb speed | `4.5 m/s` | Covers **`7.0 m`** continuous vertical climb in **`~1.55 s`** before grip expires. |
+| Sprint-Climb speed | `6.5 m/s` (`1.5×` grip drain) | Faster risky burst (~`4.7 m` total height)—great for dodging Cyclone lulls or grabbing a sill. |
+| **Climb Grip Burst** | **`7.0 m`** vertical budget | Crosses ~1.5 broken floors; deliberately falls just short of `9–12 m` POI balcony/pillar gaps. |
+| **Grip Recovery Delay** | `0.25 s` steady flat footing → `1.5 s` full refill | Prevents 1-frame mid-air "micro-nub" cheese; rewards resting ledges or `Footing Spray` relic. |
+| **Hands Busy** | Cannot siphon/spray while clinging | Forces jumping clear, standing on a sprayed shelf, or co-op teamwork. |
+| **Shedding Rules** | Instant drop on wet (`>= 0.3`), oiled (`>= 0.2`), frosted (`>= 0.3`), smooth (`Concrete`/`Steel`/`Ice`/`Glass`/`Sludge`), or overhangs | Downpour & smooth architecture make building/chemistry indispensable. |
+
+### 2.2 Siphon-Sprayer Base Economy (`siphon_sprayer.gd` & `tank.gd`)
+| Parameter | Base Value (0 Relics) | Effective Rate / Feel |
+|---|---:|---|
+| `tank_capacity` | `300` units (`156 m³`) | `1 unit = 0.52 m³`; proportional displacement when full; **zero state decay**. |
+| `dig_radius` / `dig_rate` | `1.0 m` (`~8 units/pulse`) / `6.0 /s` | `~48 units/s` → fills empty `300`-unit tank in **`~6.2 s`** of digging. |
+| `reach` / `carve_hardness` | `4.0 m` / `1` | Immediate access to Sea Water, Foam, Rubble, Sand, Snow, Oil pools, & loose shards. |
+| Base Stream Shot | `radius 0.5 m`, `speed 26 m/s`, `gravity 14`, `cost 1`, `cooldown 0.08 s`, `recoil 0.6` | `12.5 shots/s` → **`~24 s`** of continuous building per full tank (**~1:4 dig-to-build time ratio**). |
+| Close-Range Pulse (Tap) | `<= 0.15 s` tap, `1.5 m` reach, `6.0` shove impulse | Nudges teammates/debris or clears immediate hazards without a side-tool. |
+| Day-1 Sea-Water Raft Speed | `~6.5–8.0 m/s` (modest `Foam`/`Timber` hull) | Reaches near Islands (`85–240 m`) in `15–35 s`, Freighters (`210–450 m`) in `35–70 s`. |
+
+---
+
+## 3. Health, Dawn-Only Recovery & Fall Damage
+
+### 3.1 Health & Recovery Rules (*PEAK* Campfire Tension)
+* **Max Health:** `100 HP`.
+* **Zero Passive Regen:** Health **never regenerates** during Day or Night. Every fall, burn, shock, or storm hit carries lasting tension through the remainder of the cycle.
+* **Dawn Full Reset:** Reaching **Dawn** restores every living player cleanly to **`100 HP`** (and wakes unrescued downed co-op teammates near the squad at `100 HP` with an empty tank).
+* **Solo Mode:** **Strict permadeath** — `0 HP` immediately ends the run.
+* **Co-op Mode (2–4p):** At `0 HP`, the player enters **Downed** ragdoll (bobs in water / tumbles on land). Teammates can revive on the spot (**`3.0 s` interact hold** → revives at **`50 HP`**). If all players are simultaneously downed, the run ends immediately.
+
+### 3.2 Fall Damage by Landing Material Hardness
+* **Safe Drop Threshold:** `<= 5.0 m` vertical drop = **`0 HP`** on any material.
+* **Deep Daytime Water (`>= 1.5 m` deep):** **`0 HP`** from any height. *(Night water still breaks impact, then immediately applies Harmful Night Water DPS.)*
+* **Formula:** `damage = max(0.0, fall_meters - 5.0) * 5.0 * tier_multiplier`
+
+| Fall-Damage Tier | Materials | Multiplier | `10 m` Drop | `15 m` Drop | `25 m` Drop | Lethal Height |
+|---|---|---:|---:|---:|---:|---:|
+| **Cushion-Bounce** | `Rubber` | `0.00×` | `0 HP` (+ bounce) | `0 HP` (+ bounce) | `0 HP` (+ bounce) | Never |
+| **Soft Cushion** | `Foam`, `Snow`, `Rubble`, `Sand`, `Sludge`, `Char`, `Overgrowth`, `Foliage` | `0.15×` | `4 HP` | `8 HP` | `15 HP` | `138 m` |
+| **Medium** | `Timber`, `Fuel`, `Broken Concrete` | `0.60×` | `15 HP` | `30 HP` | `60 HP` | `38.3 m` |
+| **Hard** | `Ice`, `Glass`, `Permafrost` | `1.00×` | `25 HP` | `50 HP` | **`100 HP`** | `25.0 m` |
+| **Lethal** | `Concrete`, `Brick`, `Moss/Weathered Stone`, `Rock`, `Cliff Rock`, `Rusted Steel`, `Steel`, `Foundation` | `1.60×` | `40 HP` | `80 HP` | **`160 HP`** | **`17.5 m`** |
+
+*Design Check:* A `22 m` Oil Blast-Jump onto concrete kills you cleanly (`136 HP`), while landing on a sprayed `Foam` catch-pad deals only `13 HP`—making gravity + landing prep the core traversal skill!
+
+---
+
+## 4. Weather, Flood & Chemistry Lethality
+
+All damage values are calibrated specifically for **Zero Mid-Night Regen** so mistakes hurt sharply without unfair cheap one-shots:
+
+| Hazard Source | Buildup / Telegraph | Damage / Effect | Time-to-Kill (from `100 HP`) | Primary Counterplay |
+|---|---|---|---:|---|
+| **Harmful Night Water** | Instant on immersion during `NIGHT` | **`14 HP/s`** | `~7.1 s` | Climb out immediately, spray Foam/Rubber raft underneath, or brief Sea-Ice sprint. |
+| **Cold Snap (Freeze)** | Exposure bar fills in **`20 s`** unheated lull (`8 s` exposed squall; `2×` faster wet) | **`5 HP/s`** once frozen (clears fast within `6 m` of live fire) | `~28–40 s` | Windbreak shelter + stoked `Timber`/`Char` hearth; stay dry. |
+| **Heatwave (Scorch)** | Exposure bar fills in **`18 s`** static hot perch (`8 s` during flare) | **`5 HP/s`** once overheated (drops quickly on cool/wet surfaces) | `~26–38 s` | Keep moving to fresh/lower perches; splash `Water`, `Ice`, or `Snow`. |
+| **Storm Debris Hit** | `~1.2 s` sky shadow + whistle telegraph | **`30 HP`** + heavy knockback/ragdoll | 4 direct hits (or 1 fall!) | Roofed H3–H5 shelter (`Concrete`/`Steel`), patch H3 hits in lulls. |
+| **Cyclone Gale** | `~2.0 s` rising howl + wind streaks | **`0 HP` direct** — fierce directional fling (`900 N/m²` @ full alt) | Lethal via fall / night sea | Leeward walls/canyons, ballasted/magnet-anchored rafts, `Draft Stabilizer`. |
+| **Thunderstorm Bolt** | `~2.0 s` bright blue static crackle on highest steel/wet target | **`55 HP`** direct hit + knockback; **`20 HP`** per conductive floor pulse | 2 direct bolts / 5 pulses | Scarce `Rubber` canopy/floor (harvests launch!), sacrificial steel rod, relocate on telegraph, or freeze wet floor. |
+| **Surge Flood-Steam** | Boiling dark red-orange vents inside low hollows (`<= 12 m` above flood) | **`10 HP/s`** | `~10 s` | Extrude tower upward or escape out of submerged hollows. |
+| **Active Fire (Burning Body)** | Ignited by flames / burning voxels | **`8 HP/s`** | `~12.5 s` | Spray Water/Frost at feet or dive into daytime sea. |
+| **Oil Explosion (Player)** | `0.4 s` Fire sizzle / `0 s` Spark | **`5 HP`** chip/flinch + huge `18–25 m` launch | Negligible direct (fall kills!) | Aim blast-jumps into deep daytime water or onto `Foam`/`Rubber` pads. |
+| **Steam Geyser / Charged Rubber** | Reaction trigger | **`0 HP`** (`12–16 m` updraft / `14–18 m` directional bounce) | Never direct (fall kills!) | Core multiplicative vertical traversal. |
+
+### Harmful Night Water Hull Erosion Curve
+| Raft Hull Material | Erosion Rate in `NIGHT` Water | Emergency Survival Window |
+|---|---|---:|
+| **`Sea-Ice` Crust** | Fast melt | `~10 s` (`~5 s` in Surge) |
+| **`Foam` (H1)** | Fast waterline dissolution | `~25 s` |
+| **`Timber` (H2)** | Slow waterline dissolution | `~75 s` |
+| **`Rubber` (H2, Scarce)** | **Immune to erosion** (still tossed by storm chop) | Indefinite hull integrity |
+
+---
+
+## 5. Solo Permadeath vs. 2–4 Player Co-op Scaling
+
+| System | Solo (1p) | 2 Players | 3 Players | 4 Players | Design Rationale |
+|---|---:|---:|---:|---:|---|
+| **Death Rule** | **Strict Permadeath** (`0 HP` = run over) | Downed (`3.0 s` revive → `50 HP`; all down = run over) | Same | Same | Solo keeps razor-sharp roguelike stakes; co-op fuels frantic rescue slapstick. |
+| **Weather & Flood Lethality** | `1.0×` | `1.0×` | `1.0×` | `1.0×` | Identical world rules—every learned threshold transfers cleanly between solo and squad play. |
+| **Total Relics per Seed** | `32` | `44` | `56` | `68` | `32 + 12*(P-1)`: enough relics for distinct squad specialists without saturating every player. |
+| **Guaranteed `Intake` Relics** | `4` | `6` | `8` | `10` | `4 + 2*(P-1)`: solo always reaches H5; co-op squads can elevate 1–2 primary excavators early and more later. |
+| **Dawn Flotsam (`Foam`/`Timber`)** | `6` pcs | `12` pcs | `18` pcs | `24` pcs | `6` pieces near each player (within global `TerrainDebris.MAX_PIECES` budget). |
+| **Friendly Physics & Chemistry** | — | **100% Live** | **100% Live** | **100% Live** | Teammate blasts, Steam Geysers, Rubber pads, close-range shoves, and mixed-tank combos work identically on friends. |
+
+---
+
+## 6. Implementation Deltas vs. Current Codebase
+
+1. **`run_clock.gd`:** Update `RISES` from `[16, 20, 24, 28, 32]` → **`[22.0, 32.0, 42.0, 42.0, 42.0]`**; restrict Dawn flotsam material selection strictly to `[Mat.FOAM, Mat.TIMBER]`; restore all living players to `100 HP` on Dawn.
+2. **`player.gd`:** Implement constrained **Climb Grip Burst** (`7.0 m` budget, `4.5 m/s` climb, `6.5 m/s` sprint-climb at `1.5×` drain, `0.25 s` steady-footing delay + `1.5 s` refill), **Hands Busy** gate blocking siphon/spray during `CLIMB`, surface-shedding material checks, **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`), and Cold/Heat exposure bars (`0` passive HP regen).
+3. **`flood.gd` & `buoyancy`:** Add `14 HP/s` swimmer DPS during `NIGHT` and waterline erosion ticks on submerged `Foam` (`~25 s`) and `Timber` (`~75 s`) raft fragments (`Rubber` exempt).
+4. **Co-op Downed / Revive Hooks (Prepared for Networking Pass):** Keep `health`, `exposure`, `grip`, `tank`, and `relics` strictly per-`Player` instance with `downed` state and `3.0 s` revive API ready for multiplayer.

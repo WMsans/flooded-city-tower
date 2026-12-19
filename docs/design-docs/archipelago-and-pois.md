@@ -1,0 +1,134 @@
+# Archipelago World, POIs & Multiplicative Situations
+
+Detailed level-design and procedural-generation specification for **Flooded City Tower**'s archipelago scale, elevation bands aligned with Day-3 city submergence, *Wind Waker* layered horizon gravity, front-loaded scarce resource economy, and concrete `Climb × Build × Chemistry` Situation blueprints for all 6 POI archetypes.
+
+**Parent GDD:** [flooded_city_tower_gdd.md](flooded_city_tower_gdd.md) (§3.1, §4.3, §6)  
+**System Dependencies:** [elements-and-materials.md](elements-and-materials.md), [weather-and-nights.md](weather-and-nights.md), [relics.md](relics.md)  
+**Engine Reference:** `addons/dk_voxel/src/terrain/city_terrain.h`, `addons/dk_voxel/src/terrain/city_terrain.cpp`, `game/world/landmarks.gd`, `game/world/loot.gd`, `game/world/pickups.gd`
+
+---
+
+## 1. World Scale & Elevation Bands
+
+To align macro city geometry with our `6–8 m` short-burst climbs, `14–22 m` elemental launches, 5:00 daylight sailing loops, and **conventional city submergence by ~Day 3**, `city_terrain.cpp` reduces `WORLD_SCALE` from `4.0f` → **`1.5f`** (with a targeted altitude lift on Floating Islands so they clear Night 5's flood cleanly).
+
+### 1.1 Elevation & Flood-Fate Map (Aligned with ~100 m Day-3 / ~180 m Night-5 Flood)
+
+| POI Archetype | Count / Seed | Radial Band (from Center) | Top Elevation Band | Relic Tier Slot | Permanent Flood Fate |
+|---|---|---|---|---|---|
+| **Start Bay & Timber Wreck** | 1 | `0–35 m` clear water | Waterline (`y = 0`) | — | Leaves behind Dawn 1 flotsam; immediately left behind. |
+| **Sunken Islands & Wrecked Piers** | 5–6 (3–4 near, 2 mid) | `85–440 m` | **`18–45 m`** | `crate_low` (1/spot) | **Drowns Nights 1–2.** Urgent Day 1–2 raid targets. |
+| **Smoldering Freighters** | 4–5 (3 mid, 1–2 far) | `210–660 m` | **`25–45 m`** | `crate_mid` (2/spot) | **Drowns Nights 1–3.** Primary early Oil, Rubber, & Fire hubs. |
+| **Skyline Ruin Clusters & Skybridges** | 4–5 clusters + ridge field | `130–570 m` | **`45–95 m`** | `crate_low` / `crate_mid` | **Submerged by ~Day 3.** Backbone of Days 1–3 traversal & shelter. |
+| **Fractured Seawalls & Cryo-Vaults** | 3–4 | `390–690 m` | **`80–125 m`** | `crate_mid` (2/spot) | **Mostly drowned Nights 3–4.** Mid-game Frost & Concrete bastions. |
+| **Storm-Suspended Floating Islands** | 5–6 (2 mid, 3–4 far) | `225–705 m` | **`135–195 m`** | `crate_high` (3/spot) | **Survives all 5 nights.** Late-run sky sanctuaries & Rare/Chaotic hubs. |
+| **The Beacon Spire** *(+ Deep Frontier Spire)* | 1 primary (+ 1 far) | `350–735 m` | **`215–290 m`** | `crate_high` (3/spot) | **Upper crown survives all 5 nights.** Centerpiece Charge & Rare/Chaotic magnet. |
+
+*Sailing Pace Check:* At Day-1 sea-water recoil raft speeds (~6–8 m/s), near Sunken Islands (`85–240 m`) take **~15–35 s** to reach, and mid Smoldering Freighters (`210–450 m`) take **~35–70 s**—allowing 2–3 meaningful POI raids and a return/fortification plan inside every 5:00 day.
+
+---
+
+## 2. Layered Horizon Gravity & Triangle Occlusion (*Wind Waker* × *BotW*)
+
+Sailing across flooded channels is never crossing flat empty water toward icons:
+
+* **Triangle Occlusion (`triangle_ridge_field`):** Dense leaning skyscraper ridges form giant triangular mountain chains separated by navigable flooded bays and channels. POIs sit inside bays and coves so sailing around a skyscraper ridge **gradually reveals** new landmarks mid-voyage—constantly pulling player attention onto a fresh silhouette.
+* **Three Tiers of Pull:**
+  1. **Macro Anchors (Always Readable Compass):** The colossal **Beacon Spire** (blue lightning corona at `215–290 m`), storm-haloed **Floating Islands** (`135–195 m`), and colossal breached **Seawalls** (`80–125 m`) orient the player across the whole archipelago without a minimap or compass HUD.
+  2. **Mid-Tier Landmarks (Unmistakable Sea-Level Tells):** Every mid-tier POI broadcasts its material/elemental identity and hazard from hundreds of meters away—billowing smoke + orange glow (Freighters), shimmering pale frost mist (Cryo-Vaults), jagged brick/steel teeth (Ruin Clusters), warm ember glow & floating timber piers (Sunken Islands).
+  3. **Micro Pulls (Active Sea Lanes):** Between POIs, players spot drifting Dawn flotsam (`Foam`/`Timber`), half-submerged piers with exposed **Rubber fenders**, smoldering driftwood, and stray glowing relics perched on low broken balconies—creating constant micro-decisions (*"quick detour for that glow, or race dusk?"*).
+* **Dawn 1 Opening Sightline:** Players spawn on a buoyant timber wreck inside the `35 m` central clear bay, surrounded by loose `Foam` and `Timber` shards, with direct unobstructed sightlines to at least **one near Sunken Island**, **one Ruin Cluster**, and the **Beacon Spire** rising above the skyline.
+
+---
+
+## 3. Front-Loaded Scarce Resource Economy
+
+Because **Rubber** and **Oil/Fuel** power the game's highest-impact traversal jumps, lightning insulation, waterproofing, and demolition (without heavy self-damage penalties), their distribution drives the archipelago's **flood-economy urgency**:
+
+* **Heavy Low/Mid Concentration (Drowns by Day 3):**
+  * **Scarce Rubber:** Placed primarily as **dock bumper fenders** along Sunken Island piers and **hull tire-fenders / shock bumpers** along Smoldering Freighters, plus small sparse maintenance caches on Floating Islands/Spire.
+  * **Scarce Oil / Fuel:** Placed primarily as **unlit open oil pools** and **sealed `Mat.FUEL` drums** on Smoldering Freighter decks/holds (adjacent to burning boilers/timber—never pre-exploded, waiting for player interaction!), plus rare isolated drums on mid-ruin rooftops.
+* **No Free Scarce Flotsam:** Dawn flotsam (`RunClock._wash_up`) spawns **only `Foam` and `Timber`**—never Rubber or Oil.
+* **Why This Works:** Days 1–2 pose an urgent *Wind Waker* gamble: raid low piers and freighters to bank precious Rubber and Oil in your mixed tank (where states never decay!) before Nights 2–3 swallow them forever—or face Nights 4–5 Thunderstorms and Floating Island chasms relying purely on building, Steam Geysers, or finding the Rare `Alchemist's Press` relic.
+
+---
+
+## 4. Concrete POI Situation Blueprints (`Action × Field × Object → Goal`)
+
+Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce materials, and live elemental sources inside readable **physical & chemical Situations** built around our `6–8 m` climb burst, 6-connected loosening (dropping unsupported caches under gravity), and 5×5 chemistry—always supporting **at least three distinct creative approaches**.
+
+### 4.1 Sunken Islands & Wrecked Piers *(Low Stake · Drowns Nights 1–2)*
+* **Silhouette & Tell:** Terraced coastal rubble/sand mounds ringed by broken timber piers, floating foam wreckage, and warm **Driftwood Embers** (on 1 in 3 islands).
+* **Materials & Loot:** Abundant `Foam`, `Timber`, `Sand`, `Rubble`; **scarce `Rubber` pier fenders** (waterline); live Fire (`embers` on 1/3); `crate_low` (1 relic/spot).
+* **Geometry & Situation:** Piers are shattered by `8–12 m` water gaps; low wet-moss stone faces shed climbing on the seaward front, while crumbling `Rubble` pillars (`9–11 m` tall—just past one `6–8 m` climb burst!) hold glowing relics atop wooden crates/sills.
+* **Competing Approaches:**
+  * *Climb:* Circle to the dry rough rubble/brick backside and chain two short `6 m` climb hops via natural setback ledges (zero tank spent).
+  * *Build:* Spray a `Foam` stepping-bridge across pier gaps or place a single `Rubber` fender pad to bounce straight onto the pillar.
+  * *Chemistry / Physics:* Siphon base `Rubble` (H1) or burn `Timber` props underneath the relic pillar so 6-connected loosening drops the relic pedestal cleanly down to you!
+
+### 4.2 Smoldering Freighters *(Mid Stake · Drowns Nights 1–3)*
+* **Silhouette & Tell:** Heavily listed (`15–22°` roll), colossal rusted-steel cargo hulls jutting from the sea with thick dark smoke columns and orange boiler glow.
+* **Materials & Loot:** **Scarce unlit open `Oil` pools & sealed `Fuel` drums**, **scarce `Rubber` hull fenders**, `Rusted Steel` (H4), `Timber` cranes/crates, `Steel` beams; persistent **Smoldering Boiler** (`900°C` live Fire + forging source); `crate_mid` (2 relics/spot).
+* **Geometry & Situation:** Wet, tilted `Rusted Steel` hull sides completely shed climbing (`smooth + wet`). Relics perch on overhanging `Timber` cargo cranes (`12–16 m` above the deck) and inside concrete/steel deckhouse bays sealed behind cracked masonry or stacked fuel drums. Unlit Oil pools sit dangerously close to burning boiler vents.
+* **Competing Approaches:**
+  * *Chemistry (Steam Launch):* Spray Sea Water onto the blazing boiler deck to ride a **0-dmg Steam Geyser** (`12–16 m`) straight up onto the crane!
+  * *Chemistry (Demolition / Blast):* Ignite an Oil pool/Fuel drum near the deckhouse (or push burning timber into it) to blast open H3–H4 hatches without Intake relics—or drop the crane's perched relic cache by burning its `Timber` support truss!
+  * *Build:* Spray a stepped `Foam`/`Rubble` switchback ramp up the canted hull or launch from a ballasted raft using a `Rubber` bounce pad.
+
+### 4.3 Skyline Ruin Clusters & Broken Skybridges *(Early–Mid Backbone · Submerged by ~Day 3)*
+* **Silhouette & Tell:** Jagged tilted monoliths of `Steel`, `Concrete`, and rough `Brick` linked by snapped elevated walkways and littered with rooftop rubble/overgrowth.
+* **Materials & Loot:** Abundant `Brick` (H3, dry-climbable), `Concrete` (H3, smooth), `Rubble`/`Broken Concrete` (H1), `Steel` structural ribs (H5), scattered `Timber` & rare rooftop `Fuel` drums; `crate_low` & `crate_mid` slots.
+* **Geometry & Situation:** Facades alternate between **dry rough `Brick` ribs** and **smooth `Concrete`/`Steel` horizontal bands** (`4–6 m` tall smooth collars) with balconies spaced `9–12 m` apart—deliberately just past one `6–8 m` climb burst. Broken skybridges leave `10–18 m` open-air drops over rubble or water.
+* **Competing Approaches:**
+  * *Climb (Triangle Detour):* Read the facade to trace winding dry `Brick` corners and jagged ledges around smooth bands (zero tank cost, vulnerable to Downpour).
+  * *Build:* Spray small resting foam shelves mid-wall to reset grip burst every `6 m`, extrude direct stairs, or bridge broken skybridges with `Spanning Ribbon` / `Foam` spans.
+  * *Chemistry / Physics:* Wet + Frost smooth `Concrete` bands to crack out carvable `Rubble` handholds/tunnels, or undercut hanging concrete slabs (`loot.gd` slabs) and brittle overhangs to open shortcuts.
+
+### 4.4 Fractured Seawalls & Cryo-Vaults *(Mid–High Stake · Mostly Drowned Nights 3–4)*
+* **Silhouette & Tell:** Colossal breached concrete-and-stone barrier walls (`80–125 m` tall) crowned with crenellated bastions and spilling shimmering pale frost mist down slick icy facades.
+* **Materials & Loot:** Abundant `Concrete` (H3), `Rock`/`Weathered Stone` (H3–4), `Ice` (H2), `Snow` (H1), `Glass` panes (H2); persistent **Ruptured Cryo-Vault** (live Deep Frost source); `crate_mid` (2 relics/spot).
+* **Geometry & Situation:** Sheer smooth `Concrete` faces sheeted in freezing runoff and slick `Ice` overhangs (`0.02` friction) explicitly punish pure climbing. Relics sit inside recessed icy alcoves, atop bastion crowns (`+15–20 m` above the main parapet), and across breached wall chasms.
+* **Competing Approaches:**
+  * *Build + Climb Hybrid:* Chain dry rough `Weathered Stone` bastion corners with sprayed `Foam` resting ledges to catch breath above ice overhangs.
+  * *Chemistry (Frost / Fire):* Spray **Frost** on the water to sprint across instant **Sea-Ice** stepping-stones; bring live Fire from a Freighter to melt `Ice` barriers or flash-crack hot `Glass`/`Concrete` via thermal shock; or wet + frost `Concrete` to carve a switchback tunnel straight up through the wall!
+  * *Build:* Spray a spiral exterior ramp or catapult from a ballasted raft with `Rubber` / `Backdraft` recoil.
+
+### 4.5 Storm-Suspended Floating Islands *(High Stake · Survives All 5 Nights)*
+* **Silhouette & Tell:** Craggy inverted sky-slabs suspended at `135–195 m` with smooth steel/glass underside collars, drifting cloud rings, and lethal hard-ground/open-sky drops below.
+* **Materials & Loot:** Pure `Steel` (H5), `Glass` (H2), `Cliff Rock` (H4), small late-game pockets of `Foam`, `Timber`, and **sparse `Rubber` caches**; exposed to high-altitude storm charge/frost; **`crate_high` (3 relics/spot — 30% Rare / 15% Chaotic!)**.
+* **Geometry & Situation:** Zero ground ramp—separated horizontally by `30–60 m` and vertically by `40–80 m` from surviving Night 3–4 rooftops/seawalls, with overhanging inverted cones that completely defeat bare climbing.
+* **Competing Approaches:**
+  * *Build (Multi-Player Cantilever):* Extrude an audacious cantilevered skyscraper tower or spiral staircase upward from a surviving Seawall or player tower (using `Mortar`, `Spanning Ribbon`, or `Heavy Shot`).
+  * *Elemental Launch:* Chain a **Charged Rubber** angled catapult, **Steam Geyser**, or controlled **Oil Blast-Jump** across the chasm—spraying a `Foam` catch-pad on the target lip or below before jumping!
+  * *High-Relic Traversal:* Rocket-boost upward with `Jet` + `Backdraft` or `Skyhook Recoil`, or bank `Ricochet Glob` stepping-pads up the underside overhang.
+
+### 4.6 The Beacon Spire *(Centerpiece Magnet · Extreme Stake · Upper Crown Survives All 5 Nights)*
+* **Silhouette & Tell:** Towering `215–290 m` skyscraper monolith visible from Dawn 1 across the entire archipelago, wreathed in crackling blue arcs around its upper crown.
+* **Materials & Loot:** Pure `Steel` (H5), `Glass` (H2), high-altitude `Ice`, sparse high-tier `Rubber` panels; persistent **Crackling Lightning Mast** (live Charge source); **`crate_high` (3 relics/spot — richest Rare/Chaotic density on the map!)**.
+* **Geometry & Situation:** Upper tiers wrap sheer smooth `Steel` and brittle `Glass` spires in pulsing live electrical circuits (`wet steel + live Charge`) with overhanging sky-decks and zero safe barefoot metal footholds.
+* **Competing Approaches:**
+  * *Chemistry (Rubber Harvest):* Coat conductive wet steel decks with scarce insulating **Rubber** (especially stretched via `Wide Coat`!)—simultaneously neutralizing lethal shock AND turning the Spire's own live Charge into **super-charged 14–18 m catapult pads** straight to the summit!
+  * *Chemistry (Magnet / Frost):* Freeze wet conductive floors with **Frost** (`frost > 0.5` breaks wet circuits!) or magnetize steel beams (`Charge + Steel`) to yank distant perched relics straight across overhanging gaps!
+  * *Build + Climb:* Weave between dry masonry core ribs, shatter brittle `Glass` partitions with blasts/thermal shock, or rocket straight up the exterior with stacked `Jet` / `Backdraft` / `Spanning Ribbon` relics.
+
+---
+
+## 5. Seed Guarantees & Structural Validation
+
+Every generated seed (`CityTerrain::lay_out` + `Landmarks::deal` + `Pickups::deal`) must pass these hard invariants:
+
+1. **All 6 POI Archetypes Present:** Every seed spawns at least 5 Islands, 4 Freighters, 4 Ruin Clusters, 3 Seawalls, 5 Floating Islands, and 1 primary Beacon Spire (+ 1 Deep Frontier Spire).
+2. **All 3 Live Elemental Sources Guaranteed:** At least 1 Smoldering Boiler (Fire), 1 Ruptured Cryo-Vault (Frost), and 1 Beacon Lightning Mast (Charge), plus Driftwood Embers on ~1/3 of Islands. Once the permanent flood rises above a source's core, it dies permanently for the run.
+3. **Scarce Resource Floor:** Every seed places explicit **Rubber fender pockets** on ≥3 Sunken Islands and ≥3 Smoldering Freighters, and **unlit Oil pools + Fuel drums** on ≥3 Smoldering Freighters (plus ≥2 small high-altitude Rubber caches on Floating Islands/Spire).
+4. **Co-op Relic Slot Capacity:** Total `crate_low` + `crate_mid` + `crate_high` spawn capacity supports up to **68 relics** (4-player co-op ceiling) with guaranteed `Intake` distribution (`4` solo → `10` for 4p, with ≥2 reachable below `45 m` before Night 2 floods).
+5. **Clear Start Sightline:** `35 m` clear-water central bay around `(0, 0)` with at least 1 Island and 1 Ruin Cluster within `250 m`.
+
+---
+
+## 6. Implementation Deltas vs. Current Codebase
+
+1. **`city_terrain.cpp` Scale Adjustment:** Change `WORLD_SCALE` from `4.0f` → **`1.5f`**; lift `FLOATING_ISLAND` `by_lo/hi` so tops land cleanly in `135–195 m` above `y = 0` (surviving Night 5 flood).
+2. **Scarce Material Stamping (`city_terrain.cpp` & `loot.gd`):** Add deterministic `Mat.RUBBER` pier/hull fenders on Islands and Ships, unlit `oil`-field pools adjacent to Freighter boilers (replacing pre-lit oil), and sparse high `Rubber` caches on Floating Islands/Spire; keep Dawn flotsam strictly `Foam`/`Timber`.
+3. **Relic Pedestal Rigging (`pickups.gd` / `city_terrain.cpp`):** Place select relic spawn points atop thin `Timber` rigging or `Rubble` pillars so 6-connected loosening drops them cleanly when undermined, burned, or blasted.
+4. **Glass Placement (`city_terrain.cpp`):** Enable `CITY_GLASS` panes on Seawalls, Floating Islands, and the Beacon Spire (currently comment says "the city places none").
+5. **Live Source Flood Death (`landmark.gd`):** Verify each landmark permanently extinguishes (`alive = false`) when `city.flood.level >= global_position.y`, matching the permanent flood rule.
