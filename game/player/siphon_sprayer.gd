@@ -38,10 +38,13 @@ const BOUNCE_RADIUS_MULT := 0.6
 const ECHO_INTERVAL := 0.15
 const ECHO_RADIUS_MULT := 0.7
 const RIBBON_TRAIL_PAD := 0.5 ## extra metres behind a flying projectile before extruding a ribbon sphere
+const WIND_DEFLECT := 0.02 ## m/s^2 a shot gains across a wind front, per N/m^2 of Weather.GUST
 
 var player: Player
 var tank := Tank.new()
 var relics := RelicSet.new()
+
+var _weather: Weather
 
 var _siphon_cd := 0.0
 var _dug := false ## the last siphon dug something, whether or not it came to a whole unit
@@ -337,6 +340,9 @@ func _physics_process(dt: float) -> void:
 	var city := player.city
 	var space := player.get_world_3d().direct_space_state
 	var base_exclude: Array[RID] = [player.get_rid()]
+	var weather := _find_weather()
+	var wind := weather.heading * Weather.GUST * weather.gust() * WIND_DEFLECT \
+		if weather != null and weather.active() and weather.tonight.has(&"wind") else Vector3.ZERO
 	_prune_pending()
 	var i := _projectiles.size() - 1
 	while i >= 0:
@@ -349,7 +355,7 @@ func _physics_process(dt: float) -> void:
 			_remove_projectile(i)
 			i -= 1
 			continue
-		var vel: Vector3 = proj.vel + Vector3.DOWN * shot.gravity * dt
+		var vel: Vector3 = proj.vel + (Vector3.DOWN * shot.gravity + wind) * dt
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
 		var end_pos: Vector3 = hit.position if not hit.is_empty() else next_pos
@@ -405,6 +411,20 @@ func _physics_process(dt: float) -> void:
 			node.rotate_y(dt * 6.0)
 			node.scale = Vector3.ONE * (shot.radius / UNIT_RADIUS) * clampf(next_pos.distance_to(proj.from) / MUZZLE, 0.05, 1.0)
 		i -= 1
+
+
+## The weather front of this run, found among the player's ancestors' children like Exposure does.
+func _find_weather() -> Weather:
+	if is_instance_valid(_weather):
+		return _weather
+	var n := get_parent()
+	while n != null:
+		for child in n.get_children():
+			if child is Weather:
+				_weather = child
+				return _weather
+		n = n.get_parent()
+	return null
 
 
 func _ready_to_act() -> bool:

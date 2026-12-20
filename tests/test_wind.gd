@@ -30,6 +30,18 @@ func burning(at: Vector3) -> bool:
 	return c.world.get_chemistry(at).burning
 
 
+## Records where each shot landed.
+class Landing extends Relic:
+	var at := Vector3.ZERO
+	var hits := 0
+
+	func id() -> StringName: return &"t_landing"
+
+	func on_impact(_s: Shot, hit: Dictionary) -> void:
+		at = hit.position
+		hits += 1
+
+
 func _run() -> void:
 	c = await city()
 
@@ -115,3 +127,68 @@ func _run() -> void:
 	w = wind(Vector3(2, 3.0, 0), Vector3.RIGHT)
 	check(await until(2.0, func() -> bool: return Haze.blocks(Vector3(4, 3.5, -3), Vector3(4, 3.5, 3))), "wind over rubble raises dust that blocks sight")
 	w.queue_free()
+
+	await _leeward()
+
+
+func _leeward() -> void:
+	print("leeward shelter and shot deflection")
+	var clock := RunClock.new()
+	clock.flood = c.flood
+	clock.night = 2
+	_root.add_child(clock)
+	var weather := Weather.new()
+	weather.city = c
+	weather.clock = clock
+	_root.add_child(weather)
+	await step(2)
+	var wind_front: Array[StringName] = [&"wind"]
+	var calm: Array[StringName] = []
+	weather.tonight = calm
+	c.flood.level = 6.0 - Weather.ALTITUDE_FULL # full strength at the pad
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 5.5, 0)), Vector3(8, 0.5, 8), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-2.0, 8.0, 4.0)), Vector3(0.5, 2.0, 1.5), Mat.CONCRETE, true) # 4 m wall
+	c.world.build_box(Transform3D(Basis(), Vector3(2.0, 8.0, -20.0)), Vector3(8.0, 6.0, 0.5), Mat.CONCRETE, true) # backstop
+	await settle(c.world)
+
+	var shooter := player(c, Vector3(0, 12.0, 0))
+	shooter.active = false
+	var landing := Landing.new()
+	shooter.sprayer.relics.add_relic(landing)
+	await step(2)
+	shooter.look_at_point(shooter.camera.global_position + Vector3(0, 0, -20))
+	await step(2)
+	stock(shooter, Mat.WATER, 5)
+	check(shooter.sprayer.spray_once(), "a shot into the calm air")
+	check(await until(2.5, func() -> bool: return landing.hits > 0), "the calm shot lands")
+	var calm_at := landing.at
+	check(absf(calm_at.z - (-19.5)) < 1.5, "the calm shot reaches the backstop (z=%.1f)" % calm_at.z)
+
+	weather.tonight = wind_front
+	weather.heading = Vector3.RIGHT
+	clock.set_phase_progress(RunClock.NIGHT, 20.0 / float(clock.durations[RunClock.NIGHT]), true)
+	check(weather.active() and weather.gust() == 1.0, "the wind front blows at full gust")
+	var wall_p := player(c, Vector3(0, 6.1, 4.0))
+	var open_p := player(c, Vector3(0, 6.1, -4.0))
+	await step(3)
+	await wait(0.5)
+	var open_push: Vector3 = open_p.get("_blown")
+	var lee_push: Vector3 = wall_p.get("_blown")
+	check(not WindCone.sheltered(c, Vector3(0, 7.1, -4.0), Vector3.RIGHT), "a body in the open is not sheltered")
+	check(WindCone.sheltered(c, Vector3(0, 7.1, 4.0), Vector3.RIGHT), "a body 2 m leeward of a 4 m wall is sheltered")
+	check(open_push.length() > 1.0, "the wind front pushes a body in the open (%.2f)" % open_push.length())
+	check(lee_push.length() <= open_push.length() * 0.05 * 1.01 + 0.001,
+		"a sheltered body feels at most 0.05x the push (%.3f of %.2f)" % [lee_push.length(), open_push.length()])
+
+	var hits_before := landing.hits
+	stock(shooter, Mat.WATER, 5)
+	check(shooter.sprayer.spray_once(), "a shot across the wind front")
+	check(await until(2.5, func() -> bool: return landing.hits > hits_before), "the windy shot lands")
+	var downwind := (landing.at - calm_at).dot(weather.heading)
+	check(downwind > 1.0, "a shot across the wind lands %.1f m downwind of where it lands in calm" % downwind)
+
+	shooter.queue_free()
+	wall_p.queue_free()
+	open_p.queue_free()
+	weather.queue_free()
+	clock.queue_free()

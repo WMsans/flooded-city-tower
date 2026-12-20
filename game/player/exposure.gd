@@ -85,9 +85,12 @@ func _physics_process(dt: float) -> void:
 		p.hurt(DPS * body * dt)
 
 
-## Windbreak shelter for a Cold Snap squall: WindCone.sheltered wires in here in Task 23.
+## Whether something solid shields the player from the night's wind.
 func _sheltered() -> bool:
-	return false
+	var p := get_parent() as Player
+	var w := _find_weather()
+	return p != null and p.city != null and w != null \
+		and WindCone.sheltered(p.city, p.global_position + Vector3.UP * Player.CHEST, w.heading)
 
 
 ## The weather front of this run, found among the player's ancestors' children like SeaIce does.

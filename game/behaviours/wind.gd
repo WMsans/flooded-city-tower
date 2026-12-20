@@ -9,6 +9,8 @@ const EVERY := 0.1 ## seconds between its work on the voxels
 const MOUTH := 1.0 ## metres: the cone's least half-width, at its mouth
 const AIR := {"wetness": 0.0, "temperature": 20.0}
 const DUSTY: Array[int] = [Mat.RUBBLE, Mat.SAND, Mat.BROKEN_CONCRETE, Mat.CHAR]
+const SHELTER := 12.0 ## metres upwind a solid body shelters a body from the push
+const SHELTER_KEEP := 0.05 ## of the push a sheltered body still feels
 
 @export var strength := 1500.0 ## N on each square metre of a body's face, at the mouth: a 1 m foam block (88 kg) flies, timber barely drifts
 @export var length := 8.0
@@ -46,11 +48,19 @@ func _physics_process(dt: float) -> void:
 			continue
 		var b: Node3D = e[0]
 		var push: Vector3 = dir * strength * force_scale * e[1] * _falloff(b.global_position)
+		var at: Vector3 = b.global_position + (Vector3.UP * Player.CHEST if b is Player else Vector3.ZERO)
+		if sheltered(city, at, dir):
+			push *= SHELTER_KEEP
 		if b is Player:
 			b.push(push / 80.0)
 		elif b is RigidBody3D and not (b as RigidBody3D).freeze:
 			(b as RigidBody3D).sleeping = false
 			(b as RigidBody3D).apply_central_force(push)
+
+
+## Whether solid terrain within SHELTER metres upwind of `at` along `-dir` shelters a body there.
+static func sheltered(city: CityWorld, at: Vector3, dir: Vector3) -> bool:
+	return city != null and dir.length_squared() > 0.0 and not city.world.raycast(at, -dir, SHELTER).is_empty()
 
 
 func _falloff(p: Vector3) -> float:

@@ -67,6 +67,7 @@ func _run() -> void:
 	await _hot_fire_beyond_reach()
 	await _hot_fire()
 	await _fire()
+	await _shelter()
 	w.queue_free()
 
 
@@ -252,4 +253,34 @@ func _fire() -> void:
 		await physics_frame
 	check(worst < 0.2, "beside fire cold stays below 0.2 for 60 s (%.2f)" % worst)
 	p.queue_free()
+	await step(2)
+
+
+func _shelter() -> void:
+	print("cold snap leeward shelter")
+	var t: Array[StringName] = [&"cold"]
+	w.tonight = t
+	w.heading = Vector3.RIGHT
+	c.flood.level = PAD_Y - 0.1
+	clock.set_phase_progress(RunClock.NIGHT, 20.0 / float(clock.durations[RunClock.NIGHT]), true)
+	const Y := 12.0
+	c.world.build_box(Transform3D(Basis(), Vector3(30, Y - 0.5, 30)), Vector3(8, 0.5, 8), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(28.0, Y + 2.0, 30.0)), Vector3(0.5, 2.0, 1.5), Mat.CONCRETE, true)
+	await settle(c.world)
+	var lee := player(c, Vector3(30, Y + 0.1, 30.0))
+	var open := player(c, Vector3(30, Y + 0.1, 22.0))
+	await step(3)
+	lee.get_node(^"Exposure").set(&"cold", 0.0)
+	open.get_node(^"Exposure").set(&"cold", 0.0)
+	var t0 := Time.get_ticks_msec()
+	await wait(2.0)
+	var took := (Time.get_ticks_msec() - t0) / 1000.0
+	var lee_rate := float(lee.get_node(^"Exposure").get("cold")) / took
+	var open_rate := float(open.get_node(^"Exposure").get("cold")) / took
+	var want := float(Exposure.COLD_SQUALL_FILL) / float(Exposure.COLD_FILL)
+	check(open_rate > 0.05, "cold fills an exposed player in the squall (%.3f/s)" % open_rate)
+	check(absf(lee_rate / maxf(open_rate, 0.0001) - want) < 0.1,
+		"leeward of a 4 m wall cold fills at the lull rate (%.3f/s against %.3f/s)" % [lee_rate, open_rate])
+	lee.queue_free()
+	open.queue_free()
 	await step(2)
