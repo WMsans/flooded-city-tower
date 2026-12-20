@@ -60,6 +60,6 @@ static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) ->
 	return out
 
 
-## Too slick to climb or to stand still on a slope: glass, ice, and anything wet, oiled, or frosted.
+## Too slick to climb or to stand still on a slope: non-climbable materials and anything wet, oiled, or frosted.
 static func is_slick(s: Dictionary) -> bool:
-	return s.material == Mat.GLASS or s.material == Mat.ICE or s.wetness > 0.3 or s.frost > 0.5 or s.get("oil", 0.0) > 0.3
+	return s.get("wetness", 0.0) >= 0.3 or s.get("oil", 0.0) >= 0.2 or s.get("frost", 0.0) >= 0.3 or not MatRules.climbable(s.get("material", -1))

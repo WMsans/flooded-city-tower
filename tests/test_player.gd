@@ -32,14 +32,17 @@ func _run() -> void:
 	c = await city()
 	print("surfaces")
 	wall(Mat.CONCRETE, -6.0, 1.5)
-	wall(Mat.CONCRETE, -2.0, 2.0)
-	wall(Mat.CONCRETE, 2.0, 6.0)
+	wall(Mat.BRICK, -2.0, 2.0)
+	wall(Mat.BRICK, 2.0, 6.0)
 	wall(Mat.GLASS, 6.0, 6.0)
 	wall(Mat.TIMBER, 6.0, 6.0, 6.0)
 	await settle(c.world)
-	var hit: Dictionary = c.world.raycast(Vector3(2, 4, 0), Vector3.BACK * -1.0, 4.0)
+	var hit: Dictionary = c.world.raycast(Vector3(-6, 2.5, 0), Vector3.BACK * -1.0, 4.0)
 	var s := Surface.read(c, null, -1, hit.position)
-	check(s.material == Mat.CONCRETE and not Surface.is_slick(s), "concrete is not slick")
+	check(s.material == Mat.CONCRETE and Surface.is_slick(s), "concrete is slick")
+	hit = c.world.raycast(Vector3(2, 4, 0), Vector3.BACK * -1.0, 4.0)
+	s = Surface.read(c, null, -1, hit.position)
+	check(s.material == Mat.BRICK and not Surface.is_slick(s), "brick is not slick")
 	hit = c.world.raycast(Vector3(6, 4, 0), Vector3.FORWARD, 4.0)
 	check(Surface.is_slick(Surface.read(c, null, -1, hit.position)), "glass is")
 	check(Surface.is_slick({"material": Mat.ICE, "wetness": 0.0, "frost": 0.0}), "ice is")
@@ -60,11 +63,11 @@ func _run() -> void:
 	print("climbing")
 	p = await fresh(Vector3(2, 2.1, 1.0))
 	p.intent = {"move": Vector2(0, -1), "jump": false}
-	check(await until(1.5, func() -> bool: return p.state == Player.CLIMB), "auto-latches on walking into concrete")
+	check(await until(1.5, func() -> bool: return p.state == Player.CLIMB), "auto-latches on walking into brick")
 	check(p.floor_collider() != null, "and hanging from the wall")
 	var y0 := p.global_position.y
 	await wait(1.0)
-	check(p.global_position.y - y0 >= 4.0, "concrete: >= 4 m in 1 s (%.1f)" % (p.global_position.y - y0))
+	check(p.global_position.y - y0 >= 4.0, "brick: >= 4 m in 1 s (%.1f)" % (p.global_position.y - y0))
 	check(await until(3.0, func() -> bool: return p.global_position.y > 7.9 and p.state == Player.WALK), "over the top")
 	p.queue_free()
 	p = await fresh(Vector3(2, 2.1, 1.0))
@@ -142,8 +145,18 @@ func _run() -> void:
 	p.queue_free()
 
 	print("a moving wall")
-	var slab := box(Vector3(0, 5, 6), 1000.0, Vector3(4, 6, 1))
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 14, 6)), Vector3(2.0, 3.0, 0.5), Mat.BRICK, true)
+	await settle(c.world)
+	var slab := c.bodies.tear_box(Transform3D(Basis(), Vector3(0, 14, 6)), Vector3(2.2, 3.2, 0.7), 250)
+	c.world.dig_box(Transform3D(Basis(), Vector3(0, 14, 6)), Vector3(2.5, 3.5, 1.0), 250, true)
+	await settle(c.world)
+	slab.remove_meta(&"kept_frozen")
+	slab.freeze = false
 	slab.gravity_scale = 0.0
+	slab.lock_rotation = true
+	slab.mass = 1000.0
+	slab.global_position = Vector3(0, 5, 6)
+	await step(2)
 	p = await fresh(Vector3(0, 2.1, 7.2))
 	p.intent = {"move": Vector2(0, -1), "jump": true}
 	await until(1.0, func() -> bool: return p.state == Player.CLIMB)

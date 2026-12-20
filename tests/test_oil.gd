@@ -61,16 +61,16 @@ func _run() -> void:
 
 	print("oiled player grip loss and smear")
 	var wall_at := pad + Vector3(0, 3.0, -5.0)
-	c.world.build_box(Transform3D(Basis(), wall_at), Vector3(3.0, 2.5, 0.5), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), wall_at), Vector3(3.0, 2.5, 0.5), Mat.BRICK, true)
 	await settle(c.world)
 	var p2 := player(c, pad + Vector3(0, 0.55, -3.8))
 	p2.active = false
 	p2.rotation.y = 0.0
 	await step(2)
-	check(p2._try_climb(), "unoiled player grips dry concrete wall")
+	check(p2._try_climb(), "unoiled player grips dry brick wall")
 	p2.state = Player.WALK
 	p2.chem.add(&"oiled", 1.0)
-	check(not p2._try_climb(), "oiled player loses grip on dry concrete wall")
+	check(not p2._try_climb(), "oiled player loses grip on dry brick wall")
 	await wait(1.0)
 	var smeared: float = c.world.get_chemistry(pad + Vector3(0, 0.25, -3.8)).get("oil", 0.0)
 	check(smeared >= 0.3, "oiled player smears slick oil onto touched concrete (%.2f)" % smeared)
