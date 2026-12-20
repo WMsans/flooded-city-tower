@@ -207,6 +207,28 @@ func _run() -> void:
 	ice_player.queue_free()
 	_clear()
 
+	print("frosted buoyant shot on the sea leaves a raft and an ice crust")
+	var buoy_player: Player = await _shooter(Vector3(-16.0, LEVEL + 1.0, 58.0), Vector3(-20.0, LEVEL, 58.0), Mat.FOAM, {"frost": 1.0})
+	check(buoy_player.sprayer.spray_once(), "frosted foam fired")
+	check(await until(1.5, func() -> bool:
+		var foam := false
+		var ice := false
+		for b in c.bodies.all():
+			var f := c.bodies.fragment_of(b)
+			if f == null:
+				continue
+			var m := f.get_materials()
+			if m.has(Mat.FOAM):
+				foam = true
+			if float(m.get(Mat.ICE, 0.0)) > 0.0:
+				ice = true
+		return foam and ice), "frosted foam leaves both a foam raft and an ice crust")
+	for b in c.bodies.all():
+		b.queue_free()
+	await step(2)
+	buoy_player.queue_free()
+	_clear()
+
 	print("sea ice melts by day and faster in harmful night water")
 	var day_ice: RigidBody3D = c.sea_ice.crust(Vector3(-20.0, LEVEL, 50.0))
 	var day_ref: WeakRef = weakref(day_ice)

@@ -605,8 +605,9 @@ func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> voi
 
 func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
+	var frosted := float(st.get(&"frost", 0.0)) >= 0.3
 	if veneer or not mat in BUOYANT_RAFT_MATS:
-		if float(st.get(&"frost", 0.0)) >= 0.3:
+		if frosted:
 			player.city.sea_ice.crust(point)
 		return
 	var spawn_at := point + Vector3.UP * 0.3
@@ -618,6 +619,8 @@ func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost
 		var d := delta.length()
 		var build_at := surf + delta * (radius * 0.5 / d) if d > radius * 0.5 else spawn_at
 		_grow_fragment(near.body as RigidBody3D, near.frag as VoxelFragment, build_at, surf, radius, mat, st, cost)
+		if frosted:
+			player.city.sea_ice.crust(point)
 		return
 	if _overlaps_player_capsule(spawn_at, radius):
 		_refund(mat, st, cost)
@@ -630,6 +633,8 @@ func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost
 	if frag != null:
 		_record_build(body, frag, body.global_position, maxf(radius, 0.5))
 	_stamp_state(body.global_position, mat, st, maxf(STAMP_RADIUS, radius + 0.1))
+	if frosted:
+		player.city.sea_ice.crust(point)
 
 
 func _grow_fragment(body: RigidBody3D, frag: VoxelFragment, build_at: Vector3, stamp_at: Vector3,

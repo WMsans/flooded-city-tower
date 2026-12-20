@@ -450,9 +450,18 @@ func _run() -> void:
 		p.look_at_point(Vector3(12.5, 0.0, 0.0))
 		await step(2)
 		p.sprayer.spray_once()
-		check(await until(2.0, func() -> bool: return c.bodies.all().size() == 1), "raft spawned with carried state")
-		if c.bodies.all().size() == 1:
-			var hot := c.bodies.all()[0]
+		check(await until(2.0, func() -> bool:
+			for b in c.bodies.all():
+				var f := c.bodies.fragment_of(b)
+				if f != null and f.get_materials().has(carried[0]):
+					return true
+			return false), "raft spawned with carried state")
+		var hot: RigidBody3D = null
+		for b in c.bodies.all():
+			var f := c.bodies.fragment_of(b)
+			if f != null and f.get_materials().has(carried[0]):
+				hot = b
+		if hot != null:
 			var field: String = carried[2]
 			check(await until(1.5, func() -> bool:
 				return float(c.bodies.fragment_of(hot).get_chemistry(hot.global_position + Vector3.ONE * 0.05).get(field, 0.0)) > float(carried[3])),
