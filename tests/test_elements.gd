@@ -239,3 +239,59 @@ func _run() -> void:
 	check(caught and pre_peak >= fpad.y + 39.0 and p_fall.peak_y < fpad.y + 20.0,
 		"falling WALK player caught by geyser resets peak_y (%.1f -> %.1f)" % [pre_peak, p_fall.peak_y])
 	p_fall.queue_free()
+
+	print("magnets")
+	check(is_equal_approx(Magnet.REACH, 9.0) and is_equal_approx(Magnet.MOST, 40.0),
+		"Magnet.REACH is 9.0 and MOST is 40.0 (%.1f, %.1f)" % [Magnet.REACH, Magnet.MOST])
+	var mag_wall := Vector3(-18.0, 2.0, 0.0)
+	c.world.build_box(Transform3D(Basis(), mag_wall), Vector3(2.0, 1.5, 0.5), Mat.STEEL, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-15.0, 1.5, 2.0)), Vector3(1.0, 0.5, 1.0), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-18.0, 1.5, 6.0)), Vector3(1.0, 0.5, 1.0), Mat.CONCRETE, true)
+	await settle(c.world)
+	var p_mag := player(c, Vector3(-15.0, 2.1, 2.0))
+	await until(1.0, func() -> bool: return p_mag.is_on_floor())
+
+	var steel_raft := c.bodies.spawn(Vector3(-20.5, 0.3, -7.0), 1.4, Mat.FOAM)
+	var foam_only_raft := c.bodies.spawn(Vector3(-15.5, 0.3, -7.0), 1.0, Mat.FOAM)
+	var light_steel_raft := c.bodies.spawn(Vector3(-24.0, 0.3, -4.0), 2.0, Mat.TIMBER)
+	check(steel_raft != null and foam_only_raft != null and light_steel_raft != null, "spawned test rafts for magnet")
+	if steel_raft and foam_only_raft and light_steel_raft:
+		var steel_raft_frag := c.bodies.fragment_of(steel_raft)
+		steel_raft_frag.build_sphere(steel_raft.global_position + Vector3(0.0, 1.3, 0.0), 0.4, Mat.STEEL)
+		var light_frag := c.bodies.fragment_of(light_steel_raft)
+		light_frag.build_sphere(light_steel_raft.global_position + Vector3(0.0, 1.9, 0.0), 0.4, Mat.STEEL)
+		await settle(c.world)
+		await wait(1.0)
+		var steel_mats := steel_raft_frag.get_materials()
+		var light_mats := light_frag.get_materials()
+		check(float(steel_mats.get(Mat.STEEL, 0.0)) > 0.0 and steel_raft.global_position.y > -0.5,
+			"steel-ballasted raft holds steel and floats (steel=%.2f, y=%.2f)" % [float(steel_mats.get(Mat.STEEL, 0.0)), steel_raft.global_position.y])
+		check(float(light_mats.get(Mat.STEEL, 0.0)) > 0.0,
+			"light-steel timber raft holds < 15%% steel mass (steel=%.2f)" % float(light_mats.get(Mat.STEEL, 0.0)))
+		var steel_z0 := steel_raft.global_position.z
+		var foam_z0 := foam_only_raft.global_position.z
+		var light_z0 := light_steel_raft.global_position.z
+		c.pickups._spawn({"what": &"relic", "value": &"deep_tank", "at": Vector3(-18.0, 2.3, 6.0)})
+		var relic_pickup := c.pickups.get_child(-1) as Pickup
+		var pickup_z0 := relic_pickup.global_position.z
+		c.world.add_element_sphere(mag_wall, 2.5, STRIKE, 4.0, 20.0)
+		check(await until(3.0, func() -> bool: return steel_raft.global_position.z > steel_z0 + 1.0),
+			"steel-ballasted raft 7 m from charged static steel wall moves toward it (%.2f -> %.2f)" % [steel_z0, steel_raft.global_position.z])
+		check(absf(foam_only_raft.global_position.z - foam_z0) < 0.3,
+			"plain foam raft 7 m from charged static steel wall does not move toward it (%.2f -> %.2f)" % [foam_z0, foam_only_raft.global_position.z])
+		check(absf(light_steel_raft.global_position.z - light_z0) < 0.3,
+			"raft under 15%% steel mass does not move toward charged static steel wall (%.2f -> %.2f)" % [light_z0, light_steel_raft.global_position.z])
+		check(await until(3.0, func() -> bool: return relic_pickup.global_position.z < pickup_z0 - 1.0),
+			"pickup 6 m from charged static steel wall moves toward it (%.2f -> %.2f)" % [pickup_z0, relic_pickup.global_position.z])
+		check(await until(6.0, func() -> bool: return float(c.world.get_chemistry(mag_wall).get("charge", 0.0)) < Magnet.PULL),
+			"charged static steel wall loses charge after strike")
+		await wait(0.6)
+		var pickup_settled := relic_pickup.global_position
+		await wait(0.6)
+		check(relic_pickup.global_position.distance_to(pickup_settled) < 0.05,
+			"pickup stops moving after magnet charge drops (moved %.3f m)" % relic_pickup.global_position.distance_to(pickup_settled))
+		relic_pickup.queue_free()
+		steel_raft.queue_free()
+		foam_only_raft.queue_free()
+		light_steel_raft.queue_free()
+	p_mag.queue_free()
