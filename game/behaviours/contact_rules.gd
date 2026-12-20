@@ -148,10 +148,10 @@ func _material_of(other: Node, point: Vector3, normal: Vector3) -> int:
 	return hit.get("material", -1)
 
 
-## A charged rubber piece touching another piece or body hands it its charge.
+## A charged rubber piece touching another piece or body hands it its charge; players never shock on rubber.
 func _discharge(part: RigidBody3D, other: Node, point: Vector3) -> void:
-	if not other is PhysicsBody3D or part == other or (city.bodies.fragment_of(part) as VoxelFragment).get_charge() >= HELD:
-		return # terrain earths nothing here; and while it is still being struck, it is not yet holding
+	if other is Player or not other is PhysicsBody3D or part == other or (city.bodies.fragment_of(part) as VoxelFragment).get_charge() >= HELD:
+		return # terrain earths nothing here; players insulate on rubber; and while it is still being struck, it is not yet holding
 	part.remove_meta(&"static")
 	city.world.add_element_sphere(point, 0.6, {"charge": 1.0}, 0.3, 20.0)
 	var c := other.get_node_or_null(^"Chem") as ChemBody

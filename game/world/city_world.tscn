@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://game/world/built.gd" id="built"]
 [ext_resource type="Script" uid="uid://darwr3e8cwdxv" path="res://game/physics/buoyancy.gd" id="buoy"]
 [ext_resource type="Script" uid="uid://8ne5rvyaxgaf" path="res://game/look/cel/cel_effect.gd" id="cel_fx"]
+[ext_resource type="Script" path="res://game/behaviours/charged_rubber.gd" id="charged_rubber"]
 [ext_resource type="Script" uid="uid://bo6t7onwqaqah" path="res://game/world/city_world.gd" id="city"]
 [ext_resource type="Script" uid="uid://df3sj4txwnqqu" path="res://addons/dk_voxel/water/scene_color_effect.gd" id="copy_fx"]
 [ext_resource type="Script" uid="uid://nx04hvggcili" path="res://game/physics/cull.gd" id="cull"]
@@ -160,6 +161,10 @@ city = NodePath("..")
 
 [node name="Blast" type="Node" parent="." node_paths=PackedStringArray("city")]
 script = ExtResource("blast")
+city = NodePath("..")
+
+[node name="ChargedRubber" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("charged_rubber")
 city = NodePath("..")
 
 [node name="TowerCull" type="Node" parent="." unique_id=1977333855 node_paths=PackedStringArray("city")]

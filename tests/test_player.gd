@@ -382,3 +382,104 @@ func _run() -> void:
 			"near-vertical wall with normal.y >= OVERHANG_Y latches")
 		p.queue_free()
 		oh_slab.queue_free()
+
+	print("charged rubber")
+	check(is_equal_approx(ChargedRubber.LIFE, 20.0), "ChargedRubber.LIFE is 20.0")
+	var flat_pad := Vector3(2.0, 2.0, 0.0)
+	c.world.build_box(Transform3D(Basis(), flat_pad), Vector3(1.5, 0.5, 1.5), Mat.RUBBER, true)
+	var slope_pad := Vector3(0.0, 3.5, 6.0)
+	c.world.build_box(Transform3D(Basis(Vector3.RIGHT, deg_to_rad(45.0)), slope_pad), Vector3(1.5, 0.5, 1.5), Mat.RUBBER, true)
+	var shot_pad := Vector3(-4.0, 2.0, 5.0)
+	c.world.build_box(Transform3D(Basis(), shot_pad), Vector3(1.0, 0.5, 1.0), Mat.RUBBER, true)
+	var scan_pad := Vector3(-5.0, 2.0, 0.0)
+	c.world.build_box(Transform3D(Basis(), scan_pad), Vector3(1.0, 0.5, 1.0), Mat.RUBBER, true)
+	await settle(c.world)
+
+	var flat_hit: Dictionary = c.world.raycast(Vector3(2.0, 5.0, 0.0), Vector3.DOWN, 5.0)
+	var flat_top: Vector3 = flat_hit.position if not flat_hit.is_empty() else Vector3(2.0, 2.5, 0.0)
+	c.charged_rubber.charge(flat_top, 1.5)
+	check(c.charged_rubber.is_charged(flat_top), "charge() marks flat pad")
+	p = await fresh(flat_top + Vector3(0.0, 0.1, 0.0))
+	await wait(0.3)
+	check(is_equal_approx(p.health, 100.0) and is_zero_approx(p.chem.charged),
+		"standing on charged rubber never shocks (hp=%.1f, charged=%.2f)" % [p.health, p.chem.charged])
+	var charged_bounces := [0]
+	p.bounced.connect(func(src: StringName) -> void:
+		if src == &"charged_rubber":
+			charged_bounces[0] += 1)
+	p.intent = {"move": Vector2.ZERO, "jump": true}
+	await step(1)
+	p.intent = {"move": Vector2.ZERO, "jump": false}
+	var cr_peak := p.global_position.y
+	for i in 150:
+		await physics_frame
+		cr_peak = maxf(cr_peak, p.global_position.y)
+	var cr_rise := cr_peak - flat_top.y
+	check(cr_rise >= 14.0 and cr_rise <= 18.0 and charged_bounces[0] == 1,
+		"charged rubber jump peaks 14..18 m and emits bounced(&\"charged_rubber\") once (rise %.2f, emits %d)" % [cr_rise, charged_bounces[0]])
+	p.queue_free()
+
+	var slope_hit: Dictionary = c.world.raycast(Vector3(0.0, 6.0, 6.0), Vector3.DOWN, 6.0)
+	var slope_top: Vector3 = slope_hit.position if not slope_hit.is_empty() else Vector3(0.0, 4.1, 6.0)
+	c.charged_rubber.charge(slope_top, 1.5)
+	p = await fresh(slope_top + Vector3(0.0, 0.15, 0.0))
+	check(p.is_on_floor(), "player stands on 45-degree rubber pad")
+	var start_xz := Vector2(p.global_position.x, p.global_position.z)
+	p.intent = {"move": Vector2.ZERO, "jump": true}
+	await step(1)
+	p.intent = {"move": Vector2.ZERO, "jump": false}
+	var horiz_travel := 0.0
+	for i in 240:
+		await physics_frame
+		horiz_travel = maxf(horiz_travel, Vector2(p.global_position.x, p.global_position.z).distance_to(start_xz))
+		if p.is_on_floor() or p.global_position.y <= 0.5:
+			break
+	check(horiz_travel > 10.0,
+		"45-degree charged rubber pad launches > 10 m horizontally before landing (%.2f m)" % horiz_travel)
+	p.queue_free()
+
+	c.flood.level = 2.5
+	c.flood.harmful = false
+	p = await fresh(slope_top + Vector3(0.0, 0.15, 0.0))
+	p.intent = {"move": Vector2.ZERO, "jump": true}
+	await step(1)
+	p.intent = {"move": Vector2.ZERO, "jump": false}
+	check(await until(4.0, func() -> bool: return p.state == Player.SWIM),
+		"launched off charged pad lands in deep day water")
+	await wait(0.5)
+	check(is_equal_approx(p.health, 100.0) and p.state != Player.DEAD,
+		"launched off charged pad into deep day water takes 0 damage (hp=%.1f)" % p.health)
+	p.queue_free()
+	c.flood.level = 0.0
+
+	var shot_hit: Dictionary = c.world.raycast(Vector3(-4.0, 5.0, 5.0), Vector3.DOWN, 5.0)
+	var shot_top: Vector3 = shot_hit.position if not shot_hit.is_empty() else Vector3(-4.0, 2.5, 5.0)
+	p = await fresh(Vector3(-4.0, 2.6, 2.5))
+	stock(p, Mat.WATER, 4, {&"charge": 1.0})
+	p.look_at_point(shot_top)
+	await step(2)
+	p.sprayer.spray_once()
+	check(await until(1.5, func() -> bool: return c.charged_rubber.is_charged(shot_top)),
+		"charged shot (charge >= 0.5) hitting rubber charges it")
+	p.queue_free()
+	p = await fresh(shot_top + Vector3(0.0, 0.1, 0.0))
+	await wait(0.4)
+	check(is_equal_approx(p.health, 100.0) and is_zero_approx(p.chem.charged),
+		"standing on shot-charged rubber never shocks (hp=%.1f, charged=%.2f)" % [p.health, p.chem.charged])
+	p.queue_free()
+
+	var scan_hit: Dictionary = c.world.raycast(Vector3(-5.0, 5.0, 0.0), Vector3.DOWN, 5.0)
+	var scan_top: Vector3 = scan_hit.position if not scan_hit.is_empty() else Vector3(-5.0, 2.5, 0.0)
+	p = await fresh(scan_top + Vector3(0.0, 0.1, 0.0))
+	c.world.add_element_sphere(scan_top, 1.0, {"charge": 1.0}, 1.0, 20.0)
+	check(await until(1.5, func() -> bool: return c.charged_rubber.is_charged(scan_top)),
+		"0.5 s scanner detects rubber near player with charge >= 0.3")
+	check(is_equal_approx(p.health, 100.0) and is_zero_approx(p.chem.charged),
+		"standing on voxel-charged rubber never shocks (hp=%.1f, charged=%.2f)" % [p.health, p.chem.charged])
+	p.queue_free()
+
+	var exp_spot := Vector3(50.0, 10.0, 50.0)
+	c.charged_rubber.charge(exp_spot, 1.5)
+	check(c.charged_rubber.is_charged(exp_spot), "charged spot is active before expiry")
+	await wait(21.0)
+	check(not c.charged_rubber.is_charged(exp_spot), "after 21 s is_charged is false")

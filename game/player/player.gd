@@ -29,9 +29,11 @@ const WALL_JUMP_OUT := 6.0
 const RELATCH_COOLDOWN := 0.2
 const JUMP := 9.0
 const RUBBER_JUMP := 18.3 ## apex ~7 m at GRAVITY = 24
+const CHARGED_RUBBER_JUMP := 27.7 ## apex ~16 m at GRAVITY = 24
 const RUBBER_RESTITUTION := 0.8
 const GRAVITY := 24.0
 const ACCEL := 60.0
+const AIR_ACCEL := 20.0
 const LOOK := 0.0025
 const MANTLE := 1.5 ## the highest ledge pulled up onto from standing
 const REACH := 0.8 ## how far ahead a wall is felt for
@@ -249,20 +251,38 @@ func _walk(dt: float) -> void:
 	else:
 		peak_y = maxf(peak_y, global_position.y)
 	var wish := _wish((SPRINT_SPEED if intent.get("sprint", false) else WALK_SPEED) * (1.0 - 0.5 * chem.frozen)) + _drift()
-	velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
-	velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
+	var horiz_wish := Vector2(wish.x, wish.z)
+	if was_on_floor:
+		velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
+		velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
+	elif horiz_wish.length_squared() > 0.0001:
+		var wspeed := horiz_wish.length()
+		var wdir := horiz_wish / wspeed
+		var proj := Vector2(velocity.x, velocity.z).dot(wdir)
+		var add := clampf(wspeed - proj, 0.0, AIR_ACCEL * dt)
+		velocity.x += wdir.x * add
+		velocity.z += wdir.y * add
 	velocity.y -= GRAVITY * dt
 	if _try_latch():
 		return
 	if was_on_floor and intent.get("jump", false):
 		var under := floor_contact()
-		var floor_mat: int = Surface.read(city, under.get("collider"), -1, under.get("position", global_position)).material if city and not under.is_empty() else -1
+		var hit_pos: Vector3 = under.get("position", global_position)
+		var floor_mat: int = Surface.read(city, under.get("collider"), -1, hit_pos).material if city and not under.is_empty() else -1
 		if floor_mat == Mat.RUBBER:
-			velocity.y = RUBBER_JUMP
-			peak_y = global_position.y
-			bounced.emit(&"rubber")
+			if city and city.charged_rubber and city.charged_rubber.is_charged(hit_pos):
+				var normal := get_floor_normal()
+				if normal.length_squared() < 0.01:
+					normal = Vector3.UP
+				velocity = normal.normalized() * CHARGED_RUBBER_JUMP
+				peak_y = global_position.y
+				bounced.emit(&"charged_rubber")
+			else:
+				velocity.y = maxf(velocity.y, RUBBER_JUMP)
+				peak_y = global_position.y
+				bounced.emit(&"rubber")
 		else:
-			velocity.y = JUMP
+			velocity.y = maxf(velocity.y, JUMP)
 	var falling := -velocity.y
 	move_and_slide()
 	if city and is_on_floor() and not was_on_floor:

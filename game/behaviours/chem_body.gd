@@ -198,12 +198,12 @@ func _look_round(span: float) -> void:
 	_ray.to = at + into * FEEL
 	var hit := space.intersect_ray(_ray)
 	if not hit.is_empty():
-		var s := Surface.read_hit(city, hit, false) # its state is all a body takes from it
+		var s := Surface.read_hit(city, hit, body is Player) # its state is all a body takes from it; players check material so rubber insulates
 		if s.burning:
 			add(&"burning", 0.3)
 		if s.wetness > 0.5:
 			add(&"wet", 0.2) # soaked timber puts a burning body out rather than catch from it
-		if s.charge > WRITE:
+		if s.charge > WRITE and not (body is Player and s.material == Mat.RUBBER):
 			add(&"charged", s.charge)
 		if s.frost > 0.5 or s.temperature < -10.0:
 			add(&"frozen", 0.2)

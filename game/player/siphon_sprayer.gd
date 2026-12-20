@@ -514,6 +514,7 @@ func _extrude_ribbon(proj: Dictionary, target_pos: Vector3, trailing: float) -> 
 		city.world.build_sphere(from, shot.radius, shot.material)
 		city.built.mark(from, shot.radius)
 		_stamp_state(from, shot.material, shot.state, stamp_r)
+		_maybe_charge_rubber(city, from, shot.radius, shot.material, shot.state, false)
 	proj.ribbon_from = from
 	proj.ribbon_spent = spent
 	if charged:
@@ -543,18 +544,24 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	var city := player.city
 	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
 	var build_at: Vector3 = hit.position + hit.normal * (radius * 0.5)
+	var hit_rubber := false
+	if city != null and city.charged_rubber != null and float(st.get(&"charge", st.get("charge", 0.0))) >= 0.5:
+		hit_rubber = Surface.read(city, col, -1, hit.position as Vector3).material == Mat.RUBBER
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)
 		if frag != null:
 			if mat == Mat.WATER:
 				_stamp_state(hit.position, mat, st, stamp_r)
+				_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 				_push_rigid(body, vel)
 				return &"fragment"
 			if veneer:
 				_paint_veneer(city, hit, radius * sqrt(maxf(veneer_scale, 0.0)), mat, st, cost, free)
+				_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 				return &"fragment"
-			_grow_fragment(body, frag, build_at, hit.position, radius, mat, st, cost)
+			if _grow_fragment(body, frag, build_at, hit.position, radius, mat, st, cost):
+				_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 			return &"fragment"
 		elif mat == Mat.WATER:
 			_push_rigid(body, vel)
@@ -563,9 +570,11 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	if col == city.world:
 		if mat == Mat.WATER:
 			_stamp_state(hit.position, mat, st, stamp_r)
+			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 			return &"terrain"
 		if veneer:
 			_paint_veneer(city, hit, radius * sqrt(maxf(veneer_scale, 0.0)), mat, st, cost, free)
+			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 			return &"terrain"
 		if _overlaps_player_capsule(build_at, radius):
 			_refund(mat, st, cost)
@@ -573,6 +582,7 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		city.world.build_sphere(build_at, radius, mat)
 		city.built.mark(build_at, radius)
 		_stamp_state(hit.position, mat, st, stamp_r)
+		_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 		return &"terrain"
 	return &""
 
@@ -621,19 +631,20 @@ func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost
 
 
 func _grow_fragment(body: RigidBody3D, frag: VoxelFragment, build_at: Vector3, stamp_at: Vector3,
-		radius: float, mat: int, st: Dictionary, cost: int) -> void:
+		radius: float, mat: int, st: Dictionary, cost: int) -> bool:
 	if _overlaps_player_capsule(build_at, radius):
 		_refund(mat, st, cost)
-		return
+		return false
 	if frag.get_volume() >= MAX_RAFT_VOLUME:
 		_refund(mat, st, cost)
-		return
+		return false
 	var res := frag.build_sphere(build_at, radius, mat)
 	if res.get("changed", false):
 		_record_build(body, frag, build_at, radius)
 		_stamp_state(stamp_at, mat, st, maxf(STAMP_RADIUS, radius + 0.1))
-	else:
-		_refund(mat, st, cost)
+		return true
+	_refund(mat, st, cost)
+	return false
 
 
 func _record_build(body: RigidBody3D, frag: VoxelFragment, world_pos: Vector3, radius: float) -> void:
@@ -765,6 +776,15 @@ func _stamp_state(at: Vector3, mat: int, st: Dictionary, radius := STAMP_RADIUS)
 	var values := _element_values(mat, st)
 	if not values.is_empty():
 		player.city.world.add_element_sphere(at, radius, values, STAMP_LIFETIME, STAMP_RATE)
+
+
+func _maybe_charge_rubber(city: CityWorld, at: Vector3, radius: float, mat: int, st: Dictionary, hit_rubber: bool) -> void:
+	if city == null or city.charged_rubber == null:
+		return
+	if not (hit_rubber or mat == Mat.RUBBER):
+		return
+	if float(st.get(&"charge", st.get("charge", 0.0))) >= 0.5:
+		city.charged_rubber.charge(at, maxf(radius, 0.5))
 
 
 func _try_fire_spray() -> void:
