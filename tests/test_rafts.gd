@@ -456,16 +456,19 @@ func _run() -> void:
 				if f != null and f.get_materials().has(carried[0]):
 					return true
 			return false), "raft spawned with carried state")
-		var hot: RigidBody3D = null
-		for b in c.bodies.all():
-			var f := c.bodies.fragment_of(b)
-			if f != null and f.get_materials().has(carried[0]):
-				hot = b
-		if hot != null:
-			var field: String = carried[2]
-			check(await until(1.5, func() -> bool:
-				return float(c.bodies.fragment_of(hot).get_chemistry(hot.global_position + Vector3.ONE * 0.05).get(field, 0.0)) > float(carried[3])),
-				"new raft's voxels carry %s (%s)" % [field, c.bodies.fragment_of(hot).get_chemistry(hot.global_position + Vector3.ONE * 0.05)])
+		var field: String = carried[2]
+		check(await until(1.5, func() -> bool:
+			for b in c.bodies.all():
+				if not is_instance_valid(b):
+					continue
+				var f := c.bodies.fragment_of(b)
+				if f == null or not f.get_materials().has(carried[0]):
+					continue
+				var chem = f.get_chemistry(b.global_position + Vector3.ONE * 0.05)
+				if chem != null and float(chem.get(field, 0.0)) > float(carried[3]):
+					return true
+			return false),
+			"new raft's voxels carry %s" % field)
 		await _clear_bodies()
 		await wait(1.0) # the stamp outlives the raft; let it expire before the next one
 
