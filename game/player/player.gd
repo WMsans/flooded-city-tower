@@ -36,9 +36,10 @@ const LOOK := 0.0025
 const MANTLE := 1.5 ## the highest ledge pulled up onto from standing
 const REACH := 0.8 ## how far ahead a wall is felt for
 const CHEST := 1.0 ## above the feet: where walls are felt and water is deep enough to swim
-const SWIM_DEPTH := 0.35 ## water this far above the chest floats the body
+const SWIM_DEPTH := 0.20 ## water this far above the chest floats the body (below 0.30 surface equilibrium so swimming never flickers to WALK)
 const MAX_HEALTH := 100.0
 const DEEP := 1.5 ## water this deep breaks a fall
+const NIGHT_WATER := 14.0 ## HP/s lost while swimming in harmful night water
 const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
 
 @export var is_local := true ## driven by this machine's input
@@ -286,6 +287,10 @@ func _walk(dt: float) -> void:
 
 
 func _swim(dt: float) -> void:
+	if city and city.flood and city.flood.harmful:
+		hurt(NIGHT_WATER * dt)
+		if state == DEAD:
+			return
 	peak_y = global_position.y
 	var wish := _wish(SWIM_SPEED) + _drift()
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * 0.5 * dt)

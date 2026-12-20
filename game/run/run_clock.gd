@@ -16,7 +16,10 @@ const FLOTSAM := 6 ## pieces washed up round each player at a dawn, within the d
 const FLOTSAM_REACH := 60.0 ## metres from the player they lie within
 const FLOTSAM_MATS: Array[int] = [Mat.FOAM, Mat.TIMBER] ## materials washed up at dawn
 
-@export var flood: Flood
+@export var flood: Flood:
+	set(v):
+		flood = v
+		_sync_flood_harmful()
 @export var city: CityWorld ## where dawn flotsam washes up; none without it
 @export var durations := {DAY: 300.0, DUSK: 60.0, NIGHT: 150.0}
 
@@ -25,6 +28,7 @@ var phase := DAY:
 		if v == phase:
 			return
 		phase = v
+		_sync_flood_harmful()
 		if _silent:
 			return
 		_left = durations.get(v, 0.0)
@@ -43,6 +47,12 @@ func start() -> void:
 	running = true
 	phase = DAY
 	_left = durations[DAY]
+	_sync_flood_harmful()
+
+
+func _sync_flood_harmful() -> void:
+	if flood:
+		flood.harmful = phase == NIGHT
 
 
 func _process(dt: float) -> void:

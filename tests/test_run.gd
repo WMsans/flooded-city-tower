@@ -123,6 +123,7 @@ func _run() -> void:
 	p.active = false
 	ends = record(state)
 	await until(10.0, func() -> bool: return clock.phase == RunClock.NIGHT)
+	check(city.flood.harmful, "flood is harmful during NIGHT")
 	p.hurt(100.0)
 	check(ends == [&"died"], "loses the run at once (%s)" % [ends])
 	var screen := main.get_node_or_null(^"EndScreen")
