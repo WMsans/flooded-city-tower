@@ -35,6 +35,6 @@ func on_shot(shot: Shot) -> void:
 
 
 func on_land(material: int, _impact_speed: float, _built: bool) -> float:
-	if MatRules.fall_tier(material) >= MatRules.HARD:
+	if MatRules.hardness(material) >= 3:
 		return 1.0 + 0.30 * float(stacks)
 	return 1.0

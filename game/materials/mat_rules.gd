@@ -102,6 +102,18 @@ static func fall_tier(m: int) -> float:
 	return float(FALL_TIER.get(m, HARD))
 
 
+## Material hardness from city_materials.tres (unknown/out-of-range defaults to 0).
+static func hardness(m: int) -> int:
+	var set_ := Mat.set_()
+	if set_ == null:
+		return 0
+	var defs := set_.materials
+	if m < 0 or m >= defs.size():
+		return 0
+	var def: VoxelMaterialDef = defs[m]
+	return def.hardness if def != null else 0
+
+
 ## World scarcity tier for this material.
 static func scarcity(m: int) -> StringName:
 	return SCARCITY.get(m, &"common")

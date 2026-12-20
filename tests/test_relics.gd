@@ -823,6 +823,12 @@ func _run() -> void:
 		and is_equal_approx(c_sky.land_scale(Mat.FOAM, 12.0, false), 1.0),
 		"skyhook recoil 1: landing on concrete scales fall damage x1.3, foam x1.0 (%.2f, %.2f)" % [
 			c_sky.land_scale(Mat.CONCRETE, 12.0, false), c_sky.land_scale(Mat.FOAM, 12.0, false)])
+	check(is_equal_approx(c_sky.land_scale(Mat.ICE, 12.0, false), 1.0)
+		and is_equal_approx(c_sky.land_scale(Mat.GLASS, 12.0, false), 1.0)
+		and is_equal_approx(c_sky.land_scale(-1, 12.0, false), 1.0),
+		"skyhook recoil 1: ice, glass and unknown surfaces stay x1.0 (%.2f, %.2f, %.2f)" % [
+			c_sky.land_scale(Mat.ICE, 12.0, false), c_sky.land_scale(Mat.GLASS, 12.0, false),
+			c_sky.land_scale(-1, 12.0, false)])
 	cp.sprayer.relics.reset()
 	cp.sprayer.relics.add(&"skyhook_recoil")
 	cp.global_position = Vector3(0, 40, 0)
