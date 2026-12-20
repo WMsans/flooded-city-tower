@@ -52,7 +52,9 @@ func _physics_process(dt: float) -> void:
 		if sheltered(city, at, dir):
 			push *= SHELTER_KEEP
 		if b is Player:
-			b.push(push / 80.0)
+			var p := b as Player
+			var scale := p.sprayer.stat(Stats.WIND_PUSH, 1.0) if p.sprayer != null else 1.0
+			p.push(push / 80.0 * scale)
 		elif b is RigidBody3D and not (b as RigidBody3D).freeze:
 			(b as RigidBody3D).sleeping = false
 			(b as RigidBody3D).apply_central_force(push)

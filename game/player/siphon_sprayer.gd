@@ -43,6 +43,8 @@ const WIND_DEFLECT := 0.02 ## m/s^2 a shot gains across a wind front, per N/m^2 
 var player: Player
 var tank := Tank.new()
 var relics := RelicSet.new()
+var siphoning := false ## whether Siphon is held and the hands are free this frame
+var spraying := false ## whether Spray is held and the hands are free this frame
 
 var _weather: Weather
 
@@ -118,6 +120,8 @@ func _exit_tree() -> void:
 
 ## Advances hold-to-siphon and hold-to-spray timers for one frame.
 func step(dt: float, siphon_held: bool, spray_held: bool) -> void:
+	siphoning = siphon_held
+	spraying = spray_held
 	if not siphon_held:
 		_siphon_cd = maxf(_siphon_cd - dt, 0.0)
 	else:
@@ -359,6 +363,7 @@ func _physics_process(dt: float) -> void:
 			i -= 1
 			continue
 		var wind := weather.heading * Weather.GUST * weather.gust() * weather.strength_at(pos.y) * WIND_DEFLECT \
+			* stat(Stats.WIND_PUSH, 1.0) \
 			if weather != null and weather.active() and weather.tonight.has(&"wind") else Vector3.ZERO
 		var vel: Vector3 = proj.vel + (Vector3.DOWN * shot.gravity + wind) * dt
 		var next_pos := pos + vel * dt

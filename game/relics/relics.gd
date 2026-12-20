@@ -24,6 +24,18 @@ const ALL: Array[Script] = [
 	preload("res://game/relics/wide_coat_relic.gd"),
 	preload("res://game/relics/mortar_relic.gd"),
 	preload("res://game/relics/jet_relic.gd"),
+	preload("res://game/relics/mix_catalyst_relic.gd"),
+	preload("res://game/relics/altitude_amp_relic.gd"),
+	preload("res://game/relics/magnetic_bore_relic.gd"),
+	preload("res://game/relics/ember_cadence_relic.gd"),
+	preload("res://game/relics/rime_cadence_relic.gd"),
+	preload("res://game/relics/arc_cadence_relic.gd"),
+	preload("res://game/relics/flash_set_relic.gd"),
+	preload("res://game/relics/siphon_momentum_relic.gd"),
+	preload("res://game/relics/thermal_siphon_relic.gd"),
+	preload("res://game/relics/draft_stabilizer_relic.gd"),
+	preload("res://game/relics/airbrake_siphon_relic.gd"),
+	preload("res://game/relics/rebound_charge_relic.gd"),
 ]
 
 static var _by_id := {}
