@@ -290,8 +290,7 @@ func _run() -> void:
 	if is_instance_valid(frag_b):
 		frag_b.queue_free()
 
-	print("siphon and spray while climbing")
-	empty_tank(p)
+	print("hands busy while climbing: cannot siphon or spray")
 	c.world.build_box(Transform3D(Basis(), Vector3(-3.0, 6.0, -7.0)), Vector3(2.5, 4.0, 0.5), Mat.FOAM, true)
 	await settle(c.world)
 	p.global_position = Vector3(-3.0, 2.1, -5.0)
@@ -301,12 +300,16 @@ func _run() -> void:
 	await wait(0.3)
 	p.intent = {"move": Vector2.ZERO, "jump": false}
 	p.look_at_point(p.global_position + Vector3(1.5, 2.5, -1.5))
+	await until(3.0, func() -> bool: return p.sprayer._projectiles.is_empty())
 	await step(2)
+	empty_tank(p)
+	check(not p.hands_free(), "hands are busy while climbing")
 	p.intent = {"move": Vector2.ZERO, "jump": false, "siphon": true, "spray": false}
 	await wait(0.25)
 	p.intent = {"move": Vector2.ZERO, "jump": false}
-	check(p.state == Player.CLIMB and p.sprayer.tank.amount_of(Mat.FOAM) > 0, "siphoning while CLIMB works (amt=%d)" % p.sprayer.tank.total())
+	check(p.state == Player.CLIMB and p.sprayer.tank.total() == 0, "siphoning while CLIMB is blocked (amt=%d)" % p.sprayer.tank.total())
 
+	stock(p, Mat.FOAM, 10)
 	var spray_target := Vector3(-4.8, p.global_position.y + 1.65, -6.5)
 	p.look_at_point(spray_target)
 	await step(2)
@@ -317,11 +320,13 @@ func _run() -> void:
 	p.intent = {"move": Vector2.ZERO, "jump": false}
 	await wait(0.5)
 	await settle(c.world)
-	check(p.state == Player.CLIMB and p.sprayer.tank.total() < amt_before_climb_spray,
-		"spraying while CLIMB spends the tank (%d -> %d)" % [amt_before_climb_spray, p.sprayer.tank.total()])
+	check(p.state == Player.CLIMB and p.sprayer.tank.total() == amt_before_climb_spray,
+		"spraying while CLIMB is blocked (%d -> %d)" % [amt_before_climb_spray, p.sprayer.tank.total()])
 	if not climb_hit.is_empty():
 		var build_spot: Vector3 = climb_hit.position + climb_hit.normal * 0.25
-		check(c.world.get_density(build_spot) > 0.5, "spraying while CLIMB builds onto wall (dens=%.2f)" % c.world.get_density(build_spot))
+		check(c.world.get_density(build_spot) <= 0.5, "spraying while CLIMB does not build onto wall (dens=%.2f)" % c.world.get_density(build_spot))
+	p.state = Player.WALK
+	p.grip = Player.GRIP
 
 	print("input actions, fragment spray, player hit, close blast")
 	for act: StringName in [&"siphon", &"spray", &"interact"]:

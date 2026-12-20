@@ -16,8 +16,13 @@ const SWIM_SPEED := 3.5
 const DIVE_SPEED := 2.5
 const SURFACE_SPEED := 6.0 ## m/s up from more than 3 m under: a plunge is back up within a breath
 const ENTRY_DRAG := 6.0 ## per second: how fast the water takes a plunge's speed
-const CLIMB_SPEED := 5.5
-const CLIMB_SPRINT_SPEED := 7.5
+const CLIMB_SPEED := 4.5
+const CLIMB_SPRINT_SPEED := 6.5
+const GRIP := 7.0 ## vertical metres climbed before dropping
+const SPRINT_DRAIN := 1.5 ## grip drain multiplier while sprinting
+const GRIP_DELAY := 0.25 ## seconds on steady flat floor before grip refills
+const GRIP_REFILL := 1.5 ## seconds to refill grip from zero to full
+const OVERHANG_Y := -0.1 ## wall normal y below this is an overhang
 const CLIMB_NORMAL_MAX_Y := 0.75
 const WALL_JUMP_UP := 8.5
 const WALL_JUMP_OUT := 6.0
@@ -43,11 +48,13 @@ var city: CityWorld
 var active := false ## held still while false (the city is not ready)
 var state := WALK
 var health := 100.0
+var grip := GRIP
 var peak_y := 0.0 ## highest y since last on floor, wall, or water
 var land_scale: Callable ## (material, falling_speed, built) -> damage multiplier; unbound means 1.0
 var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": false, "siphon": false, "spray": false}
 
 var _under := 0.0 ## seconds the head has been under water
+var _floor_time := 0.0 ## seconds spent continuously on a steady flat floor
 var _wall: Object ## what a climber hangs from
 var _wall_shape := -1
 var _wall_point := Vector3.ZERO
@@ -97,6 +104,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif active and state != DEAD and sprayer != null:
 		if _handle_sprayer_input(e):
 			get_viewport().set_input_as_handled()
+
+
+## Whether the hands are free to siphon or spray.
+func hands_free() -> bool:
+	return state != CLIMB
 
 
 ## Turns body and head to look at a point.
@@ -152,6 +164,7 @@ func hurt(amount: float) -> void:
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
 		_jump_was = false
+		_floor_time = 0.0
 		peak_y = global_position.y
 		return
 	if is_local:
@@ -171,6 +184,7 @@ func _physics_process(dt: float) -> void:
 		return # drowned or burned just now: nothing left to swim, walk or spray
 	if _mantle and _mantle.is_running():
 		peak_y = global_position.y
+		_floor_time = 0.0
 	else:
 		if state == CLIMB:
 			_climb(dt)
@@ -181,8 +195,10 @@ func _physics_process(dt: float) -> void:
 				_swim(dt)
 			else:
 				_walk(dt)
+		_refill_grip(dt)
 	if sprayer != null and state != DEAD: # a landing may have killed
-		sprayer.step(dt, bool(intent.get("siphon", false)), bool(intent.get("spray", false)))
+		var free := hands_free()
+		sprayer.step(dt, free and bool(intent.get("siphon", false)), free and bool(intent.get("spray", false)))
 	_jump_was = bool(intent.get("jump", false))
 
 
@@ -332,9 +348,25 @@ func _try_mantle(limit: float) -> bool:
 	return true
 
 
+func _climbable_normal(n: Vector3) -> bool:
+	return n.y >= OVERHANG_Y and n.y <= CLIMB_NORMAL_MAX_Y
+
+
+func _refill_grip(dt: float) -> void:
+	if state == WALK and is_on_floor() and get_floor_normal().y > 0.7:
+		_floor_time += dt
+		if _floor_time > GRIP_DELAY:
+			var active_dt := minf(dt, _floor_time - GRIP_DELAY)
+			grip = minf(grip + (GRIP / GRIP_REFILL) * active_dt, GRIP)
+	else:
+		_floor_time = 0.0
+
+
 func _try_climb() -> bool:
+	if grip <= 0.0:
+		return false
 	var wall := _wall_ahead(_forward())
-	if wall.is_empty() or absf(wall.normal.y) > CLIMB_NORMAL_MAX_Y or not city:
+	if wall.is_empty() or not _climbable_normal(wall.normal) or not city:
 		return false
 	if (chem != null and chem.oiled > 0.3) or Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
 		return false
@@ -354,7 +386,7 @@ func _set_wall(wall: Dictionary) -> void:
 func _probe_climb_wall() -> Dictionary:
 	for h: float in [CHEST, CHEST - 0.35, CHEST + 0.35]:
 		var hit := _wall_ahead(-_wall_normal, h, REACH + 0.3)
-		if not hit.is_empty() and absf(hit.normal.y) <= CLIMB_NORMAL_MAX_Y:
+		if not hit.is_empty() and _climbable_normal(hit.normal):
 			return hit
 	return {}
 
@@ -375,16 +407,31 @@ func _climb(_dt: float) -> void:
 	if wall.is_empty():
 		if not (m.y < -0.2 and _try_mantle(CHEST + MANTLE)):
 			state = WALK # over an edge with nothing to stand on, or wall dug away: drop
+			velocity.y = minf(velocity.y, 0.0)
 		return
 	_set_wall(wall)
 	if (chem != null and chem.oiled > 0.3) or Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
+		_relatch_cd = RELATCH_COOLDOWN
 		state = WALK # it got wet, oiled, or frosted: slip off
+		velocity.y = minf(velocity.y, 0.0)
 		return
+	var sprinting := bool(intent.get("sprint", false))
 	var wall_up := (Vector3.UP - _wall_normal * Vector3.UP.dot(_wall_normal)).normalized()
 	var right := global_basis.x # the body's right, as in walking: it stays right whichever way the head is turned
-	var speed := CLIMB_SPRINT_SPEED if intent.get("sprint", false) else CLIMB_SPEED
+	var speed := CLIMB_SPRINT_SPEED if sprinting else CLIMB_SPEED
 	velocity = wall_up * (-m.y) * speed + right * m.x * speed - _wall_normal * 1.5 + _carry(wall)
+	var y0 := global_position.y
 	move_and_slide()
+	peak_y = global_position.y
+	var climbed := maxf(global_position.y - y0, 0.0)
+	if climbed > 0.0:
+		grip = maxf(grip - climbed * (SPRINT_DRAIN if sprinting else 1.0), 0.0)
+	if grip <= 0.0:
+		grip = 0.0
+		_relatch_cd = RELATCH_COOLDOWN
+		state = WALK
+		velocity.y = minf(velocity.y, 0.0)
+		return
 	if m.y > 0.2 and is_on_floor():
 		state = WALK
 

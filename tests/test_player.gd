@@ -275,3 +275,112 @@ func _run() -> void:
 		"a 115 m plunge into deep water: alive, unhurt and afloat 30 s on (health %.0f, %.1f m under at most)" % [p.health, c.flood.level - deepest[0]])
 	p.queue_free()
 	c.flood.level = 0.0
+
+	print("climb grip burst, hands busy, shedding, overhangs")
+	check(is_equal_approx(Player.GRIP, 7.0) and is_equal_approx(Player.CLIMB_SPEED, 4.5) and is_equal_approx(Player.CLIMB_SPRINT_SPEED, 6.5),
+		"climb constants match spec")
+	c.world.build_box(Transform3D(Basis(), Vector3(-22.0, 1.5, 0.0)), Vector3(10.0, 0.5, 10.0), Mat.FOUNDATION, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-28.0, 12.0, -3.0)), Vector3(1.5, 10.0, 1.0), Mat.BRICK, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-24.0, 5.0, -3.0)), Vector3(1.5, 3.0, 1.0), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-20.0, 5.0, -3.0)), Vector3(1.5, 3.0, 1.0), Mat.BRICK, true)
+	await settle(c.world)
+	c.world.add_element_box(Transform3D(Basis(), Vector3(-20.0, 3.5, -2.2)), Vector3(1.6, 2.0, 0.8), {"wetness": 0.4}, 6.0, 20.0)
+	await wait(0.5)
+
+	p = await fresh(Vector3(-28.0, 2.1, -0.8))
+	check(p.hands_free(), "hands_free() is true while walking")
+	var start_y := p.global_position.y
+	var max_y := start_y
+	p.intent = {"move": Vector2(0, -1), "jump": false, "sprint": false}
+	var climbed := false
+	var dropped := false
+	for _i in 300:
+		await physics_frame
+		max_y = maxf(max_y, p.global_position.y)
+		if p.state == Player.CLIMB:
+			climbed = true
+		elif climbed and p.state == Player.WALK:
+			dropped = true
+			break
+	var gain := max_y - start_y
+	check(climbed and dropped and gain >= 6.5 and gain <= 7.5,
+		"20 m brick wall drops after 6.5..7.5 m gain (%.2f m, grip=%.2f)" % [gain, p.grip])
+	p.intent = {"move": Vector2.ZERO, "jump": false}
+	check(await until(2.5, func() -> bool: return p.is_on_floor()), "dropped climber lands on floor")
+	await wait(0.2)
+	check(p.grip < 0.05, "after 0.2 s on floor grip is unchanged (%.2f)" % p.grip)
+	await wait(1.8)
+	check(is_equal_approx(p.grip, Player.GRIP), "after 2.0 s total on floor grip refills to GRIP (%.2f)" % p.grip)
+	p.queue_free()
+
+	p = await fresh(Vector3(-28.0, 2.1, -0.8))
+	start_y = p.global_position.y
+	max_y = start_y
+	p.intent = {"move": Vector2(0, -1), "jump": false, "sprint": true}
+	climbed = false
+	dropped = false
+	for _i in 300:
+		await physics_frame
+		max_y = maxf(max_y, p.global_position.y)
+		if p.state == Player.CLIMB:
+			climbed = true
+		elif climbed and p.state == Player.WALK:
+			dropped = true
+			break
+	gain = max_y - start_y
+	check(climbed and dropped and gain >= 4.2 and gain <= 5.2,
+		"20 m brick wall sprint drops after 4.2..5.2 m gain (%.2f m)" % gain)
+	p.queue_free()
+
+	p = await fresh(Vector3(-24.0, 2.1, -0.8))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	top = await highest(p, 1.0)
+	check(top < 3.0, "concrete wall never latches (top %.2f)" % top)
+	p.queue_free()
+
+	p = await fresh(Vector3(-20.0, 2.1, -0.8))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	top = await highest(p, 1.0)
+	check(top < 3.0, "wet brick wall (>= 0.3) never latches (top %.2f)" % top)
+	p.queue_free()
+
+	p = await fresh(Vector3(-28.0, 2.1, -0.8))
+	stock(p, Mat.FOAM, 12)
+	p.look_at_point(Vector3(-28.0, 3.5, -2.0))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	check(await until(1.5, func() -> bool: return p.state == Player.CLIMB), "latched onto brick before hands-busy check")
+	check(not p.hands_free(), "hands_free() is false while climbing")
+	var tank_before := p.sprayer.tank.total()
+	p.intent = {"move": Vector2.ZERO, "jump": false, "siphon": true, "spray": true}
+	await wait(1.0)
+	check(p.state == Player.CLIMB and p.sprayer.tank.total() == tank_before,
+		"hands busy while climbing: tank unchanged after 1 s (%d -> %d)" % [tank_before, p.sprayer.tank.total()])
+	c.world.add_element_sphere(p._wall_point, 1.0, {"wetness": 0.6}, 3.0, 20.0)
+	check(await until(1.0, func() -> bool: return p.state == Player.WALK),
+		"shedding: wall turning wet while climbing drops player to WALK")
+	p.queue_free()
+
+	c.world.build_box(Transform3D(Basis(), Vector3(-16.0, 14.0, -3.0)), Vector3(1.5, 2.5, 0.5), Mat.BRICK, true)
+	await settle(c.world)
+	var oh_slab := c.bodies.tear_box(Transform3D(Basis(), Vector3(-16.0, 14.0, -3.0)), Vector3(1.7, 2.7, 0.7), 250)
+	c.world.dig_box(Transform3D(Basis(), Vector3(-16.0, 14.0, -3.0)), Vector3(2.0, 3.0, 1.0), 250, true)
+	await settle(c.world)
+	if oh_slab:
+		oh_slab.remove_meta(&"kept_frozen")
+		oh_slab.freeze = true
+		oh_slab.global_position = Vector3(-16.0, 4.2, -3.0)
+		oh_slab.rotation = Vector3(0.35, 0.0, 0.0)
+		await step(2)
+		p = await fresh(Vector3(-16.0, 2.1, -1.5))
+		p.intent = {"move": Vector2(0, -1), "jump": true}
+		top = await highest(p, 1.0)
+		check(top < 4.5, "overhang (normal.y < OVERHANG_Y) never latches (top %.2f)" % top)
+		p.queue_free()
+		oh_slab.rotation = Vector3(0.05, 0.0, 0.0)
+		await step(2)
+		p = await fresh(Vector3(-16.0, 2.1, -1.5))
+		p.intent = {"move": Vector2(0, -1), "jump": false}
+		check(await until(1.5, func() -> bool: return p.state == Player.CLIMB),
+			"near-vertical wall with normal.y >= OVERHANG_Y latches")
+		p.queue_free()
+		oh_slab.queue_free()
