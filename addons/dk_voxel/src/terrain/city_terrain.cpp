@@ -1904,61 +1904,6 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 			if (p.kind == CityPOI::ISLAND) place_on_poi(p, 2, 2.0f, p.bmax.y + 1.5f, 83u, out, 3);
 			else if (p.kind == CityPOI::RUIN_CLUSTER || p.kind == CityPOI::FLOATING_ISLAND) place_on_poi(p, 1, 4.0f * S, p.bmax.y + 1.5f, 89u, out, 3);
 		}
-	} else if (kind == "rubber" || kind == "rubber_high" || kind == "fuel") {
-		auto to_world = [](const CityPOI &p, float lx, float ly, float lz) {
-			const float cy = std::cos(p.yaw), sy = std::sin(p.yaw);
-			return Vec3(p.center.x + cy * lx - sy * lz, ly, p.center.z + sy * lx + cy * lz);
-		};
-		auto push_rubber = [&](const std::vector<Vec3> &cands) {
-			for (const Vec3 &c : cands)
-				if (material(c, 0.5f) == CITY_RUBBER) {
-					out.push_back(c);
-					return;
-				}
-		};
-		for (const CityPOI &p : pois) {
-			if (kind == "rubber") {
-				if (p.kind == CityPOI::ISLAND) {
-					const float rx = p.size.x * 0.5f;
-					std::vector<Vec3> cands;
-					for (float dx : {rx + 1.3f, rx + 1.8f, rx + 2.3f})
-						for (float side : {1.0f, -1.0f})
-							for (float ly : {1.4f, 0.8f, 2.0f})
-								cands.push_back(to_world(p, dx, ly, side * 2.55f));
-					push_rubber(cands);
-				} else if (p.kind == CityPOI::SHIP) {
-					const float hb = p.size.z * 0.5f, hl = p.size.x * 0.5f;
-					const float roll = (((p.id & 1u) ? 1.0f : -1.0f) * (0.09f + 0.08f * unit(p.id >> 8)));
-					const float pitch = (((p.id & 2u) ? 1.0f : -1.0f) * (0.04f + 0.05f * unit(p.id >> 16)));
-					const float cr = std::cos(roll), sr = std::sin(roll);
-					const float cp = std::cos(pitch), sp = std::sin(pitch);
-					const float pivot = 6.0f * S;
-					std::vector<Vec3> cands;
-					for (float spx : {-hl * 0.12f, 0.0f, hl * 0.12f})
-						for (float side : {1.0f, -1.0f})
-							for (float spy : {1.5f, 1.0f, 2.0f}) {
-								const float spz = side * (hb + 0.9f);
-								const float ry1 = cr * (spy - pivot) + sr * spz;
-								const float lz = -sr * (spy - pivot) + cr * spz;
-								const float lx = cp * spx + sp * ry1;
-								const float ly = -sp * spx + cp * ry1 + pivot;
-								cands.push_back(to_world(p, lx, ly, lz));
-							}
-					push_rubber(cands);
-				}
-			} else if (kind == "rubber_high") {
-				if (p.kind == CityPOI::SPIRE) {
-					const float crown_y = p.roof_y - 18.0f * S;
-					out.push_back(to_world(p, 0.0f, crown_y + 0.95f * S, 4.0f * S));
-				} else if (p.kind == CityPOI::FLOATING_ISLAND && (p.id & 1u) == 0u) {
-					const float rx = p.size.x * 0.5f;
-					const float top_y = p.base_y + p.size.y * 0.68f;
-					out.push_back(to_world(p, rx * 0.58f, top_y + 0.8f, 0.0f));
-				}
-			} else if (p.kind == CityPOI::SHIP) {
-				place_on_poi(p, 1, 4.0f * S, p.bmax.y + 1.5f, 107u, out, 1);
-			}
-		}
 	} else if (kind == "backpack") {
 		// Place the backpack on the primary (nearest) Beacon Spire's crown.
 		const CityPOI *best_spire = nullptr;
@@ -1970,6 +1915,62 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 			const float crown_y = best_spire->roof_y - 18.0f * S;
 			place_on_poi(*best_spire, 1, crown_y - 6.0f * S, crown_y + 4.0f * S, 97u, out, 0, true);
 			if (out.empty()) place_on_poi(*best_spire, 1, 20.0f * S, best_spire->bmax.y + 1.5f, 99u, out, 0, true);
+		}
+	}
+	return out;
+}
+
+std::vector<Vec3> CityTerrain::feature_points(const std::string &kind) const {
+	std::vector<Vec3> out;
+	if (kind != "rubber_pocket" && kind != "rubber_high") return out;
+	auto to_world = [](const CityPOI &p, float lx, float ly, float lz) {
+		const float cy = std::cos(p.yaw), sy = std::sin(p.yaw);
+		return Vec3(p.center.x + cy * lx - sy * lz, ly, p.center.z + sy * lx + cy * lz);
+	};
+	auto push_rubber = [&](const std::vector<Vec3> &cands) {
+		for (const Vec3 &c : cands)
+			if (material(c, 0.5f) == CITY_RUBBER) {
+				out.push_back(c);
+				return;
+			}
+	};
+	for (const CityPOI &p : pois) {
+		if (kind == "rubber_pocket") {
+			if (p.kind == CityPOI::ISLAND) {
+				const float rx = p.size.x * 0.5f;
+				std::vector<Vec3> cands;
+				for (float dx : {rx + 1.3f, rx + 1.8f, rx + 2.3f})
+					for (float side : {1.0f, -1.0f})
+						for (float ly : {1.4f, 0.8f, 2.0f})
+							cands.push_back(to_world(p, dx, ly, side * 2.55f));
+				push_rubber(cands);
+			} else if (p.kind == CityPOI::SHIP) {
+				const float hb = p.size.z * 0.5f, hl = p.size.x * 0.5f;
+				const float roll = (((p.id & 1u) ? 1.0f : -1.0f) * (0.09f + 0.08f * unit(p.id >> 8)));
+				const float pitch = (((p.id & 2u) ? 1.0f : -1.0f) * (0.04f + 0.05f * unit(p.id >> 16)));
+				const float cr = std::cos(roll), sr = std::sin(roll);
+				const float cp = std::cos(pitch), sp = std::sin(pitch);
+				const float pivot = 6.0f * S;
+				std::vector<Vec3> cands;
+				for (float spx : {-hl * 0.12f, 0.0f, hl * 0.12f})
+					for (float side : {1.0f, -1.0f})
+						for (float spy : {1.5f, 1.0f, 2.0f}) {
+							const float spz = side * (hb + 0.9f);
+							const float ry1 = cr * (spy - pivot) + sr * spz;
+							const float lz = -sr * (spy - pivot) + cr * spz;
+							const float lx = cp * spx + sp * ry1;
+							const float ly = -sp * spx + cp * ry1 + pivot;
+							cands.push_back(to_world(p, lx, ly, lz));
+						}
+				push_rubber(cands);
+			}
+		} else if (p.kind == CityPOI::SPIRE) {
+			const float crown_y = p.roof_y - 18.0f * S;
+			out.push_back(to_world(p, 0.0f, crown_y + 0.95f * S, 4.0f * S));
+		} else if (p.kind == CityPOI::FLOATING_ISLAND && (p.id & 1u) == 0u) {
+			const float rx = p.size.x * 0.5f;
+			const float top_y = p.base_y + p.size.y * 0.68f;
+			out.push_back(to_world(p, rx * 0.58f, top_y + 0.8f, 0.0f));
 		}
 	}
 	return out;

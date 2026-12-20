@@ -82,6 +82,12 @@ PackedVector3Array CityTerrainGenerator::get_spawn_points(const StringName &kind
 	return out;
 }
 
+PackedVector3Array CityTerrainGenerator::get_feature_points(const StringName &kind) const {
+	PackedVector3Array out;
+	for (const dkv::Vec3 &p : get_city().feature_points(String(kind).utf8().get_data())) out.push_back(Vector3(p.x, p.y, p.z));
+	return out;
+}
+
 static StringName poi_kind_name(dkv::CityPOI::Kind k) {
 	switch (k) {
 		case dkv::CityPOI::ISLAND: return StringName("island");
@@ -132,6 +138,7 @@ void CityTerrainGenerator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_solid_lod", "pos", "cell"), &CityTerrainGenerator::is_solid_lod);
 	ClassDB::bind_method(D_METHOD("get_material", "pos", "cell"), &CityTerrainGenerator::get_material, DEFVAL(0.5));
 	ClassDB::bind_method(D_METHOD("get_spawn_points", "kind"), &CityTerrainGenerator::get_spawn_points);
+	ClassDB::bind_method(D_METHOD("get_feature_points", "kind"), &CityTerrainGenerator::get_feature_points);
 	ClassDB::bind_method(D_METHOD("get_pois"), &CityTerrainGenerator::get_pois);
 	ClassDB::bind_method(D_METHOD("get_towers"), &CityTerrainGenerator::get_towers);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");

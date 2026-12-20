@@ -63,9 +63,10 @@ public:
 	bool is_solid(Vector3 pos) const;
 	bool is_solid_lod(Vector3 pos, float cell) const;
 	int get_material(Vector3 pos, float cell = 0.5f) const;
-	// Points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, rubber, rubber_high, fuel, backpack,
-	// player or core.
+	// Outdoor standing points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, backpack, player or core.
 	PackedVector3Array get_spawn_points(const StringName &kind) const;
+	// Placed feature voxels, not standing points: rubber_pocket (waterline fender) or rubber_high (high cache).
+	PackedVector3Array get_feature_points(const StringName &kind) const;
 	// {aabb, kind (island, ship, wall, floating_island, spire, ruin_cluster), tier, center} for each non-skyline POI.
 	Array get_pois() const;
 	// Compatibility wrapper returning non-skyline POIs (mapping spire -> landmark).

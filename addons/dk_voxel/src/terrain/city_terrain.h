@@ -81,8 +81,12 @@ struct CityTerrain : Generator {
 	bool solid(Vec3 p, float cell = 0.5f) const;
 	uint8_t material(Vec3 p, float cell = 0.5f) const; // solid voxel's material, or 255 for air
 	// Outdoor standing points for one kind of thing (crate, crate_low, crate_mid, crate_high, drum, tank, slab,
-	// rubber, rubber_high, fuel, backpack, player, core): clear of solids, with floor 1.2 m below.
+	// backpack, player, core): clear of solids, with floor 1.2 m below.
 	std::vector<Vec3> spawn_points(const std::string &kind) const;
+	// Positions of placed world features, not standing points: "rubber_pocket" is the solid CITY_RUBBER voxel of a
+	// waterline fender pocket on an island dock or ship hull, and "rubber_high" is the solid CITY_RUBBER voxel of a
+	// high cache on a spire crown or floating island.
+	std::vector<Vec3> feature_points(const std::string &kind) const;
 
 private:
 	bool lay_out(uint32_t attempt);

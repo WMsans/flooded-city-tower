@@ -80,11 +80,10 @@ func _run() -> void:
 		if cap < RELIC_CAPACITY:
 			fails["capacity"].append("seed %d: %d" % [s, cap])
 
-		var rubber := g.get_spawn_points(&"rubber")
+		var rubber := g.get_feature_points(&"rubber_pocket")
 		var islands_rubber := 0
 		var ships_rubber := 0
 		var ships_fuel := 0
-		var fuel := g.get_spawn_points(&"fuel")
 		for p: Dictionary in pois:
 			if p.kind == &"island" or p.kind == &"ship":
 				var box := (p.aabb as AABB).grow(1.0)
@@ -93,7 +92,10 @@ func _run() -> void:
 						islands_rubber += 1
 					else:
 						ships_rubber += 1
-				if p.kind == &"ship" and _any_in(fuel, box):
+		for e: Dictionary in Landmarks.deal(g):
+			if e.kind == &"boiler":
+				var at: Vector3 = e.at
+				if Landmark.fuel_spot(g, at, 0.0).is_finite() and Landmark.fuel_spot(g, at, -PI * 0.5).is_finite():
 					ships_fuel += 1
 		if islands_rubber < 3:
 			fails["rubber_island"].append("seed %d: %d" % [s, islands_rubber])
@@ -101,7 +103,7 @@ func _run() -> void:
 			fails["rubber_ship"].append("seed %d: %d" % [s, ships_rubber])
 		if ships_fuel < 3:
 			fails["fuel"].append("seed %d: %d" % [s, ships_fuel])
-		var high := g.get_spawn_points(&"rubber_high")
+		var high := g.get_feature_points(&"rubber_high")
 		if high.size() < 2:
 			fails["rubber_high"].append("seed %d: %d" % [s, high.size()])
 		var glass_ok := true
