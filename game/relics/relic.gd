@@ -44,7 +44,7 @@ func on_shot(_shot: Shot) -> void:
 	pass
 
 
-## A shot landed. hit = {kind: &"terrain"|&"fragment"|&"body"|&"mutant"|&"water", position, normal, collider, material, units}.
+## A shot landed. hit = {kind: &"terrain"|&"fragment"|&"body"|&"water", position, normal, collider, material, units}.
 func on_impact(_shot: Shot, _hit: Dictionary) -> void:
 	pass
 
@@ -56,11 +56,6 @@ func on_siphon(_pulse: Dictionary) -> void:
 
 
 func on_close_blast(_targets: Array) -> void:
-	pass
-
-
-## Any mutant died within 40 m of the player.
-func on_kill(_mutant: Mutant) -> void:
 	pass
 
 

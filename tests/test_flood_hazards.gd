@@ -19,15 +19,6 @@ func _swimmer(at: Vector3) -> Player:
 	return p
 
 
-func _climber(at: Vector3) -> Climber:
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	k.idle = true
-	_root.add_child(k)
-	k.global_position = Vector3(at.x, LEVEL - 0.5, at.z)
-	return k
-
-
 ## A player held still over the water at `at`, aimed at `target`, with `units` of `mat` carrying `state`.
 func _shooter(at: Vector3, target: Vector3, mat: int, state: Dictionary, units := 5) -> Player:
 	var p := player(c, at)
@@ -99,39 +90,38 @@ func _run() -> void:
 		and c.hazards.at(at + Vector3(5.0, 0.0, 0.0)).oil == 0.0, "nothing is felt deep under, above or beside")
 	_clear()
 
-	print("a climber swimming through a burning slick burns")
+	print("a swimmer in a burning slick burns")
 	at = Vector3(-20.0, LEVEL, -6.0)
 	c.hazards.add(at, Mat.FUEL, {"fire_strength": 1.0})
-	var k := _climber(at)
-	check(await until(1.0, func() -> bool: return k.chem.burning > ChemBody.WRITE), "climber gains burning (%.2f)" % k.chem.burning)
+	var sw: Player = await _swimmer(at)
+	check(await until(1.0, func() -> bool: return sw.chem.burning > ChemBody.WRITE), "swimmer gains burning (%.2f)" % sw.chem.burning)
 	await step(30)
-	check(k.health < Climber.HEALTH, "and is hurt by it (hp=%.1f)" % k.health)
-	k.queue_free()
+	check(sw.health < 100.0, "and is hurt by it (hp=%.1f)" % sw.health)
+	sw.queue_free()
 	_clear()
 
-	print("a burning climber lights an unlit slick")
+	print("a burning swimmer lights an unlit slick")
 	c.hazards.add(at, Mat.FUEL, {})
-	k = _climber(at)
-	k.chem.wet = 0.0
-	k.chem.add(&"burning", 1.0)
+	sw = await _swimmer(at)
+	sw.chem.wet = 0.0
+	sw.chem.add(&"burning", 1.0)
 	check(await until(1.0, func() -> bool: return c.hazards.zones[0].burning), "slick lit by a burning body")
-	k.queue_free()
+	sw.queue_free()
 	_clear()
 
-	print("charged water stuns a swimming climber")
+	print("charged water charges a swimmer and clears")
 	at = Vector3(-20.0, LEVEL, 6.0)
-	k = _climber(at)
-	await step(20)
-	check(k.mode == Climber.SWIM, "climber swims (mode=%d)" % k.mode)
+	sw = await _swimmer(at)
+	check(sw.state == Player.SWIM, "player swims (state=%d)" % sw.state)
 	c.hazards.add(at, Mat.WATER, {"charge": 1.0})
-	check(await until(1.0, func() -> bool: return k.mode == Climber.STUNNED), "shock zone stuns it (mode=%d)" % k.mode)
+	check(await until(1.0, func() -> bool: return sw.chem.charged > ChemBody.WRITE), "shock zone charges it (%.2f)" % sw.chem.charged)
 	await wait(FloodHazards.SHOCK_LIFE)
 	check(c.hazards.zones.is_empty(), "the shock zone is gone after 2 s")
-	k.queue_free()
+	sw.queue_free()
 
 	print("hot water scalds 5 a second")
 	at = Vector3(-20.0, LEVEL, 12.0)
-	var sw: Player = await _swimmer(at)
+	sw = await _swimmer(at)
 	check(sw.state == Player.SWIM and sw.health == 100.0, "player swims unhurt")
 	c.hazards.add(at, Mat.WATER, {"temperature": 90.0})
 	await step(120)

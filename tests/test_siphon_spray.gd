@@ -12,7 +12,6 @@ class Recorder extends Relic:
 	var impacts: Array[StringName] = []
 	var pulses: Array[Dictionary] = []
 	var blasts := 0
-	var kills := 0
 	var materials: Array[int] = []
 
 	func id() -> StringName: return &"t_recorder"
@@ -22,23 +21,9 @@ class Recorder extends Relic:
 	func on_impact(_s: Shot, hit: Dictionary) -> void: impacts.append(hit.kind)
 	func on_siphon(pulse: Dictionary) -> void: pulses.append(pulse)
 	func on_close_blast(_t: Array) -> void: blasts += 1
-	func on_kill(_m: Mutant) -> void: kills += 1
-
-
-func _climber_at(at: Vector3) -> Climber:
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	k.idle = true
-	_root.add_child(k)
-	k.global_position = at
-	return k
 
 
 func _run() -> void:
-	check(SiphonSprayer.damage(0) == 0.0 and SiphonSprayer.damage(1) == 0.0 and SiphonSprayer.damage(2) == 5.0
-		and SiphonSprayer.damage(3) == 15.0 and SiphonSprayer.damage(4) == 30.0 and SiphonSprayer.damage(5) == 60.0,
-		"SiphonSprayer.damage matches hardness table")
-
 	c = await city()
 
 	print("the base sprayer")
@@ -165,41 +150,6 @@ func _run() -> void:
 	check(is_equal_approx(c.world.get_density(Vector3(4.0, 3.5, 5.0)), wet_wall_dens), "water builds nothing (density unchanged)")
 	check(await until(1.5, func() -> bool: return float(c.world.get_chemistry(Vector3(4.25, 3.5, 5.0)).get("wetness", 0.0)) > 0.3),
 		"water wets rock wall (wetness=%.2f)" % float(c.world.get_chemistry(Vector3(4.25, 3.5, 5.0)).get("wetness", 0.0)))
-
-	print("climber combat and chem transfer")
-	var gunner := player(c, Vector3(-2.5, 2.1, 6.2))
-	gunner.active = false
-	var gun_rec := Recorder.new()
-	gunner.sprayer.relics.add_relic(gun_rec)
-	c.world.build_box(Transform3D(Basis(), Vector3(4.5, 3.0, 6.2)), Vector3(0.4, 1.5, 1.5), Mat.CONCRETE, true)
-	await settle(c.world)
-	var k := _climber_at(Vector3(1.5, 2.7, 6.2))
-	await wait(0.8)
-	stock(gunner, Mat.FOAM, 1, {"oil": 1.0})
-	gunner.look_at_point(k.global_position + Vector3.UP * 0.3)
-	await step(2)
-	check(gunner.sprayer.spray_once(), "foam shot away")
-	var fastest := [0.0]
-	await until(0.5, func() -> bool:
-		fastest[0] = maxf(fastest[0], Vector2(k.linear_velocity.x, k.linear_velocity.z).length())
-		return false)
-	check(is_equal_approx(k.health, Climber.HEALTH) and fastest[0] > 2.0,
-		"foam shot moves climber without hurting (hp=%.0f, spd=%.1f)" % [k.health, fastest[0]])
-	check(k.chem.oiled > 0.3, "foam shot transfers carried oil state to Climber ChemBody (%.2f)" % k.chem.oiled)
-	check(gun_rec.impacts.has(&"mutant"), "on_impact saw it land on a mutant (%s)" % [gun_rec.impacts])
-	await wait(0.6)
-	stock(gunner, Mat.STEEL, 1)
-	gunner.look_at_point(k.global_position + Vector3.UP * 0.3)
-	await step(2)
-	check(gunner.sprayer.spray_once(), "steel shot away")
-	check(await until(1.0, func() -> bool: return k.mode == Climber.DEAD), "steel shot deals damage(5)=60 and kills climber")
-	check(gun_rec.kills == 1, "on_kill fired for a mutant that died within 40 m (%d)" % gun_rec.kills)
-	var far_k := _climber_at(Vector3(150.0, 2.7, 6.2))
-	await step(2)
-	far_k.hurt(1000.0, &"test")
-	await step(3)
-	check(gun_rec.kills == 1, "and not for one that died 150 m away")
-	gunner.queue_free()
 
 	print("a shot does not fill the screen")
 	empty_tank(p)
@@ -407,7 +357,7 @@ func _run() -> void:
 		check(max_oil > 0.3, "spraying fragment body stamped oil state (%.2f)" % max_oil)
 		raft_body.queue_free()
 
-	# Spray onto another Player -> hurt(damage(hardness)), push, and ChemBody state.
+	# Spray onto another Player -> push and ChemBody state, no damage.
 	var target_p := player(c, Vector3(0.0, 2.1, 2.5))
 	target_p.active = false
 	await step(2)
@@ -419,19 +369,20 @@ func _run() -> void:
 	stock(p, Mat.CONCRETE, 1, {"frost": 0.9})
 	check(p.sprayer.spray_once(), "sprayed concrete at target player")
 	await wait(0.3)
-	check(is_equal_approx(target_p.health, 100.0 - SiphonSprayer.damage(3)),
-		"player hit by concrete took damage(3)=15 (hp=%.1f)" % target_p.health)
+	check(is_equal_approx(target_p.health, 100.0),
+		"player hit by concrete took no damage (hp=%.1f)" % target_p.health)
 	check(target_p.velocity.z > 2.0, "player hit by shot was pushed (vz=%.2f)" % target_p.velocity.z)
 	check(target_p.chem.frozen > 0.3, "player hit by frost shot gained frozen state (%.2f)" % target_p.chem.frozen)
 	target_p.queue_free()
 
 	# The close blast takes a unit and tells the relics.
-	var near := _climber_at(Vector3(0.0, 2.1, -1.0))
+	var near := box(Vector3(0.0, 2.6, -1.0), 10.0, Vector3(0.6, 0.6, 0.6))
 	await step(4)
 	p.global_position = Vector3(0.0, 2.1, 0.2)
-	p.look_at_point(near.global_position + Vector3.UP * 0.9)
+	p.look_at_point(near.global_position)
 	await step(2)
 	empty_tank(p)
 	stock(p, Mat.FOAM, 3)
 	var blasts_before := rec.blasts
 	check(p.sprayer.close_blast() and p.sprayer.tank.total() == 2 and rec.blasts == blasts_before + 1, "a close blast takes a unit and calls on_close_blast")
+	near.queue_free()

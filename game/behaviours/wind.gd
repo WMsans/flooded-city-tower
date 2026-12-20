@@ -45,8 +45,8 @@ func _physics_process(dt: float) -> void:
 			continue
 		var b: Node3D = e[0]
 		var push: Vector3 = dir * strength * e[1] * _falloff(b.global_position)
-		if b is Mutant or b is Player:
-			b.push(push / (b.mass if b is Mutant else 80.0))
+		if b is Player:
+			b.push(push / 80.0)
 		elif b is RigidBody3D and not (b as RigidBody3D).freeze:
 			(b as RigidBody3D).sleeping = false
 			(b as RigidBody3D).apply_central_force(push)
@@ -81,11 +81,11 @@ func _find_bodies(city: CityWorld) -> void:
 		_bodies.append([b, _face(city, b)])
 
 
-## A front's bodies: players, mutants and pieces within half of `length` of a player.
+## A front's bodies: players and pieces within half of `length` of a player.
 func _gather(city: CityWorld) -> void:
 	_bodies.clear()
 	var players := get_tree().get_nodes_in_group(&"player")
-	for b: Node3D in players + get_tree().get_nodes_in_group(&"mutant") + city.bodies.all():
+	for b: Node3D in players + city.bodies.all():
 		if players.any(func(p: Node3D) -> bool: return _boxed(p.global_position, b.global_position)):
 			_bodies.append([b, _face(city, b)])
 
@@ -115,7 +115,7 @@ func _face(city: CityWorld, b: Node3D) -> float:
 	var f := city.bodies.fragment_of(b as RigidBody3D) if b is RigidBody3D else null
 	if f:
 		return pow(f.get_volume(), 2.0 / 3.0)
-	if b is CharacterBody3D or b is Mutant:
+	if b is CharacterBody3D:
 		return 0.7
 	var box := AABB()
 	for o in (b as CollisionObject3D).get_shape_owners():

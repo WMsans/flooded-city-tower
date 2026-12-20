@@ -3,7 +3,7 @@ class_name Steam
 
 const REACH := 2.0 ## metres
 const LIFT := 5.0 ## m/s it may give a body at most, straight up
-const SCALD := 4.0 ## damage, at the middle, to a player or a climber
+const SCALD := 4.0 ## damage, at the middle, to a player
 
 
 static func burst(city: CityWorld, at: Vector3, strength := 1.0) -> void:
@@ -28,8 +28,6 @@ static func _burst(city: CityWorld, at: Vector3, strength: float) -> void:
 		var near := 1.0 - clampf(b.global_position.distance_to(at) / REACH, 0.0, 1.0)
 		b.sleeping = false
 		b.apply_central_impulse(Vector3.UP * minf(b.mass * LIFT, 400.0) * near * strength)
-		if b is Mutant:
-			(b as Mutant).hurt(SCALD * near * strength, &"steam")
 	for p in city.get_tree().get_nodes_in_group(&"player"):
 		var d: float = (p as Node3D).global_position.distance_to(at)
 		if d < REACH:

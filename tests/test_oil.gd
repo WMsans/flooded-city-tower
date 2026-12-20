@@ -47,43 +47,37 @@ func _run() -> void:
 
 	print("oiled surface and body")
 	check(Surface.is_slick({"material": Mat.CONCRETE, "wetness": 0.0, "frost": 0.0, "oil": 0.5}), "oiled surface is slick")
-	var climber_scene := preload("res://game/mutants/climber.tscn")
-	var m := climber_scene.instantiate() as Climber
-	m.city = c
-	c.parts.add_child(m)
-	m.global_position = pad + Vector3(0, 1.2, -3)
+	var p := player(c, pad + Vector3(0, 0.55, -3))
+	p.active = false
 	await step(2)
-	m.chem.wet = 1.0
-	m.chem.add(&"oiled", 1.0)
-	check(m.chem.oiled > 0.8, "climber becomes oiled (%.2f)" % m.chem.oiled)
-	m.chem.add(&"burning", 0.6)
-	check(m.chem.burning > 0.3, "oiled wet climber catches fire despite being wet (%.2f)" % m.chem.burning)
-	m.chem.add(&"frozen", 0.7)
-	check(m.chem.burning < 0.05, "frost still puts out oiled fire (%.2f)" % m.chem.burning)
-	m.queue_free()
+	p.chem.wet = 1.0
+	p.chem.add(&"oiled", 1.0)
+	check(p.chem.oiled > 0.8, "player becomes oiled (%.2f)" % p.chem.oiled)
+	p.chem.add(&"burning", 0.6)
+	check(p.chem.burning > 0.3, "oiled wet player catches fire despite being wet (%.2f)" % p.chem.burning)
+	p.chem.add(&"frozen", 0.7)
+	check(p.chem.burning < 0.05, "frost still puts out oiled fire (%.2f)" % p.chem.burning)
+	p.queue_free()
 
-	print("oiled climber grip loss and smear")
+	print("oiled player grip loss and smear")
 	var wall_at := pad + Vector3(0, 3.0, -5.0)
 	c.world.build_box(Transform3D(Basis(), wall_at), Vector3(3.0, 2.5, 0.5), Mat.CONCRETE, true)
 	await settle(c.world)
-	var m2 := climber_scene.instantiate() as Climber
-	m2.city = c
-	m2.idle = true
-	c.parts.add_child(m2)
-	m2.global_position = pad + Vector3(0, 1.0, -3.5)
-	m2.freeze = true
+	var p2 := player(c, pad + Vector3(0, 0.55, -3.8))
+	p2.active = false
+	p2.rotation.y = 0.0
 	await step(2)
-	var dry_hit := {"collider": c.world, "shape": 0, "position": wall_at + Vector3(0, 0, 0.5), "normal": Vector3.BACK}
-	check(not m2._is_slick(dry_hit), "unoiled climber grips dry concrete wall")
-	m2.chem.add(&"oiled", 1.0)
-	check(m2._is_slick(dry_hit), "oiled climber loses grip on dry concrete wall")
+	check(p2._try_climb(), "unoiled player grips dry concrete wall")
+	p2.state = Player.WALK
+	p2.chem.add(&"oiled", 1.0)
+	check(not p2._try_climb(), "oiled player loses grip on dry concrete wall")
 	await wait(1.0)
-	var smeared: float = c.world.get_chemistry(pad + Vector3(0, 0.25, -3.5)).get("oil", 0.0)
-	check(smeared >= 0.3, "oiled climber smears slick oil onto touched concrete (%.2f)" % smeared)
-	var oiled_before: float = m2.chem.oiled
+	var smeared: float = c.world.get_chemistry(pad + Vector3(0, 0.25, -3.8)).get("oil", 0.0)
+	check(smeared >= 0.3, "oiled player smears slick oil onto touched concrete (%.2f)" % smeared)
+	var oiled_before: float = p2.chem.oiled
 	await wait(1.5)
-	check(m2.chem.oiled < oiled_before - 0.002, "stationary oiled climber decays instead of locking at 1.0 (%.4f -> %.4f)" % [oiled_before, m2.chem.oiled])
-	m2.queue_free()
+	check(p2.chem.oiled < oiled_before - 0.002, "stationary oiled player decays instead of locking at 1.0 (%.4f -> %.4f)" % [oiled_before, p2.chem.oiled])
+	p2.queue_free()
 
 	print("fuel fragment blast splatter")
 	var fpad := pad + Vector3(0, 0, -10)

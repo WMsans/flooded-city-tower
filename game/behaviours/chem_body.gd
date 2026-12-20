@@ -1,6 +1,6 @@
 class_name ChemBody
 extends Node
-## The four states of a body that is not voxels (a climber, a player): burning, wet, charged and frozen, each
+## The four states of a body that is not voxels (a player, a prop): burning, wet, charged and frozen, each
 ## 0..1. They meet each other on the body (fire and water cancel in a burst of steam; fire and frost cancel into
 ## water; frost bites twice as deep into a wet body), and they cross both ways with what the body touches: the voxels
 ## under and beside it, other bodies close by, the flood and the hazards floating on it.
@@ -193,7 +193,7 @@ func _look_round(span: float) -> void:
 		elif zone.temperature > FloodHazards.HOT:
 			_scald(SCALD * span)
 	var space := body.get_world_3d().direct_space_state
-	var into: Vector3 = -body.normal if &"normal" in body else Vector3.DOWN # a climber feels the wall it clings to
+	var into: Vector3 = -body.normal if &"normal" in body else Vector3.DOWN # a body with a wall normal feels that wall
 	_ray.from = at
 	_ray.to = at + into * FEEL
 	var hit := space.intersect_ray(_ray)
@@ -218,8 +218,6 @@ func _look_round(span: float) -> void:
 func _scald(damage: float) -> void:
 	if body is Player:
 		(body as Player).hurt(damage)
-	elif body is Mutant:
-		(body as Mutant).hurt(damage, &"scald")
 
 
 func _to_neighbours() -> void:

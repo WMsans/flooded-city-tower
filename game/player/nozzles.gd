@@ -54,8 +54,6 @@ static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, orig
 		var body := hit.collider as Node3D
 		if body == null or seen.has(body) or body.is_queued_for_deletion():
 			continue
-		if body is Mutant and (body as Mutant).mode == Mutant.DEAD:
-			continue
 		seen[body] = true
 		var to := body.global_position - origin
 		var along := to.dot(dir)

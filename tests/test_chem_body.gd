@@ -5,13 +5,14 @@ extends TestLib
 var c: CityWorld
 
 
-func climber(at: Vector3) -> Climber:
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	k.idle = true
-	_root.add_child(k)
-	k.global_position = at
-	return k
+func chem_box(at: Vector3) -> ChemBody:
+	var dv := box(at, 10.0, Vector3(0.5, 0.5, 0.5))
+	dv.freeze = true
+	var cb := ChemBody.new()
+	cb.name = &"Chem"
+	cb.city = c
+	dv.add_child(cb)
+	return cb
 
 
 func states(b: ChemBody) -> String:
@@ -22,14 +23,15 @@ func _run() -> void:
 	c = await city()
 
 	print("meeting on one body")
-	var k := climber(Vector3(-5, 2.7, -5))
+	var p := player(c, Vector3(-5, 2.05, -5))
+	p.active = false
 	await step(3)
-	var b: ChemBody = k.chem
-	check(b != null and b.wet > 0.95, "a climber comes wet (%s)" % states(b))
-	var crate := box(Vector3(-4.3, 2.3, -5), 20.0, Vector3(0.5, 0.5, 0.5)) # on the ground beside it: on its head, it slid off
+	var b: ChemBody = p.chem
+	b.city = c
+	var crate := box(Vector3(-4.3, 2.3, -5), 20.0, Vector3(0.5, 0.5, 0.5))
 	await rest([crate])
 	var crate_y := crate.global_position.y
-	var hp := k.health
+	var hp := p.health
 	b.wet = 1.0
 	b.burning = 0.0
 	b.add(&"burning", 1.0)
@@ -39,7 +41,7 @@ func _run() -> void:
 		await physics_frame
 		top = maxf(top, crate.global_position.y)
 	check(top > crate_y + 0.3, "in a burst of steam that throws a crate up (%.2f m)" % (top - crate_y))
-	check(k.health < hp, "and scalds (%.0f)" % k.health)
+	check(p.health < hp, "and scalds (%.0f)" % p.health)
 	b.wet = 0.0 # the steam wets the ground, and the body takes that up: start each meeting clean
 	b.burning = 0.0
 	b.frozen = 0.0
@@ -51,7 +53,7 @@ func _run() -> void:
 	b.frozen = 0.0
 	b.add(&"frozen", 0.3)
 	check(is_equal_approx(b.frozen, 0.6) and is_equal_approx(b.wet, 0.2), "on a wet body frost goes twice as deep (%s)" % states(b))
-	k.queue_free()
+	p.queue_free()
 	crate.queue_free()
 
 	print("bodies and voxels")
@@ -60,62 +62,39 @@ func _run() -> void:
 	await settle(c.world)
 	c.world.add_element_sphere(Vector3(4, 3, 3), 2.0, {"wetness": 1.0}, 1.0, 8.0)
 	await wait(1.2)
-	var dry := climber(Vector3(4, 3.7, -5))
-	var wet := climber(Vector3(4, 3.7, 3))
+	var dry := chem_box(Vector3(4, 3.5, -5))
+	var wet := chem_box(Vector3(4, 3.5, 3))
 	await step(3)
 	for one in [dry, wet]:
-		one.chem.wet = 0.0
-		one.chem.burning = 1.0
-	check(await until(4.0, func() -> bool: return c.world.get_chemistry(Vector3(4, 2.9, -5)).burning), "a burning climber lights the dry timber it is on")
+		one.wet = 0.0
+		one.burning = 1.0
+	check(await until(4.0, func() -> bool: return c.world.get_chemistry(Vector3(4, 2.9, -5)).burning), "a burning body lights the dry timber it is on")
 	await wait(1.0)
 	check(not c.world.get_chemistry(Vector3(4, 2.9, 3)).burning, "not the wet")
-	dry.queue_free()
-	wet.queue_free()
-	var cold_on := climber(Vector3(-4, 2.7, 4))
+	dry.body.queue_free()
+	wet.body.queue_free()
+	var cold_on := chem_box(Vector3(-4, 2.5, 4))
 	await step(3)
-	c.world.add_element_sphere(cold_on.global_position + Vector3.DOWN * 0.7, 1.0, {"temperature": -60.0}, 4.0, 8.0)
-	check(await until(4.0, func() -> bool: return cold_on.chem.frozen > 0.3), "frosted ground chills what stands on it (%s)" % states(cold_on.chem))
-	cold_on.queue_free()
+	c.world.add_element_sphere(cold_on.body.global_position + Vector3.DOWN * 0.7, 1.0, {"temperature": -60.0}, 4.0, 8.0)
+	check(await until(4.0, func() -> bool: return cold_on.frozen > 0.3), "frosted ground chills what stands on it (%s)" % states(cold_on))
+	cold_on.body.queue_free()
 
 	print("charge through a crowd")
-	var row: Array[Climber] = []
+	var row: Array[ChemBody] = []
 	for i in 5:
-		row.append(climber(Vector3(-6 + i * 0.7, 2.7, 0)))
-	var drys: Array[Climber] = []
+		var cb := chem_box(Vector3(-6 + i * 0.7, 2.5, 0))
+		cb.wet = 1.0
+		row.append(cb)
+	var drys: Array[ChemBody] = []
 	for i in 3:
-		drys.append(climber(Vector3(-6 + i * 0.7, 2.7, 6)))
+		drys.append(chem_box(Vector3(-6 + i * 0.7, 2.5, 6)))
 	await step(3)
-	for d in drys:
-		d.chem.wet = 0.0
-	row[0].chem.add(&"charged", 1.0)
-	drys[0].chem.add(&"charged", 1.0)
-	check(await until(2.0, func() -> bool: return row[4].mode == Climber.STUNNED), "charge runs through five touching wet climbers to the last")
-	check(drys[2].mode != Climber.STUNNED and drys[2].chem.charged < 0.1, "not through dry ones")
+	row[0].add(&"charged", 1.0)
+	drys[0].add(&"charged", 1.0)
+	check(await until(2.0, func() -> bool: return row[4].charged > 0.5), "charge runs through five touching wet bodies to the last")
+	check(drys[2].charged < 0.1, "not through dry ones")
 	for r in row + drys:
-		r.queue_free()
-
-	print("thrown states")
-	var ice := climber(Vector3(0, 2.7, -6))
-	await step(3)
-	ice.chem.add(&"frozen", 1.0)
-	ice.chem.add(&"frozen", 1.0)
-	await step(3)
-	check(ice.mode == Climber.STUNNED and ice.statue, "frozen through, a climber is a statue")
-	var wall := Vector3(0, 3.5, -10)
-	c.world.build_box(Transform3D(Basis(), wall), Vector3(2, 1.5, 0.5), Mat.CONCRETE, true)
-	await settle(c.world)
-	ice.knock()
-	ice.linear_velocity = Vector3(0, 1, -14)
-	check(await until(2.0, func() -> bool: return not is_instance_valid(ice) or ice.mode == Climber.DEAD), "thrown at a wall, it shatters")
-	c.world.build_box(Transform3D(Basis(), Vector3(-6, 2.5, -9)), Vector3(1.5, 0.5, 1.5), Mat.TIMBER, true)
-	await settle(c.world)
-	var torch := climber(Vector3(-6, 5, -3))
-	await step(3)
-	torch.chem.wet = 0.0
-	torch.chem.burning = 1.0
-	torch.knock()
-	torch.linear_velocity = Vector3(0, 3, -5)
-	check(await until(5.0, func() -> bool: return c.world.get_chemistry(Vector3(-6, 2.9, -9)).burning), "thrown burning, it lights where it lands")
+		r.body.queue_free()
 
 	print("settling")
 	var bodies: Array[ChemBody] = []
@@ -156,9 +135,9 @@ func _run() -> void:
 		cb.body.queue_free()
 
 	print("cost")
-	var crowd: Array[Climber] = []
+	var crowd: Array[ChemBody] = []
 	for i in 100:
-		crowd.append(climber(Vector3(-7 + (i % 10) * 1.5, 2.7, -7 + (i / 10) * 1.5)))
+		crowd.append(chem_box(Vector3(-7 + (i % 10) * 1.5, 2.5, -7 + (i / 10) * 1.5)))
 	await wait(1.0)
 	var total := 0
 	for i in 60:

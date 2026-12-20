@@ -5,7 +5,6 @@ extends Node3D
 @onready var player: Player = $Player
 @onready var clock: RunClock = $RunClock
 @onready var state: RunState = $RunState
-@onready var swarm: Swarm = $Swarm
 
 var wreck: RigidBody3D ## what the run starts on
 var _start_at: Vector3
@@ -28,15 +27,6 @@ func _ready() -> void:
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)
 	city.ready_to_play.connect(_start)
-	clock.phase_changed.connect(_on_phase)
-
-
-func _on_phase(phase: int) -> void:
-	if phase == RunClock.NIGHT:
-		swarm.night = clock.durations[RunClock.NIGHT]
-		swarm.begin(clock.night)
-	elif phase == RunClock.DAWN:
-		swarm.retreat()
 
 
 func _start() -> void:

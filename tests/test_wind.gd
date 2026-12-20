@@ -44,17 +44,7 @@ func _run() -> void:
 	await wait(2.5)
 	check(foam.global_position.distance_to(foam_at) > 5.0, "foam is blown away (%.1f m)" % foam.global_position.distance_to(foam_at))
 	check(steel.global_position.distance_to(steel_at) < 0.1, "steel stays (%.2f m)" % steel.global_position.distance_to(steel_at))
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	k.idle = true
-	_root.add_child(k)
-	k.global_position = Vector3(-3, 2.7, -4.5)
-	await wait(1.0)
-	var k_at := k.global_position
-	await wait(1.5)
-	check(k.global_position.distance_to(k_at) > 1.5, "a climber is pushed (%.1f m)" % k.global_position.distance_to(k_at))
 	w.queue_free()
-	k.queue_free()
 	foam.queue_free()
 	steel.queue_free()
 

@@ -1,6 +1,5 @@
 class_name Fall
 ## How much a landing hurts, by how hard what is landed on is: soft things cushion it, and deep water breaks any fall.
-## Players and mutants land by the same rule.
 
 const SAFE: Array[float] = [16.0, 15.0, 13.0, 11.0, 9.0, 8.0] ## m/s a landing may have and not hurt, by hardness 0..5
 const FALL_HURT := 8.0 ## health per m/s beyond it

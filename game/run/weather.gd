@@ -24,7 +24,7 @@ const DAMP := 0.3 ## wetter than this, or already frosted, cold works on it
 const DEEP := 0.75 ## metres: the middle of the layer heat and cold work on, from just over the surface to 1.5 m in
 const QUARTERS: Array[Vector3] = [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5)] ## of STEP
 const FOG := 0.05 ## fog density added at full strength
-const FOG_SIGHT := 25.0 ## metres climbers see in it at full strength
+const FOG_SIGHT := 25.0 ## metres seen through it at full strength
 const GUST := 900.0 ## N on each square metre of a body's face at full strength (WindCone.strength)
 const SURGE := 1.5 ## times the night's rise
 
@@ -241,7 +241,7 @@ func strike() -> Vector3:
 	_scan(players.size() * _spots.size(), players)
 	var at: Vector3 = _best.get("position", Vector3.INF)
 	var struck: ChemBody = null
-	for b: Node3D in players + get_tree().get_nodes_in_group(&"mutant"):
+	for b: Node3D in players:
 		var chem: ChemBody = b.chem
 		var head := b.global_position + Vector3.UP
 		if chem.wet <= ChemBody.WRITE or (at != Vector3.INF and head.y <= at.y) or not _near(head, players):

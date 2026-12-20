@@ -6,14 +6,6 @@ extends TestLib
 var c: CityWorld
 
 
-func _climber_at(at: Vector3) -> Climber:
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	_root.add_child(k)
-	k.global_position = at
-	return k
-
-
 ## `p` holds just the relic `n` (the Stream, with none, for &"stream").
 func _nozzle(p: Player, n: StringName) -> void:
 	p.sprayer.relics.reset()
@@ -98,20 +90,20 @@ func _run() -> void:
 	check(f_hit == Mat.GLASS, "wide_coat repainted fragment surface to Mat.GLASS (%d)" % f_hit)
 	frag_body.queue_free()
 
-	var target_k := _climber_at(Vector3(0.0, 2.7, -1.5))
-	target_k.idle = true
+	var target_p := player(c, Vector3(0.0, 2.1, -1.5))
+	target_p.active = false
 	await step(6)
 	p.global_position = Vector3(0.0, 2.1, 0.2)
 	await step(2)
-	p.look_at_point(target_k.global_position)
+	p.look_at_point(target_p.global_position + Vector3.UP * 0.9)
 	await step(2)
 	ch.held.clear()
 	ch.fill(Mat.STEEL, {"oil": 1.0}, Nozzles.WIDE_COAT_PULSE)
-	check(p.sprayer.spray_once(), "wide_coat steel+oil fired at climber")
+	check(p.sprayer.spray_once(), "wide_coat steel+oil fired at player")
 	await step(4)
-	check(is_equal_approx(target_k.health, Climber.HEALTH), "wide_coat on climber deals no kinetic damage (hp=%.1f)" % target_k.health)
-	check(target_k.chem.oiled > 0.3, "wide_coat transfers carried state onto climber (oiled=%.2f)" % target_k.chem.oiled)
-	target_k.queue_free()
+	check(is_equal_approx(target_p.health, 100.0), "wide_coat on player deals no kinetic damage (hp=%.1f)" % target_p.health)
+	check(target_p.chem.oiled > 0.3, "wide_coat transfers carried state onto player (oiled=%.2f)" % target_p.chem.oiled)
+	target_p.queue_free()
 
 	print("mortar builds a sphere of radius ~ 1.1 and refunds full cost")
 	p.global_position = Vector3(4.0, 2.1, -1.8)
@@ -230,29 +222,10 @@ func _run() -> void:
 	sailor.queue_free()
 	raft.queue_free()
 
-	print("close blast knocks clinging climber to LOOSE and shoves loose bodies")
-	var bait := player(c, Vector3(-5.0, 6.5, 5.0))
-	bait.active = false
-	var cl := _climber_at(Vector3(-5.0, 2.7, 3.5))
-	check(await until(4.0, func() -> bool: return cl.mode == Climber.CRAWL and cl.global_position.y > 3.0),
-		"climber clinging on concrete wall (y=%.2f)" % cl.global_position.y)
-	p.global_position = Vector3(-5.0, 2.1, 2.9)
-	await step(2)
-	p.look_at_point(cl.global_position)
-	await step(2)
+	print("close blast shoves loose bodies")
 	_nozzle(p, &"mortar")
 	ch.held.clear()
 	ch.fill(Mat.STEEL, {}, 5)
-	p.intent = {"move": Vector2.ZERO, "spray": true}
-	await step(3)
-	p.intent = {"move": Vector2.ZERO, "spray": false}
-	await step(2)
-	check(cl.mode == Climber.LOOSE, "close-blast tap knocks clinging climber to Climber.LOOSE (mode=%d)" % cl.mode)
-	check(is_equal_approx(cl.health, Climber.HEALTH), "close-blast does not deal steel slug damage (hp=%.1f)" % cl.health)
-	check(ch.total() == 4, "close-blast costs 1 unit regardless of nozzle (amt=%d)" % ch.total())
-	cl.queue_free()
-	bait.queue_free()
-
 	var crate := box(Vector3(0.0, 2.6, -1.2), 10.0, Vector3(0.8, 0.8, 0.8))
 	await step(4)
 	p.global_position = Vector3(0.0, 2.1, 0.0)
@@ -266,6 +239,7 @@ func _run() -> void:
 	await step(10)
 	check(crate.global_position.z < crate_z0 - 0.5,
 		"close-blast shoves loose body away (dz=%.2f)" % (crate.global_position.z - crate_z0))
+	check(ch.total() == 4, "close-blast costs 1 unit regardless of nozzle (amt=%d)" % ch.total())
 	crate.queue_free()
 
 	# A press >= TAP (0.15 s) triggers normal spray rather than close blast.
@@ -287,7 +261,7 @@ func _run() -> void:
 	crate2.queue_free()
 
 	print("wide_coat is priced by what it paints, and siphoning it back gives no more")
-	p.global_position = Vector3(-5.0, 2.1, 2.4) # facing the concrete wall the climber was on, 1.6 m off
+	p.global_position = Vector3(-5.0, 2.1, 2.4) # facing the concrete wall, 1.6 m off
 	p.velocity = Vector3.ZERO
 	_nozzle(p, &"wide_coat")
 	ch.held.clear()

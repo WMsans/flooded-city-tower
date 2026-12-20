@@ -282,7 +282,7 @@ func _heat_and_fog() -> void:
 	await step(3)
 	check(c.environment.fog_density > clear * 10.0, "the fog thickens (%.4f)" % c.environment.fog_density)
 	check(Sight.blocked(Vector3(0, 30, 0), far) and not Sight.blocked(Vector3(0, 30, 0), Vector3(20, 30, 0)),
-		"climbers see 25 m and no further")
+		"fog limits sight to 25 m")
 	await day()
 	check(is_equal_approx(c.environment.fog_density, clear) and not Sight.blocked(Vector3(0, 30, 0), far), "and clears")
 	night([&"fog", &"heat"], 2.0)
@@ -302,18 +302,10 @@ func _wind() -> void:
 	night([&"wind"], 2.0)
 	var way := w.heading
 	check(is_zero_approx(way.y) and is_equal_approx(way.length(), 1.0), "it has a level direction (%s)" % way)
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	k.idle = true
-	_root.add_child(k)
-	k.global_position = Vector3(0, 6, 0)
-	k.knock()
 	p.global_position = Vector3(-6, 2.1, -6)
 	var from := p.global_position
 	await wait(1.0)
-	check((k.global_position - Vector3(0, 6, 0)).dot(way) > 0.5, "it blows a falling body downwind (%s)" % (k.global_position - Vector3(0, 6, 0)))
-	check((p.global_position - from).dot(way) > 0.5, "and a player (%s)" % (p.global_position - from))
-	k.queue_free()
+	check((p.global_position - from).dot(way) > 0.5, "it blows a player downwind (%s)" % (p.global_position - from))
 	await day()
 	p.global_position = Vector3(-4, 2.05, -4)
 	p.velocity = Vector3.ZERO

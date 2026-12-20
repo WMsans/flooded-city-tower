@@ -11,7 +11,6 @@ const BASE_REACH := 4.0
 const BASE_HARDNESS := 1.0
 const MAX_CAPACITY := 1e18 ## units: far below an int's limit, so room and fill sums cannot wrap
 const MAX_DIG_RADIUS := 30.0
-const KILL_RANGE := 40.0 ## m within which a mutant's death is a relic's on_kill
 const UNIT_RADIUS := 0.5
 const UNIT_VOLUME := Tank.UNIT_VOLUME
 const TAP := 0.15
@@ -76,20 +75,10 @@ func _sync_capacity() -> void:
 	tank.capacity = int(minf(stat(Stats.TANK_CAPACITY, float(Tank.BASE_CAPACITY)), MAX_CAPACITY)) # past about 9e18 an int wraps
 
 
-## Damage dealt to a body by a projectile of `hardness`.
-static func damage(hardness: int) -> float:
-	if hardness <= 1:
-		return 0.0
-	return [5.0, 15.0, 30.0][hardness - 2] if hardness < 5 else 60.0
-
-
 func _ready() -> void:
 	player = get_parent() as Player
 	relics.sprayer = self
 	_rng.randomize()
-	get_tree().node_added.connect(_watch)
-	for m in get_tree().get_nodes_in_group(&"mutant"):
-		_watch(m)
 
 
 func _exit_tree() -> void:
@@ -235,7 +224,7 @@ func spray_once() -> bool:
 	return true
 
 
-## Short-range close blast knocking clinging climbers loose and shoving loose bodies at the cost of 1 unit.
+## Short-range close blast shoving loose bodies at the cost of 1 unit.
 func close_blast() -> bool:
 	if not _ready_to_act():
 		return false
@@ -251,13 +240,8 @@ func close_blast() -> bool:
 		var away := body.global_position - eye
 		var horiz := Vector3(away.x, 0.0, away.z)
 		var dir := horiz.normalized() if horiz.length_squared() > 0.001 else aim
-		if body is Mutant:
-			var c := body as Mutant
-			c.knock()
-			c.linear_velocity = dir * CLOSE_PUSH + Vector3.UP * 1.5
-		else:
-			body.sleeping = false
-			body.apply_central_impulse(dir * CLOSE_PUSH * minf(body.mass, PLAYER_MASS))
+		body.sleeping = false
+		body.apply_central_impulse(dir * CLOSE_PUSH * minf(body.mass, PLAYER_MASS))
 	relics.emit(&"on_close_blast", [targets])
 	return true
 
@@ -321,16 +305,6 @@ func _physics_process(dt: float) -> void:
 			node.rotate_y(dt * 6.0)
 			node.scale = Vector3.ONE * ((proj.shot as Shot).radius / UNIT_RADIUS) * clampf(next_pos.distance_to(proj.from) / MUZZLE, 0.05, 1.0)
 		i -= 1
-
-
-func _watch(n: Node) -> void:
-	if n is Mutant and not (n as Mutant).died.is_connected(_on_died):
-		(n as Mutant).died.connect(_on_died)
-
-
-func _on_died(m: Mutant) -> void:
-	if player != null and is_instance_valid(m) and m.global_position.distance_to(player.global_position) <= KILL_RANGE:
-		relics.emit(&"on_kill", [m])
 
 
 func _ready_to_act() -> bool:
@@ -418,22 +392,11 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	var col: Object = hit.collider
 	if col == null:
 		return &""
-	var def := _material_def(mat)
-	var dmg := damage(def.hardness if def != null else 0)
 	if col is Player:
 		var p := col as Player
-		p.hurt(dmg)
 		p.velocity += vel.normalized() * PUSH
 		_apply_chem(p.chem, mat, st)
 		return &"body"
-	if col.has_method(&"hurt"):
-		col.hurt(dmg, &"spray")
-		if col.has_method(&"knock"):
-			col.knock()
-		if col is RigidBody3D:
-			(col as RigidBody3D).linear_velocity += vel.normalized() * PUSH
-		_apply_chem(col.get(&"chem") as ChemBody, mat, st)
-		return &"mutant" if col is Mutant else &"body"
 
 	var city := player.city
 	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
@@ -715,8 +678,6 @@ func _close_blast_targets() -> Array[RigidBody3D]:
 func _valid_blast_body(rb: RigidBody3D, standing_on: Object) -> bool:
 	if rb == null or rb == standing_on or rb.freeze or rb.is_queued_for_deletion():
 		return false
-	if rb is Mutant and (rb as Mutant).mode == Mutant.DEAD:
-		return false
 	return true
 
 
@@ -783,7 +744,6 @@ func _cast_live(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, ma
 		var col: Object = hit.collider
 		var skip := (skip_world and col == player.city.world) \
 			or (col is Node and (col as Node).is_queued_for_deletion()) \
-			or (col is Mutant and (col as Mutant).mode == Mutant.DEAD) \
 			or (col is Player and (col as Player).state == Player.DEAD)
 		if not skip:
 			return hit
