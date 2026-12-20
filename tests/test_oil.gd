@@ -228,6 +228,15 @@ func _run() -> void:
 	p_near.queue_free()
 	p_far.queue_free()
 
+	var cpad := Vector3(28, 10, -36)
+	c.world.build_box(Transform3D(Basis(), cpad), Vector3(4, 0.5, 4), Mat.CONCRETE, true)
+	await settle(c.world)
+	var p_chest := player(c, Vector3(cpad.x + 1.0, cpad.y + 0.52, cpad.z))
+	await until(1.0, func() -> bool: return p_chest.is_on_floor())
+	c.world.explode(Vector3(p_chest.global_position.x - 1.0, p_chest.global_position.y + 1.4, p_chest.global_position.z), 4.0, 4, 800.0)
+	check(p_chest.velocity.y > 0.0, "chest-height blast (feet.y + 1.4) 1 m away launches player upward (vy=%.2f)" % p_chest.velocity.y)
+	p_chest.queue_free()
+
 	c.flood.level = 8.0
 	var slick_at := Vector3(-36.0, 8.0, 0.0)
 	var slick_booms: Array[Dictionary] = []

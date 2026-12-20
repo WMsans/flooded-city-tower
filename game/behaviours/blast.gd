@@ -6,7 +6,8 @@ const CHIP := 5.0 ## HP taken by a blast within reach
 const REACH_SCALE := 1.5 ## reach = radius * REACH_SCALE
 const CORE_FRAC := 0.25 ## inner core where launch stays at full strength before falling off to MIN_FALLOFF
 const MIN_FALLOFF := 0.3
-const HORIZ_BIAS := 0.35 ## outward horizontal share relative to upward lift when blast is at or below chest height
+const HORIZ_BIAS := 0.35 ## outward horizontal share relative to upward lift when blast is at or below top height
+const BODY_HEIGHT := 1.8 ## player capsule height; blasts above feet + BODY_HEIGHT are strictly overhead
 
 @export var city: CityWorld
 
@@ -73,15 +74,15 @@ func _apply_to_player(p: Player, center: Vector3, radius: float, reach: float, d
 ## Distance from `center` to the player's vertical capsule segment [feet, top].
 static func _distance_to_body(p: Player, center: Vector3) -> float:
 	var feet := p.global_position
-	var closest_y := clampf(center.y, feet.y, feet.y + 1.8)
+	var closest_y := clampf(center.y, feet.y, feet.y + BODY_HEIGHT)
 	return Vector3(feet.x, closest_y, feet.z).distance_to(center)
 
 
-## Outward direction biased upward when the blast is at or below chest height so floor blasts lift players cleanly.
+## Outward direction biased upward unless the blast is strictly overhead (above feet + BODY_HEIGHT).
 static func _launch_dir(p: Player, center: Vector3) -> Vector3:
 	var diff := p.global_position - center
 	var horiz := Vector3(diff.x, 0.0, diff.z)
-	if diff.y >= -1.0:
+	if diff.y >= -BODY_HEIGHT:
 		if horiz.length_squared() > 0.0025:
 			return (horiz.normalized() * HORIZ_BIAS + Vector3.UP).normalized()
 		return Vector3.UP
