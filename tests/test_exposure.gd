@@ -61,8 +61,10 @@ func _run() -> void:
 
 	await _cold_waterline()
 	await _cold_high()
+	await _dusk_rate()
 	await _heat_still()
 	await _heat_walking()
+	await _hot_fire()
 	await _fire()
 	w.queue_free()
 
@@ -154,6 +156,50 @@ func _heat_walking() -> void:
 		worst = maxf(worst, float(e.get("heat")))
 		await physics_frame
 	check(worst < 0.3, "walking a 10 m loop keeps heat below 0.3 (%.2f)" % worst)
+	p.queue_free()
+	await step(2)
+
+
+func _dusk_rate() -> void:
+	print("cold snap fill rate at dusk does not use Weather.ramp()")
+	c.flood.level = PAD_Y - 0.1
+	var t: Array[StringName] = [&"cold"]
+	w.tonight = t
+	clock.set_phase_progress(RunClock.DUSK, 0.5, true)
+	check(clock.phase == RunClock.DUSK and is_equal_approx(w.ramp(), 0.5), "dusk weather ramp is 0.5")
+	var p := await fresh(Vector3(0, PAD_Y + 0.1, 0))
+	var e := p.get_node(^"Exposure")
+	e.set(&"cold", 0.0)
+	var t0 := Time.get_ticks_msec()
+	var full := await until(6.0, func() -> bool: return float(e.get("cold")) >= 0.1)
+	var took := (Time.get_ticks_msec() - t0) / 1000.0
+	var expect := 0.1 / (0.55 / 20.0)
+	check(full and absf(took - expect) <= 0.5,
+		"dusk fills at body_strength / COLD_FILL (%.2f s, expected %.2f s)" % [took, expect])
+	p.queue_free()
+	await step(2)
+
+
+func _hot_fire() -> void:
+	print("cold snap next to a hot, non-burning block")
+	lull(&"cold")
+	c.flood.level = PAD_Y - 0.1
+	var hot_at := Vector3(-2.0, PAD_Y + 0.25, 0.0)
+	c.world.build_box(Transform3D(Basis(), hot_at), Vector3(0.25, 0.25, 0.25), Mat.STEEL, true)
+	await settle(c.world)
+	c.world.add_element_sphere(hot_at, 0.6, {"temperature": 900.0}, 20.0, 10.0)
+	check(await until(2.0, func() -> bool:
+		return float(chem(hot_at).get("temperature", 0.0)) >= 250.0 and not bool(chem(hot_at).get("burning", false))),
+		"the block 2 m away is hot but not burning")
+	var p := await fresh(Vector3(0, PAD_Y + 0.1, 0))
+	var e := p.get_node(^"Exposure")
+	e.set(&"cold", 0.0)
+	var worst := 0.0
+	var t0 := Time.get_ticks_msec()
+	while (Time.get_ticks_msec() - t0) / 1000.0 < 12.0:
+		worst = maxf(worst, float(e.get("cold")))
+		await physics_frame
+	check(worst < 0.2, "a hot non-burning block 2 m away keeps cold below 0.2 (%.2f)" % worst)
 	p.queue_free()
 	await step(2)
 

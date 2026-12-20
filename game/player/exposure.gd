@@ -18,23 +18,12 @@ const DRAIN_HEAT := 4.0 ## seconds to clear heat on wet footing or after moving
 var cold := 0.0 ## 0..1, full = hurting
 var heat := 0.0 ## 0..1, full = hurting
 
-var _shell: Array[Vector3] = [] ## 12 points on the fire-reach sphere round the player
 var _weather: Weather
 var _fire_clock := 0.0
 var _by_fire := false
 var _anchor := Vector3.ZERO
 var _anchor_set := false
 var _linger := 0.0
-
-
-func _ready() -> void:
-	var phi := 1.6180339887
-	for v: Vector3 in [
-		Vector3(0, 1, phi), Vector3(0, -1, phi), Vector3(0, 1, -phi), Vector3(0, -1, -phi),
-		Vector3(1, phi, 0), Vector3(-1, phi, 0), Vector3(1, -phi, 0), Vector3(-1, -phi, 0),
-		Vector3(phi, 0, 1), Vector3(-phi, 0, 1), Vector3(phi, 0, -1), Vector3(-phi, 0, -1),
-	]:
-		_shell.append(v.normalized() * FIRE_REACH)
 
 
 func _physics_process(dt: float) -> void:
@@ -46,7 +35,6 @@ func _physics_process(dt: float) -> void:
 		return
 	var at := p.global_position
 	var body := w.body_strength_at(at.y)
-	var power := body * w.ramp()
 
 	if w.active() and w.tonight.has(&"cold"):
 		_fire_clock -= dt
@@ -58,7 +46,7 @@ func _physics_process(dt: float) -> void:
 		else:
 			var fill := COLD_SQUALL_FILL if w.squall() == &"squall" and not _sheltered() else COLD_FILL
 			var wet := p.chem != null and p.chem.wet > 0.3
-			cold = minf(cold + power / (fill * (0.5 if wet else 1.0)) * dt, 1.0)
+			cold = minf(cold + body / (fill * (0.5 if wet else 1.0)) * dt, 1.0)
 	else:
 		cold = move_toward(cold, 0.0, dt / DRAIN_COLD)
 		_fire_clock = 0.0
@@ -76,7 +64,7 @@ func _physics_process(dt: float) -> void:
 			_linger = 0.0
 		if dry and _linger >= LINGER:
 			var fill := HEAT_FLARE_FILL if w.squall() == &"squall" else HEAT_FILL
-			heat = minf(heat + power / fill * dt, 1.0)
+			heat = minf(heat + body / fill * dt, 1.0)
 		else:
 			heat = move_toward(heat, 0.0, dt / DRAIN_HEAT)
 	else:
@@ -109,23 +97,25 @@ func _find_weather() -> Weather:
 	return null
 
 
-## A voxel with temperature >= 250 C or burning within FIRE_REACH: 12 shell points, the floor, and burning cells.
+## A voxel with temperature >= 250 C or burning within FIRE_REACH, scanned on the voxel grid round the player.
 func _fire_near(at: Vector3, city: CityWorld) -> bool:
 	var world := city.world
-	for d in _shell:
-		if _hot(world.get_chemistry(at + d)):
-			return true
-	if _hot(world.get_chemistry(at + Vector3.DOWN * 0.5)):
-		return true
-	var box := AABB(at - Vector3.ONE * FIRE_REACH, Vector3.ONE * (FIRE_REACH * 2.0))
-	for p: Vector3 in world.get_burning_points(box, 32):
-		if p.distance_to(at) <= FIRE_REACH:
-			return true
+	var cell := world.cell_size
+	var half := cell * 0.5
+	var base := Vector3(floorf(at.x / cell), floorf(at.y / cell), floorf(at.z / cell)) * cell + Vector3(half, half, half)
+	var reach := ceili((FIRE_REACH + cell) / cell)
+	var limit := FIRE_REACH + cell
+	var limit2 := limit * limit
+	for dy in range(-reach, reach + 1):
+		for dz in range(-reach, reach + 1):
+			for dx in range(-reach, reach + 1):
+				var p := base + Vector3(dx, dy, dz) * cell
+				if p.distance_squared_to(at) > limit2:
+					continue
+				var chem := world.get_chemistry(p)
+				if float(chem.get("temperature", 20.0)) >= 250.0 or bool(chem.get("burning", false)):
+					return true
 	return false
-
-
-static func _hot(chem: Dictionary) -> bool:
-	return float(chem.get("temperature", 20.0)) >= 250.0 or bool(chem.get("burning", false))
 
 
 ## Whether the player stands on something dry and not Ice or Snow.
