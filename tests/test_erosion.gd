@@ -31,6 +31,27 @@ func _make_raft(material: int, half: Vector3, at: Vector3) -> RigidBody3D:
 	return b
 
 
+## Builds a two-layer raft (`bottom_mat` below `top_mat`) and drops it level at `at`.
+func _make_layered_raft(bottom_mat: int, bottom_h: float, top_mat: int, top_h: float, half_xz: float, at: Vector3) -> RigidBody3D:
+	var total_h := bottom_h + top_h
+	var base_y := 12.0
+	var b_center := Vector3(0.0, base_y + bottom_h * 0.5 - 0.25, 0.0)
+	var t_center := Vector3(0.0, base_y + bottom_h + top_h * 0.5 + 0.25, 0.0)
+	c.world.build_box(Transform3D(Basis(), b_center), Vector3(half_xz + 0.5, bottom_h * 0.5 + 0.25, half_xz + 0.5), bottom_mat, true)
+	c.world.build_box(Transform3D(Basis(), t_center), Vector3(half_xz + 0.5, top_h * 0.5 + 0.25, half_xz + 0.5), top_mat, true)
+	await settle(c.world)
+	var tear_center := Vector3(0.0, base_y + total_h * 0.5, 0.0)
+	var b := c.bodies.tear_box(Transform3D(Basis(), tear_center), Vector3(half_xz, total_h * 0.5, half_xz), 250)
+	c.world.dig_box(Transform3D(Basis(), tear_center), Vector3(half_xz + 0.8, total_h * 0.5 + 0.8, half_xz + 0.8), 250, true)
+	await settle(c.world)
+	b.global_transform = Transform3D(Basis(), at)
+	b.linear_velocity = Vector3.ZERO
+	b.angular_velocity = Vector3.ZERO
+	b.axis_lock_angular_x = true
+	b.axis_lock_angular_z = true
+	return b
+
+
 func _is_gone(b: Variant) -> bool:
 	if not is_instance_valid(b) or (b as Node).is_queued_for_deletion():
 		return true
@@ -96,10 +117,21 @@ func _run() -> void:
 	var foam_slab := await _make_raft(Mat.FOAM, Vector3(1.5, 0.5, 1.5), Vector3(22.0, 0.6, -8.0))
 	var timber_slab := await _make_raft(Mat.TIMBER, Vector3(1.5, 0.5, 1.5), Vector3(22.0, 0.6, 8.0))
 	var ice_slab := await _make_raft(Mat.ICE, Vector3(1.5, 0.5, 1.5), Vector3(34.0, 0.6, 0.0))
-	await step(120)
+	# Mixed raft: submerged Ice base (2.5 m) held level under dry Foam deck (1.0 m) so Foam stays strictly above water.
+	var dry_deck_raft := await _make_layered_raft(Mat.ICE, 2.5, Mat.FOAM, 1.0, 1.5, Vector3(34.0, -0.35, -12.0))
+	dry_deck_raft.axis_lock_linear_y = true
+	# Mixed raft: submerged Foam keel (1.0 m) under Ice block (2.0 m) -> power=1 Foam erosion must spare H2 Ice.
+	var foam_ice_raft := await _make_layered_raft(Mat.FOAM, 1.0, Mat.ICE, 2.0, 1.5, Vector3(34.0, 0.0, 12.0))
+	await step(240)
 	var foam_v0 := _vol_of(foam_slab)
 	var timber_v0 := _vol_of(timber_slab)
 	var ice_v0 := _vol_of(ice_slab)
+	var dry_deck_v0 := _vol_of(dry_deck_raft)
+	var dry_deck_frag := c.bodies.fragment_of(dry_deck_raft)
+	var dry_deck_foam0 := float(dry_deck_frag.get_materials().get(Mat.FOAM, 0.0)) if dry_deck_frag else 0.0
+	var foam_ice_frag := c.bodies.fragment_of(foam_ice_raft)
+	var foam_ice_ice0 := float(foam_ice_frag.get_materials().get(Mat.ICE, 0.0)) if foam_ice_frag else 0.0
+	var foam_ice_foam0 := float(foam_ice_frag.get_materials().get(Mat.FOAM, 0.0)) if foam_ice_frag else 0.0
 	clock.set_phase_progress(RunClock.NIGHT, 0.0, true)
 	c.flood.harmful = true
 
@@ -107,6 +139,10 @@ func _run() -> void:
 	var timber_gone_t := -1.0
 	var wall_vol_30 := -1.0
 	var ice_vol_30 := -1.0
+	var dry_deck_vol_30 := -1.0
+	var dry_deck_debt_30 := -1.0
+	var foam_ice_ice_30 := -1.0
+	var foam_ice_foam_30 := -1.0
 	var max_tilt := 0.0
 	var ticks := 95 * 60
 	for i in ticks:
@@ -121,6 +157,11 @@ func _run() -> void:
 		if wall_vol_30 < 0.0 and i + 1 == 30 * 60:
 			wall_vol_30 = _foam_wall_volume(wall_center, wall_half)
 			ice_vol_30 = _vol_of(ice_slab)
+			dry_deck_vol_30 = _vol_of(dry_deck_raft)
+			dry_deck_debt_30 = float(c.erosion._debt.get(dry_deck_raft.get_instance_id(), 0.0)) if is_instance_valid(dry_deck_raft) else -1.0
+			var fi_frag := c.bodies.fragment_of(foam_ice_raft) if is_instance_valid(foam_ice_raft) else null
+			foam_ice_ice_30 = float(fi_frag.get_materials().get(Mat.ICE, 0.0)) if fi_frag else 0.0
+			foam_ice_foam_30 = float(fi_frag.get_materials().get(Mat.FOAM, 0.0)) if fi_frag else 0.0
 		if foam_gone_t >= 0.0 and timber_gone_t >= 0.0 and wall_vol_30 >= 0.0:
 			break
 	check(foam_gone_t >= 18.0 and foam_gone_t <= 32.0,
@@ -131,6 +172,10 @@ func _run() -> void:
 		"static foam wall under flood unchanged after 30 s (%.2f -> %.2f)" % [wall_vol0, wall_vol_30])
 	check(is_instance_valid(ice_slab) and absf(ice_vol_30 - ice_v0) < 0.1,
 		"pure sea-ice slab untouched by erosion after 30 s (%.2f -> %.2f)" % [ice_v0, ice_vol_30])
+	check(is_instance_valid(dry_deck_raft) and dry_deck_foam0 > 1.0 and absf(dry_deck_vol_30 - dry_deck_v0) < 0.1 and is_zero_approx(dry_deck_debt_30),
+		"mixed raft with dry foam deck over submerged ice accumulates no erosion (foam0=%.2f, vol %.2f -> %.2f, debt=%.3f, y=%.2f)" % [dry_deck_foam0, dry_deck_v0, dry_deck_vol_30, dry_deck_debt_30, dry_deck_raft.global_position.y if is_instance_valid(dry_deck_raft) else -999.0])
+	check(foam_ice_foam0 > 1.0 and foam_ice_foam_30 < foam_ice_foam0 and absf(foam_ice_ice_30 - foam_ice_ice0) < 0.1,
+		"mixed foam+ice raft erodes foam while sparing H2 ice (foam %.2f -> %.2f, ice %.2f -> %.2f)" % [foam_ice_foam0, foam_ice_foam_30, foam_ice_ice0, foam_ice_ice_30])
 	check(max_tilt > 0.02, "storm chop rolls floating raft while harmful (max_tilt=%.3f rad)" % max_tilt)
 	c.world.dig_box(Transform3D(Basis(), wall_center), wall_half + Vector3(0.5, 0.5, 0.5), 250, true)
 	await _clear_bodies()
@@ -174,7 +219,9 @@ func _run() -> void:
 	for k: String in targets:
 		var rec: Array = targets[k]
 		var gone := _is_gone(rec[0])
-		check(gone, "%s gone before dawn (v0=%.2f, t=%.2f s, rem=%.2f)" % [k, float(rec[1]), float(rec[2]), _vol_of(rec[0])])
+		var pos_s := str((rec[0] as RigidBody3D).global_position) if is_instance_valid(rec[0]) else "freed"
+		var debt_v := float(c.erosion._debt.get((rec[0] as RigidBody3D).get_instance_id(), 0.0)) if is_instance_valid(rec[0]) else 0.0
+		check(gone, "%s gone before dawn (v0=%.2f, t=%.2f s, rem=%.2f, pos=%s, debt=%.2f)" % [k, float(rec[1]), float(rec[2]), _vol_of(rec[0]), pos_s, debt_v])
 	check(c.bodies.all().is_empty(), "all split pieces also gone before dawn (left=%d, elapsed=%.2f s)" % [c.bodies.all().size(), elapsed])
 
 	c.erosion.clear()

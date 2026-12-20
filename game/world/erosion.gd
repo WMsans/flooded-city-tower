@@ -3,14 +3,14 @@ extends Node
 ## Harmful night water dissolves submerged buoyant voxels of floating VoxelFragment bodies and rolls them with storm
 ## chop. Static terrain never erodes, and Sea-Ice (Mat.ICE) is handled separately by SeaIce.
 
-const TIMBER_RATE := 0.064 ## fraction of submerged Timber volume removed per second at nightfall (1/s)
+const TIMBER_RATE := 0.043 ## fraction of submerged Timber volume removed per second at nightfall (1/s)
 const RATE := {
-	Mat.FOAM: 1.55,
+	Mat.FOAM: 1.35,
 	Mat.TIMBER: TIMBER_RATE,
 	Mat.RUBBER: TIMBER_RATE / 4.0,
 } ## material id -> submerged volume fraction dissolved per second at ramp 1.0 (per-voxel rate, s^-1)
 const RAMP_END := 0.75 ## night progress where the erosion multiplier finishes ramping from 1x to 4x
-const CHOP := 0.40 ## angular rolling impulse scale (relative to body inertia) while night water is harmful
+const CHOP := 0.14 ## angular rolling impulse scale (relative to body inertia) while night water is harmful
 const EVERY := 0.5 ## seconds between erosion and chop ticks
 const ERODE_POWER := 2 ## covers H1 Foam and H2 Timber/Rubber while leaving H3+ materials intact
 const MAX_DIGS_PER_TICK := 6 ## cap on dig_sphere calls per raft per tick
@@ -155,8 +155,18 @@ func _erode_body(b: RigidBody3D, f: VoxelFragment, mesh: Mesh, local_box: AABB, 
 	while debt > 0.0 and digs < MAX_DIGS_PER_TICK and misses < pts.size():
 		var wp := pts[idx % pts.size()]
 		idx += 1
+		var mat := f.get_material(wp)
+		if not RATE.has(mat):
+			misses += 1
+			continue
 		var radius := clampf(pow(maxf(debt, 0.02) / 2.094, 1.0 / 3.0), MIN_RADIUS, MAX_RADIUS)
-		var res := f.dig_sphere(wp, radius, ERODE_POWER)
+		# VoxelFragment.dig_sphere has no material mask: use power 1 for Foam (H1) so H2 non-erodible
+		# materials (Ice, Fuel, Glass) are untouched, and cap radius to MIN_RADIUS when a Timber/Rubber
+		# carve would overlap a non-erodible neighbor. Full material-masked carving is a follow-up (Task 17).
+		var power := 1 if mat == Mat.FOAM else ERODE_POWER
+		if power > 1 and radius > MIN_RADIUS and _has_non_erodible_neighbor(f, wp, radius):
+			radius = MIN_RADIUS
+		var res := f.dig_sphere(wp, radius, power)
 		if bool(res.get("empty", false)):
 			_debt.erase(id)
 			_cursor.erase(id)
@@ -167,7 +177,8 @@ func _erode_body(b: RigidBody3D, f: VoxelFragment, mesh: Mesh, local_box: AABB, 
 			digs += 1
 		else:
 			misses += 1
-	_debt[id] = debt
+	# Cap negative debt to 8 s of current rate so a quantized 0.5 m bite cannot stall a tiny remnant for 20+ s.
+	_debt[id] = maxf(debt, -rate_vol * mult * 8.0)
 
 
 func _submerged_rate_volume(f: VoxelFragment, local_box: AABB, xf: Transform3D,
@@ -177,9 +188,10 @@ func _submerged_rate_volume(f: VoxelFragment, local_box: AABB, xf: Transform3D,
 	var ny := clampi(ceili(sz.y / SAMPLE_STEP), 2, MAX_AXIS_SAMPLES)
 	var nz := clampi(ceili(sz.z / SAMPLE_STEP), 1, MAX_AXIS_SAMPLES)
 	var step := Vector3(sz.x / float(nx), sz.y / float(ny), sz.z / float(nz))
-	var cell_h := absf(xf.basis.x.y) * step.x + absf(xf.basis.y.y) * step.y + absf(xf.basis.z.y) * step.z
+	var cell_h := maxf(minf(step.x, minf(step.y, step.z)), 0.01)
 	var half_h := maxf(cell_h * 0.5, 0.005)
 	var solid := 0
+	var sub_solid := 0
 	var weighted := 0.0
 	for ix in nx:
 		for iy in ny:
@@ -192,9 +204,13 @@ func _submerged_rate_volume(f: VoxelFragment, local_box: AABB, xf: Transform3D,
 				var sub := clampf((level - (wp.y - half_h)) / (half_h * 2.0), 0.0, 1.0)
 				if sub <= 0.0:
 					continue
-				var mat := f.get_material(wp)
+				sub_solid += 1
+				var mat_p := wp if wp.y < level else Vector3(wp.x, (minf(wp.y + half_h, level) + (wp.y - half_h)) * 0.5, wp.z)
+				var mat := f.get_material(mat_p)
+				if mat < 0:
+					mat = f.get_material(wp)
 				weighted += sub * float(RATE.get(mat, 0.0))
-	if solid > 0 and weighted > 0.0:
+	if solid > 0 and sub_solid > 0:
 		return vol * (weighted / float(solid))
 	var under := clampf((level - world_box.position.y) / maxf(world_box.size.y, 0.01), 0.0, 1.0)
 	var mats := f.get_materials()
@@ -202,6 +218,14 @@ func _submerged_rate_volume(f: VoxelFragment, local_box: AABB, xf: Transform3D,
 	for mat_id: int in RATE:
 		mat_rate += float(mats.get(mat_id, 0.0)) * float(RATE[mat_id])
 	return mat_rate * under
+
+
+func _has_non_erodible_neighbor(f: VoxelFragment, wp: Vector3, radius: float) -> bool:
+	for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.FORWARD, Vector3.BACK]:
+		var p := wp + d * radius
+		if f.get_density(p) >= 0.5 and not RATE.has(f.get_material(p)):
+			return true
+	return false
 
 
 func _submerged_surface_points(f: VoxelFragment, mesh: Mesh, local_box: AABB, xf: Transform3D,
