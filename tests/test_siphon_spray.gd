@@ -568,20 +568,20 @@ func _run() -> void:
 	await step(2)
 	sc.look_at_point(sc.camera.global_position + Vector3(0.0, 20.0, -10.0))
 	await step(2)
-	for _i in 20:
+	for _i in 30:
 		sc.sprayer.relics.add(&"wide_bore")
 	check(is_equal_approx(sc.sprayer.dig_radius(), 5.5) and sc.sprayer.dig_yield() > 1.0,
-		"20 Wide Bore: dig_radius == 5.5 (%.2f) and dig_yield > 1.0 (%.2f)" % [sc.sprayer.dig_radius(), sc.sprayer.dig_yield()])
-	for _i in 20:
+		"30 Wide Bore: dig_radius == 5.5 (%.2f) and dig_yield > 1.0 (%.2f)" % [sc.sprayer.dig_radius(), sc.sprayer.dig_yield()])
+	for _i in 40:
 		sc.sprayer.relics.add(&"heavy_shot")
 	stock(sc, Mat.FOAM, 10)
-	check(sc.sprayer.spray_once(), "20 Heavy Shot fired")
+	check(sc.sprayer.spray_once(), "40 Heavy Shot fired")
 	var hs_shot := sc.sprayer._projectiles[-1].shot as Shot
 	check(is_equal_approx(hs_shot.radius, 3.5) and sc.sprayer.shot_efficiency() > 1.0,
-		"20 Heavy Shot: fired radius == 3.5 (%.2f), shot_efficiency > 1.0 (%.2f)" % [hs_shot.radius, sc.sprayer.shot_efficiency()])
-	for _i in 20:
+		"40 Heavy Shot: fired radius == 3.5 (%.2f), shot_efficiency > 1.0 (%.2f)" % [hs_shot.radius, sc.sprayer.shot_efficiency()])
+	for _i in 25:
 		sc.sprayer.relics.add(&"long_reach")
-	check(is_equal_approx(sc.sprayer.reach(), 28.0), "20 Long Reach: reach == 28.0 (%.2f)" % sc.sprayer.reach())
+	check(is_equal_approx(sc.sprayer.reach(), 28.0), "25 Long Reach: reach == 28.0 (%.2f)" % sc.sprayer.reach())
 
 	# dig_yield multiplies units stored per pulse
 	sc.sprayer.relics.reset()
@@ -591,43 +591,43 @@ func _run() -> void:
 	for _i in 2:
 		sc.sprayer.relics.add(&"deep_tank")
 	for _i in 12:
-		sc.sprayer.relics.add(&"wide_bore") # 1.0 * 1.15^12 = 5.35 < 5.5 -> dig_yield == 1.0
+		sc.sprayer.relics.add(&"wide_bore") # 1.0 * (1 + 0.2 * 12) = 3.4 < 5.5 -> dig_yield == 1.0
 	sc.global_position = Vector3(-27.0, 2.1, 0.0)
 	await step(2)
 	sc.look_at_point(Vector3(-30.0, 3.0, 0.0))
 	await step(2)
 	empty_tank(sc)
 	var base_gained := sc.sprayer.siphon_once()
-	for _i in 8:
-		sc.sprayer.relics.add(&"wide_bore") # 20 total -> dig_radius capped at 5.5, dig_yield ~ 26.38
+	for _i in 18:
+		sc.sprayer.relics.add(&"wide_bore") # 30 total -> raw 7.0, dig_radius capped at 5.5, dig_yield ~ 2.06
 	sc.global_position = Vector3(-27.0, 2.1, 20.0)
 	await step(2)
 	sc.look_at_point(Vector3(-30.0, 3.0, 20.0))
 	await step(2)
 	empty_tank(sc)
 	var yield_gained := sc.sprayer.siphon_once()
-	check(base_gained > 0 and yield_gained > base_gained * 10,
+	check(base_gained > 0 and yield_gained > base_gained * 2,
 		"dig_yield multiplied units stored (%d -> %d)" % [base_gained, yield_gained])
 
 	# shot_efficiency divides mortar shot cost, clamped to min 1 unit
 	sc.sprayer.relics.reset()
 	sc.sprayer.relics.add(&"mortar")
-	for _i in 14:
-		sc.sprayer.relics.add(&"heavy_shot") # 1.0 * 1.15^14 = 7.08 -> eff ~ 2.02 -> cost 4 -> 2
+	for _i in 30:
+		sc.sprayer.relics.add(&"heavy_shot") # mortar radius 1.0 * (1 + 0.18 * 30) = 6.4 -> eff 1.829 -> cost 4 -> 2
 	sc.look_at_point(sc.camera.global_position + Vector3(0.0, 20.0, -10.0))
 	await step(2)
 	empty_tank(sc)
 	stock(sc, Mat.FOAM, 10)
-	check(sc.sprayer.spray_once(), "14 Heavy Shot + Mortar fired")
+	check(sc.sprayer.spray_once(), "30 Heavy Shot + Mortar fired")
 	var mid_shot := sc.sprayer._projectiles[-1].shot as Shot
 	check(is_equal_approx(mid_shot.radius, 3.5) and mid_shot.cost == 2 and sc.sprayer.tank.total() == 8,
-		"14 Heavy Shot + Mortar: radius 3.5, cost halved to 2 (r=%.2f, cost=%d, left=%d)" % [mid_shot.radius, mid_shot.cost, sc.sprayer.tank.total()])
-	for _i in 6:
-		sc.sprayer.relics.add(&"heavy_shot") # 20 total -> eff ~ 4.68 -> cost min 1
+		"30 Heavy Shot + Mortar: radius 3.5, cost halved to 2 (r=%.2f, cost=%d, left=%d)" % [mid_shot.radius, mid_shot.cost, sc.sprayer.tank.total()])
+	for _i in 20:
+		sc.sprayer.relics.add(&"heavy_shot") # 50 total -> raw 10.0 -> eff 2.857 -> cost min 1
 	empty_tank(sc)
 	stock(sc, Mat.FOAM, 10)
-	check(sc.sprayer.spray_once(), "20 Heavy Shot + Mortar fired")
+	check(sc.sprayer.spray_once(), "50 Heavy Shot + Mortar fired")
 	var max_shot := sc.sprayer._projectiles[-1].shot as Shot
 	check(is_equal_approx(max_shot.radius, 3.5) and max_shot.cost == 1 and sc.sprayer.tank.total() == 9,
-		"20 Heavy Shot + Mortar: radius 3.5, cost min 1 (r=%.2f, cost=%d, left=%d)" % [max_shot.radius, max_shot.cost, sc.sprayer.tank.total()])
+		"50 Heavy Shot + Mortar: radius 3.5, cost min 1 (r=%.2f, cost=%d, left=%d)" % [max_shot.radius, max_shot.cost, sc.sprayer.tank.total()])
 	sc.queue_free()

@@ -1,6 +1,6 @@
 class_name BackdraftRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): recoil per stack.
+## Strengthens spray recoil by 35% per stack.
 
 
 func id() -> StringName:
@@ -12,12 +12,8 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "Spraying pushes you harder."
-
-
-func color() -> Color:
-	return Color(0.9, 0.5, 0.7)
+	return "Stronger spray recoil thrust."
 
 
 func modify(stat: StringName, v: float) -> float:
-	return v * pow(1.3, stacks) if stat == Stats.RECOIL else v
+	return v * (1.0 + 0.35 * stacks) if stat == Stats.RECOIL else v

@@ -195,9 +195,13 @@ func make_shot() -> Shot:
 		return null
 	var shot := Shot.stream(int(drawn.material), drawn.state)
 	relics.emit(&"on_shot", [shot])
+	if shot.cost <= 0:
+		tank.fill(int(drawn.material), drawn.state, 1)
+		shot.cost = 0
 	var raw_radius := stat(Stats.SHOT_RADIUS, shot.radius)
 	shot.radius = minf(raw_radius, SHOT_CAP)
-	shot.cost = maxi(1, roundi(float(shot.cost) / shot_efficiency(raw_radius)))
+	if shot.cost > 0:
+		shot.cost = maxi(1, roundi(float(shot.cost) / shot_efficiency(raw_radius)))
 	shot.speed = stat(Stats.SHOT_SPEED, shot.speed)
 	shot.recoil = stat(Stats.RECOIL, shot.recoil)
 	shot.cooldown = shot.cooldown / maxf(stat(Stats.FIRE_RATE, 1.0), 0.01)
@@ -213,7 +217,8 @@ func spray_once() -> bool:
 	var shot := make_shot()
 	if shot == null:
 		return false
-	shot.cost = 1 + tank.take_any(shot.cost - 1, shot.material, _rng) # the unit drawn is the first; the cost is what was there
+	if shot.cost > 0:
+		shot.cost = 1 + tank.take_any(shot.cost - 1, shot.material, _rng) # the unit drawn is the first; the cost is what was there
 	_last_cooldown = shot.cooldown
 	changed.emit()
 
@@ -494,11 +499,11 @@ func _store_dig(source: StringName, point: Vector3, st: Dictionary, res: Diction
 
 
 func _finish_pulse(source: StringName, point: Vector3, removed: Dictionary, gained: Dictionary, displaced: int) -> int:
+	changed.emit()
+	relics.emit(&"on_siphon", [{"source": source, "point": point, "removed": removed, "gained": gained, "displaced": displaced}])
 	var units := 0
 	for m: int in gained:
 		units += int(gained[m])
-	changed.emit()
-	relics.emit(&"on_siphon", [{"source": source, "point": point, "removed": removed, "gained": gained, "displaced": displaced}])
 	return units
 
 

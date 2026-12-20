@@ -1,6 +1,6 @@
 class_name LongReachRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): reach per stack.
+## Extends siphon and spray reach by 25% per stack.
 
 
 func id() -> StringName:
@@ -12,12 +12,8 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "The siphon reaches farther."
-
-
-func color() -> Color:
-	return Color(0.4, 0.9, 0.5)
+	return "Siphon and spray from further away."
 
 
 func modify(stat: StringName, v: float) -> float:
-	return v * pow(1.25, stacks) if stat == Stats.REACH else v
+	return v * (1.0 + 0.25 * stacks) if stat == Stats.REACH else v

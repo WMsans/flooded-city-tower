@@ -1,6 +1,6 @@
 class_name DeepTankRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): tank_capacity per stack.
+## Doubles tank capacity per stack.
 
 
 func id() -> StringName:
@@ -12,11 +12,7 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "The tank holds twice as much."
-
-
-func color() -> Color:
-	return Color(0.2, 0.8, 0.9)
+	return "Doubles tank capacity."
 
 
 func modify(stat: StringName, v: float) -> float:
