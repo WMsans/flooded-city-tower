@@ -58,6 +58,7 @@ var tonight: Array[StringName] = []:
 		tonight = v
 		if clock:
 			clock.rise_scale = SURGE if v.has(&"surge") else 1.0
+		_sync_debris()
 
 var _plan: Array = []
 var _night := 0
@@ -71,6 +72,7 @@ var _spot := 0
 var _strike_in := STRIKE_EVERY
 var _scanned := 0
 var _best := {} ## {position}: the highest conductor the scan has found
+var _debris: StormDebris
 
 
 ## For each night, 1..NIGHTS, its fronts: clear, one primary, a primary with an optional modifier, then two fronts.
@@ -155,6 +157,7 @@ func _ready() -> void:
 				if x * x + z * z <= reach * reach:
 					_spots.append(Vector2(x, z) * STRIKE_STEP)
 	_refresh()
+	_sync_debris()
 
 
 func _exit_tree() -> void:
@@ -162,6 +165,26 @@ func _exit_tree() -> void:
 	if is_instance_valid(city):
 		city.underwater.set_air_fog_density(_fog)
 		clock.rise_scale = 1.0
+	_debris = null
+
+
+## Storm Debris exists as a child only while tonight has that front.
+func _sync_debris() -> void:
+	var want := tonight.has(&"debris")
+	if want and (_debris == null or not is_instance_valid(_debris)):
+		_debris = StormDebris.new()
+		_debris.name = &"StormDebris"
+		_debris.city = city
+		_debris.clock = clock
+		_debris.weather = self
+		add_child(_debris)
+	elif want:
+		_debris.city = city
+		_debris.clock = clock
+		_debris.weather = self
+	elif is_instance_valid(_debris):
+		_debris.queue_free()
+		_debris = null
 
 
 ## A new night brings its own fronts.
