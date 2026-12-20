@@ -20,8 +20,12 @@ func blurb() -> String:
 	return ""
 
 
+func tier() -> StringName:
+	return &"common"
+
+
 func color() -> Color:
-	return Color.WHITE
+	return Relics.TIER_COLOR.get(tier(), Color.WHITE)
 
 
 ## Relative chance of being dealt (0 means never dealt at random).
@@ -61,3 +65,18 @@ func on_close_blast(_targets: Array) -> void:
 
 func on_tick(_dt: float) -> void:
 	pass
+
+
+## Launched by Rubber, Charged Rubber, a Steam Geyser or a blast.
+func on_bounce(_source: StringName) -> void:
+	pass
+
+
+## An airborne physics frame.
+func on_air_tick(_dt: float) -> void:
+	pass
+
+
+## Landed: multiplier on the fall damage from `impact_speed` on `material`. 1.0 changes nothing.
+func on_land(_material: int, _impact_speed: float, _built: bool) -> float:
+	return 1.0

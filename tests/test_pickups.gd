@@ -2,6 +2,19 @@
 # Relic pickups: where a seed deals them, what taking one does, and that they appear as their ground loads.
 extends TestLib
 
+class Cushion extends Relic:
+	var bounces: Array[StringName] = []
+	var ticks := 0
+	var last_dt := 0.0
+	func id() -> StringName: return &"t_cushion"
+	func tier() -> StringName: return &"uncommon"
+	func on_land(_material: int, _speed: float, _built: bool) -> float: return 0.5
+	func on_bounce(source: StringName) -> void: bounces.append(source)
+	func on_air_tick(dt: float) -> void:
+		ticks += 1
+		last_dt = dt
+
+
 var c: CityWorld
 
 
@@ -25,15 +38,29 @@ func _run() -> void:
 			bad.append("seed %d: an entry is not a known relic" % s)
 		if ids.count(&"intake") < 4:
 			bad.append("seed %d: %d intakes" % [s, ids.count(&"intake")])
-		if plan.size() > 30:
+		var low_intakes := plan.filter(func(e: Dictionary) -> bool: return e.value == &"intake" and (e.at as Vector3).y < 45.0).size()
+		if low_intakes < 2:
+			bad.append("seed %d: %d intakes below 45 m" % [s, low_intakes])
+		if plan.size() != Pickups.SOLO_TOTAL:
 			bad.append("seed %d: %d relics" % [s, plan.size()])
 		var spots := {}
 		for e in plan:
 			spots[(e.at as Vector3).snapped(Vector3(2, 2, 2))] = spots.get((e.at as Vector3).snapped(Vector3(2, 2, 2)), 0) + 1
 		if spots.values().any(func(n: int) -> bool: return n > 3):
 			bad.append("seed %d: more than 3 on a spot" % s)
-	check(bad.is_empty(), "seeds 1..20: known relics, 4 intakes or more, at most 30, at most 3 a spot (%s)" % [bad])
+	check(Pickups.SOLO_TOTAL == 32 and Pickups.GUARANTEED_COUNT == 4, "solo deals 32 relics with 4 guaranteed Intake")
+	check(bad.is_empty(), "seeds 1..20: known relics, 32 each, 4 intakes (2 below 45 m), at most 3 a spot (%s)" % [bad])
 	check(sizes.min() >= 8, "every seed deals at least 8 relics (%s)" % [sizes])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	var chaotic := 0
+	for i in 2000:
+		if Pickups.roll_tier(&"crate_high", rng) == &"chaotic":
+			chaotic += 1
+	var share := float(chaotic) / 2000.0
+	check(share >= 0.12 and share <= 0.18, "crate_high rolls chaotic 12..18%% of the time (%.3f)" % share)
+	check(Pickups.TIER_WEIGHTS[&"crate_low"] == [72, 20, 5, 3] and Pickups.TIER_WEIGHTS[&"crate_mid"] == [50, 30, 14, 6]
+		and Pickups.TIER_WEIGHTS[&"crate_high"] == [25, 30, 30, 15], "tier weights match the spec")
 	g.seed = 7
 	check(Pickups.deal(g) == Pickups.deal(g), "one seed, one deal")
 	var other := CityTerrainGenerator.new()
@@ -69,12 +96,55 @@ func _run() -> void:
 	check(near.is_queued_for_deletion() and p.sprayer.relics.stacks_of(&"wide_coat") == 1 and not farther.is_queued_for_deletion(),
 		"interact takes the nearest within 2 m, one at a time")
 
-	print("looks")
-	var colours := {}
-	for id: StringName in [&"deep_tank", &"intake", &"jet"]:
-		for m: MeshInstance3D in _put(p, &"relic", id).find_children("*", "MeshInstance3D", true, false):
-			colours[(m.material_override as StandardMaterial3D).albedo_color] = id
-	check(colours.size() == 3, "each relic can be seen in a colour of its own")
+	print("player hooks")
+	var cushion := Cushion.new()
+	p.sprayer.relics.add_relic(cushion)
+	check(p.land_scale.is_valid() and is_equal_approx(float(p.land_scale.call(Mat.FOAM, 10.0, false)), 0.5),
+		"player land_scale asks the relic set")
+	p.bounced.emit(&"rubber")
+	check(cushion.bounces == [&"rubber"], "player bounced reaches on_bounce")
+	p.global_position += Vector3.UP * 2.0
+	await step(3)
+	check(cushion.ticks > 0 and cushion.last_dt > 0.0, "airborne frames reach on_air_tick (%d)" % cushion.ticks)
+	p.global_position = Vector3(0, 2.1, 2)
+	p.velocity = Vector3.ZERO
+	await step(1)
+
+	print("wisps and look-at label")
+	p.camera.current = true
+	var probe := _put(p, &"relic", &"deep_tank", Vector3(0, 0, -10))
+	await step(2)
+	var deep := Relics.make(&"deep_tank")
+	var wisp: MeshInstance3D = null
+	for m: MeshInstance3D in probe.find_children("*", "MeshInstance3D", true, false):
+		wisp = m
+		break
+	var cyl := wisp.mesh as CylinderMesh if wisp != null else null
+	var tier_col: Color = Relics.TIER_COLOR[deep.tier()]
+	check(cyl != null and is_equal_approx(cyl.top_radius, 0.08) and is_equal_approx(cyl.bottom_radius, 0.08)
+		and is_equal_approx(cyl.height, 6.0), "a pickup is a tall thin 0.08 x 6 m wisp")
+	check(wisp != null and is_equal_approx(wisp.visibility_range_end, 90.0), "the wisp is visible to 90 m")
+	var look := wisp.material_override as StandardMaterial3D if wisp != null else null
+	check(look != null and look.emission_enabled and look.emission.is_equal_approx(tier_col) and look.albedo_color.is_equal_approx(tier_col),
+		"the wisp glows in its tier colour")
+	var labels := probe.find_children("*", "Label3D", true, false)
+	var label := labels[0] as Label3D if not labels.is_empty() else null
+	check(label != null and label.text.contains(deep.title()) and label.text.contains(deep.blurb()),
+		"the pickup label shows title and blurb")
+	check(label != null and label.modulate.is_equal_approx(tier_col), "the label title is in the tier colour")
+	check(label != null and not label.visible, "the label is hidden at 10 m")
+	probe.global_position = p.global_position + Vector3.UP * Player.CHEST + Vector3(0, 0, -4)
+	p.look_at_point(probe.global_position)
+	await step(2)
+	check(label != null and label.visible, "the label shows at 4 m looking at it")
+	check(label != null and not label.text.contains("[E]"), "no [E] prompt beyond 2.5 m")
+	p.look_at_point(probe.global_position + Vector3(0, 4, 0))
+	await step(2)
+	check(label != null and not label.visible, "the label hides when not aimed at it")
+	probe.global_position = p.global_position + Vector3.UP * Player.CHEST + Vector3(0, 0, -2)
+	p.look_at_point(probe.global_position)
+	await step(2)
+	check(label != null and label.visible and label.text.contains("[E]"), "the label appends [E] within 2.5 m")
 	for n in c.pickups.get_children():
 		n.free()
 

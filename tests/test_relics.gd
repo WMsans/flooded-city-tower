@@ -38,6 +38,22 @@ class ToMortar extends Relic:
 	func on_shot(shot: Shot) -> void: shot.trajectory = &"mortar"
 
 
+class TieredLand extends Relic:
+	var key: StringName = &"t_land"
+	var mult := 0.5
+	func id() -> StringName: return key
+	func tier() -> StringName: return &"rare"
+	func on_land(_material: int, _impact_speed: float, _built: bool) -> float: return mult
+
+
+class HookRelic extends Relic:
+	var bounces: Array[StringName] = []
+	var ticks := 0
+	func id() -> StringName: return &"t_hooks"
+	func on_bounce(source: StringName) -> void: bounces.append(source)
+	func on_air_tick(_dt: float) -> void: ticks += 1
+
+
 func _run() -> void:
 	print("stacks and stats")
 	var set := RelicSet.new()
@@ -84,12 +100,39 @@ func _run() -> void:
 	check(live.items.is_empty() and live.modify(Stats.DIG_RADIUS, 1.0) == 1.0, "reset leaves no relics")
 	check(Relics.make(&"nope") == null, "an unknown id makes nothing")
 
+	print("tiers and traversal hooks")
+	var plain := Relic.new()
+	check(plain.tier() == &"common" and plain.color() == Relics.TIER_COLOR[&"common"], "a relic is common and tier-coloured by default")
+	var rare := TieredLand.new()
+	check(rare.tier() == &"rare" and rare.color() == Relics.TIER_COLOR[&"rare"], "a tiered relic takes its tier's colour")
+	check(Relics.TIER_COLOR[&"common"] == Color.WHITE and Relics.TIER_COLOR[&"uncommon"].is_equal_approx(Color(0.2, 0.85, 0.4))
+		and Relics.TIER_COLOR[&"rare"].is_equal_approx(Color(1.0, 0.8, 0.2))
+		and Relics.TIER_COLOR[&"chaotic"].is_equal_approx(Color(0.7, 0.2, 0.8)), "the four tier colours match the spec")
+	check(is_equal_approx(plain.on_land(Mat.CONCRETE, 10.0, false), 1.0), "on_land defaults to no fall-damage change")
+	var empty_set := RelicSet.new()
+	check(empty_set.land_scale(Mat.CONCRETE, 10.0, false) == 1.0, "land_scale with no relics is 1.0")
+	var landing := RelicSet.new()
+	var half := TieredLand.new()
+	var three_quarters := TieredLand.new()
+	three_quarters.key = &"t_land2"
+	three_quarters.mult = 0.75
+	landing.add_relic(half)
+	landing.add_relic(three_quarters)
+	check(is_equal_approx(landing.land_scale(Mat.CONCRETE, 12.0, true), 0.375), "land_scale is the product of every relic's on_land (%f)" % landing.land_scale(Mat.CONCRETE, 12.0, true))
+	var hooked := RelicSet.new()
+	var watch := HookRelic.new()
+	hooked.add_relic(watch)
+	hooked.emit(&"on_bounce", [&"rubber"])
+	hooked.emit(&"on_air_tick", [0.016])
+	check(watch.bounces == [&"rubber"] and watch.ticks == 1, "bounce and air-tick hooks dispatch with their arguments")
+
 	print("the placeholder pool")
 	check(Relics.ids().size() == 11, "eleven placeholder relics (%d)" % Relics.ids().size())
 	for id in Relics.ids():
 		var r := Relics.make(id)
-		check(r.id() == id and r.title() != "" and r.blurb() != "" and r.weight() >= 0.0, "%s has a title and a blurb" % id)
-	check(Relics.make(&"intake").weight() == 0.0 and Relics.make(&"deep_tank").weight() == 1.0, "intake is dealt by guarantee, not at random")
+		check(r.id() == id and r.title() != "" and r.blurb() != "" and r.tier() != &"" and Relics.TIER_COLOR.has(r.tier())
+			and r.weight() >= 0.0, "%s has a tier, title and blurb" % id)
+	check(is_equal_approx(Relics.make(&"intake").weight(), 0.5) and Relics.make(&"deep_tank").weight() == 1.0, "intake is half as likely in random rolls as other relics")
 	for row: Array in [[&"deep_tank", Stats.TANK_CAPACITY, 300.0, 600.0], [&"wide_bore", Stats.DIG_RADIUS, 1.0, 1.15],
 			[&"quick_pull", Stats.DIG_RATE, 6.0, 7.5], [&"heavy_shot", Stats.SHOT_RADIUS, 0.5, 0.575],
 			[&"fast_trigger", Stats.FIRE_RATE, 1.0, 1.25], [&"backdraft", Stats.RECOIL, 0.6, 0.78],

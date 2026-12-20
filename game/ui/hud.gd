@@ -285,7 +285,7 @@ func _draw_relics() -> void:
 	for r: Relic in player.sprayer.relics.items:
 		var l := Label.new()
 		l.text = r.title() if r.stacks == 1 else "%s \u00d7%d" % [r.title(), r.stacks]
-		l.add_theme_color_override(&"font_color", r.color())
+		l.add_theme_color_override(&"font_color", Relics.TIER_COLOR.get(r.tier(), Color.WHITE))
 		l.add_theme_color_override(&"font_outline_color", Color.BLACK)
 		l.add_theme_constant_override(&"outline_size", 4)
 		_relics.add_child(l)
@@ -298,7 +298,7 @@ func _draw_relics() -> void:
 func _toast(r: Relic) -> void:
 	var l := Label.new()
 	l.text = "%s\n%s" % [r.title(), r.blurb()]
-	l.add_theme_color_override(&"font_color", r.color())
+	l.add_theme_color_override(&"font_color", Relics.TIER_COLOR.get(r.tier(), Color.WHITE))
 	l.add_theme_color_override(&"font_outline_color", Color.BLACK)
 	l.add_theme_constant_override(&"outline_size", 4)
 	_toasts.add_child(l)

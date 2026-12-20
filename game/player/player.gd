@@ -89,6 +89,14 @@ func _ready() -> void:
 	camera.current = is_local
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
+	if sprayer != null:
+		land_scale = sprayer.relics.land_scale
+	bounced.connect(_on_bounced)
+
+
+func _on_bounced(source: StringName) -> void:
+	if sprayer != null:
+		sprayer.relics.emit(&"on_bounce", [source])
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -306,6 +314,8 @@ func _walk(dt: float) -> void:
 			landed.emit(mat, drop, built)
 	if is_on_floor():
 		peak_y = global_position.y
+	if state == WALK and not is_on_floor() and sprayer != null and not (_mantle and _mantle.is_running()):
+		sprayer.relics.emit(&"on_air_tick", [dt])
 
 
 func _swim(dt: float) -> void:

@@ -19,7 +19,7 @@ func color() -> Color:
 	return Color(1.0, 0.55, 0.1)
 
 func weight() -> float:
-	return 0.0 # dealt by the dealer's guarantee, never at random
+	return 0.5 # guaranteed copies are placed, so random rolls see it half as often
 
 
 func modify(stat: StringName, v: float) -> float:

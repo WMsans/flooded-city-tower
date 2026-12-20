@@ -1,6 +1,13 @@
 class_name Relics
 ## Every relic that exists: an explicit list (a directory scan does not survive an export).
 
+const TIER_COLOR := {
+	&"common": Color.WHITE,
+	&"uncommon": Color(0.2, 0.85, 0.4),
+	&"rare": Color(1.0, 0.8, 0.2),
+	&"chaotic": Color(0.7, 0.2, 0.8),
+}
+
 const ALL: Array[Script] = [
 	preload("res://game/relics/deep_tank_relic.gd"),
 	preload("res://game/relics/wide_bore_relic.gd"),
