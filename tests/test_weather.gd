@@ -355,8 +355,23 @@ func _thunder() -> void:
 	check(warned.size() == 1 and warned[0].distance_to(p.global_position + Vector3.UP) < 1.0,
 		"strike warns on the wet player at +80 m (%s)" % [warned])
 	await wait(2.2)
-	check(absf(p.health - 40.0) <= 1.0,
-		"the bolt and its floor blast take 60 HP at full body strength (health %.1f)" % p.health)
+	check(absf(p.health - 45.0) <= 1.0,
+		"the bolt takes 55 HP at full body strength (health %.1f)" % p.health)
+	await day()
+
+	# wet player in open air with no floor under the target: only the bolt, no crater or spark in mid-air
+	p.global_position = Vector3(0, 10, 0)
+	p.health = 100.0
+	p.velocity = Vector3.ZERO
+	p.chem.wet = 1.0
+	var air_booms: Array[float] = []
+	var air_cb := func(at: Vector3, r: float, _info: Dictionary) -> void:
+		air_booms.append(r)
+	c.world.exploded.connect(air_cb)
+	w._resolve_strike(p.global_position + Vector3.UP, {})
+	c.world.exploded.disconnect(air_cb)
+	check(air_booms.is_empty(), "a strike over water or open air does not explode in mid-air (booms=%s)" % [air_booms])
+	check(absf(p.health - 45.0) <= 1.0, "an airborne target takes only the bolt (health %.1f)" % p.health)
 	await day()
 
 	# rubber pad under the struck spot: insulated, and the pad is charged

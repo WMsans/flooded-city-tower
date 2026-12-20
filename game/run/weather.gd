@@ -439,13 +439,16 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 		surface = _floor_under(at)
 	var material := int(Surface.read_hit(city, surface).material) if not surface.is_empty() else -1
 	var spot: Vector3 = at if is_surface or surface.is_empty() else surface.position
-	if material == Mat.RUBBER:
-		city.charged_rubber.charge(at, 2.0)
-	elif material == Mat.STEEL or material == Mat.RUSTED_STEEL:
-		city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0)
-	else:
-		city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0) # spark: oil detonates in Task 12
-		city.world.explode(spot, CRATER, 4, 600)
+	var cratered := false
+	if not surface.is_empty():
+		if material == Mat.RUBBER:
+			city.charged_rubber.charge(at, 2.0)
+		elif material == Mat.STEEL or material == Mat.RUSTED_STEEL:
+			city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0)
+		else:
+			city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0) # spark: oil detonates in Task 12
+			city.world.explode(spot, CRATER, 4, 600)
+			cratered = true
 	_bolt(at)
 	for node in get_tree().get_nodes_in_group(&"player"):
 		var p := node as Player
@@ -457,7 +460,8 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 		var d := _body_distance(p, at)
 		var strength := body_strength_at(p.global_position.y)
 		if d <= BOLT_REACH:
-			p.hurt(BOLT * strength)
+			## The strike's own crater already chipped this player, so the bolt subtracts Blast.CHIP to keep the total BOLT.
+			p.hurt(BOLT * strength - (Blast.CHIP if cratered else 0.0))
 		elif d <= PULSE_REACH and _conducts(floor_s):
 			p.hurt(PULSE * strength)
 
