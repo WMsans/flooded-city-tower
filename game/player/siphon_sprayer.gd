@@ -249,8 +249,6 @@ func close_blast() -> bool:
 func _physics_process(dt: float) -> void:
 	_sync_capacity()
 	relics.emit(&"on_tick", [dt])
-	if player != null and player.city != null and player.active and player.state != Player.DEAD:
-		tank.decay(dt, {"temperature": player.city.world.get_ambient_temperature()})
 	if _projectiles.is_empty():
 		return
 	if player == null or player.city == null or not player.is_inside_tree():
@@ -318,11 +316,12 @@ func _material_def(mat: int) -> VoxelMaterialDef:
 
 func _siphon_debris(piece: RigidBody3D, point: Vector3) -> int:
 	var mat := int(piece.get_meta(&"material_id", -1))
+	var before := tank.total()
 	var gained := tank.fill(mat, player.city.world.get_chemistry(point), int(piece.get_meta(&"piece_value", 1)))
 	if gained <= 0:
 		return 0
 	piece.queue_free()
-	return _finish_pulse(&"shard", point, {}, {mat: gained}, 0)
+	return _finish_pulse(&"shard", point, {}, {mat: gained}, maxi(before + gained - tank.total(), 0))
 
 
 func _siphon_fragment(frag: VoxelFragment, point: Vector3, normal: Vector3) -> int:
@@ -347,35 +346,36 @@ func _siphon_terrain(terrain: Dictionary) -> int:
 
 
 func _siphon_flood() -> int:
+	var before := tank.total()
 	var units := water_units()
 	var gained := tank.fill(Mat.WATER, {"temperature": player.city.world.get_ambient_temperature()}, units)
 	if gained <= 0:
 		return 0
-	return _finish_pulse(&"water", player.camera.global_position, {}, {Mat.WATER: gained}, units - gained)
+	return _finish_pulse(&"water", player.camera.global_position, {}, {Mat.WATER: gained}, maxi(before + gained - tank.total(), 0))
 
 
-## What a dig took goes into the tank by material; what does not fit is lost. Units gained.
+## What a dig took goes into the tank by material; when room is short, held materials are displaced. Units gained.
 func _store_dig(source: StringName, point: Vector3, st: Dictionary, res: Dictionary) -> int:
 	if not res.get("changed", false) or float(res.get("volume", 0.0)) <= 0.0:
 		return 0
 	_dug = true
 	var removed: Dictionary = res.get("removed", {})
 	var gained := {}
-	var lost := 0
+	var displaced := 0
 	for m: int in removed:
 		var stored := tank.store(m, st, float(removed[m]))
 		if int(stored.gained) > 0:
 			gained[m] = int(stored.gained)
-		lost += int(stored.lost)
-	return _finish_pulse(source, point, removed, gained, lost)
+		displaced += int(stored.displaced)
+	return _finish_pulse(source, point, removed, gained, displaced)
 
 
-func _finish_pulse(source: StringName, point: Vector3, removed: Dictionary, gained: Dictionary, lost: int) -> int:
+func _finish_pulse(source: StringName, point: Vector3, removed: Dictionary, gained: Dictionary, displaced: int) -> int:
 	var units := 0
 	for m: int in gained:
 		units += int(gained[m])
 	changed.emit()
-	relics.emit(&"on_siphon", [{"source": source, "point": point, "removed": removed, "gained": gained, "lost": lost}])
+	relics.emit(&"on_siphon", [{"source": source, "point": point, "removed": removed, "gained": gained, "displaced": displaced}])
 	return units
 
 

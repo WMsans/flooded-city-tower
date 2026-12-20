@@ -51,7 +51,7 @@ func _run() -> void:
 	var gained := p.sprayer.siphon_once()
 	check(gained >= 3 and p.sprayer.tank.amount_of(Mat.FOAM) == gained, "one pulse on foam digs a ball of it (%d units)" % gained)
 	check(c.world.get_density(foam_hit.position) < foam_dens_before, "foam density at the hit drops")
-	check(rec.pulses.size() == 1 and rec.pulses[0].source == &"terrain" and rec.pulses[0].lost == 0 and rec.pulses[0].gained.has(Mat.FOAM)
+	check(rec.pulses.size() == 1 and rec.pulses[0].source == &"terrain" and rec.pulses[0].displaced == 0 and rec.pulses[0].gained.has(Mat.FOAM)
 		and rec.pulses[0].removed.has(Mat.FOAM), "on_siphon reports the dig (%s)" % [rec.pulses[0].keys()])
 
 	empty_tank(p)
@@ -70,7 +70,7 @@ func _run() -> void:
 	p.sprayer.relics.reset()
 	p.sprayer.relics.add_relic(rec)
 
-	print("a dig never needs room")
+	print("a dig displaces from a full tank")
 	var p_one := player(c, Vector3(5.0, 2.1, -1.5))
 	p_one.sprayer.relics.add(&"intake")
 	var full_rec := Recorder.new()
@@ -81,10 +81,14 @@ func _run() -> void:
 	var timber_dens: float = c.world.get_density(Vector3(5.0, 3.2, -4.0))
 	stock(p_one, Mat.FOAM, 300)
 	check(p_one.sprayer.tank.room() == 0, "a full tank")
-	check(p_one.sprayer.siphon_once() == 0 and p_one.sprayer.tank.total() == 300 and p_one.sprayer.tank.amount_of(Mat.FOAM) == 300,
-		"nothing more goes in")
-	check(c.world.get_density(Vector3(5.0, 3.2, -4.0)) < timber_dens, "but the ball is still dug out of the world")
-	check(full_rec.pulses.size() == 1 and full_rec.pulses[0].lost > 0, "and the units that did not fit are lost (%s)" % [full_rec.pulses])
+	var full_gained := p_one.sprayer.siphon_once()
+	check(full_gained > 0 and p_one.sprayer.tank.total() == 300
+		and p_one.sprayer.tank.amount_of(Mat.TIMBER) == full_gained
+		and p_one.sprayer.tank.amount_of(Mat.FOAM) == 300 - full_gained,
+		"siphoning onto a full tank takes timber (%d) and displaces foam" % full_gained)
+	check(c.world.get_density(Vector3(5.0, 3.2, -4.0)) < timber_dens, "and the ball is dug out of the world")
+	check(full_rec.pulses.size() == 1 and full_rec.pulses[0].displaced == full_gained and full_rec.pulses[0].displaced > 0,
+		"and on_siphon reports displaced (%s)" % [full_rec.pulses])
 	p_one.queue_free()
 
 	print("burning timber siphon -> spray onto rock wall")
@@ -125,6 +129,14 @@ func _run() -> void:
 	check(int(built_ray.get("material", -1)) == Mat.TIMBER and built_mat == Mat.TIMBER,
 		"sprayed shot built Mat.TIMBER onto rock wall (ray=%s, inside=%d)" % [built_ray.get("material", -1), built_mat])
 	check(rec.impacts.has(&"terrain"), "on_impact saw the shot land on terrain (%s)" % [rec.impacts])
+
+	empty_tank(p)
+	stock(p, Mat.TIMBER, 1, {"temperature": 600.0, "fire_strength": 0.9})
+	for _i in 30:
+		p.sprayer._physics_process(10.0)
+	check(is_equal_approx(float(p.sprayer.tank.state_of(Mat.TIMBER).temperature), 600.0)
+		and is_equal_approx(float(p.sprayer.tank.state_of(Mat.TIMBER).fire_strength), 0.9),
+		"a burning timber unit held 300 s of _physics_process keeps temperature and fire_strength")
 
 	print("flood siphon and water spray")
 	empty_tank(p)

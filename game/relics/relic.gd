@@ -50,7 +50,7 @@ func on_impact(_shot: Shot, _hit: Dictionary) -> void:
 
 
 ## A siphon pulse dug or took something. pulse = {source: &"terrain"|&"fragment"|&"shard"|&"water", point,
-## removed: {material: m3}, gained: {material: units}, lost: units that did not fit}.
+## removed: {material: m3}, gained: {material: units}, displaced: units pushed out of the tank}.
 func on_siphon(_pulse: Dictionary) -> void:
 	pass
 
