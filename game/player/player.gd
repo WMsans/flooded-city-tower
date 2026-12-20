@@ -83,8 +83,6 @@ func _ready() -> void:
 	camera.current = is_local
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
-	if is_local:
-		_add_vignette()
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -463,23 +461,3 @@ func interact() -> void:
 			reach = d
 	if best:
 		best.take(self)
-
-
-func _add_vignette() -> void:
-	var shader := Shader.new()
-	shader.code = """shader_type canvas_item;
-uniform float hurt = 0.0;
-void fragment() {
-	float d = distance(UV, vec2(0.5)) * 1.41;
-	COLOR = vec4(0.55, 0.0, 0.0, hurt * smoothstep(0.45, 1.0, d));
-}"""
-	var m := ShaderMaterial.new()
-	m.shader = shader
-	var rect := ColorRect.new()
-	rect.material = m
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var layer := CanvasLayer.new()
-	layer.add_child(rect)
-	add_child(layer)
-	health_changed.connect(func(h: float) -> void: m.set_shader_parameter(&"hurt", 1.0 - h / MAX_HEALTH))
