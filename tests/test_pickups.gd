@@ -15,6 +15,31 @@ class Cushion extends Relic:
 		last_dt = dt
 
 
+class TierFixture extends Relic:
+	var key: StringName = &"t_common"
+	var which: StringName = &"common"
+	func id() -> StringName: return key
+	func tier() -> StringName: return which
+
+
+class UncommonFixture extends TierFixture:
+	func _init() -> void:
+		key = &"t_uncommon"
+		which = &"uncommon"
+
+
+class RareFixture extends TierFixture:
+	func _init() -> void:
+		key = &"t_rare"
+		which = &"rare"
+
+
+class ChaoticFixture extends TierFixture:
+	func _init() -> void:
+		key = &"t_chaotic"
+		which = &"chaotic"
+
+
 var c: CityWorld
 
 
@@ -51,6 +76,43 @@ func _run() -> void:
 	check(Pickups.SOLO_TOTAL == 32 and Pickups.GUARANTEED_COUNT == 4, "solo deals 32 relics with 4 guaranteed Intake")
 	check(bad.is_empty(), "seeds 1..20: known relics, 32 each, 4 intakes (2 below 45 m), at most 3 a spot (%s)" % [bad])
 	check(sizes.min() >= 8, "every seed deals at least 8 relics (%s)" % [sizes])
+	g.seed = 503
+	var cut := Pickups.deal(g)
+	check(cut.size() == Pickups.SOLO_TOTAL and cut.filter(func(e: Dictionary) -> bool: return e.value == &"intake").size() >= Pickups.GUARANTEED_COUNT,
+		"guaranteed Intakes are chosen inside the dealt 32 (seed 503)")
+	g.seed = 1139
+	var cut_low := Pickups.deal(g).filter(func(e: Dictionary) -> bool: return e.value == &"intake" and (e.at as Vector3).y < 45.0).size()
+	check(cut_low >= 2, "at least 2 dealt Intakes stay below 45 m (seed 1139 has %d)" % cut_low)
+	var saved := Relics._by_id.duplicate()
+	Relics.make(&"")
+	Relics._by_id[&"t_common"] = TierFixture.new().get_script()
+	Relics._by_id[&"t_uncommon"] = UncommonFixture.new().get_script()
+	Relics._by_id[&"t_rare"] = RareFixture.new().get_script()
+	Relics._by_id[&"t_chaotic"] = ChaoticFixture.new().get_script()
+	var mixed: Array[String] = []
+	for s in [1, 2, 3]:
+		g.seed = s
+		var plan := Pickups.deal(g)
+		var spot_tiers := {}
+		for e in plan:
+			if e.value == &"intake":
+				continue
+			var at: Vector3 = e.at
+			var spot := Vector3.ZERO
+			var best := 1e9
+			for tier: StringName in Pickups.PER_SPOT:
+				for p_at: Vector3 in g.get_spawn_points(tier):
+					var d := at.distance_squared_to(p_at)
+					if d < best:
+						best = d
+						spot = p_at
+			var t := Relics.make(e.value).tier()
+			if spot_tiers.has(spot) and spot_tiers[spot] != t:
+				mixed.append("seed %d %s: %s vs %s" % [s, spot, spot_tiers[spot], t])
+			else:
+				spot_tiers[spot] = t
+	Relics._by_id = saved
+	check(mixed.is_empty(), "every relic on a spot shares the spot's rolled tier (%s)" % [mixed.slice(0, 3)])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026
 	var chaotic := 0
@@ -112,7 +174,7 @@ func _run() -> void:
 
 	print("wisps and look-at label")
 	p.camera.current = true
-	var probe := _put(p, &"relic", &"deep_tank", Vector3(0, 0, -10))
+	var probe := _put(p, &"relic", &"deep_tank", Vector3(0, -Player.CHEST, -4))
 	await step(2)
 	var deep := Relics.make(&"deep_tank")
 	var wisp: MeshInstance3D = null
@@ -132,19 +194,21 @@ func _run() -> void:
 	check(label != null and label.text.contains(deep.title()) and label.text.contains(deep.blurb()),
 		"the pickup label shows title and blurb")
 	check(label != null and label.modulate.is_equal_approx(tier_col), "the label title is in the tier colour")
-	check(label != null and not label.visible, "the label is hidden at 10 m")
-	probe.global_position = p.global_position + Vector3.UP * Player.CHEST + Vector3(0, 0, -4)
-	p.look_at_point(probe.global_position)
+	p.look_at_point(Vector3(probe.global_position.x, p.camera.global_position.y, probe.global_position.z))
 	await step(2)
-	check(label != null and label.visible, "the label shows at 4 m looking at it")
+	check(label != null and label.visible, "the label shows 4 m away looking horizontally at the wisp")
 	check(label != null and not label.text.contains("[E]"), "no [E] prompt beyond 2.5 m")
 	p.look_at_point(probe.global_position + Vector3(0, 4, 0))
 	await step(2)
 	check(label != null and not label.visible, "the label hides when not aimed at it")
-	probe.global_position = p.global_position + Vector3.UP * Player.CHEST + Vector3(0, 0, -2)
-	p.look_at_point(probe.global_position)
+	probe.global_position = p.global_position + Vector3(0, 0, -2)
+	p.look_at_point(Vector3(probe.global_position.x, p.camera.global_position.y, probe.global_position.z))
 	await step(2)
 	check(label != null and label.visible and label.text.contains("[E]"), "the label appends [E] within 2.5 m")
+	probe.global_position = p.global_position + Vector3(0, 0, -10)
+	p.look_at_point(Vector3(probe.global_position.x, p.camera.global_position.y, probe.global_position.z))
+	await step(2)
+	check(label != null and not label.visible, "the label is hidden at 10 m")
 	for n in c.pickups.get_children():
 		n.free()
 

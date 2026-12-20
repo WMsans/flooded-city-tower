@@ -77,7 +77,7 @@ func _update_label() -> void:
 		_label.visible = false
 		return
 	var from := cam.global_position
-	var to := global_position
+	var to := global_position + Vector3.UP * clampf(from.y - global_position.y, 0.0, WISP_HEIGHT)
 	var distance := from.distance_to(to)
 	if distance > LOOK_RANGE:
 		_label.visible = false

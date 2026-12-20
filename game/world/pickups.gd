@@ -42,9 +42,24 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var slots: Array[Dictionary] = []
 	for s in spots:
 		var at: Vector3 = s.at
+		var tier := roll_tier(s.tier, rng)
 		for k in int(s.slots):
 			var offset := Vector3.ZERO if k == 0 else Vector3.RIGHT.rotated(Vector3.UP, PI * (k - 1))
-			slots.append({"at": at + offset, "tier": s.tier})
+			slots.append({"at": at + offset, "tier": tier})
+	if slots.size() > SOLO_TOTAL:
+		var extras := slots.slice(SOLO_TOTAL)
+		slots.resize(SOLO_TOTAL)
+		var low := slots.filter(func(s: Dictionary) -> bool: return (s.at as Vector3).y < GUARANTEE_CEILING).size()
+		for e in extras:
+			if low >= 2:
+				break
+			if (e.at as Vector3).y >= GUARANTEE_CEILING:
+				continue
+			for i in range(slots.size() - 1, -1, -1):
+				if (slots[i].at as Vector3).y >= GUARANTEE_CEILING:
+					slots[i] = e
+					low += 1
+					break
 	var guaranteed := {}
 	for i in slots.size():
 		if guaranteed.size() >= GUARANTEED_COUNT:
@@ -60,8 +75,6 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var by_tier := _pools()
 	var out: Array[Dictionary] = []
 	for i in slots.size():
-		if out.size() >= SOLO_TOTAL:
-			break
 		var id := GUARANTEED if guaranteed.has(i) else _roll_relic(by_tier, slots[i].tier, rng)
 		out.append({"what": &"relic", "value": id, "at": slots[i].at})
 	return out
@@ -95,10 +108,9 @@ static func _pools() -> Dictionary:
 	return by_tier
 
 
-static func _roll_relic(by_tier: Dictionary, spot: StringName, rng: RandomNumberGenerator) -> StringName:
-	var tier := roll_tier(spot, rng)
+static func _roll_relic(by_tier: Dictionary, tier: StringName, rng: RandomNumberGenerator) -> StringName:
 	var entries: Array = by_tier.get(tier, [])
-	if entries.is_empty(): # a tier with no relic yet: deal from what exists
+	if entries.is_empty(): # ponytail: shortcut: empty tier falls back to all tiers until Tasks 29-32 fill the catalog
 		entries = []
 		for t in by_tier:
 			entries.append_array(by_tier[t])
