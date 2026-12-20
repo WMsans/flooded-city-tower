@@ -12,6 +12,13 @@ const FIRE_REACH := 6.0 ## metres within which fire clears cold
 const LINGER := 3.0 ## seconds on the same dry spot before heat builds
 const LINGER_MOVE := 2.0 ## metres from that spot still counted as the same
 const FIRE_CHECK := 0.25 ## seconds between looks for nearby fire
+const FIRE_DIRS := [
+	Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(0, -1, 0),
+	Vector3(0.57735027, 0.57735027, 0.57735027), Vector3(-0.57735027, 0.57735027, 0.57735027),
+	Vector3(0.57735027, 0.57735027, -0.57735027), Vector3(-0.57735027, 0.57735027, -0.57735027),
+	Vector3(0.57735027, -0.57735027, -0.57735027), Vector3(-0.57735027, -0.57735027, -0.57735027),
+] ## 12 rays out from the player for the hot-voxel probe
+const FIRE_RADII := [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0] ## metres along each ray
 const DRAIN_COLD := 3.0 ## seconds to clear cold near fire or out of the front
 const DRAIN_HEAT := 4.0 ## seconds to clear heat on wet footing or after moving
 
@@ -97,25 +104,24 @@ func _find_weather() -> Weather:
 	return null
 
 
-## A voxel with temperature >= 250 C or burning within FIRE_REACH, scanned on the voxel grid round the player.
+## A voxel with temperature >= 250 C within FIRE_REACH on 12 rays plus the floor, or any burning cell in reach.
 func _fire_near(at: Vector3, city: CityWorld) -> bool:
 	var world := city.world
-	var cell := world.cell_size
-	var half := cell * 0.5
-	var base := Vector3(floorf(at.x / cell), floorf(at.y / cell), floorf(at.z / cell)) * cell + Vector3(half, half, half)
-	var reach := ceili((FIRE_REACH + cell) / cell)
-	var limit := FIRE_REACH + cell
-	var limit2 := limit * limit
-	for dy in range(-reach, reach + 1):
-		for dz in range(-reach, reach + 1):
-			for dx in range(-reach, reach + 1):
-				var p := base + Vector3(dx, dy, dz) * cell
-				if p.distance_squared_to(at) > limit2:
-					continue
-				var chem := world.get_chemistry(p)
-				if float(chem.get("temperature", 20.0)) >= 250.0 or bool(chem.get("burning", false)):
-					return true
+	for d: Vector3 in FIRE_DIRS:
+		for r: float in FIRE_RADII:
+			if _hot(world.get_chemistry(at + d * r)):
+				return true
+	if _hot(world.get_chemistry(at + Vector3.DOWN * 0.5)):
+		return true
+	var box := AABB(at - Vector3.ONE * FIRE_REACH, Vector3.ONE * (FIRE_REACH * 2.0))
+	for p: Vector3 in world.get_burning_points(box, 32):
+		if p.distance_to(at) <= FIRE_REACH:
+			return true
 	return false
+
+
+static func _hot(chem: Dictionary) -> bool:
+	return float(chem.get("temperature", 20.0)) >= 250.0 or bool(chem.get("burning", false))
 
 
 ## Whether the player stands on something dry and not Ice or Snow.

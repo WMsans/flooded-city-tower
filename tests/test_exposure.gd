@@ -64,6 +64,7 @@ func _run() -> void:
 	await _dusk_rate()
 	await _heat_still()
 	await _heat_walking()
+	await _hot_fire_beyond_reach()
 	await _hot_fire()
 	await _fire()
 	w.queue_free()
@@ -200,6 +201,26 @@ func _hot_fire() -> void:
 		worst = maxf(worst, float(e.get("cold")))
 		await physics_frame
 	check(worst < 0.2, "a hot non-burning block 2 m away keeps cold below 0.2 (%.2f)" % worst)
+	p.queue_free()
+	await step(2)
+
+
+func _hot_fire_beyond_reach() -> void:
+	print("cold snap next to a hot block beyond reach")
+	lull(&"cold")
+	c.flood.level = PAD_Y - 0.1
+	var hot_at := Vector3(-6.35, PAD_Y + 0.25, 0.0)
+	c.world.build_box(Transform3D(Basis(), hot_at), Vector3(0.25, 0.25, 0.25), Mat.STEEL, true)
+	await settle(c.world)
+	c.world.add_element_sphere(hot_at, 0.3, {"temperature": 900.0}, 20.0, 10.0)
+	check(await until(2.0, func() -> bool:
+		return float(chem(hot_at).get("temperature", 0.0)) >= 250.0 and not bool(chem(hot_at).get("burning", false))),
+		"the block 6.3 m away is hot but not burning")
+	var p := await fresh(Vector3(0, PAD_Y + 0.1, 0))
+	var e := p.get_node(^"Exposure")
+	e.set(&"cold", 0.0)
+	var filled := await until(6.0, func() -> bool: return float(e.get("cold")) >= 0.1)
+	check(filled, "a hot block beyond 6 m does not clear cold (%.2f)" % e.get("cold"))
 	p.queue_free()
 	await step(2)
 
