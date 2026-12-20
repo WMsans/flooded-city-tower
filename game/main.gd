@@ -26,6 +26,7 @@ func _ready() -> void:
 	state.watch_player(player)
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)
+	clock.phase_changed.connect(_on_phase_changed)
 	city.ready_to_play.connect(_start)
 
 
@@ -51,6 +52,13 @@ func _end(how: StringName) -> void:
 	add_child(screen)
 	screen.again.connect(restart)
 	screen.show_end(how, city.run_seed)
+
+
+func _on_phase_changed(phase: int) -> void:
+	if phase == RunClock.DAWN:
+		for p: Player in get_tree().get_nodes_in_group(&"player"):
+			if p.state != Player.DEAD:
+				p.heal_full()
 
 
 ## A new run in this one's place, on the same seed or a new one. The new run.

@@ -1,5 +1,5 @@
 # tests/run.sh player
-# The body: mantling, climbing what is not slick, swimming, drowning, falling, riding.
+# The body: mantling, climbing what is not slick, surface swimming, falling, riding.
 extends TestLib
 
 var c: CityWorld
@@ -186,18 +186,16 @@ func _run() -> void:
 	p.queue_free()
 
 	print("water")
+	check(is_equal_approx(Player.MAX_HEALTH, 100.0), "MAX_HEALTH is 100")
 	c.flood.level = 2.0
 	p = await fresh(Vector3(14, 2.0, 0))
 	await wait(1.0)
 	check(p.state == Player.SWIM, "in deep water the body swims")
-	check(p.camera.global_position.y > 2.0, "head above water")
+	check(p.camera.global_position.y > c.flood.level, "head above water")
 	p.intent = {"move": Vector2.ZERO, "jump": false, "dive": true}
-	await wait(1.5)
-	check(p.camera.global_position.y < 1.0, "dive goes under")
-	await wait(8.0)
-	check(is_equal_approx(p.health, 100.0), "no harm for the first 10 s")
 	await wait(3.0)
-	check(p.health < 100.0, "then drowning (%.0f)" % p.health)
+	check(p.camera.global_position.y > c.flood.level, "dive intent does not submerge swimmer")
+	check(is_equal_approx(p.health, Player.MAX_HEALTH), "surface swimming deals no drowning harm (%.0f)" % p.health)
 	p.queue_free()
 	c.flood.level = 0.0
 

@@ -67,6 +67,23 @@ func _run() -> void:
 	stood.queue_free()
 	c.flood.level = 0.0
 
+	print("surface swimming")
+	c.flood.level = 6.0
+	var swimmer := player(c, SEA + Vector3(0, 6.0, 0))
+	swimmer.active = true
+	await wait(1.0)
+	check(swimmer.state == Player.SWIM, "in deep water the player swims")
+	swimmer.intent = {"move": Vector2.ZERO, "jump": false, "dive": true}
+	var dipped := false
+	for i in 180:
+		await physics_frame
+		if swimmer.camera.global_position.y <= c.flood.level:
+			dipped = true
+	check(not dipped and swimmer.camera.global_position.y > c.flood.level,
+		"holding dive in deep water for 3 s keeps the head above flood.level (head %.2f vs flood %.2f)" % [swimmer.camera.global_position.y, c.flood.level])
+	swimmer.queue_free()
+	c.flood.level = 0.0
+
 	print("cost")
 	var many: Array[RigidBody3D] = []
 	for i in 300:

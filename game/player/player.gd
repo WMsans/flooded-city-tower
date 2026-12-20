@@ -13,8 +13,8 @@ enum { WALK, SWIM, CLIMB, DEAD }
 const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
 const SWIM_SPEED := 3.5
-const DIVE_SPEED := 2.5
-const SURFACE_SPEED := 6.0 ## m/s up from more than 3 m under: a plunge is back up within a breath
+const FLOAT_SPEED := 2.5
+const SURFACE_SPEED := 6.0 ## m/s up from more than 3 m under: a plunge returns to the surface quickly
 const ENTRY_DRAG := 6.0 ## per second: how fast the water takes a plunge's speed
 const CLIMB_SPEED := 4.5
 const CLIMB_SPRINT_SPEED := 6.5
@@ -37,8 +37,7 @@ const MANTLE := 1.5 ## the highest ledge pulled up onto from standing
 const REACH := 0.8 ## how far ahead a wall is felt for
 const CHEST := 1.0 ## above the feet: where walls are felt and water is deep enough to swim
 const SWIM_DEPTH := 0.35 ## water this far above the chest floats the body
-const BREATH := 10.0 ## seconds under water before drowning
-const DROWN := 10.0 ## health a second, drowning
+const MAX_HEALTH := 100.0
 const DEEP := 1.5 ## water this deep breaks a fall
 const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
 
@@ -47,13 +46,12 @@ const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
 var city: CityWorld
 var active := false ## held still while false (the city is not ready)
 var state := WALK
-var health := 100.0
+var health := MAX_HEALTH
 var grip := GRIP
 var peak_y := 0.0 ## highest y since last on floor, wall, or water
 var land_scale: Callable ## (material, falling_speed, built) -> damage multiplier; unbound means 1.0
 var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": false, "siphon": false, "spray": false}
 
-var _under := 0.0 ## seconds the head has been under water
 var _floor_time := 0.0 ## seconds spent continuously on a steady flat floor
 var _wall: Object ## what a climber hangs from
 var _wall_shape := -1
@@ -161,6 +159,14 @@ func hurt(amount: float) -> void:
 		died.emit(self)
 
 
+## Restores full health to a living player.
+func heal_full() -> void:
+	if state == DEAD:
+		return
+	health = MAX_HEALTH
+	health_changed.emit(health)
+
+
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
 		_jump_was = false
@@ -178,10 +184,9 @@ func _physics_process(dt: float) -> void:
 			"spray": captured and Input.is_action_pressed(&"spray"),
 		}
 	_relatch_cd = maxf(_relatch_cd - dt, 0.0)
-	_breathe(dt)
 	_suffer(dt)
 	if state == DEAD:
-		return # drowned or burned just now: nothing left to swim, walk or spray
+		return # burned or shocked just now: nothing left to swim, walk or spray
 	if _mantle and _mantle.is_running():
 		peak_y = global_position.y
 		_floor_time = 0.0
@@ -225,15 +230,6 @@ func _suffer(dt: float) -> void:
 		hurt(5.0 * dt)
 	if chem.charged > ChemBody.WRITE:
 		hurt(chem.charged * 8.0 * dt)
-
-
-func _breathe(dt: float) -> void:
-	if city and city.flood.depth_at(camera.global_position) > 0.0:
-		_under += dt
-		if _under > BREATH:
-			hurt(DROWN * dt)
-	else:
-		_under = 0.0
 
 
 func _wish(speed: float) -> Vector3:
@@ -294,14 +290,12 @@ func _swim(dt: float) -> void:
 	var wish := _wish(SWIM_SPEED) + _drift()
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * 0.5 * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * 0.5 * dt)
-	if velocity.y < -DIVE_SPEED:
+	if velocity.y < -FLOAT_SPEED:
 		velocity.y *= exp(-ENTRY_DRAG * dt) # the water stops a plunge, however high it came from
-	if intent.get("dive", false):
-		velocity.y = move_toward(velocity.y, -DIVE_SPEED, ACCEL * 0.5 * dt)
-	else: # float with the head above water: from deep, quicker
-		var under := city.flood.level - (camera.position.y - 0.35) - global_position.y
-		var up := SURFACE_SPEED if under > 3.0 else DIVE_SPEED
-		velocity.y = move_toward(velocity.y, clampf(under * 3.0, -DIVE_SPEED, up), ACCEL * 0.5 * dt)
+	# Float with the head above water: from deep, quicker.
+	var under := city.flood.level - (camera.position.y - 0.35) - global_position.y
+	var up := SURFACE_SPEED if under > 3.0 else FLOAT_SPEED
+	velocity.y = move_toward(velocity.y, clampf(under * 3.0, -FLOAT_SPEED, up), ACCEL * 0.5 * dt)
 	if Engine.get_physics_frames() <= _dragged_until:
 		velocity.y = -_dragged # no stroke beats the grip
 	if _try_latch():
@@ -483,4 +477,4 @@ void fragment() {
 	var layer := CanvasLayer.new()
 	layer.add_child(rect)
 	add_child(layer)
-	health_changed.connect(func(h: float) -> void: m.set_shader_parameter(&"hurt", 1.0 - h / 100.0))
+	health_changed.connect(func(h: float) -> void: m.set_shader_parameter(&"hurt", 1.0 - h / MAX_HEALTH))
