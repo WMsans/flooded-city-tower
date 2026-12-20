@@ -38,7 +38,6 @@ var _health_flash := 0.0
 var _night_water_active := false
 var _fire_active := false
 var _shock_active := false
-var _cold_active := false
 
 
 ## BotW-style radial climb grip gauge beside the crosshair; visible only while climbing or refilling.
@@ -248,7 +247,9 @@ func _update_vignettes(dt: float) -> void:
 		return
 	_fire_active = _sync_chem_tint(&"fire", player.chem.burning, _fire_active)
 	_shock_active = _sync_chem_tint(&"shock", player.chem.charged, _shock_active)
-	_cold_active = _sync_chem_tint(&"cold", player.chem.frozen, _cold_active)
+	if player.exposure != null:
+		vignette.set_tint(&"cold", maxf(player.exposure.cold, player.chem.frozen))
+		vignette.set_tint(&"heat", player.exposure.heat)
 
 
 func _sync_chem_tint(kind: StringName, value: float, was_active: bool) -> bool:

@@ -70,6 +70,7 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 @onready var camera: Camera3D = $Camera
 @onready var sprayer: SiphonSprayer = $Sprayer
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
+var exposure: Exposure ## Cold Snap and Heatwave meters
 var _blown := Vector3.ZERO ## m/s^2 something blows it at
 var _blown_until := 0
 var _dragged := 0.0 ## m/s something drags it under at
@@ -82,6 +83,9 @@ func _ready() -> void:
 	chem = ChemBody.new()
 	chem.name = &"Chem"
 	add_child(chem)
+	exposure = Exposure.new()
+	exposure.name = &"Exposure"
+	add_child(exposure)
 	camera.current = is_local
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
