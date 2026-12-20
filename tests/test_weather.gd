@@ -62,6 +62,7 @@ func _run() -> void:
 	await _heat_and_fog()
 	await _wind()
 	await _surge()
+	await _surge_steam()
 	_horizon()
 
 
@@ -634,6 +635,68 @@ func _surge() -> void:
 	level = c.flood.level
 	await _night_rise()
 	check(is_equal_approx(c.flood.level - level, RunClock.RISES[2]), "and the next does not")
+
+
+## Whether a surge-steam particle placeholder is emitting.
+func _steaming() -> bool:
+	for n in w.get_children():
+		if n is CPUParticles3D and n.name == &"SurgeSteam" and (n as CPUParticles3D).emitting:
+			return true
+	return false
+
+
+## Builds a concrete floor with its top at `top` and, when `roofed`, a roof 2 m above it.
+func _room(at: Vector2, top: float, roofed: bool) -> void:
+	block(Vector3(at.x, top - 0.5, at.y), Mat.CONCRETE, Vector3(2, 0.5, 2))
+	if roofed:
+		block(Vector3(at.x, top + 2.5, at.y), Mat.CONCRETE, Vector3(2, 0.5, 2))
+
+
+func _surge_steam() -> void:
+	print("surge steam")
+	var flood := 2.0
+	c.flood.level = flood
+	clock.night = 3
+	var t: Array[StringName] = [&"surge"]
+	w.tonight = t
+	clock.set_phase_progress(RunClock.NIGHT, 20.0 / float(clock.durations[RunClock.NIGHT]), true)
+	check(w.squall() == &"squall", "a forced surge night is in a squall")
+
+	var low := Vector2(30, 30)
+	_room(low, flood + 3.0, true)
+	var high := Vector2(30, 40)
+	_room(high, flood + 20.0, true)
+	await settle(c.world)
+
+	p.global_position = Vector3(low.x, flood + 3.05, low.y)
+	p.velocity = Vector3.ZERO
+	p.health = 100.0
+	await step(5)
+	check(absf(p.global_position.y - (flood + 3.0)) < 0.2, "the player stands 3 m above the flood (y=%.2f)" % p.global_position.y)
+	p.health = 100.0
+	await step(60)
+	var lost := 100.0 - p.health
+	check(lost >= 9.0 and lost <= 11.0, "under a roof 3 m above the flood takes about 10 HP a second (%.1f)" % lost)
+	check(_steaming(), "dark red-orange steam particles mark the scalded player")
+
+	c.world.dig_box(Transform3D(Basis(), Vector3(low.x, flood + 5.5, low.y)), Vector3(2.5, 1, 2.5), 250, true)
+	await settle(c.world)
+	p.global_position = Vector3(low.x, flood + 3.05, low.y)
+	p.velocity = Vector3.ZERO
+	await step(5)
+	p.health = 100.0
+	await step(60)
+	check(is_equal_approx(p.health, 100.0), "with no roof there is no steam damage (%.1f)" % p.health)
+	check(not _steaming(), "and no steam particles")
+
+	p.global_position = Vector3(high.x, flood + 20.05, high.y)
+	p.velocity = Vector3.ZERO
+	await step(5)
+	check(absf(p.global_position.y - (flood + 20.0)) < 0.2, "the player stands 20 m above the flood (y=%.2f)" % p.global_position.y)
+	p.health = 100.0
+	await step(60)
+	check(is_equal_approx(p.health, 100.0), "under a roof 20 m above the flood there is no steam damage (%.1f)" % p.health)
+	await day()
 
 
 ## Runs the last second of tonight: its whole rise, quickly.

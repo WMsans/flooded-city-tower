@@ -47,6 +47,9 @@ const FOG := 0.05 ## fog density added at full strength
 const FOG_SIGHT := 25.0 ## metres seen through it at full strength
 const GUST := 900.0 ## N on each square metre of a body's face at full strength (WindCone.strength)
 const SURGE := 1.5 ## times the night's rise
+const SURGE_STEAM := 18.0 ## HP/s base under a low roof in a Surge squall
+const SURGE_BAND := 12.0 ## metres above the flood the steam reaches
+const SURGE_ROOF := 6.0 ## metres straight up to solid terrain for steam to gather
 
 static var _spots: PackedVector2Array ## every place round a player lightning looks down at
 
@@ -64,6 +67,7 @@ var _plan: Array = []
 var _night := 0
 var _cycle: Array[float] = [] ## seconds of each lull, squall, lull, ... tonight
 var _streaks := {} ## {player: CPUParticles3D}, the wind's white streaks round them
+var _steam_puffs := {} ## {player: CPUParticles3D}, the Surge steam round them
 var _cone := WindCone.new()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _fog := 0.0
@@ -277,6 +281,7 @@ func _physics_process(dt: float) -> void:
 	var players := get_tree().get_nodes_in_group(&"player")
 	_world_wide(on, players)
 	_tell_wind(players, on)
+	_surge_steam(players, on, dt)
 	_cone.blowing = on and tonight.has(&"wind")
 	_cone.force_scale = power
 	if _cone.blowing:
@@ -383,6 +388,58 @@ func _tell_wind(players: Array, on: bool) -> void:
 		if is_instance_valid(s):
 			s.queue_free()
 		_streaks.erase(p)
+
+
+## During a Surge squall, scalding steam fills roofed hollows within SURGE_BAND of the flood: it hurts the player there
+## and marks them with dark red-orange steam.
+func _surge_steam(players: Array, on: bool, dt: float) -> void:
+	var scalding := on and tonight.has(&"surge") and squall() == &"squall"
+	var seen := {}
+	for p: Player in players:
+		seen[p] = true
+		var above := p.global_position.y - city.flood.level
+		var scalded := scalding and above >= 0.0 and above <= SURGE_BAND \
+			and not city.world.raycast(p.global_position, Vector3.UP, SURGE_ROOF).is_empty()
+		var ps: CPUParticles3D = _steam_puffs.get(p)
+		if ps == null or not is_instance_valid(ps):
+			ps = _make_steam()
+			_steam_puffs[p] = ps
+		ps.global_position = p.global_position + Vector3.UP
+		ps.emitting = scalded
+		if scalded:
+			p.hurt(SURGE_STEAM * body_strength_at(p.global_position.y) * dt)
+	for p in _steam_puffs.keys():
+		if seen.has(p) and is_instance_valid(p):
+			continue
+		var ps: CPUParticles3D = _steam_puffs[p]
+		if is_instance_valid(ps):
+			ps.queue_free()
+		_steam_puffs.erase(p)
+
+
+func _make_steam() -> CPUParticles3D:
+	var ps := CPUParticles3D.new()
+	ps.name = &"SurgeSteam"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.25, 0.25, 0.25)
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.albedo_color = Color(0.7, 0.18, 0.04, 0.75)
+	mesh.material = look
+	ps.mesh = mesh
+	ps.amount = 16
+	ps.lifetime = 0.8
+	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	ps.emission_box_extents = Vector3(0.8, 0.9, 0.8)
+	ps.direction = Vector3.UP
+	ps.spread = 25.0
+	ps.gravity = Vector3.ZERO
+	ps.initial_velocity_min = 0.5
+	ps.initial_velocity_max = 1.5
+	ps.local_coords = false
+	add_child(ps)
+	return ps
 
 
 func _make_streaks() -> CPUParticles3D:
