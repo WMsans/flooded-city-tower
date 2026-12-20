@@ -62,7 +62,7 @@ static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, orig
 	q.exclude = exclude
 	var max_reach := minf(minf(d_terr, d_frag) + 0.35, WIDE_COAT_RANGE)
 	var seen := {}
-	for hit in Steam.rigid_hits(space, q, true):
+	for hit in Geyser.rigid_hits(space, q, true):
 		var body := hit.collider as Node3D
 		if body == null or seen.has(body) or body.is_queued_for_deletion():
 			continue

@@ -148,7 +148,7 @@ static func _index() -> void:
 
 func _steam(amount: float) -> void:
 	if amount > 0.05 and city:
-		Steam.burst(city, body.global_position, amount)
+		Geyser.erupt(city, body.global_position, amount)
 
 
 func _physics_process(dt: float) -> void:

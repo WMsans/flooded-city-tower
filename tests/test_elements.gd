@@ -163,3 +163,44 @@ func _run() -> void:
 	c.world.add_element_sphere(foam.global_position, 1.5, {"wetness": 1.0}, 3.0, 8.0)
 	await wait(4.0)
 	check(foam.global_position.y > -0.5, "wet foam does not soak and stays afloat (%.1f)" % foam.global_position.y)
+
+	print("steam geyser")
+	var gpad := Vector3(28, 10, 0)
+	c.world.build_box(Transform3D(Basis(), gpad), Vector3(8, 0.5, 4), Mat.CONCRETE, true)
+	var gwall := Vector3(gpad.x - 2.0, gpad.y + 3.5, gpad.z)
+	c.world.build_box(Transform3D(Basis(), gwall), Vector3(0.5, 3.0, 2.0), Mat.BRICK, true)
+	await settle(c.world)
+	var base := Vector3(gpad.x, gpad.y + 0.52, gpad.z)
+	var p_base := player(c, base)
+	var p_side := player(c, base + Vector3(4.0, 0.0, 0.0))
+	var steam_bounces := [0]
+	var hp_aloft := [p_base.health]
+	var landed_back := [false]
+	p_base.bounced.connect(func(src: StringName) -> void:
+		if src == &"steam":
+			steam_bounces[0] += 1)
+	p_base.landed.connect(func(_m: int, _d: float, _b: bool) -> void:
+		landed_back[0] = true)
+	await until(1.0, func() -> bool: return p_base.is_on_floor() and p_side.is_on_floor())
+	var y0 := p_base.global_position.y
+	var side_y0 := p_side.global_position.y
+	Geyser.erupt(c, base)
+	var apex := y0
+	var side_apex := side_y0
+	for i in 160:
+		await step(1)
+		apex = maxf(apex, p_base.global_position.y)
+		side_apex = maxf(side_apex, p_side.global_position.y)
+		if not landed_back[0]:
+			hp_aloft[0] = p_base.health
+	var rise := apex - y0
+	check(is_equal_approx(hp_aloft[0], Player.MAX_HEALTH), "geyser deals 0 damage (hp=%.1f)" % hp_aloft[0])
+	check(rise >= 12.0 and rise <= 16.0, "geyser launches player 12..16 m (%.2f m)" % rise)
+	check(p_base.chem.wet > 0.3, "geyser wets player (wet=%.2f)" % p_base.chem.wet)
+	check(steam_bounces[0] == 1, "geyser emits bounced(&\"steam\") once (%d)" % steam_bounces[0])
+	check(side_apex - side_y0 < 0.2, "player 4 m to the side is not lifted (%.2f m)" % (side_apex - side_y0))
+	check(c.world.get_chemistry(gwall + Vector3(0.4, 0.0, 0.0)).wetness > 0.3, "wall in column gets wet")
+	await until(3.0, func() -> bool: return c.get_children().filter(func(n: Node) -> bool: return n is Geyser).is_empty())
+	check(c.get_children().filter(func(n: Node) -> bool: return n is Geyser).is_empty(), "geyser frees itself after LIFE")
+	p_base.queue_free()
+	p_side.queue_free()

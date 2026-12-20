@@ -816,7 +816,7 @@ func _close_blast_targets() -> Array[RigidBody3D]:
 	q.transform = Transform3D(Basis(), body_center.lerp(eye, 0.5))
 	q.collision_mask = 1 | 4 | TerrainDebris.DEBRIS_LAYER
 	q.exclude = [player.get_rid()]
-	for hit in Steam.rigid_hits(space, q, false):
+	for hit in Geyser.rigid_hits(space, q, false):
 		var rb := hit.collider as RigidBody3D
 		if seen.has(rb) or not _valid_blast_body(rb, standing_on):
 			continue

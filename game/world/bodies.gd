@@ -274,7 +274,7 @@ func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
 	q.shape = ball
 	q.transform.origin = center
 	var seen := {}
-	for hit in Steam.rigid_hits(world.get_world_3d().direct_space_state, q):
+	for hit in Geyser.rigid_hits(world.get_world_3d().direct_space_state, q):
 		var b := hit.collider as RigidBody3D
 		if b == null or seen.has(b) or b.freeze:
 			continue

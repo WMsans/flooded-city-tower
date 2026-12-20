@@ -41,7 +41,7 @@ func _run() -> void:
 		await physics_frame
 		top = maxf(top, crate.global_position.y)
 	check(top > crate_y + 0.3, "in a burst of steam that throws a crate up (%.2f m)" % (top - crate_y))
-	check(p.health < hp, "and scalds (%.0f)" % p.health)
+	check(is_equal_approx(p.health, hp), "without scalding (%.0f)" % p.health)
 	b.wet = 0.0 # the steam wets the ground, and the body takes that up: start each meeting clean
 	b.burning = 0.0
 	b.frozen = 0.0

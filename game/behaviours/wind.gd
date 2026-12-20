@@ -73,7 +73,7 @@ func _find_bodies(city: CityWorld) -> void:
 	_query.transform = Transform3D(Basis(), global_position - global_basis.z.normalized() * length * 0.5)
 	_query.collision_mask = 1 | 2 | 4
 	var seen := {}
-	for hit in Steam.rigid_hits(get_world_3d().direct_space_state, _query, true):
+	for hit in Geyser.rigid_hits(get_world_3d().direct_space_state, _query, true):
 		var b: Node3D = hit.collider
 		if seen.has(b) or not _in_cone(b.global_position, length):
 			continue
