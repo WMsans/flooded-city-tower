@@ -17,6 +17,7 @@ const SPIRE_TOP_HI := 290.0
 const BAY_RADIUS := 35.0
 const NEAR_POI := 250.0
 const RELIC_CAPACITY := 32
+const S := 1.5 ## mirrors WORLD_SCALE in city_terrain.cpp
 
 
 func _run() -> void:
@@ -24,6 +25,7 @@ func _run() -> void:
 		"island_count": [], "ship_count": [], "ruin_count": [], "wall_count": [],
 		"float_count": [], "spire_count": [], "float_top": [], "spire_top": [],
 		"landmark": [], "capacity": [], "bay": [], "near": [],
+		"rubber_island": [], "rubber_ship": [], "rubber_high": [], "fuel": [], "glass": [],
 	}
 	for s in range(1, SEEDS + 1):
 		var g := CityTerrainGenerator.new()
@@ -78,6 +80,37 @@ func _run() -> void:
 		if cap < RELIC_CAPACITY:
 			fails["capacity"].append("seed %d: %d" % [s, cap])
 
+		var rubber := g.get_spawn_points(&"rubber")
+		var islands_rubber := 0
+		var ships_rubber := 0
+		var ships_fuel := 0
+		var fuel := g.get_spawn_points(&"fuel")
+		for p: Dictionary in pois:
+			if p.kind == &"island" or p.kind == &"ship":
+				var box := (p.aabb as AABB).grow(1.0)
+				if _any_in(rubber, box):
+					if p.kind == &"island":
+						islands_rubber += 1
+					else:
+						ships_rubber += 1
+				if p.kind == &"ship" and _any_in(fuel, box):
+					ships_fuel += 1
+		if islands_rubber < 3:
+			fails["rubber_island"].append("seed %d: %d" % [s, islands_rubber])
+		if ships_rubber < 3:
+			fails["rubber_ship"].append("seed %d: %d" % [s, ships_rubber])
+		if ships_fuel < 3:
+			fails["fuel"].append("seed %d: %d" % [s, ships_fuel])
+		var high := g.get_spawn_points(&"rubber_high")
+		if high.size() < 2:
+			fails["rubber_high"].append("seed %d: %d" % [s, high.size()])
+		var glass_ok := true
+		for p: Dictionary in pois:
+			if p.kind == &"spire" and not _spire_has_glass(g, p):
+				glass_ok = false
+		if not glass_ok:
+			fails["glass"].append("seed %d" % s)
+
 	check(fails["island_count"].is_empty(), "every seed has >= %d islands (%s)" % [ISLAND_MIN, fails["island_count"]])
 	check(fails["ship_count"].is_empty(), "every seed has >= %d ships (%s)" % [SHIP_MIN, fails["ship_count"]])
 	check(fails["ruin_count"].is_empty(), "every seed has >= %d ruin clusters (%s)" % [RUIN_MIN, fails["ruin_count"]])
@@ -90,3 +123,42 @@ func _run() -> void:
 	check(fails["capacity"].is_empty(), "relic capacity low + 2*mid + 3*high >= %d (%s)" % [RELIC_CAPACITY, fails["capacity"]])
 	check(fails["bay"].is_empty(), "sea-level POIs stay out of the %d m start bay (%s)" % [BAY_RADIUS, fails["bay"]])
 	check(fails["near"].is_empty(), "every seed has an island and a ruin cluster within %d m (%s)" % [NEAR_POI, fails["near"]])
+	check(fails["rubber_island"].is_empty(), "rubber pockets on >= 3 islands (%s)" % [fails["rubber_island"]])
+	check(fails["rubber_ship"].is_empty(), "rubber pockets on >= 3 ships (%s)" % [fails["rubber_ship"]])
+	check(fails["fuel"].is_empty(), "fuel drums on >= 3 ships (%s)" % [fails["fuel"]])
+	check(fails["rubber_high"].is_empty(), "high rubber caches >= 2 (%s)" % [fails["rubber_high"]])
+	check(fails["glass"].is_empty(), "spire facade voxels include Glass (%s)" % [fails["glass"]])
+
+
+static func _any_in(pts: PackedVector3Array, box: AABB) -> bool:
+	for pt: Vector3 in pts:
+		if box.has_point(pt):
+			return true
+	return false
+
+
+## Samples the shaft's four faces between collars for a pane of Glass.
+static func _spire_has_glass(g: CityTerrainGenerator, spire: Dictionary) -> bool:
+	if not g.has_method(&"get_material"):
+		return false
+	var c: Vector3 = spire.center
+	var yaw: float = spire.yaw
+	var crown := c.y * 2.0 + 14.0 - 18.0 * S
+	for k in range(1, 16):
+		var y := 14.0 * k + 8.0
+		if y > crown - 2.0:
+			break
+		var r := (6.8 - 2.2 * clampf((y + 14.0) / (crown + 14.0), 0.0, 1.0)) * S
+		for face in 4:
+			for off: float in [-3.2, -2.4, 0.0, 2.4, 3.2]:
+				var lx := 0.0
+				var lz := 0.0
+				match face:
+					0: lx = r + 0.12; lz = off
+					1: lx = -(r + 0.12); lz = off
+					2: lx = off; lz = r + 0.12
+					3: lx = off; lz = -(r + 0.12)
+				var pt := Vector3(c.x + cos(yaw) * lx - sin(yaw) * lz, y, c.z + sin(yaw) * lx + cos(yaw) * lz)
+				if g.call(&"get_material", pt, 0.5) == Mat.GLASS:
+					return true
+	return false

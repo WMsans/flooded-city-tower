@@ -35,7 +35,7 @@ enum CityMaterial : uint8_t {
 	CITY_FOLIAGE,
 	CITY_SNOW,
 	CITY_WEATHERED_STONE,
-	CITY_GLASS, // in the set for building and behaviours; the city does not place it
+	CITY_GLASS, // brittle panes on walls, floating islands and the spire
 	CITY_MATERIALS,
 };
 
@@ -79,8 +79,9 @@ struct CityTerrain : Generator {
 	void generate_block(const int origin[3], float cell, Voxel out[512]) const override;
 	Voxel voxel(int x, int y, int z, float cell) const; // the one voxel, as generate_block makes it
 	bool solid(Vec3 p, float cell = 0.5f) const;
+	uint8_t material(Vec3 p, float cell = 0.5f) const; // solid voxel's material, or 255 for air
 	// Outdoor standing points for one kind of thing (crate, crate_low, crate_mid, crate_high, drum, tank, slab,
-	// backpack, player, core): clear of solids, with floor 1.2 m below.
+	// rubber, rubber_high, fuel, backpack, player, core): clear of solids, with floor 1.2 m below.
 	std::vector<Vec3> spawn_points(const std::string &kind) const;
 
 private:

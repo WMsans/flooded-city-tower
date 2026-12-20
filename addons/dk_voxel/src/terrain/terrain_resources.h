@@ -62,7 +62,9 @@ public:
 	int64_t get_seed() const { return seed; }
 	bool is_solid(Vector3 pos) const;
 	bool is_solid_lod(Vector3 pos, float cell) const;
-	// Points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, backpack, player or core.
+	int get_material(Vector3 pos, float cell = 0.5f) const;
+	// Points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, rubber, rubber_high, fuel, backpack,
+	// player or core.
 	PackedVector3Array get_spawn_points(const StringName &kind) const;
 	// {aabb, kind (island, ship, wall, floating_island, spire, ruin_cluster), tier, center} for each non-skyline POI.
 	Array get_pois() const;

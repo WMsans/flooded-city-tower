@@ -72,6 +72,10 @@ bool CityTerrainGenerator::is_solid_lod(Vector3 pos, float cell) const {
 	return get_city().solid({(float)pos.x, (float)pos.y, (float)pos.z}, cell);
 }
 
+int CityTerrainGenerator::get_material(Vector3 pos, float cell) const {
+	return get_city().material({(float)pos.x, (float)pos.y, (float)pos.z}, cell);
+}
+
 PackedVector3Array CityTerrainGenerator::get_spawn_points(const StringName &kind) const {
 	PackedVector3Array out;
 	for (const dkv::Vec3 &p : get_city().spawn_points(String(kind).utf8().get_data())) out.push_back(Vector3(p.x, p.y, p.z));
@@ -126,6 +130,7 @@ void CityTerrainGenerator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_seed"), &CityTerrainGenerator::get_seed);
 	ClassDB::bind_method(D_METHOD("is_solid", "pos"), &CityTerrainGenerator::is_solid);
 	ClassDB::bind_method(D_METHOD("is_solid_lod", "pos", "cell"), &CityTerrainGenerator::is_solid_lod);
+	ClassDB::bind_method(D_METHOD("get_material", "pos", "cell"), &CityTerrainGenerator::get_material, DEFVAL(0.5));
 	ClassDB::bind_method(D_METHOD("get_spawn_points", "kind"), &CityTerrainGenerator::get_spawn_points);
 	ClassDB::bind_method(D_METHOD("get_pois"), &CityTerrainGenerator::get_pois);
 	ClassDB::bind_method(D_METHOD("get_towers"), &CityTerrainGenerator::get_towers);

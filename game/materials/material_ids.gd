@@ -25,7 +25,7 @@ const CLIFF_ROCK := 20
 const FOLIAGE := 21
 const SNOW := 22
 const WEATHERED_STONE := 23
-const GLASS := 24 ## the city places none; players bring it from elsewhere (see ENGINE_VERSIONS.md)
+const GLASS := 24 ## brittle panes on walls, floating islands and the spire; also forged from sand
 
 const REFINE_HEAT := 850.0 ## temperature in degrees C required to refine sand or rusted steel (matches chem.h REFINE_HEAT)
 const REFINE_TIME := 4.0 ## seconds at or above REFINE_HEAT needed to refine (matches chem.h REFINE_TIME)

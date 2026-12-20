@@ -299,6 +299,9 @@ void add_island(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 	}
 	// Chunky timber dock jutting into the water on +X with pilings descending to seabed.
 	n.add(box(lp, rx * 0.52f, 0.4f, -2.4f, rx + 2.6f, 2.0f, 2.4f), CITY_TIMBER);
+	// Waterline rubber fender pockets on the outer dock sides.
+	n.add(box(lp, rx + 1.1f, 0.2f, 2.2f, rx + 2.5f, 2.6f, 2.95f), CITY_RUBBER);
+	n.add(box(lp, rx + 1.1f, 0.2f, -2.95f, rx + 2.5f, 2.6f, -2.2f), CITY_RUBBER);
 	if (cell <= 1.5f) {
 		for (int p = 0; p < 2; p++) {
 			const float px = rx * 0.72f + p * 3.8f;
@@ -377,6 +380,12 @@ void add_ship(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 		else if (sp_p.y > deck_y - 3.2f) hm = CITY_STEEL;
 		n.add(hull, hm);
 	}
+	// Waterline rubber fender pads hugging both hull flanks.
+	for (int side = -1; side <= 1; side += 2) {
+		const float z0 = side > 0 ? hb - 0.2f : -(hb + 1.2f);
+		const float z1 = side > 0 ? hb + 1.2f : -(hb - 0.2f);
+		n.add(box(sp_p, -hl * 0.15f, 0.2f, z0, hl * 0.15f, 2.8f, z1), CITY_RUBBER);
+	}
 	// Chunky perimeter gunwales & cargo hold coaming rims.
 	if (sp_p.y >= deck_y - 0.5f && sp_p.y <= deck_y + 2.5f) {
 		const float rim_out = box(sp_p, -hl, deck_y - 0.2f, -beam_here, hl, deck_y + 1.6f, beam_here);
@@ -445,6 +454,13 @@ void add_wall(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 			const float bay_z_sd = (thick - bay_depth) - std::fabs(lp.z);
 			const float bay_carve = std::max(bay_x_sd, std::max(bay_y_sd, bay_z_sd));
 			sd = std::max(sd, -bay_carve);
+			if (cell <= 1.5f && bay_dx < eff_w - 0.3f && lp.y > 4.8f && lp.y < crown_y - 5.4f) {
+				const float bcx = (std::round(lp.x / rib_period - 0.5f) + 0.5f) * rib_period;
+				const float pane_z = thick - bay_depth - 0.15f;
+				const float pane = box(Vec3(lp.x - bcx, lp.y, std::fabs(lp.z) - pane_z), -(eff_w - 0.4f), 4.6f, -0.3f,
+						eff_w - 0.4f, crown_y - 5.4f, 0.3f);
+				n.add(pane, CITY_GLASS);
+			}
 		}
 	}
 
@@ -538,6 +554,11 @@ void add_floating_island(Nearest &n, const CityPOI &poi, const Vec3 &lp, float c
 			n.add(box(lp, -rx * 0.85f, top_y + 0.1f, 2.5f, rx * 0.85f, top_y + 1.4f, 3.6f), CITY_BROKEN_CONCRETE);
 		}
 	}
+	// Glass windbreak panes on the deck barriers and a small rubber maintenance cache.
+	n.add(box(lp, -rx * 0.55f, top_y + 1.4f, 2.85f, rx * 0.55f, top_y + 3.2f, 3.1f), CITY_GLASS);
+	n.add(box(lp, -rx * 0.55f, top_y + 1.4f, -3.1f, rx * 0.55f, top_y + 3.2f, -2.85f), CITY_GLASS);
+	if ((poi.id & 1u) == 0u)
+		n.add(box(lp, rx * 0.50f, top_y + 0.4f, -1.0f, rx * 0.66f, top_y + 1.2f, 1.0f), CITY_RUBBER);
 	// Detailed tilted waffle-grid ruined building stub on the floating plaza.
 	const float bw = rx * 0.74f, bd = rz * 0.74f;
 	add_solid_building(n, lp, -bw * 0.5f, -bd * 0.5f, bw * 0.5f, bd * 0.5f, top_y - 1.5f, poi.roof_y,
@@ -578,6 +599,17 @@ void add_spire(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 			m = CITY_MOSS_STONE;
 		}
 		n.add(shaft, m);
+		// Vertical glass panes between the collar rings on all four faces.
+		if (cell <= 1.5f) {
+			const float gy = std::floor(lp.y / 14.0f) * 14.0f;
+			if (lp.y >= gy + 5.0f && lp.y <= gy + 11.4f) {
+				const float gw = 4.0f, r_in = core_r - 0.8f, r_out = core_r + 0.35f;
+				n.add(box(lp, r_in, gy + 5.0f, -gw, r_out, gy + 11.4f, gw), CITY_GLASS);
+				n.add(box(lp, -r_out, gy + 5.0f, -gw, -r_in, gy + 11.4f, gw), CITY_GLASS);
+				n.add(box(lp, -gw, gy + 5.0f, r_in, gw, gy + 11.4f, r_out), CITY_GLASS);
+				n.add(box(lp, -gw, gy + 5.0f, -r_out, gw, gy + 11.4f, -r_in), CITY_GLASS);
+			}
+		}
 
 		// Horizontal mechanical collar rings every 14 m up the spire.
 		const float collar_d = std::fabs(lp.y - std::round(lp.y / 14.0f) * 14.0f);
@@ -626,6 +658,8 @@ void add_spire(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 		const float c_in = box(lp, -(cw - 1.4f), crown_y - 0.2f, -(cw - 1.4f), cw - 1.4f, crown_y + 2.2f, cw - 1.4f);
 		n.add(std::max(c_out, -c_in), CITY_SNOW);
 	}
+	// High rubber maintenance cache on the crown deck.
+	n.add(box(lp, -1.5f * S, crown_y + 0.5f * S, 3.0f * S, 1.5f * S, crown_y + 1.4f * S, 5.0f * S), CITY_RUBBER);
 	// Twin chunky antenna masts rising +18 m above the crown with 3 cross-braces.
 	n.add(box(lp, -5.5f * S, crown_y, -1.1f * S, -3.3f * S, poi.roof_y, 1.1f * S), CITY_RUSTED_STEEL);
 	n.add(box(lp, 3.3f * S, crown_y, -1.1f * S, 5.5f * S, poi.roof_y, 1.1f * S), CITY_STEEL);
@@ -1761,6 +1795,15 @@ bool CityTerrain::solid(Vec3 p, float cell) const {
 	return voxel_at(p, cell, near).d >= 128;
 }
 
+uint8_t CityTerrain::material(Vec3 p, float cell) const {
+	const float lo[2] = {p.x - cell, p.z - cell}, hi[2] = {p.x + cell, p.z + cell};
+	std::vector<const CityPOI *> near;
+	std::vector<CityPOI> sky_buf;
+	near_pois_ptrs(lo, hi, near, sky_buf);
+	const Voxel v = voxel_at(p, cell, near);
+	return v.d >= 128 ? v.m : 255;
+}
+
 std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 	std::vector<Vec3> out;
 	if (kind == "core") return {Vec3(0, 3, 0)};
@@ -1860,6 +1903,61 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 		for (const CityPOI &p : pois) {
 			if (p.kind == CityPOI::ISLAND) place_on_poi(p, 2, 2.0f, p.bmax.y + 1.5f, 83u, out, 3);
 			else if (p.kind == CityPOI::RUIN_CLUSTER || p.kind == CityPOI::FLOATING_ISLAND) place_on_poi(p, 1, 4.0f * S, p.bmax.y + 1.5f, 89u, out, 3);
+		}
+	} else if (kind == "rubber" || kind == "rubber_high" || kind == "fuel") {
+		auto to_world = [](const CityPOI &p, float lx, float ly, float lz) {
+			const float cy = std::cos(p.yaw), sy = std::sin(p.yaw);
+			return Vec3(p.center.x + cy * lx - sy * lz, ly, p.center.z + sy * lx + cy * lz);
+		};
+		auto push_rubber = [&](const std::vector<Vec3> &cands) {
+			for (const Vec3 &c : cands)
+				if (material(c, 0.5f) == CITY_RUBBER) {
+					out.push_back(c);
+					return;
+				}
+		};
+		for (const CityPOI &p : pois) {
+			if (kind == "rubber") {
+				if (p.kind == CityPOI::ISLAND) {
+					const float rx = p.size.x * 0.5f;
+					std::vector<Vec3> cands;
+					for (float dx : {rx + 1.3f, rx + 1.8f, rx + 2.3f})
+						for (float side : {1.0f, -1.0f})
+							for (float ly : {1.4f, 0.8f, 2.0f})
+								cands.push_back(to_world(p, dx, ly, side * 2.55f));
+					push_rubber(cands);
+				} else if (p.kind == CityPOI::SHIP) {
+					const float hb = p.size.z * 0.5f, hl = p.size.x * 0.5f;
+					const float roll = (((p.id & 1u) ? 1.0f : -1.0f) * (0.09f + 0.08f * unit(p.id >> 8)));
+					const float pitch = (((p.id & 2u) ? 1.0f : -1.0f) * (0.04f + 0.05f * unit(p.id >> 16)));
+					const float cr = std::cos(roll), sr = std::sin(roll);
+					const float cp = std::cos(pitch), sp = std::sin(pitch);
+					const float pivot = 6.0f * S;
+					std::vector<Vec3> cands;
+					for (float spx : {-hl * 0.12f, 0.0f, hl * 0.12f})
+						for (float side : {1.0f, -1.0f})
+							for (float spy : {1.5f, 1.0f, 2.0f}) {
+								const float spz = side * (hb + 0.9f);
+								const float ry1 = cr * (spy - pivot) + sr * spz;
+								const float lz = -sr * (spy - pivot) + cr * spz;
+								const float lx = cp * spx + sp * ry1;
+								const float ly = -sp * spx + cp * ry1 + pivot;
+								cands.push_back(to_world(p, lx, ly, lz));
+							}
+					push_rubber(cands);
+				}
+			} else if (kind == "rubber_high") {
+				if (p.kind == CityPOI::SPIRE) {
+					const float crown_y = p.roof_y - 18.0f * S;
+					out.push_back(to_world(p, 0.0f, crown_y + 0.95f * S, 4.0f * S));
+				} else if (p.kind == CityPOI::FLOATING_ISLAND && (p.id & 1u) == 0u) {
+					const float rx = p.size.x * 0.5f;
+					const float top_y = p.base_y + p.size.y * 0.68f;
+					out.push_back(to_world(p, rx * 0.58f, top_y + 0.8f, 0.0f));
+				}
+			} else if (p.kind == CityPOI::SHIP) {
+				place_on_poi(p, 1, 4.0f * S, p.bmax.y + 1.5f, 107u, out, 1);
+			}
 		}
 	} else if (kind == "backpack") {
 		// Place the backpack on the primary (nearest) Beacon Spire's crown.
