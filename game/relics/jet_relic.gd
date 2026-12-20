@@ -15,8 +15,8 @@ func blurb() -> String:
 	return "High-velocity beam with fierce recoil."
 
 
-func color() -> Color:
-	return Color(0.3, 0.7, 1.0)
+func tier() -> StringName:
+	return &"rare"
 
 
 func on_shot(shot: Shot) -> void:
@@ -24,7 +24,7 @@ func on_shot(shot: Shot) -> void:
 		shot.trajectory = &"cannonball"
 		shot.speed = 30.0
 		shot.gravity = 6.0
-		shot.recoil *= 2.0 + 0.6 * (stacks - 1) # combines with Mortar's 2.0x for 4.0x base recoil at 1 stack
+		shot.recoil *= 0.8 * (2.5 + 0.6 * (stacks - 1)) # 4.0x with Mortar at 1 stack, independent of pickup order
 	else:
 		shot.trajectory = &"jet"
 		shot.speed *= 1.8 + 0.3 * (stacks - 1)

@@ -36,6 +36,11 @@ const ALL: Array[Script] = [
 	preload("res://game/relics/draft_stabilizer_relic.gd"),
 	preload("res://game/relics/airbrake_siphon_relic.gd"),
 	preload("res://game/relics/rebound_charge_relic.gd"),
+	preload("res://game/relics/spanning_ribbon_relic.gd"),
+	preload("res://game/relics/scatter_cluster_relic.gd"),
+	preload("res://game/relics/ricochet_glob_relic.gd"),
+	preload("res://game/relics/echo_nozzle_relic.gd"),
+	preload("res://game/relics/alchemist_press_relic.gd"),
 ]
 
 static var _by_id := {}

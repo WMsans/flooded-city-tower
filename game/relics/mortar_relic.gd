@@ -15,8 +15,8 @@ func blurb() -> String:
 	return "Fires massive lobbed artillery globs."
 
 
-func color() -> Color:
-	return Color(0.7, 0.5, 0.3)
+func tier() -> StringName:
+	return &"rare"
 
 
 func on_shot(shot: Shot) -> void:

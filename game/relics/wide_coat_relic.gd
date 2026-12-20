@@ -15,8 +15,8 @@ func blurb() -> String:
 	return "Paints wide thin surface veneers."
 
 
-func color() -> Color:
-	return Color(0.95, 0.25, 0.8)
+func tier() -> StringName:
+	return &"rare"
 
 
 func on_shot(shot: Shot) -> void:

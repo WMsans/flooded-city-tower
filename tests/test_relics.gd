@@ -127,7 +127,7 @@ func _run() -> void:
 	check(watch.bounces == [&"rubber"] and watch.ticks == 1, "bounce and air-tick hooks dispatch with their arguments")
 
 	print("the relic pool")
-	check(Relics.ids().size() == 27, "twenty-seven relics in the catalog so far (%d)" % Relics.ids().size())
+	check(Relics.ids().size() == 32, "thirty-two relics in the catalog so far (%d)" % Relics.ids().size())
 	for id in Relics.ids():
 		var r := Relics.make(id)
 		check(r.id() == id and r.title() != "" and r.blurb() != "" and r.tier() != &"" and Relics.TIER_COLOR.has(r.tier())
@@ -567,4 +567,143 @@ func _run() -> void:
 	await step(2)
 	check(u_norm_vy > 20.0 and is_equal_approx(u_brake_vy / u_norm_vy, 1.0 / 1.55),
 		"airbrake siphon 1: airborne siphon fall speed x0.645 after 1 s (%.2f / %.2f = %.3f)" % [u_brake_vy, u_norm_vy, u_brake_vy / u_norm_vy])
+
+	print("rare tier metadata")
+	var rare_meta := {
+		&"mortar": ["Mortar", "Fires massive lobbed artillery globs."],
+		&"jet": ["Jet", "High-velocity beam with fierce recoil."],
+		&"wide_coat": ["Wide Coat", "Paints wide thin surface veneers."],
+		&"spanning_ribbon": ["Spanning Ribbon", "Extrudes solid bridges across mid-air gaps."],
+		&"scatter_cluster": ["Scatter Cluster", "Splits every spray into a wide multi-pellet fan."],
+		&"ricochet_glob": ["Ricochet Glob", "Shots bounce off walls, painting stepping-pads."],
+		&"echo_nozzle": ["Echo Nozzle", "Fires free delayed phantom echo shots."],
+		&"alchemist_press": ["Alchemist's Press", "Transmutes soft rubble into Foam, Rubber, or Oil."],
+	}
+	for id: StringName in rare_meta:
+		var rr := Relics.make(id)
+		check(rr != null and rr.tier() == &"rare" and rr.color() == Relics.TIER_COLOR[&"rare"]
+			and rr.title() == rare_meta[id][0] and rr.blurb() == rare_meta[id][1],
+			"%s: rare tier, gold, title and blurb verbatim" % id)
+
+	print("rare tier effects")
+	var r_mortar2 := RelicSet.new()
+	r_mortar2.add(&"mortar")
+	r_mortar2.add(&"mortar")
+	var r_mshot := Shot.stream(Mat.FOAM, {})
+	r_mortar2.emit(&"on_shot", [r_mshot])
+	check(is_equal_approx(r_mshot.radius, 0.5 * 2.35), "mortar 2: radius x2.35 (%.3f)" % r_mshot.radius)
+	var r_jet2 := RelicSet.new()
+	r_jet2.add(&"jet")
+	r_jet2.add(&"jet")
+	var r_jshot := Shot.stream(Mat.FOAM, {})
+	r_jet2.emit(&"on_shot", [r_jshot])
+	check(is_equal_approx(r_jshot.speed, 26.0 * 2.1) and is_equal_approx(r_jshot.recoil, 0.6 * 3.1),
+		"jet 2: speed x2.1 and recoil x3.1 (%.2f, %.3f)" % [r_jshot.speed, r_jshot.recoil])
+	var r_coat2 := RelicSet.new()
+	r_coat2.add(&"wide_coat")
+	r_coat2.add(&"wide_coat")
+	var r_wshot := Shot.stream(Mat.FOAM, {})
+	r_coat2.emit(&"on_shot", [r_wshot])
+	check(is_equal_approx(r_wshot.veneer_scale, 3.8), "wide coat 2: veneer_scale 3.8 (%.2f)" % r_wshot.veneer_scale)
+	var r_mj := RelicSet.new()
+	r_mj.add(&"mortar")
+	r_mj.add(&"jet")
+	r_mj.add(&"jet")
+	var r_mj_shot := Shot.stream(Mat.FOAM, {})
+	r_mj.emit(&"on_shot", [r_mj_shot])
+	var r_jm := RelicSet.new()
+	r_jm.add(&"jet")
+	r_jm.add(&"jet")
+	r_jm.add(&"mortar")
+	var r_jm_shot := Shot.stream(Mat.FOAM, {})
+	r_jm.emit(&"on_shot", [r_jm_shot])
+	check(r_mj_shot.trajectory == &"cannonball" and r_jm_shot.trajectory == &"cannonball"
+		and is_equal_approx(r_mj_shot.recoil, r_jm_shot.recoil)
+		and is_equal_approx(r_mj_shot.recoil, 0.6 * 1.6 * 3.1),
+		"cannonball recoil is order-independent at jet 2 (%.3f == %.3f)" % [r_mj_shot.recoil, r_jm_shot.recoil])
+	var r_rib1 := RelicSet.new()
+	r_rib1.add(&"spanning_ribbon")
+	var r_rs1 := Shot.stream(Mat.FOAM, {})
+	r_rib1.emit(&"on_shot", [r_rs1])
+	r_rib1.add(&"spanning_ribbon")
+	var r_rs2 := Shot.stream(Mat.FOAM, {})
+	r_rib1.emit(&"on_shot", [r_rs2])
+	check(is_equal_approx(r_rs1.ribbon_len, 8.0) and is_equal_approx(r_rs2.ribbon_len, 12.0),
+		"spanning ribbon 1/2: ribbon_len 8/12 (%.1f, %.1f)" % [r_rs1.ribbon_len, r_rs2.ribbon_len])
+	var r_sc1 := RelicSet.new()
+	r_sc1.add(&"scatter_cluster")
+	var r_ss1 := Shot.stream(Mat.FOAM, {})
+	r_ss1.cost = 4
+	r_sc1.emit(&"on_shot", [r_ss1])
+	r_sc1.add(&"scatter_cluster")
+	var r_ss2 := Shot.stream(Mat.FOAM, {})
+	r_ss2.cost = 4
+	r_sc1.emit(&"on_shot", [r_ss2])
+	check(r_ss1.pellets == 3 and r_ss2.pellets == 5 and r_ss1.cost == 6 and r_ss2.cost == 6,
+		"scatter cluster 1/2: pellets 3/5 and cost x1.5 (costs %d, %d)" % [r_ss1.cost, r_ss2.cost])
+	var r_ric2 := RelicSet.new()
+	r_ric2.add(&"ricochet_glob")
+	r_ric2.add(&"ricochet_glob")
+	var r_ric_shot := Shot.stream(Mat.FOAM, {})
+	r_ric2.emit(&"on_shot", [r_ric_shot])
+	check(r_ric_shot.bounces == 2, "ricochet glob 2: bounces 2 (%d)" % r_ric_shot.bounces)
+
+	up.sprayer.relics.reset()
+	empty_tank(up)
+	up.global_position = Vector3(0, 2.1, 0)
+	up.velocity = Vector3.ZERO
+	await step(2)
+	up.look_at_point(up.camera.global_position + Vector3(0, 20, -10))
+	await step(2)
+	stock(up, Mat.FOAM, 5)
+	up.sprayer.relics.add(&"echo_nozzle")
+	check(up.sprayer.spray_once(), "echo nozzle 1: shot fired")
+	check(up.sprayer._pending_echoes.size() == 1 and up.sprayer.tank.total() == 4
+		and is_equal_approx(float(up.sprayer._pending_echoes[0].delay), 0.15)
+		and (up.sprayer._pending_echoes[0].shot as Shot).cost == 0
+		and is_equal_approx((up.sprayer._pending_echoes[0].shot as Shot).radius, 0.35),
+		"echo nozzle 1: one free phantom 0.15 s later at 0.7x radius")
+	var r_echo_fired := func() -> bool:
+		if not up.sprayer._pending_echoes.is_empty():
+			return false
+		for pr: Dictionary in up.sprayer._projectiles:
+			if is_equal_approx((pr.shot as Shot).radius, 0.35):
+				return true
+		return false
+	check(await until(0.4, r_echo_fired), "echo nozzle 1: the phantom fires later at 0.7x radius")
+	check(up.sprayer.tank.total() == 4, "echo nozzle 1: the phantom costs no tank (%d)" % up.sprayer.tank.total())
+
+	var r_ap1 := SiphonSprayer.new()
+	_root.add_child(r_ap1)
+	r_ap1.relics.add(&"alchemist_press")
+	r_ap1.tank.fill(Mat.RUBBLE, {"wetness": 1.0}, 8)
+	r_ap1.relics.emit(&"on_siphon", [{"source": &"terrain", "point": Vector3.ZERO,
+		"removed": {Mat.RUBBLE: 8}, "gained": {Mat.RUBBLE: 8}, "displaced": 0}])
+	check(r_ap1.tank.amount_of(Mat.FOAM) == 1 and r_ap1.tank.amount_of(Mat.RUBBLE) == 7 and r_ap1.tank.total() == 8,
+		"alchemist's press 1: 15%% of 8 rubble units becomes foam (foam %d, rubble %d)" % [r_ap1.tank.amount_of(Mat.FOAM), r_ap1.tank.amount_of(Mat.RUBBLE)])
+	r_ap1.queue_free()
+
+	var r_ap2 := SiphonSprayer.new()
+	_root.add_child(r_ap2)
+	r_ap2.relics.add(&"alchemist_press")
+	r_ap2.tank.fill(Mat.RUBBLE, {"wetness": 1.0}, 8)
+	for i in 11:
+		r_ap2.relics.emit(&"on_siphon", [{"source": &"terrain", "point": Vector3.ZERO,
+			"removed": {}, "gained": {Mat.RUBBLE: 1}, "displaced": 0}])
+	check(r_ap2.tank.amount_of(Mat.RUBBER) == 0, "alchemist's press 1: no Rubber before the 12th pulse")
+	r_ap2.relics.emit(&"on_siphon", [{"source": &"terrain", "point": Vector3.ZERO,
+		"removed": {}, "gained": {Mat.RUBBLE: 1}, "displaced": 0}])
+	check(r_ap2.tank.amount_of(Mat.RUBBER) == 1, "alchemist's press 1: the 12th wet pulse condenses 1 Rubber (%d)" % r_ap2.tank.amount_of(Mat.RUBBER))
+	r_ap2.queue_free()
+
+	var r_ap3 := SiphonSprayer.new()
+	_root.add_child(r_ap3)
+	r_ap3.relics.add(&"alchemist_press")
+	r_ap3.tank.fill(Mat.RUBBLE, {"temperature": 500.0}, 8)
+	for i in 12:
+		r_ap3.relics.emit(&"on_siphon", [{"source": &"terrain", "point": Vector3.ZERO,
+			"removed": {}, "gained": {Mat.RUBBLE: 1}, "displaced": 0}])
+	check(r_ap3.tank.amount_of(Mat.FUEL) == 1 and r_ap3.tank.amount_of(Mat.RUBBER) == 0,
+		"alchemist's press 1: the 12th hot pulse condenses 1 Fuel/Oil (fuel %d, rubber %d)" % [r_ap3.tank.amount_of(Mat.FUEL), r_ap3.tank.amount_of(Mat.RUBBER)])
+	r_ap3.queue_free()
 	up.queue_free()
