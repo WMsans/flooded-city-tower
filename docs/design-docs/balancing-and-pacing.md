@@ -48,6 +48,8 @@ Climbing and building are tuned neck-and-neck so reading dry rough routes compet
 | **Grip Recovery Delay** | `0.25 s` steady flat footing → `1.5 s` full refill | Prevents 1-frame mid-air "micro-nub" cheese; rewards resting ledges or `Footing Spray` relic. |
 | **Hands Busy** | Cannot siphon/spray while clinging | Forces jumping clear, standing on a sprayed shelf, or co-op teamwork. |
 | **Shedding Rules** | Instant drop on wet (`>= 0.3`), oiled (`>= 0.2`), frosted (`>= 0.3`), smooth (`Concrete`/`Steel`/`Ice`/`Glass`/`Sludge`), or overhangs | Downpour & smooth architecture make building/chemistry indispensable. |
+| **Rubber Jump** | `6–8 m` jump on Rubber; `14–18 m` along the surface normal on Charged Rubber | Walking/standing is normal; landing on Rubber takes no fall damage and bounces at `0.8` of landing speed; pressing jump on Rubber launches `6–8 m` up, on Charged Rubber `14–18 m` along the pad normal (angled pads throw sideways). Both fire `on_bounce`; Steam Geysers still launch with no jump needed. |
+| **No Deep Diving** | Surface swimming only | Diving under and breath/drowning are gone; the dive key still lets go of a wall. |
 
 ### 2.2 Siphon-Sprayer Base Economy (`siphon_sprayer.gd` & `tank.gd`)
 | Parameter | Base Value (0 Relics) | Effective Rate / Feel |
@@ -99,18 +101,35 @@ All damage values are calibrated specifically for **Zero Mid-Night Regen** so mi
 | **Storm Debris Hit** | `~1.2 s` sky shadow + whistle telegraph | **`30 HP`** + heavy knockback/ragdoll | 4 direct hits (or 1 fall!) | Roofed H3–H5 shelter (`Concrete`/`Steel`), patch H3 hits in lulls. |
 | **Cyclone Gale** | `~2.0 s` rising howl + wind streaks | **`0 HP` direct** — fierce directional fling (`900 N/m²` @ full alt) | Lethal via fall / night sea | Leeward walls/canyons, ballasted/magnet-anchored rafts, `Draft Stabilizer`. |
 | **Thunderstorm Bolt** | `~2.0 s` bright blue static crackle on highest steel/wet target | **`55 HP`** direct hit + knockback; **`20 HP`** per conductive floor pulse | 2 direct bolts / 5 pulses | Scarce `Rubber` canopy/floor (harvests launch!), sacrificial steel rod, relocate on telegraph, or freeze wet floor. |
-| **Surge Flood-Steam** | Boiling dark red-orange vents inside low hollows (`<= 12 m` above flood) | **`10 HP/s`** | `~10 s` | Extrude tower upward or escape out of submerged hollows. |
+| **Surge Flood-Steam** | Boiling dark red-orange vents inside low hollows (`<= 12 m` above flood) | **`18 HP/s` base** (at `+80 m`; `9.9–11.3 HP/s` at the waterline) | `~10 s` | Extrude tower upward or escape out of submerged hollows. |
 | **Active Fire (Burning Body)** | Ignited by flames / burning voxels | **`8 HP/s`** | `~12.5 s` | Spray Water/Frost at feet or dive into daytime sea. |
 | **Oil Explosion (Player)** | `0.4 s` Fire sizzle / `0 s` Spark | **`5 HP`** chip/flinch + huge `18–25 m` launch | Negligible direct (fall kills!) | Aim blast-jumps into deep daytime water or onto `Foam`/`Rubber` pads. |
 | **Steam Geyser / Charged Rubber** | Reaction trigger | **`0 HP`** (`12–16 m` updraft / `14–18 m` directional bounce) | Never direct (fall kills!) | Core multiplicative vertical traversal. |
 
+### Weather Altitude Scaling (Two Curves)
+Forces and fields use `s = clamp((y - flood) / 80, 0.1, 1.0)`: Cyclone gust force, Downpour soak, fog thickness, Heatwave drying and warming of voxels, Cold Snap chilling of voxels, and shot deflection. Body damage and exposure use `s_body = 0.5 + 0.5 · s` (`0.55×` at the waterline → `1.0×` at `+80 m`). The table above gives the full-altitude numbers; at the waterline body damage and exposure scale by `s_body`:
+
+| Hazard | At `+80 m` (doc number) | At the waterline |
+|---|---:|---:|
+| Storm Debris hit | `30 HP` | `16.5 HP` |
+| Lightning direct / floor pulse | `55 / 20 HP` | `30 / 11 HP` |
+| Cold Snap exposure fill (lull / squall) | `20 s / 8 s` | `36 s / 15 s` |
+| Cold Snap frozen damage | `5 HP/s` | `2.75 HP/s` |
+| Heatwave exposure fill (still / flare) | `18 s / 8 s` | `33 s / 15 s` |
+| Heatwave scorch damage | `5 HP/s` | `2.75 HP/s` |
+| Surge steam (rebalanced) | base `18 HP/s` | `9.9–11.3 HP/s` within its 12 m zone |
+
+Harmful Night Water (`14 HP/s`), burning body (`8 HP/s`), fall damage and explosions are not weather fronts and do not scale. How often things happen (lightning interval, debris density, squall rhythm) does not scale; only how hard.
+
 ### Harmful Night Water Hull Erosion Curve
+Hull erosion is a per-voxel rate on every submerged buoyant voxel of a floating raft (whole submerged surface, not one waterline layer). The rate ramps from **`×1` at nightfall to `×4` by three quarters of the night**; storm chop rolls rafts so more of them gets wet. Only floating rafts erode: sprayed static structure under the flood is left alone. The windows below are for a typical day raft (about 9 m³, a 3 × 3 m deck 1 m thick) at nightfall; a raft at `MAX_RAFT_VOLUME` (`120 m³`) of any one buoyant material, flat slab or cube, sinks before the night ends.
+
 | Raft Hull Material | Erosion Rate in `NIGHT` Water | Emergency Survival Window |
 |---|---|---:|
 | **`Sea-Ice` Crust** | Fast melt | `~10 s` (`~5 s` in Surge) |
-| **`Foam` (H1)** | Fast waterline dissolution | `~25 s` |
-| **`Timber` (H2)** | Slow waterline dissolution | `~75 s` |
-| **`Rubber` (H2, Scarce)** | **Immune to erosion** (still tossed by storm chop) | Indefinite hull integrity |
+| **`Foam` (H1)** | Fast submerged-surface dissolution | `~25 s` |
+| **`Timber` (H2)** | Slow submerged-surface dissolution | `~75 s` |
+| **`Rubber` (H2, Scarce)** | A quarter of Timber's rate (still tossed by storm chop) | Buys time, not the night (all-Rubber still sinks before dawn) |
 
 ---
 
@@ -131,5 +150,5 @@ All damage values are calibrated specifically for **Zero Mid-Night Regen** so mi
 
 1. **`run_clock.gd`:** Update `RISES` from `[16, 20, 24, 28, 32]` → **`[22.0, 32.0, 42.0, 42.0, 42.0]`**; restrict Dawn flotsam material selection strictly to `[Mat.FOAM, Mat.TIMBER]`; restore all living players to `100 HP` on Dawn.
 2. **`player.gd`:** Implement constrained **Climb Grip Burst** (`7.0 m` budget, `4.5 m/s` climb, `6.5 m/s` sprint-climb at `1.5×` drain, `0.25 s` steady-footing delay + `1.5 s` refill), **Hands Busy** gate blocking siphon/spray during `CLIMB`, surface-shedding material checks, **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`), and Cold/Heat exposure bars (`0` passive HP regen).
-3. **`flood.gd` & `buoyancy`:** Add `14 HP/s` swimmer DPS during `NIGHT` and waterline erosion ticks on submerged `Foam` (`~25 s`) and `Timber` (`~75 s`) raft fragments (`Rubber` exempt).
+3. **`flood.gd` & `buoyancy`:** Add `14 HP/s` swimmer DPS during `NIGHT` and per-voxel submerged-surface erosion on raft fragments (`Foam` `~25 s`, `Timber` `~75 s`, `Rubber` a quarter of Timber's rate), ramping `×1` at nightfall to `×4` by three quarters of the night.
 4. **Co-op Downed / Revive Hooks (Prepared for Networking Pass):** Keep `health`, `exposure`, `grip`, `tank`, and `relics` strictly per-`Player` instance with `downed` state and `3.0 s` revive API ready for multiplayer.

@@ -63,12 +63,26 @@ func _on_phase_changed(phase: int) -> void:
 
 ## A new run in this one's place, on the same seed or a new one. The new run.
 func restart(same_seed: bool) -> Node:
+	_reset_run()
 	var fresh: Node = load("res://game/main.tscn").instantiate()
 	(fresh.get_node("City") as CityWorld).run_seed = city.run_seed if same_seed else _new_seed(city.run_seed)
 	var parent := get_parent()
 	queue_free()
 	parent.add_child.call_deferred(fresh)
 	return fresh
+
+
+## Clears every run-scoped registry so nothing of this run outlives it, even for the frame it is freed.
+func _reset_run() -> void:
+	city.built.clear()
+	city.charged_rubber.clear()
+	city.erosion.clear()
+	city.sea_ice.clear()
+	var weather := get_node_or_null(^"Weather") as Weather
+	if weather != null:
+		weather.clear()
+	Sight.reach = INF
+	clock.rise_scale = 1.0
 
 
 static func _new_seed(old: int) -> int:

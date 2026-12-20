@@ -63,7 +63,6 @@ func _boot() -> void:
 	await city.ready_to_play
 	main.wreck = Start.wreck(city, main._start_at)
 	player.camera.current = true
-	player._add_vignette()
 	player.active = true
 	var hud: Node = load("res://game/ui/hud.tscn").instantiate()
 	hud.player = player

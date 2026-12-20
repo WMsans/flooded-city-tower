@@ -165,11 +165,24 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	Sight.reach = INF
+	clear()
 	if is_instance_valid(city):
 		city.underwater.set_air_fog_density(_fog)
 		clock.rise_scale = 1.0
 	_debris = null
+
+
+## Puts out tonight's fronts, squall cycle and fog: a restart starts in a calm lull.
+func clear() -> void:
+	var none: Array[StringName] = []
+	tonight = none
+	_cycle.clear()
+	_best = {}
+	_scanned = 0
+	_strike_in = STRIKE_EVERY
+	Sight.reach = INF
+	if is_instance_valid(city):
+		city.underwater.set_air_fog_density(_fog)
 
 
 ## Storm Debris exists as a child only while tonight has that front.

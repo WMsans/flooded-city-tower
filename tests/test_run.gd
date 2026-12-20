@@ -146,6 +146,61 @@ func _run() -> void:
 	await step(5)
 	check((other.get_node("City") as CityWorld).run_seed != old_seed, "a new seed")
 
+	print("clean restart mid-run")
+	main = await game()
+	clock = main.get_node("RunClock")
+	city = main.get_node("City")
+	p = main.get_node("Player")
+	var w := main.get_node(^"Weather") as Weather
+	var rubber_spot := Vector3(40.0, 10.0, 40.0)
+	city.charged_rubber.charge(rubber_spot, 1.5)
+	var build_target := Vector3(-4.0, 2.0, 0.0)
+	p.global_position = Vector3(-4.0, 2.1, 2.0)
+	await step(2)
+	stock(p, Mat.FOAM, 10)
+	p.look_at_point(build_target)
+	await step(2)
+	p.sprayer.spray_once()
+	await until(1.5, func() -> bool: return city.built.has(build_target))
+	clock.durations = {RunClock.DAY: 300.0, RunClock.DUSK: 60.0, RunClock.NIGHT: 150.0}
+	var fronts: Array[StringName] = [&"surge", &"fog"]
+	w.tonight = fronts
+	clock.set_phase_progress(RunClock.NIGHT, 20.0 / float(clock.durations[RunClock.NIGHT]), true)
+	await step(5)
+	check(city.charged_rubber.is_charged(rubber_spot) and city.built.has(build_target),
+		"old run has charged rubber and a built cell")
+	check(Sight.reach < INF and is_equal_approx(clock.rise_scale, Weather.SURGE),
+		"old run has fog sight and a surge rise (%.1f, %.2f)" % [Sight.reach, clock.rise_scale])
+	var old_exposure := p.get_node(^"Exposure")
+	old_exposure.set(&"cold", 1.0)
+	old_exposure.set(&"heat", 1.0)
+	var old_ice: RigidBody3D = city.sea_ice.crust(Vector3(40.0, city.flood.level, 40.0))
+	check(old_ice != null and not city.sea_ice._crusts.is_empty(), "old run has a sea-ice crust")
+	var next_clean: Node = main.restart(true)
+	check(not city.charged_rubber.is_charged(rubber_spot) and not city.built.has(build_target),
+		"restart clears the old run's charged rubber and built cells at once")
+	check(Sight.reach == INF and is_equal_approx(clock.rise_scale, 1.0),
+		"restart resets sight and rise at once (%.1f, %.2f)" % [Sight.reach, clock.rise_scale])
+	check(w.squall() == &"lull" and is_zero_approx(w.gust()),
+		"restart clears the old run's squall at once (%s, %.2f)" % [w.squall(), w.gust()])
+	check(is_zero_approx(city.erosion._acc) and city.sea_ice._crusts.is_empty(),
+		"restart clears the old run's erosion clocks and sea ice at once")
+	await step(5)
+	await (next_clean.get_node("City") as CityWorld).ready_to_play
+	await step(10)
+	var clean_city := next_clean.get_node("City") as CityWorld
+	var clean_clock := next_clean.get_node("RunClock") as RunClock
+	var clean_weather := next_clean.get_node(^"Weather") as Weather
+	check(not clean_city.charged_rubber.is_charged(rubber_spot), "new run has no charged rubber")
+	check(not clean_city.built.has(build_target), "new run has no built cells")
+	check(Sight.reach == INF, "new run sees without fog limit (%.1f)" % Sight.reach)
+	check(is_equal_approx(clean_clock.rise_scale, 1.0), "new run has no surge rise (%.2f)" % clean_clock.rise_scale)
+	check(clean_weather.squall() == &"lull" and is_zero_approx(clean_weather.gust()),
+		"new run is in a lull with no gust (%s, %.2f)" % [clean_weather.squall(), clean_weather.gust()])
+	var clean_exposure := (next_clean.get_node(^"Player") as Player).get_node(^"Exposure")
+	check(is_zero_approx(float(clean_exposure.get(&"cold"))) and is_zero_approx(float(clean_exposure.get(&"heat"))),
+		"new run starts with empty exposure")
+
 
 func _count(n: Node) -> int:
 	var c := 1

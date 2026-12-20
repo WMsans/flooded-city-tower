@@ -37,6 +37,15 @@ func crust(at: Vector3) -> RigidBody3D:
 	return body
 
 
+## Forgets every crust: a restart starts with none.
+func clear() -> void:
+	_crusts.clear()
+
+
+func _exit_tree() -> void:
+	clear()
+
+
 func _physics_process(dt: float) -> void:
 	for i in range(_crusts.size() - 1, -1, -1):
 		var entry: Dictionary = _crusts[i]

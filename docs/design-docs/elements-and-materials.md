@@ -63,7 +63,7 @@ These five emergent physical systems turn the 5×5 chemistry matrix into vertica
 
 ### 4.2 Charged Rubber Catapult (`Charge + Rubber`)
 * **Trigger:** `Rubber` voxels directly touching a charged conductor (`charge >= 0.3`), hit by a charged sprayed shot, or struck by Thunderstorm lightning absorb a localized **static charge** (`static_charge` stored for **~20 s** without propagating or electrocuting).
-* **Physical Behavior:** Baseline Rubber already bounces landing/jumping players (~6–8 m high, `bounce = 0.8`). **Charged Rubber** multiplies elastic launch velocity along the **surface normal** to a crisp **~14–18 m** catapult (angled pads act as long horizontal chasm launchers; vertical pads act as side-kick bumpers). Launches loose props and teammates identically.
+* **Physical Behavior:** Walking and standing on Rubber is normal. Landing on Rubber deals **0 fall damage** and bounces the body back at **`0.8` of its landing speed** (`bounce = 0.8`). **Pressing jump while on Rubber** launches **6–8 m** up; on **Charged Rubber** that jump launches **14–18 m along the pad's surface normal** (angled pads act as long horizontal chasm launchers; vertical pads act as side-kick bumpers). Both rubber and charged-rubber jumps fire `on_bounce`. Steam Geysers still launch with no jump needed. Launches loose props and teammates identically.
 * **Player Damage:** **0 damage** (Rubber fully insulates the builder from shock).
 * **Trade-off / Consequence:** **Rubber is scarce**, and the boost lasts only while energized (unless anchored directly against a persistent live Charge source like the Beacon Spire's wet steel).
 
