@@ -28,8 +28,11 @@ func _run() -> void:
 	await settle(c.world)
 	c.world.add_element_sphere(drum_at, 0.8, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
 	await wait(2.0)
-	check(drum_booms.size() == 1 and is_equal_approx(drum_booms[0].radius, 5.5),
-		"fuel drum explodes once with radius 5.5 (count=%d, booms=%s)" % [drum_booms.size(), str(drum_booms)])
+	var drum_primary := drum_booms.filter(func(b: Dictionary) -> bool: return is_equal_approx(float(b.radius), 5.5))
+	var drum_follow := drum_booms.filter(func(b: Dictionary) -> bool: return not is_equal_approx(float(b.radius), 5.5))
+	check(drum_primary.size() == 1 and (drum_primary[0].at as Vector3).distance_to(drum_at) < 1.0
+		and drum_follow.size() <= 1 and drum_follow.all(func(b: Dictionary) -> bool: return is_equal_approx(float(b.radius), 2.5)),
+		"fuel drum fires one 5.5 m blast (only a thin support-oil follow-on allowed; booms=%s)" % str(drum_booms))
 	var rim_after_drum := pad + Vector3(-1.5, 0.25, 0) # outside the 5.5 m blast hole, inside the 8.25 m fire rim
 	var oil_near_drum: float = c.world.get_chemistry(rim_after_drum).get("oil", 0.0)
 	check(c.world.get_density(rim_after_drum) > 0.5 and oil_near_drum < 0.05,
@@ -41,6 +44,21 @@ func _run() -> void:
 	await wait(1.0)
 	var oil_near_bomb: float = c.world.get_chemistry(bomb_pad + Vector3(1.5, 0.0, 0)).get("oil", 0.0)
 	check(oil_near_bomb < 0.05, "non-fuel explosion does not splatter oil (%.2f)" % oil_near_bomb)
+
+	print("large oiled body detonates once even when its transitions exceed one apply batch")
+	var big_at := Vector3(14, 12, 24)
+	c.world.build_sphere(big_at, 1.9, Mat.CONCRETE)
+	await settle(c.world)
+	var big_booms: Array[Dictionary] = []
+	c.world.exploded.connect(func(at: Vector3, r: float, _info: Dictionary) -> void:
+		if at.distance_to(big_at) < 8.0:
+			big_booms.append({"at": at, "radius": r}))
+	c.world.add_element_sphere(big_at, 2.5, {"oil": 1.0}, 0.8, 20.0)
+	await wait(1.0)
+	c.world.add_element_sphere(big_at, 2.5, {"temperature": 700.0, "fire_strength": 1.0}, 0.6, 20.0)
+	await wait(1.5)
+	check(big_booms.size() == 1 and is_equal_approx(big_booms[0].radius, 4.0),
+		"large oiled body explodes once with radius 4.0 (count=%d, booms=%s)" % [big_booms.size(), str(big_booms)])
 
 	print("oiled concrete wall explodes when lit by burning timber shot")
 	var oil_wall := Vector3(20, 12, 16) # isolated from drum_at, within 32 m chemistry zone
@@ -188,13 +206,14 @@ func _run() -> void:
 
 	print("blasts launch players and lit sea oil slicks explode")
 	check(c.blast is Blast, "city exposes Blast at city.blast")
-	check(is_equal_approx(Blast.launch_speed(1.0), 15.5)
-		and is_equal_approx(Blast.launch_speed(2.5), 15.5)
-		and is_equal_approx(Blast.launch_speed(3.25), 23.0)
+	var thin_speed := sqrt(2.0 * 24.0 * 10.0)
+	check(is_equal_approx(Blast.launch_speed(1.0), thin_speed)
+		and is_equal_approx(Blast.launch_speed(2.5), thin_speed)
+		and is_equal_approx(Blast.launch_speed(3.25), lerpf(thin_speed, 30.5, 0.5))
 		and is_equal_approx(Blast.launch_speed(4.0), 30.5)
 		and is_equal_approx(Blast.launch_speed(5.5), 34.6)
 		and is_equal_approx(Blast.launch_speed(8.0), 34.6),
-		"Blast.launch_speed piecewise-linear curve matches spec")
+		"Blast.launch_speed piecewise-linear curve matches spec (thin=%.2f, mid=%.2f)" % [thin_speed, lerpf(thin_speed, 30.5, 0.5)])
 	var bpad := Vector3(28, 10, -24)
 	c.world.build_box(Transform3D(Basis(), bpad), Vector3(12, 0.5, 4), Mat.CONCRETE, true)
 	await settle(c.world)

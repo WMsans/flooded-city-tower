@@ -110,7 +110,7 @@ static func _pools() -> Dictionary:
 
 static func _roll_relic(by_tier: Dictionary, tier: StringName, rng: RandomNumberGenerator) -> StringName:
 	var entries: Array = by_tier.get(tier, [])
-	if entries.is_empty(): # ponytail: shortcut: empty tier falls back to all tiers until Tasks 29-32 fill the catalog
+	if entries.is_empty(): # defensive: all four shipped tiers have weighted relics, so this only guards an empty pool
 		entries = []
 		for t in by_tier:
 			entries.append_array(by_tier[t])

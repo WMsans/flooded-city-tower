@@ -439,6 +439,7 @@ func _thunder() -> void:
 	p.health = 100.0
 	p.chem.wet = 1.0
 	p.velocity = Vector3.ZERO
+	p.peak_y = p.global_position.y # fresh scenario: drop the previous blast launch's fall peak
 	await step(10)
 	night([&"thunder"], 4.5)
 	p.chem.wet = 1.0

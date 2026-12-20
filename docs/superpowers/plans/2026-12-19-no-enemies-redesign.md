@@ -301,7 +301,7 @@ Mark the full-night cases slow (add `erosion` to `SLOW` in `tests/run.sh`).
 
 **Interfaces:**
 - Consumes: `VoxelWorld.exploded(center, radius, result)`.
-- Produces: `class_name Blast extends Node` at `city.blast`; `const CHIP := 5.0` HP; `static func launch_speed(radius: float) -> float` (2.5 m → `sqrt(2*24*10)` ≈ 15.5, 4.0 → 29.4–31.7 (18–22 m), 5.5 → 32.9–34.6 (22–25 m); linear between); players within `radius * 1.5` get `hurt(CHIP)` and `velocity += away * launch_speed * falloff` (falloff `clamp(1 - d / (1.5 r), 0.3, 1)`), then `bounced(&"blast")`. Oil slicks on the sea (`FloodHazards`, `&"slick"`) explode via `city.world.explode(at, 4.0, 4, 800)` when lit instead of burning; `SLICK_LIFE := 90.0`.
+- Produces: `class_name Blast extends Node` at `city.blast`; `const CHIP := 5.0` HP; `static func launch_speed(radius: float) -> float` (2.5 m → `sqrt(2*24*10)` ≈ 21.9 (10 m apex), 4.0 → 30.5 (18–22 m), 5.5 → 34.6 (22–25 m); linear between); players within `radius * 1.5` get `hurt(CHIP)` and `velocity += away * launch_speed * falloff` (falloff `clamp(1 - d / (1.5 r), 0.3, 1)`), then `bounced(&"blast")`. Oil slicks on the sea (`FloodHazards`, `&"slick"`) explode via `city.world.explode(at, 4.0, 4, 800)` when lit instead of burning; `SLICK_LIFE := 90.0`.
 
 - [ ] **Step 1: Failing tests**: player 1 m from a 4.0 blast → health 95 and peak ≥ 16 m; player 8 m away → untouched; a lit oil slick zone → one `exploded`.
 - [ ] **Step 2–4:** FAIL → implement → PASS (`tests/run.sh oil flood_hazards`). **Step 5:** Commit `redesign 4: blasts launch players`.

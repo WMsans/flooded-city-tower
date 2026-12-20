@@ -149,7 +149,8 @@ So two curves:
 - **No deep diving:** the GDD lists only surface-swimming. Diving under and breath/drowning go; the dive key still
   lets go of a wall.
 - **Material rule table in GDScript:** climbable-when-dry, fall tier and scarcity live in a table in
-  `game/materials/material_ids.gd`, not as new fields on the C++ material type. Same data, no extension change.
+  `game/materials/mat_rules.gd` (`class_name MatRules`), not as new fields on the C++ material type. Same data, no
+  extension change.
 - **Charged rubber state in GDScript:** a registry of charged rubber spots with a 20 s expiry, set when charge touches
   rubber (charged shot, charged neighbour, lightning), instead of a new C++ field.
 - **"Enclosed hollow" for Surge steam:** a player within 12 m above the flood with solid overhead within a few metres.

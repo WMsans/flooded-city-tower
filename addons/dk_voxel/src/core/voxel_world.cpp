@@ -1574,8 +1574,10 @@ void VoxelWorld::chem_process(double delta) {
 			st->chem->pending.swap(st->chem->gathered);
 		}
 	}
-	drain_explosions();
 	apply_chem_changes(); // at most CHEM_APPLY_MAX transitions, so one frame never pays the whole batch
+	// A gathered batch can take several frames to apply: wait until it is all in before firing its blasts, so one
+	// oil body does not detonate once per slice.
+	if (st->chem->pending.empty() && st->chem->frag_pending.empty()) drain_explosions();
 	process_fragment_remesh(); // at most one fragment remesh per fragment per 0.5 s
 	drain_chem_remesh(); // at most CHEM_REMESH_MAX chunks, so a batch's remeshes and collision rebuilds spread
 }
@@ -1644,8 +1646,20 @@ void VoxelWorld::apply_chem_changes() {
 	if (batch.empty()) return;
 	const size_t n = batch.size();
 	st->chem_max_batch = MAX(st->chem_max_batch, (int)n); // test hook
+	// A dig can remove cells whose fuse already ran out in the chemistry thread; their queued transitions are stale
+	// and must not fire a ghost explosion after the blast that destroyed them.
+	auto cell_alive = [&](const dkv::chem::CellChange &c, int fragment) -> bool {
+		if (fragment == 0) {
+			const dkv::Voxel v = st->vol->get(c.x, c.y, c.z);
+			return st->vol->is_water(v) ? c.from == st->vol->water_id : v.d >= 128 && dkv::mat_of(v) == c.from;
+		}
+		auto it = st->frag_refs.find((uint64_t)fragment);
+		if (it == st->frag_refs.end() || !it->second.is_valid() || !it->second->core) return false;
+		const dkv::Voxel v = it->second->core->vol.get(c.x, c.y, c.z);
+		return v.d >= 128 && dkv::mat_of(v) == c.from;
+	};
 	for (const dkv::ChemState::PendingChange &pc : batch) { // where the fuses ran out, before the cells are gone
-		if (!pc.c.exploded) continue;
+		if (!pc.c.exploded || !cell_alive(pc.c, pc.fragment)) continue;
 		dkv::Vec3 p(pc.c.x * st->vol->cell, pc.c.y * st->vol->cell, pc.c.z * st->vol->cell);
 		if (pc.fragment != 0) {
 			auto it = st->frag_refs.find((uint64_t)pc.fragment);

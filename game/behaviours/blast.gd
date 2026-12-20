@@ -30,12 +30,14 @@ func _connect_world() -> void:
 
 
 ## Vertical launch speed (m/s) at full falloff for a blast of `radius` metres:
-## 2.5 m -> 15.5 m/s (~5 m apex), 4.0 m -> 30.5 m/s (~19.4 m apex), 5.5 m -> 34.6 m/s (~25.0 m apex); linear between.
+## 2.5 m -> sqrt(2*24*10) = 21.9 m/s (~10 m apex), 4.0 m -> 30.5 m/s (~19.4 m apex),
+## 5.5 m -> 34.6 m/s (~25.0 m apex); linear between.
 static func launch_speed(radius: float) -> float:
+	var thin := sqrt(2.0 * 24.0 * 10.0)
 	if radius <= 2.5:
-		return 15.5
+		return thin
 	if radius <= 4.0:
-		return lerpf(15.5, 30.5, (radius - 2.5) / 1.5)
+		return lerpf(thin, 30.5, (radius - 2.5) / 1.5)
 	if radius <= 5.5:
 		return lerpf(30.5, 34.6, (radius - 4.0) / 1.5)
 	return 34.6
