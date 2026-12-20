@@ -64,29 +64,47 @@ func _run() -> void:
 
 func _schedule() -> void:
 	print("schedule")
+	var primaries := Weather.SHELTER + Weather.RELOCATE
 	var bad := []
 	var seen := {}
-	var pairs := 0
-	for s in 50:
+	var n5_pairs := 0
+	for s in range(1, 501):
 		var plan := Weather.schedule(s)
 		if plan != Weather.schedule(s):
 			bad.append([s, "not deterministic"])
 		if plan.size() != RunClock.NIGHTS or not plan[0].is_empty():
 			bad.append([s, "night 1", plan])
+		var prev: Array = []
 		for n in range(1, 5):
 			var t: Array = plan[n]
-			if t.size() < 1 or t.size() > (1 if n < 3 else 2):
-				bad.append([s, n + 1, "count", t])
+			if n == 1 and (t.size() != 1 or not primaries.has(t[0])):
+				bad.append([s, 2, "one primary", t])
+			if n == 2 and (t.size() < 1 or t.size() > 2 or not primaries.has(t[0])
+					or t.slice(1).any(func(f: StringName) -> bool: return not Weather.MODIFIERS.has(f))):
+				bad.append([s, 3, "primary plus optional modifier", t])
+			if n >= 3 and t.size() != 2:
+				bad.append([s, n + 1, "two fronts", t])
 			for f: StringName in t:
 				seen[f] = true
 				if not Weather.FRONTS.has(f) or t.count(f) > 1:
 					bad.append([s, n + 1, "front", t])
-			for pair: Array in [[&"rain", &"thunder"], [&"cold", &"heat"], [&"rain", &"heat"], [&"thunder", &"heat"]]:
-				if t.has(pair[0]) and t.has(pair[1]): # heat dries what rain wets: the rain would never show
-					bad.append([s, n + 1, "pair", t])
-			pairs += int(t.size() == 2)
-	check(bad.is_empty(), "night 1 clear, one front on nights 2-3, one or two on 4-5, no bad pairs (%s)" % [bad.slice(0, 3)])
-	check(seen.size() == 7 and pairs > 0 and pairs < 100, "every front turns up, and some nights have two (%d, %d)" % [seen.size(), pairs])
+			for i in t.size():
+				for j in range(i + 1, t.size()):
+					for pair: Array in Weather.CLASHES:
+						if pair.has(t[i]) and pair.has(t[j]):
+							bad.append([s, n + 1, "clash", t])
+			var here := t.filter(func(f: StringName) -> bool: return primaries.has(f))
+			for f: StringName in here:
+				if prev.has(f):
+					bad.append([s, n + 1, "repeat", t, prev])
+			prev = here
+			if n == 4 and t.any(func(f: StringName) -> bool: return Weather.SHELTER.has(f)) \
+					and t.any(func(f: StringName) -> bool: return Weather.RELOCATE.has(f)):
+				n5_pairs += 1
+	check(bad.is_empty(), "5-night composition, clashes and no primary repeats (%s)" % [bad.slice(0, 3)])
+	check(seen.size() == 8, "every one of the 8 fronts turns up (%d)" % seen.size())
+	var share := float(n5_pairs) / 500.0
+	check(share >= 0.6 and share <= 0.8, "night 5 shelter + relocate is about 70%% (%.2f)" % share)
 	check(Weather.schedule(1) != Weather.schedule(2) or Weather.schedule(3) != Weather.schedule(4), "seeds differ")
 
 
@@ -344,7 +362,7 @@ func _horizon() -> void:
 	var shapes := {}
 	for f in Weather.FRONTS:
 		shapes[FrontSky.outline(f)] = FrontSky.TINT[f]
-	check(shapes.size() == 7 and shapes.values().all(func(a: Color) -> bool: return shapes.values().count(a) == 1),
+	check(shapes.size() == 8 and shapes.values().all(func(a: Color) -> bool: return shapes.values().count(a) == 1),
 		"each front has its own outline and tint")
 	var t: Array[StringName] = [&"thunder", &"cold"]
 	w.tonight = t

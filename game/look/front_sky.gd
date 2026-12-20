@@ -8,7 +8,7 @@ const COLUMNS := 48
 const TALL := 2.0 ## the outlines stand this much taller than drawn, to clear the skyline
 const TINT := {&"rain": Color(0.30, 0.36, 0.46), &"thunder": Color(0.16, 0.12, 0.26), &"wind": Color(0.72, 0.66, 0.50),
 	&"cold": Color(0.74, 0.90, 1.0), &"heat": Color(1.0, 0.46, 0.20), &"fog": Color(0.80, 0.80, 0.78),
-	&"surge": Color(0.06, 0.30, 0.30)}
+	&"surge": Color(0.06, 0.30, 0.30), &"debris": Color(0.48, 0.42, 0.36)}
 
 var weather: Weather
 
@@ -41,6 +41,9 @@ static func outline(front: StringName) -> PackedVector2Array:
 				c.y = 220.0
 			&"surge": # a wave rearing and breaking
 				c.y = 40.0 + 300.0 * t * t if t < 0.8 else 80.0
+			&"debris": # a jagged bank of shards
+				c.x = 35.0 * float(i % 4)
+				c.y = 90.0 + 200.0 * absf(fposmod(t * 11.0, 1.0) - 0.5) * 2.0 + 30.0 * float(i % 2)
 		c *= minf(1.0, minf(t, 1.0 - t) * 6.0) # it thins away at its ends
 		out.append(c)
 	return out

@@ -3,8 +3,11 @@ extends Node
 ## The night's weather fronts, seeded by the run. Each shows on the horizon from midday, blows from dusk to dawn, and
 ## is stronger the higher above the flood. It works on the world round every player.
 
-const FRONTS: Array[StringName] = [&"rain", &"thunder", &"wind", &"cold", &"heat", &"fog", &"surge"]
-const CLASHES: Array = [[&"rain", &"thunder"], [&"cold", &"heat"], [&"rain", &"heat"], [&"thunder", &"heat"]] ## never both in one night: heat dries what rain wets
+const SHELTER: Array[StringName] = [&"cold", &"debris", &"wind"] ## primaries answered by fortifying
+const RELOCATE: Array[StringName] = [&"surge", &"thunder", &"heat"] ## primaries answered by moving
+const MODIFIERS: Array[StringName] = [&"rain", &"fog"]
+const FRONTS: Array[StringName] = [&"cold", &"debris", &"wind", &"surge", &"thunder", &"heat", &"rain", &"fog"]
+const CLASHES: Array = [[&"cold", &"heat"], [&"thunder", &"heat"], [&"thunder", &"rain"], [&"heat", &"rain"], [&"rain", &"fog"]] ## never both in one night
 const ALTITUDE_FULL := 80.0 ## metres above the flood where a front is at full strength
 const TICK := 1.0 ## seconds in which the whole box round a player is worked over once
 const BOX := 40.0 ## metres a side of that box
@@ -51,21 +54,66 @@ var _scanned := 0
 var _best := {} ## {position}: the highest conductor the scan has found
 
 
-## For each night, 1..NIGHTS, its fronts: the first is clear, the next two bring one, the last two one or two.
+## For each night, 1..NIGHTS, its fronts: clear, one primary, a primary with an optional modifier, then two fronts.
+## No primary repeats on consecutive nights.
 static func schedule(run_seed: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(["weather", run_seed])
+	var primaries: Array[StringName] = SHELTER + RELOCATE
 	var out := []
+	var prev: Array = []
 	for n in range(1, RunClock.NIGHTS + 1):
 		var fronts: Array[StringName] = []
-		var pool := FRONTS.duplicate()
-		for i in (0 if n == 1 else (1 if n < 4 else rng.randi_range(1, 2))):
-			var f: StringName = pool[rng.randi() % pool.size()]
-			fronts.append(f)
-			pool = pool.filter(func(o: StringName) -> bool:
-				return o != f and not CLASHES.any(func(c: Array) -> bool: return c.has(f) and c.has(o)))
+		var pool := primaries.filter(func(f: StringName) -> bool: return not prev.has(f))
+		match n:
+			1:
+				pass
+			2:
+				fronts.append(_pick(rng, pool) as StringName)
+			3:
+				var p := _pick(rng, pool) as StringName
+				fronts.append(p)
+				if rng.randf() < 0.5:
+					fronts.append(_pick(rng, _mods_for(p)) as StringName)
+			4:
+				var p := _pick(rng, pool) as StringName
+				fronts.append(p)
+				if rng.randf() < 0.5:
+					fronts.append(_pick(rng, _mods_for(p)) as StringName)
+				else:
+					fronts.append(_pick(rng, pool.filter(func(o: StringName) -> bool: return o != p and _compatible(p, o))) as StringName)
+			5:
+				if rng.randf() < 0.7:
+					var pairs := []
+					for s: StringName in SHELTER:
+						for r: StringName in RELOCATE:
+							if not prev.has(s) and not prev.has(r) and _compatible(s, r):
+								pairs.append([s, r])
+					var pair: Array = _pick(rng, pairs)
+					fronts.append(pair[0] as StringName)
+					fronts.append(pair[1] as StringName)
+				else:
+					var p := _pick(rng, pool) as StringName
+					fronts.append(p)
+					fronts.append(_pick(rng, _mods_for(p)) as StringName)
 		out.append(fronts)
+		prev = fronts.filter(func(f: StringName) -> bool: return primaries.has(f))
 	return out
+
+
+static func _pick(rng: RandomNumberGenerator, pool: Array) -> Variant:
+	return pool[rng.randi_range(0, pool.size() - 1)]
+
+
+static func _compatible(a: StringName, b: StringName) -> bool:
+	for c: Array in CLASHES:
+		if c.has(a) and c.has(b):
+			return false
+	return true
+
+
+static func _mods_for(primary: StringName) -> Array:
+	return MODIFIERS.filter(func(m: StringName) -> bool: return _compatible(primary, m))
 
 
 func _ready() -> void:
