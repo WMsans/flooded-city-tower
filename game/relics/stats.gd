@@ -11,3 +11,5 @@ const SHOT_RADIUS := &"shot_radius"
 const SHOT_SPEED := &"shot_speed"
 const RECOIL := &"recoil"
 const WIND_PUSH := &"wind_push" ## multiplier on wind push and shot wind deflection
+const BLAST_RADIUS := &"blast_radius" ## multiplier on explosion radius
+const BLAST_IMPULSE := &"blast_impulse" ## multiplier on explosion launch speed

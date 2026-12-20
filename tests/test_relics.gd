@@ -127,7 +127,7 @@ func _run() -> void:
 	check(watch.bounces == [&"rubber"] and watch.ticks == 1, "bounce and air-tick hooks dispatch with their arguments")
 
 	print("the relic pool")
-	check(Relics.ids().size() == 32, "thirty-two relics in the catalog so far (%d)" % Relics.ids().size())
+	check(Relics.ids().size() == 38, "thirty-eight relics in the catalog so far (%d)" % Relics.ids().size())
 	for id in Relics.ids():
 		var r := Relics.make(id)
 		check(r.id() == id and r.title() != "" and r.blurb() != "" and r.tier() != &"" and Relics.TIER_COLOR.has(r.tier())
@@ -743,4 +743,253 @@ func _run() -> void:
 	check(r_ap3.tank.amount_of(Mat.FUEL) == 1 and r_ap3.tank.amount_of(Mat.RUBBER) == 0,
 		"alchemist's press 1: the 12th hot pulse condenses 1 Fuel/Oil (fuel %d, rubber %d)" % [r_ap3.tank.amount_of(Mat.FUEL), r_ap3.tank.amount_of(Mat.RUBBER)])
 	r_ap3.queue_free()
+
+	var chaotic_city := await city()
+	var cp := player(chaotic_city, Vector3(0, 2.1, 0))
+	cp.active = false
+	await step(2)
+
+	print("chaotic tier metadata")
+	var chaotic_meta := {
+		&"overpressure": ["Overpressure", "Huge fast builds\u2014with violent kickback."],
+		&"volatile_sparks": ["Volatile Sparks", "Giant fast tank\u2014impacts shower live sparks."],
+		&"slick_surge": ["Slick Surge", "Hyper cadence & raft thrust\u2014wet slippery builds."],
+		&"skyhook_recoil": ["Skyhook Recoil", "Spray downward mid-air to rocket-fly\u2014harder falls."],
+		&"compactor_core": ["Compactor Core", "Auto-hardens builds to Concrete\u2014cannot seed rafts."],
+		&"blast_core": ["Blast-Core", "Double Oil explosions\u2014shots periodically drip Oil."],
+	}
+	for id: StringName in chaotic_meta:
+		var cr := Relics.make(id)
+		check(cr != null and cr.tier() == &"chaotic" and cr.color() == Relics.TIER_COLOR[&"chaotic"]
+			and cr.title() == chaotic_meta[id][0] and cr.blurb() == chaotic_meta[id][1],
+			"%s: chaotic tier, purple, title and blurb verbatim" % id)
+
+	print("chaotic tier effects")
+	var c_over := RelicSet.new()
+	c_over.add(&"overpressure")
+	check(is_equal_approx(c_over.modify(Stats.SHOT_RADIUS, 0.5), 0.8)
+		and is_equal_approx(c_over.modify(Stats.FIRE_RATE, 1.0), 1.4)
+		and is_equal_approx(c_over.modify(Stats.RECOIL, 1.0), 2.8),
+		"overpressure 1: radius x1.6, fire rate x1.4, recoil x2.8 (%.3f, %.3f, %.3f)" % [
+			c_over.modify(Stats.SHOT_RADIUS, 0.5), c_over.modify(Stats.FIRE_RATE, 1.0), c_over.modify(Stats.RECOIL, 1.0)])
+	c_over.add(&"overpressure")
+	check(is_equal_approx(c_over.modify(Stats.SHOT_RADIUS, 0.5), 0.5 * 1.9)
+		and is_equal_approx(c_over.modify(Stats.FIRE_RATE, 1.0), 1.6)
+		and is_equal_approx(c_over.modify(Stats.RECOIL, 1.0), 2.8 * 2.8),
+		"overpressure 2: radius x1.9, fire rate x1.6, recoil x7.84 (%.3f, %.3f, %.3f)" % [
+			c_over.modify(Stats.SHOT_RADIUS, 0.5), c_over.modify(Stats.FIRE_RATE, 1.0), c_over.modify(Stats.RECOIL, 1.0)])
+
+	var c_vol := RelicSet.new()
+	c_vol.add(&"volatile_sparks")
+	check(is_equal_approx(c_vol.modify(Stats.TANK_CAPACITY, 300.0), 540.0)
+		and is_equal_approx(c_vol.modify(Stats.SHOT_SPEED, 26.0), 39.0),
+		"volatile sparks 1: capacity x1.8, shot speed x1.5 (%.1f, %.1f)" % [
+			c_vol.modify(Stats.TANK_CAPACITY, 300.0), c_vol.modify(Stats.SHOT_SPEED, 26.0)])
+	var v_timber := Vector3(-4, 4.0, 4.0)
+	chaotic_city.world.build_box(Transform3D(Basis(), v_timber), Vector3(1.0, 1.0, 1.0), Mat.TIMBER, true)
+	await settle(chaotic_city.world)
+	cp.sprayer.relics.reset()
+	cp.sprayer.relics.add(&"volatile_sparks")
+	cp.sprayer.relics.emit(&"on_impact", [Shot.stream(Mat.FOAM, {}), {"kind": &"terrain", "position": v_timber,
+		"normal": Vector3.UP, "collider": chaotic_city.world, "material": Mat.FOAM, "units": 1}])
+	check(await until(2.0, func() -> bool: return chaotic_city.world.get_chemistry(v_timber).burning),
+		"volatile sparks 1: an impact stamps 500 C / fire 0.8 and sets dry timber burning (%.0f C, burning=%s)" % [
+			chaotic_city.world.get_chemistry(v_timber).temperature, chaotic_city.world.get_chemistry(v_timber).burning])
+	chaotic_city.world.dig_box(Transform3D(Basis(), v_timber), Vector3(1.1, 1.1, 1.1), 250, true)
+	await settle(chaotic_city.world)
+
+	var c_slick := RelicSet.new()
+	c_slick.add(&"slick_surge")
+	check(is_equal_approx(c_slick.modify(Stats.FIRE_RATE, 1.0), 1.7)
+		and is_equal_approx(c_slick.modify(Stats.RECOIL, 1.0), 1.6),
+		"slick surge 1: fire rate x1.7, recoil x1.6 (%.2f, %.2f)" % [
+			c_slick.modify(Stats.FIRE_RATE, 1.0), c_slick.modify(Stats.RECOIL, 1.0)])
+	var slick_at := Vector3(4, 4, 6)
+	chaotic_city.world.build_box(Transform3D(Basis(), slick_at), Vector3(1.5, 1.5, 0.5), Mat.CONCRETE, true)
+	await settle(chaotic_city.world)
+	cp.sprayer.relics.reset()
+	cp.sprayer.relics.add(&"slick_surge")
+	cp.sprayer.relics.emit(&"on_impact", [Shot.stream(Mat.FOAM, {}), {"kind": &"terrain", "position": slick_at,
+		"normal": Vector3.FORWARD, "collider": chaotic_city.world, "material": Mat.FOAM, "units": 1}])
+	check(await until(1.0, func() -> bool: return chaotic_city.world.get_chemistry(slick_at).wetness >= 0.6),
+		"slick surge 1: a sprayed solid reads wetness >= 0.6 (%.2f)" % chaotic_city.world.get_chemistry(slick_at).wetness)
+	await wait(5.0)
+	var wet5: float = chaotic_city.world.get_chemistry(slick_at).wetness
+	check(wet5 >= 0.6, "slick surge 1: still wet ~5.5 s after impact (%.2f)" % wet5)
+
+	var c_sky := RelicSet.new()
+	c_sky.add(&"skyhook_recoil")
+	check(is_equal_approx(c_sky.land_scale(Mat.CONCRETE, 12.0, false), 1.3)
+		and is_equal_approx(c_sky.land_scale(Mat.FOAM, 12.0, false), 1.0),
+		"skyhook recoil 1: landing on concrete scales fall damage x1.3, foam x1.0 (%.2f, %.2f)" % [
+			c_sky.land_scale(Mat.CONCRETE, 12.0, false), c_sky.land_scale(Mat.FOAM, 12.0, false)])
+	cp.sprayer.relics.reset()
+	cp.sprayer.relics.add(&"skyhook_recoil")
+	cp.global_position = Vector3(0, 40, 0)
+	cp.rotation = Vector3.ZERO
+	cp.camera.rotation.x = deg_to_rad(-60.0)
+	cp.velocity = Vector3.ZERO
+	empty_tank(cp)
+	stock(cp, Mat.FOAM, 2)
+	await step(1)
+	check(cp.sprayer.spray_once(), "skyhook 1: airborne downward shot fired")
+	check(cp.velocity.y > 0.5, "skyhook 1: spraying down at pitch -60 while airborne pushes upward (vy=%.2f)" % cp.velocity.y)
+	cp.camera.rotation.x = 0.0
+	await until(3.0, func() -> bool: return cp.sprayer._projectiles.is_empty())
+
+	var c_comp := RelicSet.new()
+	c_comp.add(&"compactor_core")
+	check(is_equal_approx(c_comp.modify(Stats.SHOT_RADIUS, 0.5), 0.75),
+		"compactor core 1: shot radius x1.5 (%.3f)" % c_comp.modify(Stats.SHOT_RADIUS, 0.5))
+	chaotic_city.world.build_box(Transform3D(Basis(), Vector3(-3, 4, 6)), Vector3(1.2, 1.2, 0.5), Mat.CONCRETE, true)
+	chaotic_city.world.build_box(Transform3D(Basis(), Vector3(0, 4, 6)), Vector3(1.2, 1.2, 0.5), Mat.CONCRETE, true)
+	await settle(chaotic_city.world)
+	cp.sprayer.relics.reset()
+	cp.sprayer.relics.add(&"compactor_core")
+	cp.global_position = Vector3(-3, 2.1, 2.5)
+	cp.rotation = Vector3.ZERO
+	cp.velocity = Vector3.ZERO
+	await step(2)
+	cp.look_at_point(Vector3(-3, 4, 5.5))
+	await step(2)
+	empty_tank(cp)
+	stock(cp, Mat.FOAM, 1)
+	check(cp.sprayer.spray_once(), "compactor core 1: foam shot fired at wall")
+	check(await until(1.0, func() -> bool: return cp.sprayer._projectiles.is_empty()), "compactor core 1: foam shot landed")
+	await settle(chaotic_city.world)
+	var foam_hit: Dictionary = chaotic_city.world.raycast(cp.camera.global_position, -cp.camera.global_basis.z, 6.0)
+	check(int(foam_hit.get("material", -1)) == Mat.TIMBER,
+		"compactor core 1: a foam shot builds Timber (%d)" % int(foam_hit.get("material", -1)))
+	cp.global_position = Vector3(0, 2.1, 2.5)
+	await step(2)
+	cp.look_at_point(Vector3(0, 4, 5.5))
+	await step(2)
+	empty_tank(cp)
+	stock(cp, Mat.TIMBER, 1)
+	check(cp.sprayer.spray_once(), "compactor core 1: timber shot fired at wall")
+	check(await until(1.0, func() -> bool: return cp.sprayer._projectiles.is_empty()), "compactor core 1: timber shot landed")
+	await settle(chaotic_city.world)
+	var timber_hit: Dictionary = chaotic_city.world.raycast(cp.camera.global_position, -cp.camera.global_basis.z, 6.0)
+	check(int(timber_hit.get("material", -1)) == Mat.CONCRETE,
+		"compactor core 1: a timber shot builds Concrete (%d)" % int(timber_hit.get("material", -1)))
+	cp.global_position = Vector3(6.8, 2.1, 4.0)
+	await step(2)
+	cp.look_at_point(Vector3(13.0, 0.0, 4.0))
+	await step(2)
+	var sea_bodies := chaotic_city.bodies.all().size()
+	empty_tank(cp)
+	stock(cp, Mat.FOAM, 1)
+	check(cp.sprayer.spray_once(), "compactor core 1: shot fired at bare sea")
+	check(await until(2.0, func() -> bool: return cp.sprayer._projectiles.is_empty()), "compactor core 1: sea shot landed")
+	await wait(0.3)
+	check(chaotic_city.bodies.all().size() == sea_bodies, "compactor core 1: a shot on bare sea spawns no raft (%d -> %d)" % [
+		sea_bodies, chaotic_city.bodies.all().size()])
+
+	cp.sprayer.relics.reset()
+	cp.sprayer.relics.add(&"blast_core")
+	cp.global_position = Vector3(0, 2.1, 0)
+	await step(2)
+	var boom_at := Vector3(4, 2.1, 0)
+	check(is_equal_approx(chaotic_city.blast._radius_scale(boom_at), 2.0)
+		and is_equal_approx(chaotic_city.blast._impulse_scale(boom_at, cp), 2.0),
+		"blast core 1: blast radius and launch impulse x2.0 within 10 m (%.2f, %.2f)" % [
+			chaotic_city.blast._radius_scale(boom_at), chaotic_city.blast._impulse_scale(boom_at, cp)])
+	cp.global_position = Vector3(60, 2.1, 0)
+	await step(2)
+	check(is_equal_approx(chaotic_city.blast._radius_scale(boom_at), 1.0)
+		and is_equal_approx(chaotic_city.blast._impulse_scale(boom_at, cp), 1.0),
+		"blast core 1: no boost beyond 10 m (%.2f, %.2f)" % [
+			chaotic_city.blast._radius_scale(boom_at), chaotic_city.blast._impulse_scale(boom_at, cp)])
+	cp.sprayer.relics.add(&"blast_core")
+	cp.global_position = Vector3(0, 2.1, 0)
+	await step(2)
+	check(is_equal_approx(chaotic_city.blast._radius_scale(boom_at), 2.4)
+		and is_equal_approx(chaotic_city.blast._impulse_scale(boom_at, cp), 2.4),
+		"blast core 2: blast radius and launch impulse x2.4 (%.2f, %.2f)" % [
+			chaotic_city.blast._radius_scale(boom_at), chaotic_city.blast._impulse_scale(boom_at, cp)])
+	chaotic_city.world.build_box(Transform3D(Basis(), Vector3(-4, 4, -6)), Vector3(1.5, 1.5, 0.5), Mat.CONCRETE, true)
+	await settle(chaotic_city.world)
+	cp.sprayer.relics.reset()
+	cp.sprayer.relics.add(&"blast_core")
+	var oil_center := Vector3(-4, 4, -6)
+	var oil_hit := {"kind": &"terrain", "position": oil_center, "normal": Vector3.FORWARD,
+		"collider": chaotic_city.world, "material": Mat.FOAM, "units": 1}
+	var blast_shots: Array[Shot] = []
+	for i in 6:
+		var bs := Shot.stream(Mat.FOAM, {})
+		cp.sprayer.relics.emit(&"on_shot", [bs])
+		blast_shots.append(bs)
+	for i in 5:
+		cp.sprayer.relics.emit(&"on_impact", [blast_shots[i], oil_hit])
+	await wait(0.3)
+	var oil_at_five := float(chaotic_city.world.get_chemistry(oil_center).get("oil", 0.0))
+	cp.sprayer.relics.emit(&"on_impact", [blast_shots[5], oil_hit])
+	check(await until(1.5, func() -> bool: return float(chaotic_city.world.get_chemistry(oil_center).get("oil", 0.0)) >= 0.45),
+		"blast core 1: the 6th shot stamps oil 0.5 on impact (%.2f)" % float(chaotic_city.world.get_chemistry(oil_center).get("oil", 0.0)))
+	check(oil_at_five < 0.1, "blast core 1: no oil before the 6th shot (%.2f)" % oil_at_five)
+
+	print("extreme stacks")
+	var ex_sp := SiphonSprayer.new()
+	_root.add_child(ex_sp)
+	for i in 15:
+		ex_sp.relics.add(&"deep_tank")
+	ex_sp._sync_capacity()
+	check(ex_sp.tank.capacity > 0 and ex_sp.tank.capacity <= SiphonSprayer.MAX_CAPACITY,
+		"15x Deep Tank: capacity positive and <= MAX_CAPACITY (%d)" % ex_sp.tank.capacity)
+	ex_sp.queue_free()
+	cp.sprayer.relics.reset()
+	for i in 10:
+		cp.sprayer.relics.add(&"scatter_cluster")
+	for i in 10:
+		cp.sprayer.relics.add(&"echo_nozzle")
+	cp.global_position = Vector3(0, 30, 0)
+	cp.rotation = Vector3.ZERO
+	cp.camera.rotation.x = 0
+	cp.velocity = Vector3.ZERO
+	await step(2)
+	cp.look_at_point(cp.camera.global_position + Vector3(0, 20, -10))
+	await step(2)
+	empty_tank(cp)
+	stock(cp, Mat.STEEL, 10)
+	check(cp.sprayer.spray_once(), "10x Scatter + 10x Echo fired")
+	var peak := cp.sprayer._projectiles.size()
+	var seen_nodes := {}
+	for pr: Dictionary in cp.sprayer._projectiles:
+		seen_nodes[pr.node] = true
+	await until(1.8, func() -> bool:
+		peak = maxi(peak, cp.sprayer._projectiles.size())
+		for pr: Dictionary in cp.sprayer._projectiles:
+			seen_nodes[pr.node] = true
+		return false)
+	check(peak <= Shot.MAX_PROJECTILES and seen_nodes.size() <= Shot.MAX_PROJECTILES,
+		"10x Scatter + 10x Echo: at most 18 projectiles from one pull (peak=%d, total=%d)" % [peak, seen_nodes.size()])
+	var wb_sp := SiphonSprayer.new()
+	_root.add_child(wb_sp)
+	for i in 20:
+		wb_sp.relics.add(&"wide_bore")
+	check(is_equal_approx(wb_sp.dig_radius(), 5.0), "20x Wide Bore: dig radius 5.0 m (%.2f)" % wb_sp.dig_radius())
+	for i in 5:
+		wb_sp.relics.add(&"wide_bore")
+	check(is_equal_approx(wb_sp.dig_radius(), SiphonSprayer.DIG_CAP),
+		"25x Wide Bore: soft cap clamps dig radius at 5.5 m (%.2f)" % wb_sp.dig_radius())
+	wb_sp.queue_free()
+	cp.sprayer.relics.reset()
+	for id in Relics.ids():
+		cp.sprayer.relics.add(id)
+	check(cp.sprayer.relics.items.size() == 38, "all 38 relics held once (%d)" % cp.sprayer.relics.items.size())
+	cp.global_position = Vector3(-6.0, 2.1, 0.0)
+	cp.rotation = Vector3.ZERO
+	cp.camera.rotation.x = 0
+	cp.velocity = Vector3.ZERO
+	await step(2)
+	cp.look_at_point(Vector3(20.0, 3.0, 0.0))
+	await step(2)
+	for i in 100:
+		empty_tank(cp)
+		stock(cp, Mat.STEEL, 30)
+		cp.sprayer.spray_once()
+		await step(1)
+	await wait(1.2)
+	check(cp.sprayer.relics.items.size() == 38, "100 sprays with all 38 relics held once: no script errors")
+	cp.queue_free()
 	up.queue_free()

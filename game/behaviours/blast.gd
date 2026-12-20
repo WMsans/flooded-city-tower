@@ -8,6 +8,7 @@ const CORE_FRAC := 0.25 ## inner core where launch stays at full strength before
 const MIN_FALLOFF := 0.3
 const HORIZ_BIAS := 0.35 ## outward horizontal share relative to upward lift when blast is at or below top height
 const BODY_HEIGHT := 1.8 ## player capsule height; blasts above feet + BODY_HEIGHT are strictly overhead
+const RELIC_REACH := 10.0 ## m: a player's blast relics affect an explosion this close to them
 
 @export var city: CityWorld
 
@@ -89,11 +90,25 @@ static func _launch_dir(p: Player, center: Vector3) -> Vector3:
 	return diff.normalized()
 
 
-## Hook for relics (e.g. Blast-Core in Task 32) multiplying blast radius around `center`.
-func _radius_scale(_center: Vector3) -> float:
-	return 1.0
+## Hook for relics (e.g. Blast-Core) multiplying blast radius around `center`.
+func _radius_scale(center: Vector3) -> float:
+	return _relic_mult(center, Stats.BLAST_RADIUS)
 
 
-## Hook for relics (e.g. Blast-Core in Task 32) multiplying blast launch speed for `p`.
-func _impulse_scale(_center: Vector3, _p: Player) -> float:
-	return 1.0
+## Hook for relics (e.g. Blast-Core) multiplying blast launch speed for `p`.
+func _impulse_scale(center: Vector3, _p: Player) -> float:
+	return _relic_mult(center, Stats.BLAST_IMPULSE)
+
+
+func _relic_mult(center: Vector3, stat: StringName) -> float:
+	var mult := 1.0
+	if not is_instance_valid(city):
+		return mult
+	for node in city.get_tree().get_nodes_in_group(&"player"):
+		var p := node as Player
+		if p == null or p.sprayer == null or (p.city != null and p.city != city):
+			continue
+		if p.global_position.distance_to(center) > RELIC_REACH:
+			continue
+		mult = maxf(mult, p.sprayer.relics.modify(stat, 1.0))
+	return mult

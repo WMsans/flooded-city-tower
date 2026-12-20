@@ -20,6 +20,7 @@ var ribbon_len := 0.0
 var pellets := 1
 var bounces := 0
 var echoes := 0
+var sinks := false ## true: the shot cannot seed a raft on bare open sea
 
 
 ## The base Stream shot of `material` carrying `state`.
@@ -49,4 +50,5 @@ func copy() -> Shot:
 	s.pellets = pellets
 	s.bounces = bounces
 	s.echoes = echoes
+	s.sinks = sinks
 	return s

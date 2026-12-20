@@ -630,12 +630,12 @@ func _paint_veneer(city: CityWorld, hit: Dictionary, paint_r: float, mat: int, s
 
 ## A shot met the sea: what it does there, then the relics' on_impact.
 func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> void:
-	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer)
+	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer, shot.sinks)
 	relics.emit(&"on_impact", [shot, {"kind": &"water", "position": point, "normal": Vector3.UP, "collider": null,
 		"material": shot.material, "units": cost}])
 
 
-func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool) -> void:
+func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool, sinks := false) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	var frosted := float(st.get(&"frost", 0.0)) >= 0.3
 	if veneer or not mat in BUOYANT_RAFT_MATS:
@@ -653,6 +653,8 @@ func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost
 		_grow_fragment(near.body as RigidBody3D, near.frag as VoxelFragment, build_at, surf, radius, mat, st, cost)
 		if frosted:
 			player.city.sea_ice.crust(point)
+		return
+	if sinks:
 		return
 	if _overlaps_player_capsule(spawn_at, radius):
 		_refund(mat, st, cost)
