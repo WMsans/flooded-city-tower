@@ -291,6 +291,17 @@ func _run() -> void:
 		check(relic_pickup.global_position.distance_to(pickup_settled) < 0.05,
 			"pickup stops moving after magnet charge drops (moved %.3f m)" % relic_pickup.global_position.distance_to(pickup_settled))
 		relic_pickup.queue_free()
+
+		c.world.build_box(Transform3D(Basis(), Vector3(-18.0, 3.5, 4.0)), Vector3(1.0, 0.5, 3.0), Mat.CONCRETE, true)
+		await settle(c.world)
+		c.pickups._spawn({"what": &"relic", "value": &"deep_tank", "at": Vector3(-18.0, 4.15, 6.0)})
+		var floor_pickup := c.pickups.get_child(-1) as Pickup
+		var floor_z0 := floor_pickup.global_position.z
+		c.world.add_element_sphere(mag_wall, 2.5, STRIKE, 4.0, 20.0)
+		check(await until(3.0, func() -> bool: return floor_pickup.global_position.z < floor_z0 - 2.0 and floor_pickup.global_position.y >= 4.0),
+			"pickup resting on concrete floor slides horizontally toward lower charged steel wall (z: %.2f -> %.2f, y=%.2f)" % [floor_z0, floor_pickup.global_position.z, floor_pickup.global_position.y])
+		floor_pickup.queue_free()
+
 		steel_raft.queue_free()
 		foam_only_raft.queue_free()
 		light_steel_raft.queue_free()
