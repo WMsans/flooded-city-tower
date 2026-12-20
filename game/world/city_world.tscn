@@ -13,6 +13,7 @@
 [ext_resource type="Script" uid="uid://djr7en5bpai1i" path="res://game/world/terrain_debris.gd" id="debris"]
 [ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
 [ext_resource type="Script" path="res://game/world/erosion.gd" id="erosion"]
+[ext_resource type="Script" path="res://game/world/sea_ice.gd" id="sea_ice"]
 [ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
 [ext_resource type="Script" uid="uid://dp7n6furbmiwc" path="res://game/world/flood_hazards.gd" id="hazards"]
 [ext_resource type="Script" uid="uid://b06suk8yhino" path="res://game/world/keeper.gd" id="keeper"]
@@ -157,6 +158,10 @@ city = NodePath("..")
 
 [node name="Erosion" type="Node" parent="." node_paths=PackedStringArray("city")]
 script = ExtResource("erosion")
+city = NodePath("..")
+
+[node name="SeaIce" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("sea_ice")
 city = NodePath("..")
 
 [node name="Blast" type="Node" parent="." node_paths=PackedStringArray("city")]

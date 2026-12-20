@@ -174,6 +174,73 @@ func _run() -> void:
 		"the second slick chain-detonates from the first (booms=%d)" % slick_booms.size())
 	_clear()
 
+	print("a shock zone added over a slick detonates it")
+	at = Vector3(-20.0, LEVEL, 40.0)
+	slick_booms.clear()
+	c.hazards.add(at, Mat.FUEL, {})
+	check(c.hazards.zones.size() == 1 and c.hazards.zones[0].kind == &"slick", "a slick floats there")
+	c.hazards.add(at, Mat.WATER, {"charge": 1.0})
+	await step(2)
+	check(slick_booms.size() == 1 and c.hazards.zones.size() == 1 and c.hazards.zones[0].kind == &"shock",
+		"shock over slick explodes once and clears the slick (booms=%d, zones=%d)" % [slick_booms.size(), c.hazards.zones.size()])
+	_clear()
+
+	print("frosted rubble shot on the sea leaves floating ice")
+	var sea := Vector3(-20.0, LEVEL, 50.0)
+	var ice_player: Player = await _shooter(Vector3(-16.0, LEVEL + 1.0, 50.0), sea, Mat.RUBBLE, {"frost": 1.0})
+	check(ice_player.sprayer.spray_once(), "frosted rubble fired")
+	check(await until(1.0, func() -> bool: return c.bodies.all().size() == 1), "frosted shot leaves an ice body")
+	var ice_body: RigidBody3D = c.bodies.all()[0] if not c.bodies.all().is_empty() else null
+	var ice_frag: VoxelFragment = c.bodies.fragment_of(ice_body) if ice_body else null
+	var ice_mats: Dictionary = ice_frag.get_materials() if ice_frag else {}
+	check(ice_frag != null and float(ice_mats.get(Mat.ICE, 0.0)) > 0.0, "the body is Mat.ICE")
+	check(await until(1.0, func() -> bool:
+		var m := ice_body.get_node_or_null(^"VoxelMesh") as MeshInstance3D if is_instance_valid(ice_body) else null
+		return m != null and is_equal_approx(m.get_aabb().size.x, 2.5) and is_equal_approx(m.get_aabb().size.y, 0.5)),
+		"ice crust is 2.5 m wide and 0.5 m thick")
+	await wait(1.0)
+	check(is_instance_valid(ice_body) and absf(ice_body.global_position.y - LEVEL) < 0.3,
+		"it floats at the waterline (y=%.2f)" % (ice_body.global_position.y if is_instance_valid(ice_body) else -999.0))
+	if is_instance_valid(ice_body):
+		ice_body.queue_free()
+	await step(2)
+	ice_player.queue_free()
+	_clear()
+
+	print("sea ice melts by day and faster in harmful night water")
+	var day_ice: RigidBody3D = c.sea_ice.crust(Vector3(-20.0, LEVEL, 50.0))
+	var day_ref: WeakRef = weakref(day_ice)
+	check(day_ice != null and c.bodies.fragment_of(day_ice) != null, "crust spawns an ice body")
+	await wait(24.0)
+	check(is_instance_valid(day_ice), "day ice still floats at 24 s")
+	check(await until(3.0, func() -> bool: return day_ref.get_ref() == null), "day ice melts by 27 s")
+	c.flood.harmful = true
+	var night_ice: RigidBody3D = c.sea_ice.crust(Vector3(-20.0, LEVEL, 50.0))
+	var night_ref: WeakRef = weakref(night_ice)
+	await wait(9.0)
+	check(is_instance_valid(night_ice), "night ice still floats at 9 s")
+	check(await until(3.0, func() -> bool: return night_ref.get_ref() == null), "night ice melts by 12 s")
+	var clock := RunClock.new()
+	clock.flood = c.flood
+	clock.night = 2
+	_root.add_child(clock)
+	var weather := Weather.new()
+	weather.city = c
+	weather.clock = clock
+	_root.add_child(weather)
+	var surge: Array[StringName] = [&"surge"]
+	weather.tonight = surge
+	c.flood.harmful = true
+	var surge_ice: RigidBody3D = c.sea_ice.crust(Vector3(-20.0, LEVEL, 50.0))
+	var surge_ref: WeakRef = weakref(surge_ice)
+	await wait(4.0)
+	check(is_instance_valid(surge_ice), "surge-night ice still floats at 4 s")
+	check(await until(3.0, func() -> bool: return surge_ref.get_ref() == null), "surge halves night melt (gone by 7 s)")
+	weather.queue_free()
+	clock.queue_free()
+	await step(2)
+	c.flood.harmful = false
+
 	print("at most MAX_ZONES, oldest first out")
 	for i in 40:
 		c.hazards.add(Vector3(-60.0 + i * 5.0, LEVEL, 30.0), Mat.FUEL, {})

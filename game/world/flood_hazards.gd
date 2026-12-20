@@ -78,12 +78,23 @@ func add(at: Vector3, carrier: int, state: Dictionary, radius := 2.0) -> void:
 		z.life = float(LIFE[kind])
 		if kind == &"shock":
 			z.charge = maxf(z.charge, float(state[&"charge"]))
+			_shock_slicks(z)
 		elif kind == &"hot":
 			z.temperature = maxf(z.temperature, float(state[&"temperature"]))
 		elif kind == &"chill":
 			z.temperature = CHILL
 	if float(state.get(&"fire_strength", 0.0)) > ChemBody.WRITE:
 		ignite(at)
+
+
+## Detonates every slick overlapping a new shock zone.
+func _shock_slicks(z: Zone) -> void:
+	var lit: Array[Zone] = []
+	for other in zones:
+		if other.kind == &"slick" and Vector2(other.position.x - z.position.x, other.position.z - z.position.z).length() <= other.radius + z.radius:
+			lit.append(other)
+	for other in lit:
+		_detonate(other)
 
 
 ## Detonates every slick `p` lies in.

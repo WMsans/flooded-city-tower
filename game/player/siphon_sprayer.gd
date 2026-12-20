@@ -606,6 +606,8 @@ func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> voi
 func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	if veneer or not mat in BUOYANT_RAFT_MATS:
+		if float(st.get(&"frost", 0.0)) >= 0.3:
+			player.city.sea_ice.crust(point)
 		return
 	var spawn_at := point + Vector3.UP * 0.3
 	var space := player.get_world_3d().direct_space_state
