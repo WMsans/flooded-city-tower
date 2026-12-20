@@ -94,7 +94,7 @@ func _run() -> void:
 	var base := Shot.stream(Mat.FOAM, {})
 	check(base.trajectory == &"stream" and not base.veneer and base.veneer_scale == 3.0 and base.ribbon_len == 0.0
 		and base.pellets == 1 and base.bounces == 0 and base.echoes == 0 and Shot.MAX_PROJECTILES == 18
-		and base.radius == 0.5 and base.cost == 1 and base.speed == 26.0 and base.gravity == 14.0
+		and base.radius == 0.5 and base.cost == 1 and base.cost_scale == 1.0 and base.speed == 26.0 and base.gravity == 14.0
 		and base.cooldown == 0.08 and base.recoil == 0.6, "the base shot is the Stream")
 	live.reset()
 	check(live.items.is_empty() and live.modify(Stats.DIG_RADIUS, 1.0) == 1.0, "reset leaves no relics")
@@ -639,8 +639,45 @@ func _run() -> void:
 	var r_ss2 := Shot.stream(Mat.FOAM, {})
 	r_ss2.cost = 4
 	r_sc1.emit(&"on_shot", [r_ss2])
-	check(r_ss1.pellets == 3 and r_ss2.pellets == 5 and r_ss1.cost == 6 and r_ss2.cost == 6,
-		"scatter cluster 1/2: pellets 3/5 and cost x1.5 (costs %d, %d)" % [r_ss1.cost, r_ss2.cost])
+	check(r_ss1.pellets == 3 and r_ss2.pellets == 5
+		and is_equal_approx(r_ss1.cost_scale, 1.5) and is_equal_approx(r_ss2.cost_scale, 1.5)
+		and is_equal_approx(r_ss1.copy().cost_scale, 1.5),
+		"scatter cluster 1/2: pellets 3/5 and cost x1.5 (scales %.2f, %.2f)" % [r_ss1.cost_scale, r_ss2.cost_scale])
+	var r_sc_sp := SiphonSprayer.new()
+	_root.add_child(r_sc_sp)
+	r_sc_sp.relics.add(&"scatter_cluster")
+	r_sc_sp.tank.fill(Mat.FOAM, {}, 1)
+	var r_sc_shot := r_sc_sp.make_shot()
+	check(r_sc_shot != null and r_sc_shot.pellets == 3 and r_sc_shot.cost == 2,
+		"scatter cluster 1 through make_shot: pellets 3, base cost 1 rounds to 2 (cost %d)" % r_sc_shot.cost)
+	r_sc_sp.queue_free()
+	var r_ms_a := SiphonSprayer.new()
+	_root.add_child(r_ms_a)
+	r_ms_a.relics.add(&"mortar")
+	r_ms_a.relics.add(&"scatter_cluster")
+	r_ms_a.tank.fill(Mat.FOAM, {}, 1)
+	var r_ms_a_shot := r_ms_a.make_shot()
+	r_ms_a.queue_free()
+	var r_ms_b := SiphonSprayer.new()
+	_root.add_child(r_ms_b)
+	r_ms_b.relics.add(&"scatter_cluster")
+	r_ms_b.relics.add(&"mortar")
+	r_ms_b.tank.fill(Mat.FOAM, {}, 1)
+	var r_ms_b_shot := r_ms_b.make_shot()
+	r_ms_b.queue_free()
+	check(r_ms_a_shot != null and r_ms_b_shot != null and r_ms_a_shot.cost == 6 and r_ms_b_shot.cost == 6
+		and r_ms_a_shot.pellets == 3 and r_ms_b_shot.pellets == 3,
+		"mortar + scatter cost is order-independent through make_shot (mortar first %d, scatter first %d)" % [r_ms_a_shot.cost, r_ms_b_shot.cost])
+	var r_sc_free := SiphonSprayer.new()
+	_root.add_child(r_sc_free)
+	r_sc_free.relics.add(&"scatter_cluster")
+	r_sc_free.relics.add(&"rebound_charge")
+	r_sc_free.tank.fill(Mat.FOAM, {}, 3)
+	r_sc_free.relics.emit(&"on_bounce", [&"rubber"])
+	var r_sc_free_shot := r_sc_free.make_shot()
+	check(r_sc_free_shot != null and r_sc_free_shot.cost == 0 and r_sc_free_shot.pellets == 3 and r_sc_free.tank.total() == 3,
+		"scatter + free shot: cost stays 0 and tank untouched (cost %d, left %d)" % [r_sc_free_shot.cost, r_sc_free.tank.total()])
+	r_sc_free.queue_free()
 	var r_ric2 := RelicSet.new()
 	r_ric2.add(&"ricochet_glob")
 	r_ric2.add(&"ricochet_glob")

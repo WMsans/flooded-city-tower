@@ -199,6 +199,8 @@ func make_shot() -> Shot:
 		return null
 	var shot := Shot.stream(int(drawn.material), drawn.state)
 	relics.emit(&"on_shot", [shot])
+	if shot.cost > 0:
+		shot.cost = maxi(1, roundi(float(shot.cost) * shot.cost_scale))
 	if shot.cost <= 0:
 		tank.fill(int(drawn.material), drawn.state, 1)
 		shot.cost = 0

@@ -21,4 +21,4 @@ func tier() -> StringName:
 
 func on_shot(shot: Shot) -> void:
 	shot.pellets += 2 * stacks
-	shot.cost = maxi(1, roundi(float(shot.cost) * 1.5))
+	shot.cost_scale *= 1.5

@@ -10,6 +10,7 @@ var radius := 0.5
 var speed := 26.0
 var gravity := 14.0
 var cost := 1 ## units it takes from the tank
+var cost_scale := 1.0 ## fractional multiplier applied once in SiphonSprayer.make_shot
 var cooldown := 0.08 ## s before the next
 var recoil := 0.6
 var trajectory: StringName = &"stream" ## &"stream", &"mortar", &"jet" or &"cannonball"
@@ -38,6 +39,7 @@ func copy() -> Shot:
 	s.speed = speed
 	s.gravity = gravity
 	s.cost = cost
+	s.cost_scale = cost_scale
 	s.cooldown = cooldown
 	s.recoil = recoil
 	s.trajectory = trajectory
