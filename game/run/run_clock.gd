@@ -10,12 +10,16 @@ signal rescued ## once, at the dawn after the last night
 enum { DAY, DUSK, NIGHT, DAWN }
 
 const NIGHTS := 5
-const RISES: Array[float] = [16.0, 20.0, 24.0, 28.0, 32.0] ## metres the flood rises in each night
+const RISES: Array[float] = [22.0, 32.0, 42.0, 42.0, 42.0] ## metres the flood rises in each night
 const RISE_SHARE := 125.0 / 150.0 ## of the night: the water is up before the night is over
 const FLOTSAM := 6 ## pieces washed up round each player at a dawn, within the debris budget
 const FLOTSAM_REACH := 60.0 ## metres from the player they lie within
+const FLOTSAM_MATS: Array[int] = [Mat.FOAM, Mat.TIMBER] ## materials washed up at dawn
 
-@export var flood: Flood
+@export var flood: Flood:
+	set(v):
+		flood = v
+		_sync_flood_harmful()
 @export var city: CityWorld ## where dawn flotsam washes up; none without it
 @export var durations := {DAY: 300.0, DUSK: 60.0, NIGHT: 150.0}
 
@@ -24,6 +28,7 @@ var phase := DAY:
 		if v == phase:
 			return
 		phase = v
+		_sync_flood_harmful()
 		if _silent:
 			return
 		_left = durations.get(v, 0.0)
@@ -42,6 +47,12 @@ func start() -> void:
 	running = true
 	phase = DAY
 	_left = durations[DAY]
+	_sync_flood_harmful()
+
+
+func _sync_flood_harmful() -> void:
+	if flood:
+		flood.harmful = phase == NIGHT
 
 
 func _process(dt: float) -> void:
@@ -86,8 +97,7 @@ func _wash_up() -> void:
 			at.y = city.flood.level + 0.25
 			if city.generator.is_solid(at) or city.world.get_density(at) > 0.0:
 				continue
-			var mats := SiphonSprayer.BUOYANT_RAFT_MATS
-			city.debris.spawn_piece(at, mats[rng.randi() % mats.size()])
+			city.debris.spawn_piece(at, FLOTSAM_MATS[rng.randi() % FLOTSAM_MATS.size()])
 			left -= 1
 
 

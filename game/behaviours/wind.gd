@@ -9,12 +9,15 @@ const EVERY := 0.1 ## seconds between its work on the voxels
 const MOUTH := 1.0 ## metres: the cone's least half-width, at its mouth
 const AIR := {"wetness": 0.0, "temperature": 20.0}
 const DUSTY: Array[int] = [Mat.RUBBLE, Mat.SAND, Mat.BROKEN_CONCRETE, Mat.CHAR]
+const SHELTER := 12.0 ## metres upwind a solid body shelters a body from the push
+const SHELTER_KEEP := 0.05 ## of the push a sheltered body still feels
 
 @export var strength := 1500.0 ## N on each square metre of a body's face, at the mouth: a 1 m foam block (88 kg) flies, timber barely drifts
 @export var length := 8.0
 @export var angle := 20.0 ## half-angle, degrees
 
 var blowing := false
+var force_scale := 1.0 ## times its push: a front's gust and dusk ramp
 var gust := Callable() ## set: a front, blowing in a box `length` a side round every player at gust.call(height) of its strength
 @export var carry := {} ## element values the wind carries with it
 
@@ -44,12 +47,22 @@ func _physics_process(dt: float) -> void:
 		if not is_instance_valid(e[0]):
 			continue
 		var b: Node3D = e[0]
-		var push: Vector3 = dir * strength * e[1] * _falloff(b.global_position)
-		if b is Mutant or b is Player:
-			b.push(push / (b.mass if b is Mutant else 80.0))
+		var push: Vector3 = dir * strength * force_scale * e[1] * _falloff(b.global_position)
+		var at: Vector3 = b.global_position + (Vector3.UP * Player.CHEST if b is Player else Vector3.ZERO)
+		if sheltered(city, at, dir):
+			push *= SHELTER_KEEP
+		if b is Player:
+			var p := b as Player
+			var scale := p.sprayer.stat(Stats.WIND_PUSH, 1.0) if p.sprayer != null else 1.0
+			p.push(push / 80.0 * scale)
 		elif b is RigidBody3D and not (b as RigidBody3D).freeze:
 			(b as RigidBody3D).sleeping = false
 			(b as RigidBody3D).apply_central_force(push)
+
+
+## Whether solid terrain within SHELTER metres upwind of `at` along `-dir` shelters a body there.
+static func sheltered(city: CityWorld, at: Vector3, dir: Vector3) -> bool:
+	return city != null and dir.length_squared() > 0.0 and not city.world.raycast(at, -dir, SHELTER).is_empty()
 
 
 func _falloff(p: Vector3) -> float:
@@ -73,7 +86,7 @@ func _find_bodies(city: CityWorld) -> void:
 	_query.transform = Transform3D(Basis(), global_position - global_basis.z.normalized() * length * 0.5)
 	_query.collision_mask = 1 | 2 | 4
 	var seen := {}
-	for hit in Steam.rigid_hits(get_world_3d().direct_space_state, _query, true):
+	for hit in Geyser.rigid_hits(get_world_3d().direct_space_state, _query, true):
 		var b: Node3D = hit.collider
 		if seen.has(b) or not _in_cone(b.global_position, length):
 			continue
@@ -81,11 +94,11 @@ func _find_bodies(city: CityWorld) -> void:
 		_bodies.append([b, _face(city, b)])
 
 
-## A front's bodies: players, mutants and pieces within half of `length` of a player.
+## A front's bodies: players and pieces within half of `length` of a player.
 func _gather(city: CityWorld) -> void:
 	_bodies.clear()
 	var players := get_tree().get_nodes_in_group(&"player")
-	for b: Node3D in players + get_tree().get_nodes_in_group(&"mutant") + city.bodies.all():
+	for b: Node3D in players + city.bodies.all():
 		if players.any(func(p: Node3D) -> bool: return _boxed(p.global_position, b.global_position)):
 			_bodies.append([b, _face(city, b)])
 
@@ -115,7 +128,7 @@ func _face(city: CityWorld, b: Node3D) -> float:
 	var f := city.bodies.fragment_of(b as RigidBody3D) if b is RigidBody3D else null
 	if f:
 		return pow(f.get_volume(), 2.0 / 3.0)
-	if b is CharacterBody3D or b is Mutant:
+	if b is CharacterBody3D:
 		return 0.7
 	var box := AABB()
 	for o in (b as CollisionObject3D).get_shape_owners():

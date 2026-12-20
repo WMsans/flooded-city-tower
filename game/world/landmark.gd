@@ -26,6 +26,36 @@ var _clock := 0.0
 
 func _ready() -> void:
 	city.world.build_sphere(global_position, CORE, Mat.FOUNDATION)
+	if kind == &"boiler":
+		_lay_fuel()
+
+
+## A fuel drum and a shallow unlit oil pool on the deck beside a ship's boiler, clear of its live heat.
+func _lay_fuel() -> void:
+	var drum := fuel_spot(city.generator, global_position, 0.0)
+	var pool := fuel_spot(city.generator, global_position, -PI * 0.5)
+	if drum.is_finite():
+		city.world.build_cylinder(Transform3D(Basis(), drum + Vector3(0, 0.65, 0)), 0.45, 0.6, Mat.FUEL, true)
+	if pool.is_finite():
+		city.world.build_cylinder(Transform3D(Basis(), pool + Vector3(0, 0.25, 0)), 1.15, 0.2, Mat.FUEL, true)
+		city.world.add_element_sphere(pool + Vector3(0, 0.4, 0), 1.2, {"oil": 1.0}, 0.2, 20.0)
+
+
+## A clear deck surface 4.5-7 m from `origin` in the general direction of `base_angle`, or Vector3.INF.
+static func fuel_spot(g: CityTerrainGenerator, origin: Vector3, base_angle: float) -> Vector3:
+	for r: float in [4.5, 5.2, 6.0, 7.0]:
+		for k in 8:
+			var ang := base_angle + k * TAU / 8.0
+			var x := origin.x + cos(ang) * r
+			var z := origin.z + sin(ang) * r
+			var y := origin.y + 1.5
+			while y >= origin.y - 6.0:
+				if g.is_solid(Vector3(x, y, z)):
+					if not g.is_solid(Vector3(x, y + 1.0, z)) and not g.is_solid(Vector3(x, y + 2.0, z)):
+						return Vector3(x, y, z)
+					break
+				y -= 0.5
+	return Vector3.INF
 
 
 ## The state it gives.

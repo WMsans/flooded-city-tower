@@ -1,5 +1,5 @@
 # tests/run.sh run
-# A run: five cycles of day, dusk, night and dawn, the flood up 16, 20, 24, 28 and 32 m in the nights; won at the fifth
+# A run: five cycles of day, dusk, night and dawn, the flood up 22, 32, 42, 42 and 42 m in the nights; won at the fifth
 # dawn, with flotsam washed up at each; lost, once, at the first death; restarted on the same seed or a new one.
 extends TestLib
 
@@ -33,6 +33,7 @@ func dawn(clock: RunClock) -> void:
 
 func _run() -> void:
 	print("five nights")
+	check(RunClock.RISES == [22.0, 32.0, 42.0, 42.0, 42.0], "flood curve")
 	var main := await game()
 	var clock: RunClock = main.get_node("RunClock")
 	var state: RunState = main.get_node("RunState")
@@ -51,7 +52,7 @@ func _run() -> void:
 	check(phases.count(RunClock.DAWN) == 5 and phases.count(RunClock.NIGHT) == 5, "five nights, five dawns (%s)" % [phases])
 	check(phases.slice(0, 4) == [RunClock.DUSK, RunClock.NIGHT, RunClock.DAWN, RunClock.DAY], "a dawn leads into the next day")
 	check(clock.night == 5, "the last cycle is night 5")
-	var rise := 0.0 # 120 m, and half a night's again for each surge in the seed's weather
+	var rise := 0.0 # 180 m, and half a night's again for each surge in the seed's weather
 	for n in RunClock.NIGHTS:
 		rise += RunClock.RISES[n] * (Weather.SURGE if Weather.schedule(city.run_seed)[n].has(&"surge") else 1.0)
 	check(is_equal_approx(city.flood.level, start_level + rise), "the flood rose %.0f m in all (%.1f)" % [rise, city.flood.level - start_level])
@@ -59,7 +60,7 @@ func _run() -> void:
 	check(ends == [&"won"], "won once, at the last dawn (%s)" % [ends])
 
 	print("one night's rise")
-	check(is_equal_approx(after_night_1[0] - start_level, 16.0), "night 1 rises 16 m (%.1f)" % (after_night_1[0] - start_level))
+	check(is_equal_approx(after_night_1[0] - start_level, 22.0), "night 1 rises 22 m (%.1f)" % (after_night_1[0] - start_level))
 	main.queue_free()
 	await step(3)
 
@@ -73,7 +74,8 @@ func _run() -> void:
 	await dawn(clock)
 	var washed := city.debris.get_children().filter(func(n: Node) -> bool: return not before.has(n))
 	check(washed.size() == 6, "6 pieces at a dawn (%d)" % washed.size())
-	check(washed.all(func(n: RigidBody3D) -> bool: return n.get_meta(&"material_id") in SiphonSprayer.BUOYANT_RAFT_MATS), "that float")
+	check(RunClock.FLOTSAM_MATS == [Mat.FOAM, Mat.TIMBER], "dawn flotsam mats are FOAM and TIMBER")
+	check(washed.all(func(n: RigidBody3D) -> bool: return n.get_meta(&"material_id") in [Mat.FOAM, Mat.TIMBER]), "every dawn flotsam piece is FOAM or TIMBER")
 	check(washed.all(func(n: RigidBody3D) -> bool:
 		return Vector2(n.global_position.x - p.global_position.x, n.global_position.z - p.global_position.z).length() <= 60.5 \
 			and absf(n.global_position.y - city.flood.level) < 1.0), "on the waterline within 60 m of the player")
@@ -95,6 +97,22 @@ func _run() -> void:
 	main.queue_free()
 	await step(3)
 
+	print("dawn heal")
+	main = await game()
+	clock = main.get_node("RunClock")
+	p = main.get_node("Player")
+	p.active = false
+	p.hurt(40.0)
+	check(is_equal_approx(p.health, 60.0), "player hurt to 60 HP")
+	await wait(1.0)
+	check(is_equal_approx(p.health, 60.0), "no passive regen during the day (%.1f)" % p.health)
+	var heal_signals := []
+	p.health_changed.connect(func(h: float) -> void: heal_signals.append(h))
+	await dawn(clock)
+	check(is_equal_approx(p.health, 100.0) and heal_signals.has(100.0), "dawn heals living player to 100 HP and emits health_changed")
+	main.queue_free()
+	await step(3)
+
 	print("the first death")
 	main = await game()
 	var fresh := _count(_root) # what a fresh start holds
@@ -105,6 +123,7 @@ func _run() -> void:
 	p.active = false
 	ends = record(state)
 	await until(10.0, func() -> bool: return clock.phase == RunClock.NIGHT)
+	check(city.flood.harmful, "flood is harmful during NIGHT")
 	p.hurt(100.0)
 	check(ends == [&"died"], "loses the run at once (%s)" % [ends])
 	var screen := main.get_node_or_null(^"EndScreen")
@@ -126,6 +145,61 @@ func _run() -> void:
 	var other: Node = next.restart(false)
 	await step(5)
 	check((other.get_node("City") as CityWorld).run_seed != old_seed, "a new seed")
+
+	print("clean restart mid-run")
+	main = await game()
+	clock = main.get_node("RunClock")
+	city = main.get_node("City")
+	p = main.get_node("Player")
+	var w := main.get_node(^"Weather") as Weather
+	var rubber_spot := Vector3(40.0, 10.0, 40.0)
+	city.charged_rubber.charge(rubber_spot, 1.5)
+	var build_target := Vector3(-4.0, 2.0, 0.0)
+	p.global_position = Vector3(-4.0, 2.1, 2.0)
+	await step(2)
+	stock(p, Mat.FOAM, 10)
+	p.look_at_point(build_target)
+	await step(2)
+	p.sprayer.spray_once()
+	await until(1.5, func() -> bool: return city.built.has(build_target))
+	clock.durations = {RunClock.DAY: 300.0, RunClock.DUSK: 60.0, RunClock.NIGHT: 150.0}
+	var fronts: Array[StringName] = [&"surge", &"fog"]
+	w.tonight = fronts
+	clock.set_phase_progress(RunClock.NIGHT, 20.0 / float(clock.durations[RunClock.NIGHT]), true)
+	await step(5)
+	check(city.charged_rubber.is_charged(rubber_spot) and city.built.has(build_target),
+		"old run has charged rubber and a built cell")
+	check(Sight.reach < INF and is_equal_approx(clock.rise_scale, Weather.SURGE),
+		"old run has fog sight and a surge rise (%.1f, %.2f)" % [Sight.reach, clock.rise_scale])
+	var old_exposure := p.get_node(^"Exposure")
+	old_exposure.set(&"cold", 1.0)
+	old_exposure.set(&"heat", 1.0)
+	var old_ice: RigidBody3D = city.sea_ice.crust(Vector3(40.0, city.flood.level, 40.0))
+	check(old_ice != null and not city.sea_ice._crusts.is_empty(), "old run has a sea-ice crust")
+	var next_clean: Node = main.restart(true)
+	check(not city.charged_rubber.is_charged(rubber_spot) and not city.built.has(build_target),
+		"restart clears the old run's charged rubber and built cells at once")
+	check(Sight.reach == INF and is_equal_approx(clock.rise_scale, 1.0),
+		"restart resets sight and rise at once (%.1f, %.2f)" % [Sight.reach, clock.rise_scale])
+	check(w.squall() == &"lull" and is_zero_approx(w.gust()),
+		"restart clears the old run's squall at once (%s, %.2f)" % [w.squall(), w.gust()])
+	check(is_zero_approx(city.erosion._acc) and city.sea_ice._crusts.is_empty(),
+		"restart clears the old run's erosion clocks and sea ice at once")
+	await step(5)
+	await (next_clean.get_node("City") as CityWorld).ready_to_play
+	await step(10)
+	var clean_city := next_clean.get_node("City") as CityWorld
+	var clean_clock := next_clean.get_node("RunClock") as RunClock
+	var clean_weather := next_clean.get_node(^"Weather") as Weather
+	check(not clean_city.charged_rubber.is_charged(rubber_spot), "new run has no charged rubber")
+	check(not clean_city.built.has(build_target), "new run has no built cells")
+	check(Sight.reach == INF, "new run sees without fog limit (%.1f)" % Sight.reach)
+	check(is_equal_approx(clean_clock.rise_scale, 1.0), "new run has no surge rise (%.2f)" % clean_clock.rise_scale)
+	check(clean_weather.squall() == &"lull" and is_zero_approx(clean_weather.gust()),
+		"new run is in a lull with no gust (%s, %.2f)" % [clean_weather.squall(), clean_weather.gust()])
+	var clean_exposure := (next_clean.get_node(^"Player") as Player).get_node(^"Exposure")
+	check(is_zero_approx(float(clean_exposure.get(&"cold"))) and is_zero_approx(float(clean_exposure.get(&"heat"))),
+		"new run starts with empty exposure")
 
 
 func _count(n: Node) -> int:

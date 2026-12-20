@@ -27,6 +27,12 @@ func _run() -> void:
 	check(is_equal_approx(city.flood.level, 0.0) and is_equal_approx(city.world.flood_height, 0.0), "the flood starts at 0")
 
 	print("flood")
+	# Seed 7's start is outside the player viewer's chemistry radius at WORLD_SCALE 1.5, so watch the foundation
+	# with a viewer of its own for the chemistry checks here.
+	var origin_viewer := VoxelViewer.new()
+	origin_viewer.position = Vector3(0, 4, 0)
+	origin_viewer.chemistry_distance = 40.0
+	_root.add_child(origin_viewer)
 	var at := Vector3(-5, 3, 0)
 	city.world.build_box(Transform3D(Basis(), at), Vector3(1.5, 1.0, 1.5), Mat.TIMBER, true)
 	await settle(city.world)
@@ -48,6 +54,7 @@ func _run() -> void:
 	check(is_equal_approx(city.flood.level, 2.0), "to where it was told")
 
 	print("a build left behind")
+	origin_viewer.queue_free()
 	main.queue_free()
 	await step(5)
 	var c := await city()

@@ -35,7 +35,7 @@ enum CityMaterial : uint8_t {
 	CITY_FOLIAGE,
 	CITY_SNOW,
 	CITY_WEATHERED_STONE,
-	CITY_GLASS, // in the set for building and behaviours; the city does not place it
+	CITY_GLASS, // brittle panes on walls, floating islands and the spire
 	CITY_MATERIALS,
 };
 
@@ -66,6 +66,7 @@ struct CityPOI {
 	int tier = 1;
 	uint32_t id = 0;
 	std::vector<CityProp> props;
+	std::vector<Vec3> pedestal_tops; // crate spot standing points atop this POI's thin support columns
 };
 
 struct CityTerrain : Generator {
@@ -79,12 +80,18 @@ struct CityTerrain : Generator {
 	void generate_block(const int origin[3], float cell, Voxel out[512]) const override;
 	Voxel voxel(int x, int y, int z, float cell) const; // the one voxel, as generate_block makes it
 	bool solid(Vec3 p, float cell = 0.5f) const;
+	uint8_t material(Vec3 p, float cell = 0.5f) const; // solid voxel's material, or 255 for air
 	// Outdoor standing points for one kind of thing (crate, crate_low, crate_mid, crate_high, drum, tank, slab,
 	// backpack, player, core): clear of solids, with floor 1.2 m below.
 	std::vector<Vec3> spawn_points(const std::string &kind) const;
+	// Positions of placed world features, not standing points: "rubber_pocket" is the solid CITY_RUBBER voxel of a
+	// waterline fender pocket on an island dock or ship hull, and "rubber_high" is the solid CITY_RUBBER voxel of a
+	// high cache on a spire crown or floating island.
+	std::vector<Vec3> feature_points(const std::string &kind) const;
 
 private:
 	bool lay_out(uint32_t attempt);
+	void place_pedestals();
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;
 	void near_pois_ptrs(const float lo[2], const float hi[2], std::vector<const CityPOI *> &out,
 			std::vector<CityPOI> &sky_buf) const;

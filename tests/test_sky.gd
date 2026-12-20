@@ -4,6 +4,9 @@ extends TestLib
 
 
 func _run() -> void:
+	print("front sky")
+	check(FrontSky.TINT.has(&"debris") and FrontSky.outline(&"debris").size() > 3, "storm debris has a jagged horizon outline")
+
 	print("clock progress")
 	var clock := RunClock.new()
 	clock.durations = {RunClock.DAY: 10.0, RunClock.DUSK: 4.0, RunClock.NIGHT: 8.0}

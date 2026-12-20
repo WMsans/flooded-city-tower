@@ -199,7 +199,7 @@ func apply_cycle(phase: int, progress: float) -> void:
 		var wm := city.flood.material
 		wm.set_shader_parameter(&"sky_color", k.sky_top)
 		wm.set_shader_parameter(&"sky_horizon_color", k.sky_hor)
-		wm.set_shader_parameter(&"water_color", k.water_c)
+		city.flood.set_base_water_color(k.water_c)
 		wm.set_shader_parameter(&"caustic_strength", float(k.caustics))
 		wm.set_shader_parameter(&"wave_strength", float(k.waves))
 

@@ -1,17 +1,35 @@
 class_name Nozzles
-## Delivery helpers for the Siphon-Sprayer's shots (a relic sets a shot's delivery).
+## Delivery and surface-painting helpers for the Siphon-Sprayer's shots.
 
 const WIDE_COAT_RANGE := 3.0
 const WIDE_COAT_DEPTH := 0.3
 const WIDE_COAT_PULSE := 14 ## units a base-size cone paints at most (half its ball, 7.1 m3); a bigger cone paints and pays more
 
 
-## Returns the shot direction for `delivery` along `aim_basis`.
-static func aim_dir(aim_basis: Basis, delivery: StringName, rng: RandomNumberGenerator, spread: float) -> Vector3:
+## Returns the shot direction for `trajectory` along `aim_basis`.
+static func aim_dir(aim_basis: Basis, trajectory: StringName, rng: RandomNumberGenerator, spread: float) -> Vector3:
 	var dir := -aim_basis.z.normalized()
-	if delivery == &"shot" and spread > 0.0:
+	if trajectory == &"stream" and spread > 0.0:
 		dir = (dir + aim_basis.x * rng.randf_range(-spread, spread) + aim_basis.y * rng.randf_range(-spread, spread)).normalized()
 	return dir
+
+
+## Paints a thin veneer shell of `radius` at `hit` on terrain or a fragment. Returns the m3 painted.
+static func paint_surface(city: CityWorld, hit: Dictionary, radius: float, mat: int, state: Dictionary,
+		stamp_fn: Callable) -> float:
+	var painted := 0.0
+	var col: Object = hit.collider
+	if col == city.world:
+		if mat != Mat.WATER:
+			painted = float(city.world.paint_sphere(hit.position, radius, mat, WIDE_COAT_DEPTH).get("volume", 0.0))
+		stamp_fn.call(hit.position, mat, state, radius)
+	elif col is RigidBody3D:
+		var frag := city.bodies.fragment_of(col)
+		if frag != null:
+			if mat != Mat.WATER:
+				painted = float(frag.paint_sphere(hit.position, radius, mat, WIDE_COAT_DEPTH).get("volume", 0.0))
+			stamp_fn.call(hit.position, mat, state, radius)
+	return painted
 
 
 ## Delivers a Wide Coat cone within WIDE_COAT_RANGE: paints terrain/fragments, applies carried state only to bodies,
@@ -31,15 +49,9 @@ static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, orig
 			city.hazards.add(origin + dir * d_water, mat, state)
 
 	if d_frag <= d_terr and not frag_hit.is_empty():
-		var frag := city.bodies.fragment_of(frag_hit.collider)
-		if frag != null:
-			if mat != Mat.WATER:
-				painted = float(frag.paint_sphere(frag_hit.position, radius, mat, WIDE_COAT_DEPTH).get("volume", 0.0))
-			stamp_fn.call(frag_hit.position, mat, state, radius)
+		painted = paint_surface(city, frag_hit, radius, mat, state, stamp_fn)
 	elif not terrain.is_empty():
-		if mat != Mat.WATER:
-			painted = float(city.world.paint_sphere(terrain.position, radius, mat, WIDE_COAT_DEPTH).get("volume", 0.0))
-		stamp_fn.call(terrain.position, mat, state, radius)
+		painted = paint_surface(city, {"collider": city.world, "position": terrain.position}, radius, mat, state, stamp_fn)
 
 	var ball := SphereShape3D.new()
 	ball.radius = radius
@@ -50,11 +62,9 @@ static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, orig
 	q.exclude = exclude
 	var max_reach := minf(minf(d_terr, d_frag) + 0.35, WIDE_COAT_RANGE)
 	var seen := {}
-	for hit in Steam.rigid_hits(space, q, true):
+	for hit in Geyser.rigid_hits(space, q, true):
 		var body := hit.collider as Node3D
 		if body == null or seen.has(body) or body.is_queued_for_deletion():
-			continue
-		if body is Mutant and (body as Mutant).mode == Mutant.DEAD:
 			continue
 		seen[body] = true
 		var to := body.global_position - origin

@@ -4,7 +4,7 @@ extends TestLib
 
 const FLOATS := {
 	"TIMBER": true, "RUBBER": true, "FOAM": true, "OVERGROWTH": true,
-	"FOLIAGE": true, "SNOW": true, "GLASS": true,
+	"FOLIAGE": true, "SNOW": true, "GLASS": false,
 	"CONCRETE": false, "STEEL": false, "RUBBLE": false,
 	"BRICK": false, "ROCK": false, "SAND": false, "RUSTED_STEEL": false,
 	"MOSS_STONE": false, "CLIFF_ROCK": false, "WEATHERED_STONE": false,
@@ -40,6 +40,20 @@ func _run() -> void:
 	check(defs[Mat.FOAM].soak == 0.0, "foam does not soak (%.2f)" % defs[Mat.FOAM].soak)
 	check(defs[Mat.STEEL].chem_electrical_resistivity >= 0.0 and defs[Mat.STEEL].chem_electrical_resistivity < 10.0, "steel conducts")
 	check(defs[Mat.RUSTED_STEEL].chem_electrical_resistivity >= 0.0 and defs[Mat.RUSTED_STEEL].chem_electrical_resistivity < 10.0, "rusted steel conducts")
+	check(MatRules.climbable(Mat.BRICK) and not MatRules.climbable(Mat.CONCRETE) and not MatRules.climbable(Mat.STEEL), "brick climbs, concrete and steel do not")
+	check(MatRules.fall_tier(Mat.RUBBER) == 0.0 and MatRules.fall_tier(Mat.FOAM) == 0.15 and MatRules.fall_tier(Mat.TIMBER) == 0.6 and MatRules.fall_tier(Mat.ICE) == 1.0 and MatRules.fall_tier(Mat.STEEL) == 1.6, "fall tiers")
+	check(MatRules.fall_tier(-1) == MatRules.HARD, "unknown material fall tier defaults to HARD")
+	check(MatRules.hardness(Mat.CONCRETE) == 3 and MatRules.hardness(Mat.ICE) == 2 and MatRules.hardness(Mat.GLASS) == 2
+		and MatRules.hardness(-1) == 0 and MatRules.hardness(999) == 0,
+		"MatRules hardness reads defs with bounds guard (%d, %d, %d, %d, %d)" % [
+			MatRules.hardness(Mat.CONCRETE), MatRules.hardness(Mat.ICE), MatRules.hardness(Mat.GLASS),
+			MatRules.hardness(-1), MatRules.hardness(999)])
+	check(MatRules.scarcity(Mat.RUBBER) == &"scarce" and MatRules.scarcity(Mat.FUEL) == &"scarce", "rubber and oil are scarce")
+	check(MatRules.CLIMBABLE.size() == 25 and MatRules.FALL_TIER.size() == 25 and MatRules.SCARCITY.size() == 25, "MatRules covers all 25 materials")
+	for m: int in ids.values():
+		check(MatRules.scarcity(m) in [&"abundant", &"common", &"localized", &"scarce", &"emergent"], "valid scarcity for mat %d" % m)
+	check(defs[Mat.GLASS].density >= 2500.0 and defs[Mat.TIMBER].density == 650.0, "glass sinks, timber floats")
+	check(Surface.is_slick({"material": Mat.BRICK, "wetness": 0.3, "oil": 0.0, "frost": 0.0}) and Surface.is_slick({"material": Mat.BRICK, "wetness": 0.0, "oil": 0.2, "frost": 0.0}) and Surface.is_slick({"material": Mat.BRICK, "wetness": 0.0, "oil": 0.0, "frost": 0.3}) and not Surface.is_slick({"material": Mat.BRICK, "wetness": 0.0, "oil": 0.0, "frost": 0.0}), "shedding thresholds")
 	var textured := ["RUBBLE", "CONCRETE", "TIMBER", "BROKEN_CONCRETE", "FOUNDATION", "ICE", "SLUDGE", "PERMAFROST",
 		"BRICK", "OVERGROWTH", "ROCK", "SAND", "RUSTED_STEEL",
 		"MOSS_STONE", "CLIFF_ROCK", "FOLIAGE", "SNOW", "WEATHERED_STONE"]

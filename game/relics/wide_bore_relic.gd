@@ -1,6 +1,6 @@
 class_name WideBoreRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): dig_radius per stack.
+## Widens the siphon dig radius by 20% per stack.
 
 
 func id() -> StringName:
@@ -12,12 +12,8 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "The siphon digs a wider ball."
-
-
-func color() -> Color:
-	return Color(0.9, 0.6, 0.2)
+	return "Carves wider siphon craters."
 
 
 func modify(stat: StringName, v: float) -> float:
-	return v * pow(1.15, stacks) if stat == Stats.DIG_RADIUS else v
+	return v * (1.0 + 0.20 * stacks) if stat == Stats.DIG_RADIUS else v

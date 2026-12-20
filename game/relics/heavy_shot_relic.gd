@@ -1,6 +1,6 @@
 class_name HeavyShotRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): shot_radius per stack.
+## Grows the shot radius by 18% per stack.
 
 
 func id() -> StringName:
@@ -12,12 +12,8 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "Shots are wider."
-
-
-func color() -> Color:
-	return Color(0.6, 0.4, 0.9)
+	return "Sprays larger building mass."
 
 
 func modify(stat: StringName, v: float) -> float:
-	return v * pow(1.15, stacks) if stat == Stats.SHOT_RADIUS else v
+	return v * (1.0 + 0.18 * stacks) if stat == Stats.SHOT_RADIUS else v

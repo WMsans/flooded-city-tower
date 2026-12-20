@@ -1,6 +1,6 @@
 # tests/run.sh contacts
 # What happens where pieces touch: sparks off scraped steel, magnets of charged steel, rubber's static, smoke that
-# hides the player, and the budget that keeps a chain from running away.
+# blocks sight, and the budget that keeps a chain from running away.
 extends TestLib
 
 var c: CityWorld
@@ -101,17 +101,12 @@ func _run() -> void:
 		p.queue_free()
 
 	print("smoke")
-	var player: Player = await player(c, Vector3(-1, 3, 3))
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	_root.add_child(k)
-	k.global_position = Vector3(-6, 2.7, 3)
-	check(await until(2.0, func() -> bool: return k.target == player), "a climber goes for the player it sees")
+	var from := Vector3(-6, 3.0, 3)
+	var to := Vector3(-1, 3.0, 3)
+	check(not Sight.blocked(from, to), "sight is clear before smoke")
 	for i in 8:
 		Haze.add(Vector3(-3.5, 3.0, 1.5 + i * 0.5), 1.5, 4.0)
-	check(await until(2.0, func() -> bool: return k.target != player), "and loses it behind smoke")
-	k.queue_free()
-	player.queue_free()
+	check(Sight.blocked(from, to), "and blocked behind smoke")
 
 	print("budget")
 	var done: Array[int] = [0]

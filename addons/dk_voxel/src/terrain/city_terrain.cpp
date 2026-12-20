@@ -15,7 +15,7 @@ namespace {
 constexpr float PI_F = 3.14159265f;
 // Every overall size, distance and altitude in the city is this many times its first design. Details (windows,
 // ribs, collars, relief, props, anything player-sized at the waterline) keep their size and repeat more often.
-constexpr float WORLD_SCALE = 4.0f;
+constexpr float WORLD_SCALE = 1.5f;
 constexpr float S = WORLD_SCALE;
 constexpr float BED = -14.0f; // the sea bed
 constexpr float FOUNDATION_HALF = 8.0f, FOUNDATION_TOP = 2.0f;
@@ -299,6 +299,9 @@ void add_island(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 	}
 	// Chunky timber dock jutting into the water on +X with pilings descending to seabed.
 	n.add(box(lp, rx * 0.52f, 0.4f, -2.4f, rx + 2.6f, 2.0f, 2.4f), CITY_TIMBER);
+	// Waterline rubber fender pockets on the outer dock sides.
+	n.add(box(lp, rx + 1.1f, 0.2f, 2.2f, rx + 2.5f, 2.6f, 2.95f), CITY_RUBBER);
+	n.add(box(lp, rx + 1.1f, 0.2f, -2.95f, rx + 2.5f, 2.6f, -2.2f), CITY_RUBBER);
 	if (cell <= 1.5f) {
 		for (int p = 0; p < 2; p++) {
 			const float px = rx * 0.72f + p * 3.8f;
@@ -377,6 +380,12 @@ void add_ship(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 		else if (sp_p.y > deck_y - 3.2f) hm = CITY_STEEL;
 		n.add(hull, hm);
 	}
+	// Waterline rubber fender pads hugging both hull flanks.
+	for (int side = -1; side <= 1; side += 2) {
+		const float z0 = side > 0 ? hb - 0.2f : -(hb + 1.2f);
+		const float z1 = side > 0 ? hb + 1.2f : -(hb - 0.2f);
+		n.add(box(sp_p, -hl * 0.15f, 0.2f, z0, hl * 0.15f, 2.8f, z1), CITY_RUBBER);
+	}
 	// Chunky perimeter gunwales & cargo hold coaming rims.
 	if (sp_p.y >= deck_y - 0.5f && sp_p.y <= deck_y + 2.5f) {
 		const float rim_out = box(sp_p, -hl, deck_y - 0.2f, -beam_here, hl, deck_y + 1.6f, beam_here);
@@ -445,6 +454,13 @@ void add_wall(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 			const float bay_z_sd = (thick - bay_depth) - std::fabs(lp.z);
 			const float bay_carve = std::max(bay_x_sd, std::max(bay_y_sd, bay_z_sd));
 			sd = std::max(sd, -bay_carve);
+			if (cell <= 1.5f && bay_dx < eff_w - 0.3f && lp.y > 4.8f && lp.y < crown_y - 5.4f) {
+				const float bcx = (std::round(lp.x / rib_period - 0.5f) + 0.5f) * rib_period;
+				const float pane_z = thick - bay_depth - 0.15f;
+				const float pane = box(Vec3(lp.x - bcx, lp.y, std::fabs(lp.z) - pane_z), -(eff_w - 0.4f), 4.6f, -0.3f,
+						eff_w - 0.4f, crown_y - 5.4f, 0.3f);
+				n.add(pane, CITY_GLASS);
+			}
 		}
 	}
 
@@ -538,6 +554,11 @@ void add_floating_island(Nearest &n, const CityPOI &poi, const Vec3 &lp, float c
 			n.add(box(lp, -rx * 0.85f, top_y + 0.1f, 2.5f, rx * 0.85f, top_y + 1.4f, 3.6f), CITY_BROKEN_CONCRETE);
 		}
 	}
+	// Glass windbreak panes on the deck barriers and a small rubber maintenance cache.
+	n.add(box(lp, -rx * 0.55f, top_y + 1.4f, 2.85f, rx * 0.55f, top_y + 3.2f, 3.1f), CITY_GLASS);
+	n.add(box(lp, -rx * 0.55f, top_y + 1.4f, -3.1f, rx * 0.55f, top_y + 3.2f, -2.85f), CITY_GLASS);
+	if ((poi.id & 1u) == 0u)
+		n.add(box(lp, rx * 0.50f, top_y + 0.4f, -1.0f, rx * 0.66f, top_y + 1.2f, 1.0f), CITY_RUBBER);
 	// Detailed tilted waffle-grid ruined building stub on the floating plaza.
 	const float bw = rx * 0.74f, bd = rz * 0.74f;
 	add_solid_building(n, lp, -bw * 0.5f, -bd * 0.5f, bw * 0.5f, bd * 0.5f, top_y - 1.5f, poi.roof_y,
@@ -578,6 +599,17 @@ void add_spire(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 			m = CITY_MOSS_STONE;
 		}
 		n.add(shaft, m);
+		// Vertical glass panes between the collar rings on all four faces.
+		if (cell <= 1.5f) {
+			const float gy = std::floor(lp.y / 14.0f) * 14.0f;
+			if (lp.y >= gy + 5.0f && lp.y <= gy + 11.4f) {
+				const float gw = 4.0f, r_in = core_r - 0.8f, r_out = core_r + 0.35f;
+				n.add(box(lp, r_in, gy + 5.0f, -gw, r_out, gy + 11.4f, gw), CITY_GLASS);
+				n.add(box(lp, -r_out, gy + 5.0f, -gw, -r_in, gy + 11.4f, gw), CITY_GLASS);
+				n.add(box(lp, -gw, gy + 5.0f, r_in, gw, gy + 11.4f, r_out), CITY_GLASS);
+				n.add(box(lp, -gw, gy + 5.0f, -r_out, gw, gy + 11.4f, -r_in), CITY_GLASS);
+			}
+		}
 
 		// Horizontal mechanical collar rings every 14 m up the spire.
 		const float collar_d = std::fabs(lp.y - std::round(lp.y / 14.0f) * 14.0f);
@@ -626,6 +658,8 @@ void add_spire(Nearest &n, const CityPOI &poi, const Vec3 &lp, float cell) {
 		const float c_in = box(lp, -(cw - 1.4f), crown_y - 0.2f, -(cw - 1.4f), cw - 1.4f, crown_y + 2.2f, cw - 1.4f);
 		n.add(std::max(c_out, -c_in), CITY_SNOW);
 	}
+	// High rubber maintenance cache on the crown deck.
+	n.add(box(lp, -1.5f * S, crown_y + 0.5f * S, 3.0f * S, 1.5f * S, crown_y + 1.4f * S, 5.0f * S), CITY_RUBBER);
 	// Twin chunky antenna masts rising +18 m above the crown with 3 cross-braces.
 	n.add(box(lp, -5.5f * S, crown_y, -1.1f * S, -3.3f * S, poi.roof_y, 1.1f * S), CITY_RUSTED_STEEL);
 	n.add(box(lp, 3.3f * S, crown_y, -1.1f * S, 5.5f * S, poi.roof_y, 1.1f * S), CITY_STEEL);
@@ -1475,6 +1509,7 @@ CityTerrain::CityTerrain(uint32_t p_seed) : seed(p_seed) {
 	instance_id = next_id.fetch_add(1, std::memory_order_relaxed);
 	for (uint32_t a = 0; a < ATTEMPTS && !fair; a++) fair = lay_out(a);
 	for (CityPOI &poi : pois) scatter_poi_props(poi, seed);
+	place_pedestals();
 }
 
 bool CityTerrain::lay_out(uint32_t attempt) {
@@ -1505,7 +1540,7 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	auto try_place = [&](CityPOI::Kind kind, int tier, int slot, float base_angle, float jitter_rad,
 							 float r_lo, float r_hi, float sx_lo, float sx_hi, float sz_lo, float sz_hi,
 							 float by_lo, float by_hi, float h_lo, float h_hi, bool tangent_yaw,
-							 bool prefer_open_water = true) -> bool {
+							 bool prefer_open_water = true, float top_lo = -1.0f, float top_hi = -1.0f) -> bool {
 		for (int t = 0; t < 80; t++) {
 			const uint32_t h1 = hash3(slot, t * 3 + 1, (int)kind, s);
 			const uint32_t h2 = hash3(slot, t * 3 + 2, (int)kind, s);
@@ -1523,11 +1558,22 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 			if (prefer_open_water && t < 40 && triangle_ridge_field(p.center.x, p.center.z, seed) > 0.56f) continue;
 			p.size.x = snap(range(h2, sx_lo, sx_hi) * S);
 			p.size.z = snap(range(h2 >> 16, sz_lo, sz_hi) * S);
-			// The sea bed and a ship's waterline stay put; a floating island's altitude grows with the world.
-			p.base_y = snap(range(h3, by_lo, by_hi) * (kind == CityPOI::FLOATING_ISLAND ? S : 1.0f));
-			const float height = snap(range(h3 >> 16, h_lo, h_hi) * S);
-			p.roof_y = p.base_y + height;
-			p.size.y = height;
+			// Floating island and spire tops are absolute design bands (metres above y=0), independent of
+			// WORLD_SCALE; the bounds pad stays inside the band so the exposed AABB top is too.
+			if (top_hi > 0.0f) {
+				p.roof_y = snap(range(h3, top_lo, top_hi - 2.5f * S));
+				if (kind == CityPOI::FLOATING_ISLAND) {
+					p.size.y = snap(range(h3 >> 16, h_lo, h_hi) * S);
+					p.base_y = p.roof_y - p.size.y;
+				} else {
+					p.base_y = snap(range(h3, by_lo, by_hi));
+					p.size.y = p.roof_y - p.base_y;
+				}
+			} else {
+				p.base_y = snap(range(h3, by_lo, by_hi));
+				p.size.y = snap(range(h3 >> 16, h_lo, h_hi) * S);
+				p.roof_y = p.base_y + p.size.y;
+			}
 			p.center.y = (p.base_y + p.roof_y) * 0.5f;
 			p.yaw = tangent_yaw ? (ang + PI_F * 0.5f + (unit(h1 >> 8) * 2.0f - 1.0f) * 0.35f)
 								: (unit(h1 >> 8) * 2.0f * PI_F);
@@ -1544,10 +1590,10 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	// 1. Spires (2): 1 primary Beacon Spire at mid-far range (holds backpack) + 1 taller Deep Frontier Spire far out,
 	// tall enough to tower above every building-mountain ridge as BotW-style guidance landmarks.
 	if (!try_place(CityPOI::SPIRE, 5, 0, turn, 0.45f, 235.0f, 325.0f, 16.0f, 18.0f, 16.0f, 18.0f,
-				BED, BED, 155.0f, 175.0f, false))
+				BED, BED, 0.0f, 0.0f, false, true, 215.0f, 250.0f))
 		return false;
 	if (!try_place(CityPOI::SPIRE, 5, 1, turn + PI_F, 0.85f, 385.0f, 490.0f, 16.0f, 20.0f, 16.0f, 20.0f,
-				BED, BED, 180.0f, 205.0f, false))
+				BED, BED, 0.0f, 0.0f, false, true, 250.0f, 290.0f))
 		return false;
 
 	// 2. Huge Walls (3-4): colossal outer-ring barriers in far high-stake territory (r = 260-460 m).
@@ -1594,24 +1640,25 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	for (int i = 0; i < ruin_count; i++) {
 		const float ang = turn + 0.4f + i * (2.0f * PI_F / ruin_count);
 		const float r_lo = (i < 2) ? 85.0f : 210.0f;
-		const float r_hi = (i < 2) ? 210.0f : 380.0f;
+		const float r_hi = (i < 2) ? 160.0f : 380.0f;
 		if (!try_place(CityPOI::RUIN_CLUSTER, 1, 40 + i, ang, 0.70f, r_lo, r_hi, 20.0f, 28.0f, 20.0f, 28.0f,
 					BED, BED, 38.0f, 58.0f, false))
 			return false;
 	}
 
-	// 6. Floating Islands (5-6): 2 mid-altitude (r = 150-290 m, y = 42-58 m) + 3-4 far high-altitude (r = 270-470 m, y = 58-86 m).
+	// 6. Floating Islands (5-6): 2 mid-altitude (r = 150-290 m, tops 135-165 m) + 3-4 far high-altitude (r = 270-470 m,
+	// tops 165-195 m).
 	for (int i = 0; i < 2; i++) {
 		const float ang = turn + 0.9f + i * PI_F;
 		if (!try_place(CityPOI::FLOATING_ISLAND, 4, 50 + i, ang, 0.75f, 150.0f, 290.0f, 20.0f, 28.0f, 20.0f, 28.0f,
-					42.0f, 58.0f, 14.0f, 18.0f, false, false))
+					0.0f, 0.0f, 14.0f, 18.0f, false, false, 135.0f, 165.0f))
 			return false;
 	}
 	const int far_floats = 3 + (int)(hash3(4, 2, 0, s) % 2);
 	for (int i = 0; i < far_floats; i++) {
 		const float ang = turn + 0.3f + i * (2.0f * PI_F / far_floats);
 		if (!try_place(CityPOI::FLOATING_ISLAND, 4, 55 + i, ang, 0.65f, 270.0f, 470.0f, 22.0f, 30.0f, 22.0f, 30.0f,
-					58.0f, 86.0f, 14.0f, 18.0f, false, false))
+					0.0f, 0.0f, 14.0f, 18.0f, false, false, 165.0f, 195.0f))
 			return false;
 	}
 
@@ -1749,6 +1796,117 @@ bool CityTerrain::solid(Vec3 p, float cell) const {
 	return voxel_at(p, cell, near).d >= 128;
 }
 
+uint8_t CityTerrain::material(Vec3 p, float cell) const {
+	const float lo[2] = {p.x - cell, p.z - cell}, hi[2] = {p.x + cell, p.z + cell};
+	std::vector<const CityPOI *> near;
+	std::vector<CityPOI> sky_buf;
+	near_pois_ptrs(lo, hi, near, sky_buf);
+	const Voxel v = voxel_at(p, cell, near);
+	return v.d >= 128 ? v.m : 255;
+}
+
+// Thin 1 m wide Timber/Rubble support columns under about one in three crate_low/crate_mid spots, so undermining a
+// column drops the relic standing on it.
+void CityTerrain::place_pedestals() {
+	const float PED_H = 2.5f, HALF = 0.5f;
+	struct Camp {
+		CityPOI *poi = nullptr;
+		bool low = false;
+		int want = 0;
+		int count = 0;
+	};
+	std::vector<Camp> camps;
+	int low_total = 0, mid_total = 0;
+	for (CityPOI &poi : pois) {
+		const bool low = poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER;
+		const bool mid = poi.kind == CityPOI::SHIP || poi.kind == CityPOI::WALL;
+		if (!low && !mid) continue;
+		const int want = low ? 2 : ((std::sqrt(poi.center.x * poi.center.x + poi.center.z * poi.center.z) > 280.0f * S) ? 4 : 3);
+		camps.push_back({&poi, low, want, 0});
+		if (low) low_total += want;
+		else mid_total += want;
+	}
+	int low_target = (low_total + 1) / 3, mid_target = (mid_total + 1) / 3;
+	for (Camp &c : camps) {
+		if (!c.low || low_target <= 0) continue;
+		c.count = 1;
+		low_target--;
+	}
+	for (Camp &c : camps) {
+		if (c.low || mid_target <= 0) continue;
+		c.count = 1;
+		mid_target--;
+	}
+	for (Camp &c : camps) {
+		if (c.low || c.want < 4 || mid_target <= 0 || c.count >= 2) continue;
+		c.count++;
+		mid_target--;
+	}
+	for (Camp &c : camps) {
+		if (c.low || mid_target <= 0) continue;
+		c.count++;
+		mid_target--;
+	}
+
+	for (Camp &camp : camps) {
+		CityPOI &poi = *camp.poi;
+		if (camp.count <= 0) continue;
+		const float lo[2] = {poi.bmin.x - 1.0f, poi.bmin.z - 1.0f};
+		const float hi[2] = {poi.bmax.x + 1.0f, poi.bmax.z + 1.0f};
+		std::vector<const CityPOI *> near;
+		std::vector<CityPOI> sky_buf;
+		near_pois_ptrs(lo, hi, near, sky_buf);
+		std::vector<ActivePOI> active;
+		const float y_hi = poi.bmax.y + 1.5f;
+		const float y_lo = std::max(camp.low ? 2.0f : 4.0f * S, 1.5f);
+		for (int k = 0; k < camp.count; k++) {
+			bool placed = false;
+			for (int t = 0; t < 96 && !placed; t++) {
+				const uint32_t h = hash3(t, 701 + k * 17, (int)poi.id, seed + 829u);
+				const float px = range(h, poi.bmin.x + 2.0f, poi.bmax.x - 2.0f);
+				const float pz = range(h >> 16, poi.bmin.z + 2.0f, poi.bmax.z - 2.0f);
+				bool near_ped = false;
+				for (const Vec3 &prev : poi.pedestal_tops) {
+					const float dx = px - prev.x, dz = pz - prev.z;
+					if (dx * dx + dz * dz < 9.0f) near_ped = true;
+				}
+				if (near_ped) continue;
+				const size_t n_active = gather_active(near, px - 1.5f, y_lo - 2.0f, pz - 1.5f, px + 1.5f,
+						y_hi + 2.0f, pz + 1.5f, 0.5f, active);
+				auto is_sol = [&](const Vec3 &p) {
+					Nearest nr;
+					add_ground(nr, p, seed);
+					for (size_t i = 0; i < n_active; i++) add_poi_active(nr, active[i], p, 0.5f);
+					return sdf_to_density(std::clamp(nr.sd / 0.5f, -2.0f, 2.0f)) >= 128;
+				};
+				for (float py = y_hi; py >= y_lo; py -= 0.5f) {
+					if (!is_sol(Vec3(px, py, pz))) continue;
+					const float top = py + PED_H;
+					const Vec3 stand(px, top + 1.0f, pz);
+					if (top + 1.8f > y_hi || is_sol(stand) || is_sol(Vec3(px, stand.y + 0.8f, pz)))
+						break;
+					bool clear = true;
+					for (float dy : {-0.4f, 0.5f})
+						for (float d : {-0.85f, 0.85f}) {
+							if (is_sol(Vec3(px + d, top + dy, pz)) || is_sol(Vec3(px, top + dy, pz + d))) clear = false;
+						}
+					if (!clear) break;
+					CityProp pr;
+					pr.shape = CityProp::OBB;
+					pr.pos = Vec3(px, py + (PED_H - 0.5f) * 0.5f, pz);
+					pr.half_extents = Vec3(HALF, (PED_H + 0.5f) * 0.5f, HALF);
+					pr.material = ((h >> 8) & 1u) ? CITY_TIMBER : CITY_RUBBLE;
+					finalize_prop_bounds(pr);
+					poi.props.push_back(pr);
+					poi.pedestal_tops.push_back(stand);
+					placed = true;
+					break;
+				}
+			}
+		}
+	}
+}
+
 std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 	std::vector<Vec3> out;
 	if (kind == "core") return {Vec3(0, 3, 0)};
@@ -1815,9 +1973,12 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 		for (const CityPOI &p : pois) {
 			const float d = dist_of(p);
 			if (tier_kind == "crate_low" && (p.kind == CityPOI::ISLAND || p.kind == CityPOI::RUIN_CLUSTER)) {
-				place_on_poi(p, 2, 2.0f, p.bmax.y + 1.5f, 11u, dst);
+				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
+				place_on_poi(p, std::max(0, 2 - (int)p.pedestal_tops.size()), 2.0f, p.bmax.y + 1.5f, 11u, dst);
 			} else if (tier_kind == "crate_mid" && (p.kind == CityPOI::SHIP || p.kind == CityPOI::WALL)) {
-				place_on_poi(p, d > 280.0f * S ? 4 : 3, 4.0f * S, p.bmax.y + 1.5f, 23u, dst);
+				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
+				place_on_poi(p, std::max(0, (d > 280.0f * S ? 4 : 3) - (int)p.pedestal_tops.size()),
+						4.0f * S, p.bmax.y + 1.5f, 23u, dst);
 			} else if (tier_kind == "crate_high" && (p.kind == CityPOI::FLOATING_ISLAND || p.kind == CityPOI::SPIRE)) {
 				const int want = (p.kind == CityPOI::SPIRE) ? (d > 360.0f * S ? 5 : 3) : (d > 280.0f * S ? 3 : 2);
 				place_on_poi(p, want, 20.0f * S, p.bmax.y + 1.5f, 37u, dst);
@@ -1860,6 +2021,62 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 			const float crown_y = best_spire->roof_y - 18.0f * S;
 			place_on_poi(*best_spire, 1, crown_y - 6.0f * S, crown_y + 4.0f * S, 97u, out, 0, true);
 			if (out.empty()) place_on_poi(*best_spire, 1, 20.0f * S, best_spire->bmax.y + 1.5f, 99u, out, 0, true);
+		}
+	}
+	return out;
+}
+
+std::vector<Vec3> CityTerrain::feature_points(const std::string &kind) const {
+	std::vector<Vec3> out;
+	if (kind != "rubber_pocket" && kind != "rubber_high") return out;
+	auto to_world = [](const CityPOI &p, float lx, float ly, float lz) {
+		const float cy = std::cos(p.yaw), sy = std::sin(p.yaw);
+		return Vec3(p.center.x + cy * lx - sy * lz, ly, p.center.z + sy * lx + cy * lz);
+	};
+	auto push_rubber = [&](const std::vector<Vec3> &cands) {
+		for (const Vec3 &c : cands)
+			if (material(c, 0.5f) == CITY_RUBBER) {
+				out.push_back(c);
+				return;
+			}
+	};
+	for (const CityPOI &p : pois) {
+		if (kind == "rubber_pocket") {
+			if (p.kind == CityPOI::ISLAND) {
+				const float rx = p.size.x * 0.5f;
+				std::vector<Vec3> cands;
+				for (float dx : {rx + 1.3f, rx + 1.8f, rx + 2.3f})
+					for (float side : {1.0f, -1.0f})
+						for (float ly : {1.4f, 0.8f, 2.0f})
+							cands.push_back(to_world(p, dx, ly, side * 2.55f));
+				push_rubber(cands);
+			} else if (p.kind == CityPOI::SHIP) {
+				const float hb = p.size.z * 0.5f, hl = p.size.x * 0.5f;
+				const float roll = (((p.id & 1u) ? 1.0f : -1.0f) * (0.09f + 0.08f * unit(p.id >> 8)));
+				const float pitch = (((p.id & 2u) ? 1.0f : -1.0f) * (0.04f + 0.05f * unit(p.id >> 16)));
+				const float cr = std::cos(roll), sr = std::sin(roll);
+				const float cp = std::cos(pitch), sp = std::sin(pitch);
+				const float pivot = 6.0f * S;
+				std::vector<Vec3> cands;
+				for (float spx : {-hl * 0.12f, 0.0f, hl * 0.12f})
+					for (float side : {1.0f, -1.0f})
+						for (float spy : {1.5f, 1.0f, 2.0f}) {
+							const float spz = side * (hb + 0.9f);
+							const float ry1 = cr * (spy - pivot) + sr * spz;
+							const float lz = -sr * (spy - pivot) + cr * spz;
+							const float lx = cp * spx + sp * ry1;
+							const float ly = -sp * spx + cp * ry1 + pivot;
+							cands.push_back(to_world(p, lx, ly, lz));
+						}
+				push_rubber(cands);
+			}
+		} else if (p.kind == CityPOI::SPIRE) {
+			const float crown_y = p.roof_y - 18.0f * S;
+			out.push_back(to_world(p, 0.0f, crown_y + 0.95f * S, 4.0f * S));
+		} else if (p.kind == CityPOI::FLOATING_ISLAND && (p.id & 1u) == 0u) {
+			const float rx = p.size.x * 0.5f;
+			const float top_y = p.base_y + p.size.y * 0.68f;
+			out.push_back(to_world(p, rx * 0.58f, top_y + 0.8f, 0.0f));
 		}
 	}
 	return out;

@@ -1,14 +1,19 @@
 [gd_scene format=4 uid="uid://dfab2b832b3uc"]
 
 [ext_resource type="Texture2D" uid="uid://cn2ljikl3pnic" path="res://game/look/cel/cel_ramp.tres" id="2_k6hpn"]
+[ext_resource type="Script" path="res://game/behaviours/blast.gd" id="blast"]
 [ext_resource type="Script" uid="uid://bl08eaq7yr6ml" path="res://game/world/bodies.gd" id="bodies"]
+[ext_resource type="Script" path="res://game/world/built.gd" id="built"]
 [ext_resource type="Script" uid="uid://darwr3e8cwdxv" path="res://game/physics/buoyancy.gd" id="buoy"]
 [ext_resource type="Script" uid="uid://8ne5rvyaxgaf" path="res://game/look/cel/cel_effect.gd" id="cel_fx"]
+[ext_resource type="Script" path="res://game/behaviours/charged_rubber.gd" id="charged_rubber"]
 [ext_resource type="Script" uid="uid://bo6t7onwqaqah" path="res://game/world/city_world.gd" id="city"]
 [ext_resource type="Script" uid="uid://df3sj4txwnqqu" path="res://addons/dk_voxel/water/scene_color_effect.gd" id="copy_fx"]
 [ext_resource type="Script" uid="uid://nx04hvggcili" path="res://game/physics/cull.gd" id="cull"]
 [ext_resource type="Script" uid="uid://djr7en5bpai1i" path="res://game/world/terrain_debris.gd" id="debris"]
 [ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
+[ext_resource type="Script" path="res://game/world/erosion.gd" id="erosion"]
+[ext_resource type="Script" path="res://game/world/sea_ice.gd" id="sea_ice"]
 [ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
 [ext_resource type="Script" uid="uid://dp7n6furbmiwc" path="res://game/world/flood_hazards.gd" id="hazards"]
 [ext_resource type="Script" uid="uid://b06suk8yhino" path="res://game/world/keeper.gd" id="keeper"]
@@ -140,12 +145,31 @@ script = ExtResource("bodies")
 world = NodePath("../World")
 parent = NodePath("../Parts")
 
+[node name="Built" type="Node" parent="."]
+script = ExtResource("built")
+
 [node name="Debris" type="Node3D" parent="." unique_id=1046185465 node_paths=PackedStringArray("world")]
 script = ExtResource("debris")
 world = NodePath("../World")
 
 [node name="Buoyancy" type="Node" parent="." unique_id=1001058576 node_paths=PackedStringArray("city")]
 script = ExtResource("buoy")
+city = NodePath("..")
+
+[node name="Erosion" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("erosion")
+city = NodePath("..")
+
+[node name="SeaIce" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("sea_ice")
+city = NodePath("..")
+
+[node name="Blast" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("blast")
+city = NodePath("..")
+
+[node name="ChargedRubber" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("charged_rubber")
 city = NodePath("..")
 
 [node name="TowerCull" type="Node" parent="." unique_id=1977333855 node_paths=PackedStringArray("city")]

@@ -2,7 +2,7 @@
 # The archipelago city generator: POI counts, open-water clearances, BotW sightlines, determinism.
 extends TestLib
 
-const S := 4.0 ## mirrors WORLD_SCALE in city_terrain.cpp: every overall size and distance, not the details
+const S := 1.5 ## mirrors WORLD_SCALE in city_terrain.cpp: every overall size and distance, not the details
 const SEEDS: Array[int] = [-1, 0, 7, 2147483648, 12345, 99, 4, 31337]
 
 var g: CityTerrainGenerator
@@ -312,4 +312,5 @@ func _check_collars(roof: float, sc: Vector3, yaw: float) -> void:
 			off += 1
 		n += 1
 		y += 14.0
-	check(n >= 10 and on >= n * 0.7 and off >= n * 0.7, "spire collars keep their 14 m rhythm (%d rings: %d solid, %d gaps clear)" % [n, on, off])
+	# Detail props keep their size, so at WORLD_SCALE 1.5 their outcrops cover a few gap samples; the collar rhythm still shows in most rings.
+	check(n >= 10 and on >= n * 0.7 and off >= n * 0.6, "spire collars keep their 14 m rhythm (%d rings: %d solid, %d gaps clear)" % [n, on, off])

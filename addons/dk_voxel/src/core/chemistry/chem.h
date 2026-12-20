@@ -83,7 +83,13 @@ constexpr float OIL_IGNITION = 0.2f; // oiled at or above this ignites regardles
 constexpr float OIL_IGNITION_TEMP = 120.0f;
 constexpr float OIL_BURN_TEMP = 900.0f;
 constexpr float OIL_BURN_RATE = 0.15f; // oil consumed per second while burning
-constexpr float OIL_FROST_GEL = 0.3f;  // frost above this gels oil (no seep, no ignition)
+constexpr float OIL_FROST_GEL = 0.3f;   // frost above this gels oil (no seep, no ignition)
+constexpr float OIL_FUSE = 0.4f;        // sizzle telegraph before an oil coat detonates
+constexpr float OIL_THICK = 0.5f;       // concentration at or above this triggers the thick oil blast
+constexpr float OIL_BLAST_THIN = 2.5f;  // metres
+constexpr float OIL_BLAST_THICK = 4.0f; // metres
+constexpr int OIL_POWER_THIN = 3;
+constexpr int OIL_POWER_THICK = 4;
 constexpr float REFINE_HEAT = 850.0f;  // C: above timber fire (700 C) and HOT_FROM (750 C); reachable by boiler/oil (900 C)
 constexpr float REFINE_TIME = 4.0f;    // seconds at or above REFINE_HEAT to refine
 
@@ -115,6 +121,7 @@ struct CellChange {
 	uint8_t from;
 	int16_t to; // REMOVE or a material id
 	bool exploded = false; // an explosive cell's fuse (burn_duration) ran out
+	float oil = 0.0f;      // oil concentration at fuse end (0 for non-oil blasts)
 };
 
 // One cell as a contact rule sees it: its material, its deviations (null = at rest) and its rest values, so

@@ -5,32 +5,43 @@ extends CharacterBody3D
 
 signal died(player: Player)
 signal health_changed(health: float)
+signal landed(material: int, drop_m: float, built: bool)
+signal bounced(source: StringName)
 
 enum { WALK, SWIM, CLIMB, DEAD }
 
 const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
 const SWIM_SPEED := 3.5
-const DIVE_SPEED := 2.5
-const SURFACE_SPEED := 6.0 ## m/s up from more than 3 m under: a plunge is back up within a breath
+const FLOAT_SPEED := 2.5
+const SURFACE_SPEED := 6.0 ## m/s up from more than 3 m under: a plunge returns to the surface quickly
 const ENTRY_DRAG := 6.0 ## per second: how fast the water takes a plunge's speed
-const CLIMB_SPEED := 5.5
-const CLIMB_SPRINT_SPEED := 7.5
+const CLIMB_SPEED := 4.5
+const CLIMB_SPRINT_SPEED := 6.5
+const GRIP := 7.0 ## vertical metres climbed before dropping
+const SPRINT_DRAIN := 1.5 ## grip drain multiplier while sprinting
+const GRIP_DELAY := 0.25 ## seconds on steady flat floor before grip refills
+const GRIP_REFILL := 1.5 ## seconds to refill grip from zero to full
+const OVERHANG_Y := -0.1 ## wall normal y below this is an overhang
 const CLIMB_NORMAL_MAX_Y := 0.75
 const WALL_JUMP_UP := 8.5
 const WALL_JUMP_OUT := 6.0
 const RELATCH_COOLDOWN := 0.2
 const JUMP := 9.0
+const RUBBER_JUMP := 18.3 ## apex ~7 m at GRAVITY = 24
+const CHARGED_RUBBER_JUMP := 27.7 ## apex ~16 m at GRAVITY = 24
+const RUBBER_RESTITUTION := 0.8
 const GRAVITY := 24.0
 const ACCEL := 60.0
+const AIR_ACCEL := 20.0
 const LOOK := 0.0025
 const MANTLE := 1.5 ## the highest ledge pulled up onto from standing
 const REACH := 0.8 ## how far ahead a wall is felt for
 const CHEST := 1.0 ## above the feet: where walls are felt and water is deep enough to swim
-const SWIM_DEPTH := 0.35 ## water this far above the chest floats the body
-const BREATH := 10.0 ## seconds under water before drowning
-const DROWN := 10.0 ## health a second, drowning
+const SWIM_DEPTH := 0.20 ## water this far above the chest floats the body (below 0.30 surface equilibrium so swimming never flickers to WALK)
+const MAX_HEALTH := 100.0
 const DEEP := 1.5 ## water this deep breaks a fall
+const NIGHT_WATER := 14.0 ## HP/s lost while swimming in harmful night water
 const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
 
 @export var is_local := true ## driven by this machine's input
@@ -38,10 +49,13 @@ const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
 var city: CityWorld
 var active := false ## held still while false (the city is not ready)
 var state := WALK
-var health := 100.0
+var health := MAX_HEALTH
+var grip := GRIP
+var peak_y := 0.0 ## highest y since last on floor, wall, or water
+var land_scale: Callable ## (material, falling_speed, built) -> damage multiplier; unbound means 1.0
 var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": false, "siphon": false, "spray": false}
 
-var _under := 0.0 ## seconds the head has been under water
+var _floor_time := 0.0 ## seconds spent continuously on a steady flat floor
 var _wall: Object ## what a climber hangs from
 var _wall_shape := -1
 var _wall_point := Vector3.ZERO
@@ -56,6 +70,7 @@ var _probe_result := PhysicsTestMotionResult3D.new()
 @onready var camera: Camera3D = $Camera
 @onready var sprayer: SiphonSprayer = $Sprayer
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
+var exposure: Exposure ## Cold Snap and Heatwave meters
 var _blown := Vector3.ZERO ## m/s^2 something blows it at
 var _blown_until := 0
 var _dragged := 0.0 ## m/s something drags it under at
@@ -64,14 +79,24 @@ var _dragged_until := 0
 
 func _ready() -> void:
 	add_to_group(&"player")
+	peak_y = global_position.y
 	chem = ChemBody.new()
 	chem.name = &"Chem"
 	add_child(chem)
+	exposure = Exposure.new()
+	exposure.name = &"Exposure"
+	add_child(exposure)
 	camera.current = is_local
 	_ray.exclude = [get_rid()]
 	_ray.collision_mask = 1
-	if is_local:
-		_add_vignette()
+	if sprayer != null:
+		land_scale = sprayer.relics.land_scale
+	bounced.connect(_on_bounced)
+
+
+func _on_bounced(source: StringName) -> void:
+	if sprayer != null:
+		sprayer.relics.emit(&"on_bounce", [source])
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -90,6 +115,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif active and state != DEAD and sprayer != null:
 		if _handle_sprayer_input(e):
 			get_viewport().set_input_as_handled()
+
+
+## Whether the hands are free to siphon or spray.
+func hands_free() -> bool:
+	return state != CLIMB
 
 
 ## Turns body and head to look at a point.
@@ -142,9 +172,19 @@ func hurt(amount: float) -> void:
 		died.emit(self)
 
 
+## Restores full health to a living player.
+func heal_full() -> void:
+	if state == DEAD:
+		return
+	health = MAX_HEALTH
+	health_changed.emit(health)
+
+
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
 		_jump_was = false
+		_floor_time = 0.0
+		peak_y = global_position.y
 		return
 	if is_local:
 		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -157,11 +197,13 @@ func _physics_process(dt: float) -> void:
 			"spray": captured and Input.is_action_pressed(&"spray"),
 		}
 	_relatch_cd = maxf(_relatch_cd - dt, 0.0)
-	_breathe(dt)
 	_suffer(dt)
 	if state == DEAD:
-		return # drowned or burned just now: nothing left to swim, walk or spray
-	if not (_mantle and _mantle.is_running()):
+		return # burned or shocked just now: nothing left to swim, walk or spray
+	if _mantle and _mantle.is_running():
+		peak_y = global_position.y
+		_floor_time = 0.0
+	else:
 		if state == CLIMB:
 			_climb(dt)
 		else:
@@ -171,8 +213,10 @@ func _physics_process(dt: float) -> void:
 				_swim(dt)
 			else:
 				_walk(dt)
+		_refill_grip(dt)
 	if sprayer != null and state != DEAD: # a landing may have killed
-		sprayer.step(dt, bool(intent.get("siphon", false)), bool(intent.get("spray", false)))
+		var free := hands_free()
+		sprayer.step(dt, free and bool(intent.get("siphon", false)), free and bool(intent.get("spray", false)))
 	_jump_was = bool(intent.get("jump", false))
 
 
@@ -201,15 +245,6 @@ func _suffer(dt: float) -> void:
 		hurt(chem.charged * 8.0 * dt)
 
 
-func _breathe(dt: float) -> void:
-	if city and city.flood.depth_at(camera.global_position) > 0.0:
-		_under += dt
-		if _under > BREATH:
-			hurt(DROWN * dt)
-	else:
-		_under = 0.0
-
-
 func _wish(speed: float) -> Vector3:
 	var m: Vector2 = intent.get("move", Vector2.ZERO)
 	return global_basis * Vector3(m.x, 0, m.y).limit_length() * speed
@@ -222,34 +257,82 @@ func _forward() -> Vector3:
 
 
 func _walk(dt: float) -> void:
+	var was_on_floor := is_on_floor()
+	if was_on_floor:
+		peak_y = global_position.y
+	else:
+		peak_y = maxf(peak_y, global_position.y)
 	var wish := _wish((SPRINT_SPEED if intent.get("sprint", false) else WALK_SPEED) * (1.0 - 0.5 * chem.frozen)) + _drift()
-	velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
-	velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
+	var horiz_wish := Vector2(wish.x, wish.z)
+	if was_on_floor:
+		velocity.x = move_toward(velocity.x, wish.x, ACCEL * dt)
+		velocity.z = move_toward(velocity.z, wish.z, ACCEL * dt)
+	elif horiz_wish.length_squared() > 0.0001:
+		var wspeed := horiz_wish.length()
+		var wdir := horiz_wish / wspeed
+		var proj := Vector2(velocity.x, velocity.z).dot(wdir)
+		var add := clampf(wspeed - proj, 0.0, AIR_ACCEL * dt)
+		velocity.x += wdir.x * add
+		velocity.z += wdir.y * add
 	velocity.y -= GRAVITY * dt
 	if _try_latch():
 		return
-	if is_on_floor() and intent.get("jump", false):
-		velocity.y = JUMP
-	var falling := -velocity.y
-	var was_on_floor := is_on_floor()
-	move_and_slide()
-	if city and is_on_floor() and not was_on_floor and falling > JUMP + 1.0: # its own jump never hurts, even on steel
+	if was_on_floor and intent.get("jump", false):
 		var under := floor_contact()
-		hurt(Fall.landing(city, under.get("collider"), under.get("position", global_position), falling))
+		var hit_pos: Vector3 = under.get("position", global_position)
+		var floor_mat: int = Surface.read(city, under.get("collider"), -1, hit_pos).material if city and not under.is_empty() else -1
+		if floor_mat == Mat.RUBBER:
+			if city and city.charged_rubber and city.charged_rubber.is_charged(hit_pos):
+				var normal := get_floor_normal()
+				if normal.length_squared() < 0.01:
+					normal = Vector3.UP
+				velocity = normal.normalized() * CHARGED_RUBBER_JUMP
+				peak_y = global_position.y
+				bounced.emit(&"charged_rubber")
+			else:
+				velocity.y = maxf(velocity.y, RUBBER_JUMP)
+				peak_y = global_position.y
+				bounced.emit(&"rubber")
+		else:
+			velocity.y = maxf(velocity.y, JUMP)
+	var falling := -velocity.y
+	move_and_slide()
+	if city and is_on_floor() and not was_on_floor:
+		var drop := maxf(peak_y - global_position.y, 0.0)
+		if drop > 0.05:
+			var under := floor_contact()
+			var info := Fall.landing(city, under.get("collider"), under.get("position", global_position), drop)
+			var mat := int(info.material)
+			var built := bool(info.built)
+			if mat == Mat.RUBBER:
+				var bounce := falling * RUBBER_RESTITUTION
+				if bounce > 2.0:
+					velocity.y = bounce
+			else:
+				var mult := float(land_scale.call(mat, falling, built)) if land_scale.is_valid() else 1.0
+				hurt(float(info.damage) * mult)
+			landed.emit(mat, drop, built)
+	if is_on_floor():
+		peak_y = global_position.y
+	if state == WALK and not is_on_floor() and sprayer != null and not (_mantle and _mantle.is_running()):
+		sprayer.relics.emit(&"on_air_tick", [dt])
 
 
 func _swim(dt: float) -> void:
+	if city and city.flood and city.flood.harmful:
+		hurt(NIGHT_WATER * dt)
+		if state == DEAD:
+			return
+	peak_y = global_position.y
 	var wish := _wish(SWIM_SPEED) + _drift()
 	velocity.x = move_toward(velocity.x, wish.x, ACCEL * 0.5 * dt)
 	velocity.z = move_toward(velocity.z, wish.z, ACCEL * 0.5 * dt)
-	if velocity.y < -DIVE_SPEED:
+	if velocity.y < -FLOAT_SPEED:
 		velocity.y *= exp(-ENTRY_DRAG * dt) # the water stops a plunge, however high it came from
-	if intent.get("dive", false):
-		velocity.y = move_toward(velocity.y, -DIVE_SPEED, ACCEL * 0.5 * dt)
-	else: # float with the head above water: from deep, quicker
-		var under := city.flood.level - (camera.position.y - 0.35) - global_position.y
-		var up := SURFACE_SPEED if under > 3.0 else DIVE_SPEED
-		velocity.y = move_toward(velocity.y, clampf(under * 3.0, -DIVE_SPEED, up), ACCEL * 0.5 * dt)
+	# Float with the head above water: from deep, quicker.
+	var under := city.flood.level - (camera.position.y - 0.35) - global_position.y
+	var up := SURFACE_SPEED if under > 3.0 else FLOAT_SPEED
+	velocity.y = move_toward(velocity.y, clampf(under * 3.0, -FLOAT_SPEED, up), ACCEL * 0.5 * dt)
 	if Engine.get_physics_frames() <= _dragged_until:
 		velocity.y = -_dragged # no stroke beats the grip
 	if _try_latch():
@@ -289,19 +372,37 @@ func _try_mantle(limit: float) -> bool:
 		return false # no room to stand
 	state = WALK
 	velocity = Vector3.ZERO
+	peak_y = global_position.y
 	_mantle = create_tween()
 	_mantle.tween_property(self, ^"global_position", global_position + Vector3.UP * (to.origin.y - global_position.y + 0.1), 0.2)
 	_mantle.tween_property(self, ^"global_position", to.origin, 0.15)
 	return true
 
 
+func _climbable_normal(n: Vector3) -> bool:
+	return n.y >= OVERHANG_Y and n.y <= CLIMB_NORMAL_MAX_Y
+
+
+func _refill_grip(dt: float) -> void:
+	if state == WALK and is_on_floor() and get_floor_normal().y > 0.7:
+		_floor_time += dt
+		if _floor_time > GRIP_DELAY:
+			var active_dt := minf(dt, _floor_time - GRIP_DELAY)
+			grip = minf(grip + (GRIP / GRIP_REFILL) * active_dt, GRIP)
+	else:
+		_floor_time = 0.0
+
+
 func _try_climb() -> bool:
+	if grip <= 0.0:
+		return false
 	var wall := _wall_ahead(_forward())
-	if wall.is_empty() or absf(wall.normal.y) > CLIMB_NORMAL_MAX_Y or not city:
+	if wall.is_empty() or not _climbable_normal(wall.normal) or not city:
 		return false
 	if (chem != null and chem.oiled > 0.3) or Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
 		return false
 	state = CLIMB
+	peak_y = global_position.y
 	_set_wall(wall)
 	return true
 
@@ -316,12 +417,13 @@ func _set_wall(wall: Dictionary) -> void:
 func _probe_climb_wall() -> Dictionary:
 	for h: float in [CHEST, CHEST - 0.35, CHEST + 0.35]:
 		var hit := _wall_ahead(-_wall_normal, h, REACH + 0.3)
-		if not hit.is_empty() and absf(hit.normal.y) <= CLIMB_NORMAL_MAX_Y:
+		if not hit.is_empty() and _climbable_normal(hit.normal):
 			return hit
 	return {}
 
 
 func _climb(_dt: float) -> void:
+	peak_y = global_position.y
 	if intent.get("dive", false):
 		_relatch_cd = RELATCH_COOLDOWN
 		state = WALK
@@ -336,18 +438,41 @@ func _climb(_dt: float) -> void:
 	if wall.is_empty():
 		if not (m.y < -0.2 and _try_mantle(CHEST + MANTLE)):
 			state = WALK # over an edge with nothing to stand on, or wall dug away: drop
+			velocity.y = minf(velocity.y, 0.0)
 		return
 	_set_wall(wall)
 	if (chem != null and chem.oiled > 0.3) or Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
+		_relatch_cd = RELATCH_COOLDOWN
 		state = WALK # it got wet, oiled, or frosted: slip off
+		velocity.y = minf(velocity.y, 0.0)
 		return
+	var sprinting := bool(intent.get("sprint", false))
 	var wall_up := (Vector3.UP - _wall_normal * Vector3.UP.dot(_wall_normal)).normalized()
 	var right := global_basis.x # the body's right, as in walking: it stays right whichever way the head is turned
-	var speed := CLIMB_SPRINT_SPEED if intent.get("sprint", false) else CLIMB_SPEED
+	var speed := CLIMB_SPRINT_SPEED if sprinting else CLIMB_SPEED
 	velocity = wall_up * (-m.y) * speed + right * m.x * speed - _wall_normal * 1.5 + _carry(wall)
+	var y0 := global_position.y
 	move_and_slide()
+	peak_y = global_position.y
+	var climbed := maxf(global_position.y - y0, 0.0)
+	if climbed > 0.0:
+		grip = maxf(grip - climbed * (SPRINT_DRAIN if sprinting else 1.0), 0.0)
+	if grip <= 0.0:
+		grip = 0.0
+		_relatch_cd = RELATCH_COOLDOWN
+		state = WALK
+		velocity.y = minf(velocity.y, 0.0)
+		return
 	if m.y > 0.2 and is_on_floor():
 		state = WALK
+
+
+## Releases a climbing player back to walking with a relatch cooldown.
+func release_climb() -> void:
+	if state == CLIMB:
+		state = WALK
+		peak_y = global_position.y
+		_relatch_cd = RELATCH_COOLDOWN
 
 
 ## The velocity of the wall where it is held: a climber rides what moves.
@@ -378,23 +503,3 @@ func interact() -> void:
 			reach = d
 	if best:
 		best.take(self)
-
-
-func _add_vignette() -> void:
-	var shader := Shader.new()
-	shader.code = """shader_type canvas_item;
-uniform float hurt = 0.0;
-void fragment() {
-	float d = distance(UV, vec2(0.5)) * 1.41;
-	COLOR = vec4(0.55, 0.0, 0.0, hurt * smoothstep(0.45, 1.0, d));
-}"""
-	var m := ShaderMaterial.new()
-	m.shader = shader
-	var rect := ColorRect.new()
-	rect.material = m
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var layer := CanvasLayer.new()
-	layer.add_child(rect)
-	add_child(layer)
-	health_changed.connect(func(h: float) -> void: m.set_shader_parameter(&"hurt", 1.0 - h / 100.0))

@@ -28,9 +28,24 @@ With zero enemies and zero combat, **weather + height + the rising flood** creat
 4. **Dawn Calm (`DAWN`):** Weather clears, sea calms back to navigable water at its new permanent height, fresh buoyant flotsam washes up near players, and downed co-op teammates wake near the squad (empty tank).
 
 ### 2.2 Altitude Scaling (Squeezed From Both Ends)
-Every weather front's intensity scales linearly with height above the current flood plane (`weather.gd` baseline):
-* **Waterline (`+0 m` above flood):** `0.1×` storm strength — calmer air, *but* immediately threatened by **Harmful Night Water**, storm chop, and Surge flood-steam.
-* **Full Altitude (`+80 m` above flood and higher):** `1.0×` full storm strength — safe from tonight's flood, *but* hit hardest by gusts, wreckage, lightning, freezing wind, or scorching air.
+Every weather front's intensity scales linearly with height above the current flood plane (`weather.gd`), on two curves:
+* **Forces and fields** use `s = clamp((y - flood) / 80, 0.1, 1.0)` (`0.1×` at the waterline → `1.0×` at `+80 m` and higher): Cyclone gust force, Downpour soak, fog thickness, Heatwave drying and warming of voxels, Cold Snap chilling of voxels, and shot deflection.
+* **Body damage and exposure** use `s_body = 0.5 + 0.5 · s` (`0.55×` at the waterline → `1.0×` at `+80 m` and higher).
+
+The hazard numbers in `balancing-and-pacing.md` §4 are the full-altitude values; at the waterline they scale by `s_body`:
+
+| Hazard | At `+80 m` (doc number) | At the waterline |
+|---|---:|---:|
+| Storm Debris hit | `30 HP` | `16.5 HP` |
+| Lightning direct / floor pulse | `55 / 20 HP` | `30 / 11 HP` |
+| Cold Snap exposure fill (lull / squall) | `20 s / 8 s` | `36 s / 15 s` |
+| Cold Snap frozen damage | `5 HP/s` | `2.75 HP/s` |
+| Heatwave exposure fill (still / flare) | `18 s / 8 s` | `33 s / 15 s` |
+| Heatwave scorch damage | `5 HP/s` | `2.75 HP/s` |
+| Surge steam (rebalanced) | base `18 HP/s` | `9.9–11.3 HP/s` within its 12 m zone |
+
+* **Not a front, not scaled:** Harmful Night Water (`14 HP/s`), burning body (`8 HP/s`), fall damage, and explosions.
+* **Frequency does not scale:** Only how hard a front hits; lightning intervals, debris barrage density and the squall rhythm stay as written.
 
 ---
 
@@ -77,7 +92,7 @@ Every weather front's intensity scales linearly with height above the current fl
 * **Strategic Role:** Punishes low/mid static camps, dug-out caves, and lingering on rafts; forces rapid upward tower building, pre-built escape bridges, or climbs to Floating Islands / Beacon Spire.
 * **Squall / Lull Rhythm:**
   * *Continuous Floor Pressure:* Tonight's permanent flood rises **1.5× faster and higher** (`RunClock.rise_scale = 1.5`), swallowing entire city tiers in one night.
-  * *Squall (Scalding Flood-Steam Vents, ~15–20 s):* Boiling dark-red/orange steam surges upward from the rising flood into **enclosed low hollows and rooms within ~12 m above the waterline**, dealing steady scald damage and flushing out players hunkered in carved skyscraper pockets.
+  * *Squall (Scalding Flood-Steam Vents, ~15–20 s):* Boiling dark-red/orange steam surges upward from the rising flood into **enclosed low hollows and rooms within ~12 m above the waterline**, dealing steady scald damage at a base of **`18 HP/s`** (scaled by `s_body`) and flushing out players hunkered in carved skyscraper pockets.
   * *Lull (~10–15 s):* Steam vents subside briefly while the waterline keeps climbing—window to haul materials upward or finish the next tower floor.
 * **Material & Element Interactions:**
   * Visually and mechanically distinct from player-made **Steam Geysers** (Surge flood-steam is dark/ember-flecked and scalds; reaction Steam Geysers are bright white and 0-damage updrafts).
@@ -125,11 +140,12 @@ Daytime sea water is safe and navigable (`0` damage, supports floating rafts and
 
 * **Swimmer Damage:** Immersing in Harmful Night Water rapidly drains player health (making prolonged treading water or waiting on submerged roofs impossible—exact DPS tuned in `balancing-and-pacing.md`, targeting ~6–8 s lethality from full HP so a quick rescue or emergency climb-out is possible, while swimming across a channel is fatal).
 * **Storm Chop:** Night water applies rolling wave heave and lateral pitch impulses to floating rafts—tossing flat light barges and threatening to spill unanchored teammates into the sea.
-* **Hull Erosion (Material-Differentiated):** Harmful Night Water actively dissolves submerged/waterline buoyant raft voxels over time so rafts work only as frantic emergency lifeboats, never calm overnight bases:
-  * **`Foam` (H1):** Erodes **fast** (outer waterline layer dissolves steadily every few seconds—buys ~20–30 s of emergency floating before shrinking away).
-  * **`Timber` (H2):** Erodes **slowly** (holds together ~60–90 s as a tough rescue raft before losing buoyancy).
-  * **`Rubber` (H2, Scarce):** **Resists night-water erosion** (still tossed heavily by storm chop & vulnerable to altitude/weather, giving scarce Rubber a high-value lifeboat trim role!).
+* **Hull Erosion (Material-Differentiated):** Harmful Night Water actively dissolves every submerged buoyant voxel of a floating raft at that material's per-voxel rate, over the whole submerged surface rather than one waterline layer, so rafts work only as frantic emergency lifeboats, never calm overnight bases. The rate ramps up through the night: **`×1` at nightfall to `×4` by three quarters of the night**, and storm chop rolls rafts so more of them gets wet. Only floating rafts erode; sprayed static structure under the flood is left alone.
+  * **`Foam` (H1):** Erodes **fast** (buys ~25 s of emergency floating for a typical day raft at nightfall).
+  * **`Timber` (H2):** Erodes **slowly** (holds together ~75 s as a tough rescue raft before losing buoyancy).
+  * **`Rubber` (H2, Scarce):** Erodes at **a quarter of Timber's rate** (still tossed heavily by storm chop and vulnerable to altitude/weather; Rubber trim buys a lifeboat a lot of time, but even an all-Rubber raft does not survive the night).
   * **`Sea-Ice` Crusts:** Melt rapidly in **~10 s** (`~5–6 s` during Surge)—purely desperate sprint stepping-stones.
+  * **Raft size cap:** A raft at `MAX_RAFT_VOLUME` (`120 m³`) of any one buoyant material, flat slab or cube, sinks before the night ends.
 * **Co-op Rescues:** Downed teammates bobbing in night water can be saved by spraying fresh `Foam` or `Rubber` catch-rafts underneath them, bouncing them onto dry ledges, or pulling them out before revives.
 
 ---
@@ -171,4 +187,4 @@ Daytime sea water is safe and navigable (`0` damage, supports floating rafts and
 3. **Storm Debris System (New):** Spawn telegraphed falling wreckage projectiles targeting sky-facing surfaces around players during squalls; resolve impact damage against voxel hardness (H1–H2 smash, H3–H4 crack/breach over 2–3 hits, H5 holds) and knockback on exposed players.
 4. **`wind.gd` Leeward Occlusion:** Raycast upwind (`-dir`, up to ~12 m) from affected players/rafts against static terrain (`city.world`) before applying gale push so windbreak walls and leeward canyons genuinely shelter players; deflect sprayed `Shot` trajectories in open wind.
 5. **Thermal Exposure & Heatwave Superheating:** Add ambient player thermal meters (Cold Snap warmth drain attenuated by nearby fire & windbreaks; Heatwave ambient/perch baking accelerated when lingering on hot dry voxels during flares, cooled by Water/Ice/Snow or moving to cool/lower surfaces).
-6. **`flood.gd` Harmful Night Water & Surge Steam:** Activate swimmer DPS, raft storm-chop heave, and material-differentiated hull erosion (`Foam` fast, `Timber` slow, `Rubber` immune) strictly during `NIGHT`; during `Surge` squalls, emit scalding steam volumes inside enclosed cavities within ~12 m above `flood.level`.
+6. **`flood.gd` Harmful Night Water & Surge Steam:** Activate swimmer DPS, raft storm-chop heave, and material-differentiated hull erosion (`Foam` fast, `Timber` slow, `Rubber` at a quarter of Timber's rate; rate ramping `×1` to `×4` over the first three quarters of the night) strictly during `NIGHT`; during `Surge` squalls, emit scalding steam volumes (`18 HP/s` base, scaled by `s_body`) inside enclosed cavities within ~12 m above `flood.level`. Two altitude curves: `s` for forces and fields, `s_body` for body damage and exposure (see §2.2).

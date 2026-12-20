@@ -163,3 +163,146 @@ func _run() -> void:
 	c.world.add_element_sphere(foam.global_position, 1.5, {"wetness": 1.0}, 3.0, 8.0)
 	await wait(4.0)
 	check(foam.global_position.y > -0.5, "wet foam does not soak and stays afloat (%.1f)" % foam.global_position.y)
+
+	print("steam geyser")
+	var gpad := Vector3(28, 10, 0)
+	c.world.build_box(Transform3D(Basis(), gpad), Vector3(8, 0.5, 4), Mat.CONCRETE, true)
+	var gwall := Vector3(gpad.x - 2.0, gpad.y + 3.5, gpad.z)
+	c.world.build_box(Transform3D(Basis(), gwall), Vector3(0.5, 3.0, 2.0), Mat.BRICK, true)
+	await settle(c.world)
+	var base := Vector3(gpad.x, gpad.y + 0.52, gpad.z)
+	var p_base := player(c, base)
+	var p_side := player(c, base + Vector3(4.0, 0.0, 0.0))
+	var steam_bounces := [0]
+	var hp_aloft := [p_base.health]
+	var landed_back := [false]
+	p_base.bounced.connect(func(src: StringName) -> void:
+		if src == &"steam":
+			steam_bounces[0] += 1)
+	p_base.landed.connect(func(_m: int, _d: float, _b: bool) -> void:
+		landed_back[0] = true)
+	await until(1.0, func() -> bool: return p_base.is_on_floor() and p_side.is_on_floor())
+	var y0 := p_base.global_position.y
+	var side_y0 := p_side.global_position.y
+	Geyser.erupt(c, base)
+	var apex := y0
+	var side_apex := side_y0
+	for i in 160:
+		await step(1)
+		apex = maxf(apex, p_base.global_position.y)
+		side_apex = maxf(side_apex, p_side.global_position.y)
+		if not landed_back[0]:
+			hp_aloft[0] = p_base.health
+	var rise := apex - y0
+	check(is_equal_approx(hp_aloft[0], Player.MAX_HEALTH), "geyser deals 0 damage (hp=%.1f)" % hp_aloft[0])
+	check(rise >= 12.0 and rise <= 16.0, "geyser launches player 12..16 m (%.2f m)" % rise)
+	check(p_base.chem.wet > 0.3, "geyser wets player (wet=%.2f)" % p_base.chem.wet)
+	check(steam_bounces[0] == 1, "geyser emits bounced(&\"steam\") once (%d)" % steam_bounces[0])
+	check(side_apex - side_y0 < 0.2, "player 4 m to the side is not lifted (%.2f m)" % (side_apex - side_y0))
+	check(c.world.get_chemistry(gwall + Vector3(0.4, 0.0, 0.0)).wetness > 0.3, "wall in column gets wet")
+	await until(3.0, func() -> bool: return c.get_children().filter(func(n: Node) -> bool: return n is Geyser).is_empty())
+	check(c.get_children().filter(func(n: Node) -> bool: return n is Geyser).is_empty(), "geyser frees itself after LIFE")
+	p_base.queue_free()
+	p_side.queue_free()
+
+	var cpad := Vector3(28, 10, -14)
+	c.world.build_box(Transform3D(Basis(), cpad), Vector3(4, 0.5, 4), Mat.CONCRETE, true)
+	var cwall := Vector3(cpad.x - 2.0, cpad.y + 3.5, cpad.z)
+	c.world.build_box(Transform3D(Basis(), cwall), Vector3(0.5, 3.0, 2.0), Mat.BRICK, true)
+	var fpad := Vector3(28, 10, 14)
+	c.world.build_box(Transform3D(Basis(), fpad), Vector3(4, 0.5, 4), Mat.CONCRETE, true)
+	await settle(c.world)
+
+	var p_climb := player(c, Vector3(cpad.x - 0.6, cpad.y + 0.52, cpad.z))
+	p_climb.rotation.y = PI * 0.5
+	p_climb.intent = {"move": Vector2(0, -1)}
+	check(await until(2.0, func() -> bool: return p_climb.state == Player.CLIMB and p_climb.global_position.y > cpad.y + 1.5),
+		"climber latched onto dry brick wall")
+	var climb_y0 := p_climb.global_position.y
+	Geyser.erupt(c, Vector3(cpad.x - 1.0, cpad.y + 0.52, cpad.z))
+	var climb_apex := climb_y0
+	var stayed_unlatched := true
+	for i in 80:
+		await step(1)
+		climb_apex = maxf(climb_apex, p_climb.global_position.y)
+		if i >= 2 and p_climb.state == Player.CLIMB:
+			stayed_unlatched = false
+	check(stayed_unlatched and climb_apex - climb_y0 >= 12.0,
+		"climber holding forward is released and launched by geyser (rise=%.2f m)" % (climb_apex - climb_y0))
+	p_climb.queue_free()
+
+	var p_fall := player(c, Vector3(fpad.x, fpad.y + 40.0, fpad.z))
+	await until(2.0, func() -> bool: return p_fall.global_position.y < fpad.y + 10.0)
+	var pre_peak := p_fall.peak_y
+	Geyser.erupt(c, Vector3(fpad.x, fpad.y + 0.52, fpad.z))
+	var caught := await until(0.5, func() -> bool: return p_fall.velocity.y > 0.0)
+	check(caught and pre_peak >= fpad.y + 39.0 and p_fall.peak_y < fpad.y + 20.0,
+		"falling WALK player caught by geyser resets peak_y (%.1f -> %.1f)" % [pre_peak, p_fall.peak_y])
+	p_fall.queue_free()
+
+	print("magnets")
+	check(is_equal_approx(Magnet.REACH, 9.0) and is_equal_approx(Magnet.MOST, 40.0),
+		"Magnet.REACH is 9.0 and MOST is 40.0 (%.1f, %.1f)" % [Magnet.REACH, Magnet.MOST])
+	var mag_wall := Vector3(-18.0, 2.0, 0.0)
+	c.world.build_box(Transform3D(Basis(), mag_wall), Vector3(2.0, 1.5, 0.5), Mat.STEEL, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-15.0, 1.5, 2.0)), Vector3(1.0, 0.5, 1.0), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-18.0, 1.5, 6.0)), Vector3(1.0, 0.5, 1.0), Mat.CONCRETE, true)
+	await settle(c.world)
+	var p_mag := player(c, Vector3(-15.0, 2.1, 2.0))
+	await until(1.0, func() -> bool: return p_mag.is_on_floor())
+
+	var steel_raft := c.bodies.spawn(Vector3(-20.5, 0.3, -7.0), 1.4, Mat.FOAM)
+	var foam_only_raft := c.bodies.spawn(Vector3(-15.5, 0.3, -7.0), 1.0, Mat.FOAM)
+	var light_steel_raft := c.bodies.spawn(Vector3(-24.0, 0.3, -4.0), 2.0, Mat.TIMBER)
+	check(steel_raft != null and foam_only_raft != null and light_steel_raft != null, "spawned test rafts for magnet")
+	if steel_raft and foam_only_raft and light_steel_raft:
+		var steel_raft_frag := c.bodies.fragment_of(steel_raft)
+		steel_raft_frag.build_sphere(steel_raft.global_position + Vector3(0.0, 1.3, 0.0), 0.4, Mat.STEEL)
+		var light_frag := c.bodies.fragment_of(light_steel_raft)
+		light_frag.build_sphere(light_steel_raft.global_position + Vector3(0.0, 1.9, 0.0), 0.4, Mat.STEEL)
+		await settle(c.world)
+		await wait(1.0)
+		var steel_mats := steel_raft_frag.get_materials()
+		var light_mats := light_frag.get_materials()
+		check(float(steel_mats.get(Mat.STEEL, 0.0)) > 0.0 and steel_raft.global_position.y > -0.5,
+			"steel-ballasted raft holds steel and floats (steel=%.2f, y=%.2f)" % [float(steel_mats.get(Mat.STEEL, 0.0)), steel_raft.global_position.y])
+		check(float(light_mats.get(Mat.STEEL, 0.0)) > 0.0,
+			"light-steel timber raft holds < 15%% steel mass (steel=%.2f)" % float(light_mats.get(Mat.STEEL, 0.0)))
+		var steel_z0 := steel_raft.global_position.z
+		var foam_z0 := foam_only_raft.global_position.z
+		var light_z0 := light_steel_raft.global_position.z
+		c.world.build_box(Transform3D(Basis(), Vector3(-18.0, 3.5, 3.0)), Vector3(1.0, 0.5, 4.0), Mat.CONCRETE, true)
+		await settle(c.world)
+		c.pickups._spawn({"what": &"relic", "value": &"deep_tank", "at": Vector3(-18.0, 4.15, 6.0)})
+		var relic_pickup := c.pickups.get_child(-1) as Pickup
+		var pickup_z0 := relic_pickup.global_position.z
+		c.world.add_element_sphere(mag_wall, 2.5, STRIKE, 4.0, 20.0)
+		check(await until(3.0, func() -> bool: return steel_raft.global_position.z > steel_z0 + 1.0),
+			"steel-ballasted raft 7 m from charged static steel wall moves toward it (%.2f -> %.2f)" % [steel_z0, steel_raft.global_position.z])
+		check(absf(foam_only_raft.global_position.z - foam_z0) < 0.3,
+			"plain foam raft 7 m from charged static steel wall does not move toward it (%.2f -> %.2f)" % [foam_z0, foam_only_raft.global_position.z])
+		check(absf(light_steel_raft.global_position.z - light_z0) < 0.3,
+			"raft under 15%% steel mass does not move toward charged static steel wall (%.2f -> %.2f)" % [light_z0, light_steel_raft.global_position.z])
+		check(await until(3.0, func() -> bool: return relic_pickup.global_position.z < pickup_z0 - 1.0),
+			"pickup 6 m from charged static steel wall moves toward it (%.2f -> %.2f)" % [pickup_z0, relic_pickup.global_position.z])
+		check(await until(6.0, func() -> bool: return float(c.world.get_chemistry(mag_wall).get("charge", 0.0)) < Magnet.PULL),
+			"charged static steel wall loses charge after strike")
+		await wait(0.6)
+		var pickup_settled := relic_pickup.global_position
+		await wait(0.6)
+		check(relic_pickup.global_position.distance_to(pickup_settled) < 0.05,
+			"pickup stops moving after magnet charge drops (moved %.3f m)" % relic_pickup.global_position.distance_to(pickup_settled))
+		relic_pickup.queue_free()
+
+		c.pickups._spawn({"what": &"relic", "value": &"deep_tank", "at": Vector3(-18.0, 4.15, 6.0)})
+		var floor_pickup := c.pickups.get_child(-1) as Pickup
+		var floor_z0 := floor_pickup.global_position.z
+		c.world.add_element_sphere(mag_wall, 2.5, STRIKE, 4.0, 20.0)
+		check(await until(3.0, func() -> bool: return floor_pickup.global_position.z < floor_z0 - 2.0 and floor_pickup.global_position.y >= 4.0),
+			"pickup resting on concrete floor slides horizontally toward lower charged steel wall (z: %.2f -> %.2f, y=%.2f)" % [floor_z0, floor_pickup.global_position.z, floor_pickup.global_position.y])
+		floor_pickup.queue_free()
+
+		steel_raft.queue_free()
+		foam_only_raft.queue_free()
+		light_steel_raft.queue_free()
+	p_mag.queue_free()

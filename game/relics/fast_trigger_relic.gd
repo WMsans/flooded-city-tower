@@ -1,6 +1,6 @@
 class_name FastTriggerRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): fire_rate per stack.
+## Speeds up the spray cadence by 25% per stack.
 
 
 func id() -> StringName:
@@ -12,12 +12,8 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "The sprayer fires faster."
-
-
-func color() -> Color:
-	return Color(0.9, 0.3, 0.3)
+	return "Faster spray cadence."
 
 
 func modify(stat: StringName, v: float) -> float:
-	return v * pow(1.25, stacks) if stat == Stats.FIRE_RATE else v
+	return v * (1.0 + 0.25 * stacks) if stat == Stats.FIRE_RATE else v

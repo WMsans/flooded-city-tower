@@ -44,6 +44,7 @@ DKV_CHEM_RULE(soak) {
 		bool stirred = false;
 		for (int f = 0; f < FIELD_COUNT && !stirred; f++) stirred = f != F_wetness && std::fabs(c.v[f]) >= FIELDS[f]->epsilon;
 		if (!stirred) return;
+		if (c.v[F_oil] >= OIL_IGNITION) return; // oil waterproofs the cell against soaking
 		if (sim.touches_water(c.x, c.y, c.z)) c.v[F_wetness] = 1;
 	});
 }
@@ -68,7 +69,7 @@ DKV_CHEM_RULE(seep) {
 			Sim::Cell *n = sim.neighbor(c, d[0], d[1], d[2]);
 			if (!n || !sim.in_zone(n->x, n->y, n->z)) continue; // air takes none
 			const float to = w * SEEP_SHARE;
-			if (n->v && (n->v[F_wetness] >= to || sim.absolute(*n, F_temperature) >= BOIL_TEMPERATURE - 0.5f)) continue; // a cell a fire is drying is not wetted again
+			if (n->v && (n->v[F_wetness] >= to || n->v[F_oil] >= OIL_IGNITION || sim.absolute(*n, F_temperature) >= BOIL_TEMPERATURE - 0.5f)) continue; // oiled or boiling cells repel seepage
 			if (!n->v) {
 				sim.activate(n->x, n->y, n->z); // the water needs somewhere to go: give it storage
 				n = sim.neighbor(c, d[0], d[1], d[2]);

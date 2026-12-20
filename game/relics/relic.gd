@@ -20,8 +20,12 @@ func blurb() -> String:
 	return ""
 
 
+func tier() -> StringName:
+	return &"common"
+
+
 func color() -> Color:
-	return Color.WHITE
+	return Relics.TIER_COLOR.get(tier(), Color.WHITE)
 
 
 ## Relative chance of being dealt (0 means never dealt at random).
@@ -44,13 +48,13 @@ func on_shot(_shot: Shot) -> void:
 	pass
 
 
-## A shot landed. hit = {kind: &"terrain"|&"fragment"|&"body"|&"mutant"|&"water", position, normal, collider, material, units}.
+## A shot landed. hit = {kind: &"terrain"|&"fragment"|&"body"|&"water", position, normal, collider, material, units}.
 func on_impact(_shot: Shot, _hit: Dictionary) -> void:
 	pass
 
 
 ## A siphon pulse dug or took something. pulse = {source: &"terrain"|&"fragment"|&"shard"|&"water", point,
-## removed: {material: m3}, gained: {material: units}, lost: units that did not fit}.
+## removed: {material: m3}, gained: {material: units}, displaced: units pushed out of the tank}.
 func on_siphon(_pulse: Dictionary) -> void:
 	pass
 
@@ -59,10 +63,20 @@ func on_close_blast(_targets: Array) -> void:
 	pass
 
 
-## Any mutant died within 40 m of the player.
-func on_kill(_mutant: Mutant) -> void:
-	pass
-
-
 func on_tick(_dt: float) -> void:
 	pass
+
+
+## Launched by Rubber, Charged Rubber, a Steam Geyser or a blast.
+func on_bounce(_source: StringName) -> void:
+	pass
+
+
+## An airborne physics frame.
+func on_air_tick(_dt: float) -> void:
+	pass
+
+
+## Landed: multiplier on the fall damage from `impact_speed` on `material`. 1.0 changes nothing.
+func on_land(_material: int, _impact_speed: float, _built: bool) -> float:
+	return 1.0

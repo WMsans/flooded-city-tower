@@ -19,15 +19,6 @@ func _swimmer(at: Vector3) -> Player:
 	return p
 
 
-func _climber(at: Vector3) -> Climber:
-	var k: Climber = load("res://game/mutants/climber.tscn").instantiate()
-	k.city = c
-	k.idle = true
-	_root.add_child(k)
-	k.global_position = Vector3(at.x, LEVEL - 0.5, at.z)
-	return k
-
-
 ## A player held still over the water at `at`, aimed at `target`, with `units` of `mat` carrying `state`.
 func _shooter(at: Vector3, target: Vector3, mat: int, state: Dictionary, units := 5) -> Player:
 	var p := player(c, at)
@@ -47,19 +38,24 @@ func _run() -> void:
 	c = await city()
 	c.flood.level = LEVEL
 
-	print("fuel shot makes a slick, a burning shot lights it")
+	print("fuel shot makes a slick, a burning shot detonates it")
+	check(is_equal_approx(FloodHazards.SLICK_LIFE, 90.0), "slick life is 90 s (%.1f)" % FloodHazards.SLICK_LIFE)
 	var target := Vector3(-20.0, LEVEL, 0.0)
+	var slick_booms: Array[Dictionary] = []
+	c.world.exploded.connect(func(at: Vector3, r: float, _info: Dictionary) -> void:
+		slick_booms.append({"at": at, "radius": r}))
 	var p: Player = await _shooter(Vector3(-16.0, LEVEL + 1.0, 0.0), target, Mat.FUEL, {})
 	check(p.sprayer.spray_once(), "fuel fired")
 	await wait(0.6)
 	check(c.hazards.zones.size() == 1 and c.hazards.zones[0].kind == &"slick" and not c.hazards.zones[0].burning,
 		"one unlit slick (%d zones)" % c.hazards.zones.size())
 	check(c.bodies.all().is_empty(), "fuel makes no raft")
+	slick_booms.clear()
 	_reload(p, Mat.RUBBLE, {"temperature": 600.0, "fire_strength": 1.0})
 	check(p.sprayer.spray_once(), "burning rubble fired")
 	await wait(0.6)
-	check(c.hazards.zones.size() == 1 and c.hazards.zones[0].burning, "the slick is burning")
-	check(c.hazards.zones[0].life <= FloodHazards.SLICK_BURN, "and burns out within SLICK_BURN")
+	check(slick_booms.size() == 1 and is_equal_approx(slick_booms[0].radius, 4.0) and c.hazards.zones.is_empty(),
+		"lit slick explodes once at radius 4.0 and clears (booms=%d, zones=%d)" % [slick_booms.size(), c.hazards.zones.size()])
 	_clear()
 
 	print("wide coat: liquid carriers make hazards on open water, solids nothing")
@@ -69,12 +65,15 @@ func _run() -> void:
 	p.look_at_point(Vector3(-21.0, LEVEL, 0.0))
 	_reload(p, Mat.FOAM, {})
 	p.sprayer.spray_once()
+	await until(1.0, func() -> bool: return p.sprayer._projectiles.is_empty())
 	check(c.hazards.zones.is_empty() and c.bodies.all().is_empty(), "a foam cone builds nothing on water")
 	_reload(p, Mat.WATER, {"charge": 1.0})
 	p.sprayer.spray_once()
+	await until(1.0, func() -> bool: return p.sprayer._projectiles.is_empty())
 	check(c.hazards.zones.size() == 1 and c.hazards.zones[0].kind == &"shock", "a charged water cone makes a shock zone")
 	_reload(p, Mat.FUEL, {})
 	p.sprayer.spray_once()
+	await until(1.0, func() -> bool: return p.sprayer._projectiles.is_empty())
 	check(c.hazards.zones.size() == 2 and c.hazards.zones[1].kind == &"slick", "a fuel cone makes a slick")
 	p.queue_free()
 	_clear()
@@ -99,39 +98,41 @@ func _run() -> void:
 		and c.hazards.at(at + Vector3(5.0, 0.0, 0.0)).oil == 0.0, "nothing is felt deep under, above or beside")
 	_clear()
 
-	print("a climber swimming through a burning slick burns")
+	print("a lit slick explodes on a swimmer instead of burning")
 	at = Vector3(-20.0, LEVEL, -6.0)
+	slick_booms.clear()
+	var sw: Player = await _swimmer(at)
 	c.hazards.add(at, Mat.FUEL, {"fire_strength": 1.0})
-	var k := _climber(at)
-	check(await until(1.0, func() -> bool: return k.chem.burning > ChemBody.WRITE), "climber gains burning (%.2f)" % k.chem.burning)
-	await step(30)
-	check(k.health < Climber.HEALTH, "and is hurt by it (hp=%.1f)" % k.health)
-	k.queue_free()
+	await step(4)
+	check(slick_booms.size() == 1 and c.hazards.zones.is_empty() and sw.health < 100.0,
+		"lit slick explodes once and hurts swimmer (booms=%d, hp=%.1f)" % [slick_booms.size(), sw.health])
+	sw.queue_free()
 	_clear()
 
-	print("a burning climber lights an unlit slick")
+	print("a burning swimmer detonates an unlit slick")
+	slick_booms.clear()
 	c.hazards.add(at, Mat.FUEL, {})
-	k = _climber(at)
-	k.chem.wet = 0.0
-	k.chem.add(&"burning", 1.0)
-	check(await until(1.0, func() -> bool: return c.hazards.zones[0].burning), "slick lit by a burning body")
-	k.queue_free()
+	sw = await _swimmer(at)
+	sw.chem.wet = 0.0
+	sw.chem.add(&"burning", 1.0)
+	check(await until(1.0, func() -> bool: return slick_booms.size() == 1 and c.hazards.zones.is_empty()),
+		"slick detonated by a burning body")
+	sw.queue_free()
 	_clear()
 
-	print("charged water stuns a swimming climber")
+	print("charged water charges a swimmer and clears")
 	at = Vector3(-20.0, LEVEL, 6.0)
-	k = _climber(at)
-	await step(20)
-	check(k.mode == Climber.SWIM, "climber swims (mode=%d)" % k.mode)
+	sw = await _swimmer(at)
+	check(sw.state == Player.SWIM, "player swims (state=%d)" % sw.state)
 	c.hazards.add(at, Mat.WATER, {"charge": 1.0})
-	check(await until(1.0, func() -> bool: return k.mode == Climber.STUNNED), "shock zone stuns it (mode=%d)" % k.mode)
+	check(await until(1.0, func() -> bool: return sw.chem.charged > ChemBody.WRITE), "shock zone charges it (%.2f)" % sw.chem.charged)
 	await wait(FloodHazards.SHOCK_LIFE)
 	check(c.hazards.zones.is_empty(), "the shock zone is gone after 2 s")
-	k.queue_free()
+	sw.queue_free()
 
 	print("hot water scalds 5 a second")
 	at = Vector3(-20.0, LEVEL, 12.0)
-	var sw: Player = await _swimmer(at)
+	sw = await _swimmer(at)
 	check(sw.state == Player.SWIM and sw.health == 100.0, "player swims unhurt")
 	c.hazards.add(at, Mat.WATER, {"temperature": 90.0})
 	await step(120)
@@ -149,23 +150,118 @@ func _run() -> void:
 	at = Vector3(-20.0, LEVEL, -14.0)
 	var raft := c.bodies.spawn(at, 0.7, Mat.TIMBER)
 	await wait(1.0)
-	c.hazards.add(raft.global_position, Mat.FUEL, {"fire_strength": 1.0})
+	c.hazards.add(raft.global_position, Mat.WATER, {"temperature": 90.0})
 	var frag := c.bodies.fragment_of(raft)
-	check(await until(8.0, func() -> bool: return frag.is_burning()), "a timber raft in a burning slick catches")
+	check(await until(4.0, func() -> bool: return frag.get_temperature() > 40.0), "a timber raft in a hot zone warms")
 	_clear()
+	slick_booms.clear()
+	c.world.add_element_sphere(raft.global_position, 0.8, {"temperature": 700.0, "fire_strength": 1.0}, 1.0, 10.0)
+	check(await until(4.0, func() -> bool: return frag.is_burning()), "raft catches fire")
 	c.hazards.add(raft.global_position + Vector3(1.0, 0.0, 0.0), Mat.FUEL, {})
-	check(await until(1.0, func() -> bool: return c.hazards.zones[0].burning), "a burning hull lights a slick it touches")
-	raft.queue_free()
+	check(await until(1.0, func() -> bool: return slick_booms.size() == 1 and c.hazards.zones.is_empty()),
+		"a burning hull detonates a slick it touches")
+	if is_instance_valid(raft):
+		raft.queue_free()
 	_clear()
 
-	print("fire spreads between slicks that overlap")
+	print("overlapping slicks chain-detonate when lit")
 	at = Vector3(-20.0, LEVEL, -22.0)
+	slick_booms.clear()
 	c.hazards.add(at, Mat.FUEL, {})
 	c.hazards.add(at + Vector3(3.0, 0.0, 0.0), Mat.FUEL, {})
 	c.hazards.add(at, Mat.RUBBLE, {"fire_strength": 1.0})
-	check(await until(1.0, func() -> bool: return c.hazards.zones.size() == 2 and c.hazards.zones[1].burning),
-		"the second slick catches from the first")
+	check(await until(1.0, func() -> bool: return slick_booms.size() == 2 and c.hazards.zones.is_empty()),
+		"the second slick chain-detonates from the first (booms=%d)" % slick_booms.size())
 	_clear()
+
+	print("a shock zone added over a slick detonates it")
+	at = Vector3(-20.0, LEVEL, 40.0)
+	slick_booms.clear()
+	c.hazards.add(at, Mat.FUEL, {})
+	check(c.hazards.zones.size() == 1 and c.hazards.zones[0].kind == &"slick", "a slick floats there")
+	c.hazards.add(at, Mat.WATER, {"charge": 1.0})
+	await step(2)
+	check(slick_booms.size() == 1 and c.hazards.zones.size() == 1 and c.hazards.zones[0].kind == &"shock",
+		"shock over slick explodes once and clears the slick (booms=%d, zones=%d)" % [slick_booms.size(), c.hazards.zones.size()])
+	_clear()
+
+	print("frosted rubble shot on the sea leaves floating ice")
+	var sea := Vector3(-20.0, LEVEL, 50.0)
+	var ice_player: Player = await _shooter(Vector3(-16.0, LEVEL + 1.0, 50.0), sea, Mat.RUBBLE, {"frost": 1.0})
+	check(ice_player.sprayer.spray_once(), "frosted rubble fired")
+	check(await until(1.0, func() -> bool: return c.bodies.all().size() == 1), "frosted shot leaves an ice body")
+	var ice_body: RigidBody3D = c.bodies.all()[0] if not c.bodies.all().is_empty() else null
+	var ice_frag: VoxelFragment = c.bodies.fragment_of(ice_body) if ice_body else null
+	var ice_mats: Dictionary = ice_frag.get_materials() if ice_frag else {}
+	check(ice_frag != null and float(ice_mats.get(Mat.ICE, 0.0)) > 0.0, "the body is Mat.ICE")
+	check(await until(1.0, func() -> bool:
+		var m := ice_body.get_node_or_null(^"VoxelMesh") as MeshInstance3D if is_instance_valid(ice_body) else null
+		return m != null and is_equal_approx(m.get_aabb().size.x, 2.5) and is_equal_approx(m.get_aabb().size.y, 0.5)),
+		"ice crust is 2.5 m wide and 0.5 m thick")
+	await wait(1.0)
+	check(is_instance_valid(ice_body) and absf(ice_body.global_position.y - LEVEL) < 0.3,
+		"it floats at the waterline (y=%.2f)" % (ice_body.global_position.y if is_instance_valid(ice_body) else -999.0))
+	if is_instance_valid(ice_body):
+		ice_body.queue_free()
+	await step(2)
+	ice_player.queue_free()
+	_clear()
+
+	print("frosted buoyant shot on the sea leaves a raft and an ice crust")
+	var buoy_player: Player = await _shooter(Vector3(-16.0, LEVEL + 1.0, 58.0), Vector3(-20.0, LEVEL, 58.0), Mat.FOAM, {"frost": 1.0})
+	check(buoy_player.sprayer.spray_once(), "frosted foam fired")
+	check(await until(1.5, func() -> bool:
+		var foam := false
+		var ice := false
+		for b in c.bodies.all():
+			var f := c.bodies.fragment_of(b)
+			if f == null:
+				continue
+			var m := f.get_materials()
+			if m.has(Mat.FOAM):
+				foam = true
+			if float(m.get(Mat.ICE, 0.0)) > 0.0:
+				ice = true
+		return foam and ice), "frosted foam leaves both a foam raft and an ice crust")
+	for b in c.bodies.all():
+		b.queue_free()
+	await step(2)
+	buoy_player.queue_free()
+	_clear()
+
+	print("sea ice melts by day and faster in harmful night water")
+	var day_ice: RigidBody3D = c.sea_ice.crust(Vector3(-20.0, LEVEL, 50.0))
+	var day_ref: WeakRef = weakref(day_ice)
+	check(day_ice != null and c.bodies.fragment_of(day_ice) != null, "crust spawns an ice body")
+	await wait(24.0)
+	check(is_instance_valid(day_ice), "day ice still floats at 24 s")
+	check(await until(3.0, func() -> bool: return day_ref.get_ref() == null), "day ice melts by 27 s")
+	c.flood.harmful = true
+	var night_ice: RigidBody3D = c.sea_ice.crust(Vector3(-20.0, LEVEL, 50.0))
+	var night_ref: WeakRef = weakref(night_ice)
+	await wait(9.0)
+	check(is_instance_valid(night_ice), "night ice still floats at 9 s")
+	check(await until(3.0, func() -> bool: return night_ref.get_ref() == null), "night ice melts by 12 s")
+	var clock := RunClock.new()
+	clock.flood = c.flood
+	clock.night = 2
+	_root.add_child(clock)
+	var weather := Weather.new()
+	weather.city = c
+	weather.clock = clock
+	_root.add_child(weather)
+	var surge: Array[StringName] = [&"surge"]
+	weather.tonight = surge
+	c.flood.harmful = true
+	var surge_ice: RigidBody3D = c.sea_ice.crust(Vector3(-20.0, LEVEL, 50.0))
+	var surge_ref: WeakRef = weakref(surge_ice)
+	await wait(4.0)
+	check(is_instance_valid(surge_ice), "surge-night ice still floats at 4 s")
+	check(await until(3.0, func() -> bool: return surge_ref.get_ref() == null), "surge halves night melt (gone by 7 s)")
+	weather.queue_free()
+	clock.queue_free()
+	await step(2)
+	c.flood.harmful = false
 
 	print("at most MAX_ZONES, oldest first out")
 	for i in 40:

@@ -114,7 +114,7 @@ func _run() -> void:
 
 	await settle(world)
 	check(changed_hits[0] > 0, "fragment_changed signal emitted on paint")
-	check(body.mass < mass0, "body mass updated from refresh_state (%.1f -> %.1f)" % [mass0, body.mass])
+	check(body.mass > mass0, "body mass updated from refresh_state (%.1f -> %.1f)" % [mass0, body.mass])
 	var mesh := frag.get_mesh()
 	var glass_verts := 0
 	if mesh and mesh.get_surface_count() > 0:

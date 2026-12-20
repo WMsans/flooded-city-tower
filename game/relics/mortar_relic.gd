@@ -1,6 +1,6 @@
 class_name MortarRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): the old Mortar nozzle, as a relic.
+## Rare geometry relic: lobs massive artillery globs, or fuses with Jet into a cannonball.
 
 
 func id() -> StringName:
@@ -12,18 +12,24 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "Shots become slow heavy globs."
+	return "Fires massive lobbed artillery globs."
 
 
-func color() -> Color:
-	return Color(0.7, 0.5, 0.3)
+func tier() -> StringName:
+	return &"rare"
 
 
 func on_shot(shot: Shot) -> void:
-	shot.delivery = &"glob"
-	shot.cost = 4
-	shot.radius = 1.1
-	shot.speed = 14.0
-	shot.gravity = 18.0
-	shot.cooldown = 0.6
-	shot.recoil = 1.5
+	shot.radius *= 2.0 + 0.35 * (stacks - 1)
+	shot.cost *= 4
+	shot.cooldown = 0.55
+	if shot.trajectory == &"jet":
+		shot.trajectory = &"cannonball"
+		shot.speed = 30.0
+		shot.gravity = 6.0
+		shot.recoil *= 1.6 # combines with Jet's 2.5x for 4.0x base recoil
+	else:
+		shot.trajectory = &"mortar"
+		shot.speed = 14.0
+		shot.gravity = 18.0
+		shot.recoil *= 2.0

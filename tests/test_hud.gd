@@ -18,7 +18,10 @@ func _run() -> void:
 	check(hud.get_node_or_null(^"Crosshair") != null, "Crosshair node present")
 	var prompts := hud.get_node_or_null(^"ReticlePrompts") as ReticlePrompts
 	check(prompts != null, "ReticlePrompts node present")
-	check(hud.get_child_count() == 7, "HUD holds Crosshair, ReticlePrompts, Readout, and the number, bar, relic row and toasts (%d)" % hud.get_child_count())
+	check(hud.get_node_or_null(^"HealthBar") is ProgressBar, "HealthBar ProgressBar present")
+	check(hud.get_node_or_null(^"GripArc") is Control, "GripArc Control present")
+	check(hud.get_node_or_null(^"Vignette") is ColorRect, "Vignette ColorRect present")
+	check(hud.get_child_count() == 10, "HUD holds Crosshair, ReticlePrompts, Readout, number, bar, relic row, toasts, HealthBar, GripArc, Vignette (%d)" % hud.get_child_count())
 	if prompts == null:
 		return
 
@@ -103,3 +106,67 @@ func _run() -> void:
 	prompts.set_prompts([{"key": "MMB", "label": "Action", "accent": &""}], false)
 	check(p0.get_node(^"Row/Mouse").visible and not p0.get_node(^"Row/Keycap").visible, "MMB uses mouse icon instead of keycap label")
 	check(p0.get_node(^"Row/Mouse").button == &"MMB", "MMB mouse icon highlights middle button")
+
+	print("health bar, grip arc, vignette")
+	var health_bar := hud.get_node_or_null(^"HealthBar") as ProgressBar
+	check(health_bar != null, "HealthBar present")
+	if health_bar != null:
+		check(is_equal_approx(health_bar.min_value, 0.0) and is_equal_approx(health_bar.max_value, 100.0), "HealthBar range is 0..100")
+		check(is_equal_approx(health_bar.value, 100.0), "HealthBar starts at 100 (%.1f)" % health_bar.value)
+		p.hurt(40.0)
+		await step(2)
+		check(is_equal_approx(health_bar.value, 60.0), "health 60 -> HealthBar.value == 60 (%.1f)" % health_bar.value)
+		p.hurt(40.0)
+		await step(2)
+		var fill := health_bar.get_theme_stylebox(&"fill") as StyleBoxFlat
+		check(fill != null and fill.bg_color.r > 0.6 and fill.bg_color.g < 0.35, "HealthBar turns red below 25 HP")
+		p.heal_full()
+		await step(2)
+		check(is_equal_approx(health_bar.value, 100.0), "heal_full restores HealthBar.value to 100")
+
+	var grip_arc := hud.get_node_or_null(^"GripArc") as Control
+	check(grip_arc != null, "GripArc present")
+	if grip_arc != null:
+		p.grip = Player.GRIP
+		p.state = Player.WALK
+		await step(2)
+		check(not grip_arc.visible, "grounded full grip -> GripArc.visible == false")
+		p.grip = Player.GRIP * 0.5
+		await step(2)
+		check(grip_arc.visible, "partial grip -> GripArc.visible == true")
+		p.grip = Player.GRIP
+		await step(2)
+		check(not grip_arc.visible, "restored full grip -> GripArc.visible == false")
+		c.world.build_box(Transform3D(Basis(), Vector3(10, 5.0, -1.0)), Vector3(1.5, 3.0, 1.0), Mat.BRICK, true)
+		await settle(c.world)
+		p.global_position = Vector3(10, 2.1, 1.0)
+		p.velocity = Vector3.ZERO
+		p.look_at_point(Vector3(10, 3.0, 0.0))
+		p.intent = {"move": Vector2(0, -1)}
+		check(await until(1.5, func() -> bool: return p.state == Player.CLIMB), "climbs brick wall")
+		await step(2)
+		check(grip_arc.visible, "climbing -> GripArc.visible == true")
+		p.intent = {}
+		p.state = Player.WALK
+
+	var vignette := hud.get_node_or_null(^"Vignette") as ColorRect
+	check(vignette != null, "Vignette present")
+	if vignette != null:
+		var mat := vignette.material as ShaderMaterial
+		check(mat != null, "Vignette uses a ShaderMaterial")
+		check(vignette.has_method(&"set_tint"), "Vignette exposes set_tint")
+		for k: StringName in [&"hurt", &"night_water", &"cold", &"heat", &"fire", &"shock"]:
+			vignette.set_tint(k, 0.5)
+			check(is_equal_approx(float(mat.get_shader_parameter(k)), 0.5), "set_tint sets %s uniform" % k)
+			vignette.set_tint(k, 0.0)
+		c.flood.level = 10.0
+		c.flood.harmful = true
+		p.global_position = Vector3(10, 8.5, 5.0)
+		p.velocity = Vector3.ZERO
+		check(await until(1.0, func() -> bool: return p.state == Player.SWIM), "enters swim state in deep water")
+		await step(2)
+		check(float(mat.get_shader_parameter(&"night_water")) > 0.0,
+			"swimming in harmful water -> vignette night_water amount > 0 (%.2f)" % float(mat.get_shader_parameter(&"night_water")))
+		c.flood.harmful = false
+		check(await until(1.0, func() -> bool: return is_zero_approx(float(mat.get_shader_parameter(&"night_water")))),
+			"leaving harmful water clears night_water vignette")

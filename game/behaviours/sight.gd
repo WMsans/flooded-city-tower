@@ -1,6 +1,6 @@
 class_name Sight
 extends Node
-## What mutants can see through: smoke off fires and dust (Haze) block a line of sight. Fires near players smoke.
+## Smoke off fires and dust (Haze) block a line of sight. Fires near players smoke.
 
 const EVERY := 0.5
 const NEAR := 30.0 ## metres round a player whose fires smoke

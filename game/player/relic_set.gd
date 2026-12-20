@@ -35,6 +35,14 @@ func stacks_of(id: StringName) -> int:
 	return 0
 
 
+## Fall-damage multiplier: the product of every relic's `on_land`.
+func land_scale(material: int, speed: float, built: bool) -> float:
+	var v := 1.0
+	for r in items:
+		v *= r.on_land(material, speed, built)
+	return v
+
+
 ## `base` as every relic changes it, in pickup order.
 func modify(stat: StringName, base: float) -> float:
 	var v := base

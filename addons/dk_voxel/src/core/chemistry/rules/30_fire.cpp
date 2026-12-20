@@ -95,6 +95,7 @@ DKV_CHEM_RULE(fire) {
 			return;
 		}
 		const MaterialProps &p = c.p;
+		const bool oil_fuse = !p.explosive && (std::isnan(p.ignition_temperature) ? has_oil : c.v[F_oil] >= OIL_IGNITION * 0.95f);
 		const float burn_t = has_oil ? std::max(p.burn_temperature, OIL_BURN_TEMP) : p.burn_temperature;
 		const float t = sim.absolute(c, F_temperature);
 		sim.set_absolute(c, F_temperature, t + (burn_t - t) * std::min(1.0f, BURN_HEAT_RATE * dt));
@@ -117,9 +118,22 @@ DKV_CHEM_RULE(fire) {
 		};
 		for (const std::array<int, 3> &d : RADIANT) radiate(d[0], d[1], d[2]);
 		radiate(sim.up_cell[0], sim.up_cell[1], sim.up_cell[2]);
+		if (oil_fuse) {
+			if (burn > OIL_FUSE) burn = OIL_FUSE;
+			if (c.v[F_charge] > 0.5f) burn = 0.0f; // spark short-circuits the sizzle fuse
+			else burn -= dt;
+			if (burn <= 1e-4f) { // absorb float drift from 0.4f - 4 * 0.1f
+				sim.transition(c, c.material, true, c.v[F_oil]); // voxel stays; the blast decides what goes
+				c.v[F_oil] = 0.0f; // consumed so a surviving voxel (Steel/Foundation) does not re-explode
+				burn = 0.0f;
+				spent.push_back(c.v);
+				if (c.material == sim.water_id) spent_water.push_back(c.v);
+			}
+			return;
+		}
 		if (has_oil) c.v[F_oil] = std::max(0.0f, c.v[F_oil] - OIL_BURN_RATE * dt);
 		if (std::isnan(p.ignition_temperature)) {
-			// Non-flammable surface burning its oil coating: goes out cleanly once oil is spent without removing the voxel.
+			// Non-flammable surface with no oil left: goes out cleanly without removing the voxel.
 			if (c.v[F_oil] <= 0.0f) {
 				burn = 0;
 				spent.push_back(c.v);
@@ -176,8 +190,19 @@ DKV_CHEM_RULE(fire) {
 		const float offer = c.v[F_fire_strength];
 		const float temp = sim.absolute(c, F_temperature);
 		if (c.v[F_oil] >= OIL_IGNITION) {
+			if (c.v[F_charge] > 0.5f) {
+				// Spark detonates oiled cells on the first tick; explosive materials (Fuel) keep their REMOVE path.
+				if (p.explosive) {
+					sim.transition(c, REMOVE, true, 0.0f);
+				} else {
+					sim.transition(c, c.material, true, c.v[F_oil]);
+					c.v[F_oil] = 0.0f;
+				}
+				c.v[F_fire_strength] = 0.0f;
+				return;
+			}
 			if (offer < MIN_OFFER || temp < OIL_IGNITION_TEMP) return;
-			c.v[F_burn] = p.burn_duration > 0.0f ? p.burn_duration : 1.0f;
+			c.v[F_burn] = OIL_FUSE;
 			c.v[F_fire_strength] = offer * (p.fire_spread > 0.0f ? p.fire_spread : 1.0f);
 			return;
 		}

@@ -5,7 +5,6 @@ extends Node3D
 @onready var player: Player = $Player
 @onready var clock: RunClock = $RunClock
 @onready var state: RunState = $RunState
-@onready var swarm: Swarm = $Swarm
 
 var wreck: RigidBody3D ## what the run starts on
 var _start_at: Vector3
@@ -27,16 +26,8 @@ func _ready() -> void:
 	state.watch_player(player)
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)
+	clock.phase_changed.connect(_on_phase_changed)
 	city.ready_to_play.connect(_start)
-	clock.phase_changed.connect(_on_phase)
-
-
-func _on_phase(phase: int) -> void:
-	if phase == RunClock.NIGHT:
-		swarm.night = clock.durations[RunClock.NIGHT]
-		swarm.begin(clock.night)
-	elif phase == RunClock.DAWN:
-		swarm.retreat()
 
 
 func _start() -> void:
@@ -63,14 +54,35 @@ func _end(how: StringName) -> void:
 	screen.show_end(how, city.run_seed)
 
 
+func _on_phase_changed(phase: int) -> void:
+	if phase == RunClock.DAWN:
+		for p: Player in get_tree().get_nodes_in_group(&"player"):
+			if p.state != Player.DEAD:
+				p.heal_full()
+
+
 ## A new run in this one's place, on the same seed or a new one. The new run.
 func restart(same_seed: bool) -> Node:
+	_reset_run()
 	var fresh: Node = load("res://game/main.tscn").instantiate()
 	(fresh.get_node("City") as CityWorld).run_seed = city.run_seed if same_seed else _new_seed(city.run_seed)
 	var parent := get_parent()
 	queue_free()
 	parent.add_child.call_deferred(fresh)
 	return fresh
+
+
+## Clears every run-scoped registry so nothing of this run outlives it, even for the frame it is freed.
+func _reset_run() -> void:
+	city.built.clear()
+	city.charged_rubber.clear()
+	city.erosion.clear()
+	city.sea_ice.clear()
+	var weather := get_node_or_null(^"Weather") as Weather
+	if weather != null:
+		weather.clear()
+	Sight.reach = INF
+	clock.rise_scale = 1.0
 
 
 static func _new_seed(old: int) -> int:

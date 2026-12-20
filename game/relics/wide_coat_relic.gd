@@ -1,6 +1,6 @@
 class_name WideCoatRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): the old Wide Coat nozzle, as a relic.
+## Rare geometry relic: makes impacts paint wide thin surface veneers instead of deep spheres.
 
 
 func id() -> StringName:
@@ -12,17 +12,13 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "Shots paint a thin skin over what they hit."
+	return "Paints wide thin surface veneers."
 
 
-func color() -> Color:
-	return Color(0.95, 0.25, 0.8)
+func tier() -> StringName:
+	return &"rare"
 
 
 func on_shot(shot: Shot) -> void:
-	shot.delivery = &"cone"
-	shot.radius = 1.5
-	shot.speed = 0.0
-	shot.gravity = 0.0
-	shot.cooldown = 0.12
-	shot.recoil = 0.2
+	shot.veneer = true
+	shot.veneer_scale = 3.0 + 0.8 * (stacks - 1)

@@ -1,6 +1,6 @@
 class_name IntakeRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): carve_hardness per stack.
+## Carves harder materials, overflowing stacks past five into a wider dig radius.
 
 
 func id() -> StringName:
@@ -12,15 +12,16 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "The siphon carves one hardness tier harder."
+	return "Carve harder materials (+1 tier)."
 
-
-func color() -> Color:
-	return Color(1.0, 0.55, 0.1)
 
 func weight() -> float:
-	return 0.0 # dealt by the dealer's guarantee, never at random
+	return 0.5 # guaranteed copies are placed, so random rolls see it half as often
 
 
 func modify(stat: StringName, v: float) -> float:
-	return v + float(stacks) if stat == Stats.CARVE_HARDNESS else v
+	if stat == Stats.CARVE_HARDNESS:
+		return minf(v + float(stacks), 5.0)
+	if stat == Stats.DIG_RADIUS:
+		return v * (1.0 + 0.20 * maxf(float(stacks - 5), 0.0))
+	return v

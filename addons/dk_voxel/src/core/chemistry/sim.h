@@ -232,7 +232,7 @@ public:
 	// Null when dry air or the chunk was not copied this tick. The returned Cell is valid until the next call.
 	Cell *neighbor(const Cell &c, int dx, int dy, int dz);
 	void activate(int x, int y, int z); // marks a cell that holds state active, creating its storage
-	void transition(const Cell &c, int16_t to, bool exploded = false);
+	void transition(const Cell &c, int16_t to, bool exploded = false, float oil = 0.0f);
 	float field(int x, int y, int z, FieldId f) const; // deviation, 0 if no storage (tests, snapshot)
 	// Pointer to active cell's field deviations, or nullptr when at rest.
 	const float *stored(int x, int y, int z) const {

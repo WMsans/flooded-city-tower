@@ -67,6 +67,93 @@ func _run() -> void:
 	stood.queue_free()
 	c.flood.level = 0.0
 
+	print("surface swimming")
+	c.flood.level = 6.0
+	var swimmer := player(c, SEA + Vector3(0, 6.0, 0))
+	swimmer.active = true
+	await wait(1.0)
+	check(swimmer.state == Player.SWIM, "in deep water the player swims")
+	swimmer.intent = {"move": Vector2.ZERO, "jump": false, "dive": true}
+	var dipped := false
+	for i in 180:
+		await physics_frame
+		if swimmer.camera.global_position.y <= c.flood.level:
+			dipped = true
+	check(not dipped and swimmer.camera.global_position.y > c.flood.level,
+		"holding dive in deep water for 3 s keeps the head above flood.level (head %.2f vs flood %.2f)" % [swimmer.camera.global_position.y, c.flood.level])
+	swimmer.queue_free()
+	c.flood.level = 0.0
+
+	print("harmful night water")
+	check(is_equal_approx(Player.NIGHT_WATER, 14.0), "Player.NIGHT_WATER is 14.0 HP/s")
+	check(not c.flood.harmful, "flood starts non-harmful")
+	var day_water_color: Color = c.flood.material.get_shader_parameter(&"water_color")
+	c.flood.level = 6.0
+	c.flood.harmful = false
+	swimmer = player(c, SEA + Vector3(0, 6.0, 0))
+	swimmer.active = true
+	await step(300) # 5 s in non-harmful water
+	check(swimmer.state == Player.SWIM and is_equal_approx(swimmer.health, 100.0),
+		"harmful = false, swim 5 s -> health 100 (%.1f)" % swimmer.health)
+	c.flood.harmful = true
+	var night_water_color: Color = c.flood.material.get_shader_parameter(&"water_color")
+	check(night_water_color.is_equal_approx(Color(0.08, 0.07, 0.2)),
+		"harmful flood shifts material water_color to dark indigo (%s)" % night_water_color)
+	await step(60) # 1 s in harmful night water
+	check(absf(swimmer.health - 86.0) <= 1.5,
+		"harmful = true, swim 1 s -> health 86 +- 1.5 (%.2f)" % swimmer.health)
+	var died_count := [0]
+	var lost_count := [0]
+	var rs := RunState.new()
+	var rc_dead := RunClock.new()
+	rs.clock = rc_dead
+	_root.add_child(rc_dead)
+	_root.add_child(rs)
+	rs.watch_player(swimmer)
+	rs.lost.connect(func(_why: StringName) -> void: lost_count[0] += 1)
+	swimmer.died.connect(func(_p: Player) -> void: died_count[0] += 1)
+	swimmer.health = 0.35 # burning (5/s) + charged (8/s) leave ~0.13 HP; night water (14/s) finishes in same frame
+	swimmer.chem.burning = 1.0
+	swimmer.chem.charged = 1.0
+	await step(1)
+	swimmer.hurt(200.0)
+	await step(3)
+	check(died_count[0] == 1 and lost_count[0] == 1 and swimmer.state == Player.DEAD,
+		"harmful + burning + charged + hurt(200) emits died once and loses run once (died=%d lost=%d)" % [died_count[0], lost_count[0]])
+	rs.queue_free()
+	rc_dead.queue_free()
+	swimmer.queue_free()
+
+	# Falling from height into deep night water takes no fall damage, DPS starts at once
+	var diver := player(c, SEA + Vector3(0, 21.0, 0))
+	diver.active = true
+	await until(3.0, func() -> bool: return diver.state == Player.SWIM)
+	var hp_at_entry := diver.health
+	check(hp_at_entry > 95.0, "fall into deep night water takes no fall damage (hp=%.2f)" % hp_at_entry)
+	await step(60)
+	check(absf((hp_at_entry - diver.health) - 14.0) <= 1.5,
+		"night water DPS starts at once on entry (lost %.2f)" % (hp_at_entry - diver.health))
+	diver.queue_free()
+
+	# RunClock keeps Flood.harmful synced across phases and silent scrubs
+	var rc := RunClock.new()
+	rc.flood = c.flood
+	rc.durations = {RunClock.DAY: 10.0, RunClock.DUSK: 4.0, RunClock.NIGHT: 8.0}
+	_root.add_child(rc)
+	rc.set_phase_progress(RunClock.DAY, 0.5, true)
+	check(not c.flood.harmful, "RunClock DAY -> harmful false")
+	rc.set_phase_progress(RunClock.DUSK, 0.5, true)
+	check(not c.flood.harmful, "RunClock DUSK -> harmful false")
+	rc.set_phase_progress(RunClock.NIGHT, 0.0, true)
+	check(c.flood.harmful, "RunClock NIGHT (silent scrub) -> harmful true")
+	rc.set_phase_progress(RunClock.DAWN, 1.0, true)
+	check(not c.flood.harmful, "RunClock DAWN (silent scrub) -> harmful false")
+	rc.queue_free()
+	c.flood.harmful = false
+	check((c.flood.material.get_shader_parameter(&"water_color") as Color).is_equal_approx(day_water_color),
+		"non-harmful restores base water_color")
+	c.flood.level = 0.0
+
 	print("cost")
 	var many: Array[RigidBody3D] = []
 	for i in 300:

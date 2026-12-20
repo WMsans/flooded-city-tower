@@ -1,6 +1,6 @@
 class_name QuickPullRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): dig_rate per stack.
+## Speeds up the siphon pulse rate by 25% per stack.
 
 
 func id() -> StringName:
@@ -12,12 +12,8 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "The siphon pulses faster."
-
-
-func color() -> Color:
-	return Color(0.9, 0.9, 0.3)
+	return "Faster siphon pulse rate."
 
 
 func modify(stat: StringName, v: float) -> float:
-	return v * pow(1.25, stacks) if stat == Stats.DIG_RATE else v
+	return v * (1.0 + 0.25 * stacks) if stat == Stats.DIG_RATE else v

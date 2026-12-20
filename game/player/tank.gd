@@ -4,7 +4,6 @@ extends RefCounted
 ## capacity. Nothing is organised: a shot is drawn from the mix in proportion to what is held.
 
 const BASE_CAPACITY := 300
-const DECAY_HALF_LIFE := 90.0
 const UNIT_VOLUME := 0.52 ## m3 of one unit
 const FIELDS: Array[StringName] = [&"temperature", &"wetness", &"oil", &"fire_strength", &"frost", &"charge"]
 
@@ -47,12 +46,16 @@ func dominant() -> int:
 	return best
 
 
-## Adds up to `n` units of `m` carrying state `s`, as many as there is room for, blending the state of a material
-## already held weighted by amounts. Returns units taken.
+## Adds up to `n` units (capped at `capacity`) of `m` carrying state `s`. When room is short, other materials lose
+## units in proportion to their amounts first, then `m` itself if needed, blending `m`'s state by amounts.
+## Returns units taken.
 func fill(m: int, s: Dictionary, n: int) -> int:
-	var taken := mini(n, room())
+	var taken := mini(n, capacity)
 	if m < 0 or taken <= 0:
 		return 0
+	var short := maxi(total() + taken - capacity, 0)
+	if short > 0:
+		_displace(m, short)
 	if not held.has(m):
 		var state := {}
 		for f in FIELDS:
@@ -69,13 +72,15 @@ func fill(m: int, s: Dictionary, n: int) -> int:
 	return taken
 
 
-## Stores `volume` m3 of `m` as whole units (a fraction of one is carried to the next dig). What does not fit is lost.
+## Stores `volume` m3 of `m` as whole units (a fraction of one is carried to the next dig). When room is short,
+## existing units are displaced.
 func store(m: int, s: Dictionary, volume: float) -> Dictionary:
 	var whole := float(carry.get(m, 0.0)) + volume / UNIT_VOLUME
 	var units := floori(whole)
 	carry[m] = whole - units
+	var before := total()
 	var gained := fill(m, s, units)
-	return {"gained": gained, "lost": units - gained}
+	return {"gained": gained, "displaced": maxi(before + gained - total(), 0)}
 
 
 ## Removes up to `n` units of `m`. Returns units taken.
@@ -108,16 +113,78 @@ func draw(rng: RandomNumberGenerator) -> Dictionary:
 	return out
 
 
-## Relaxes each material's state toward `ambient`, half-life DECAY_HALF_LIFE.
-func decay(dt: float, ambient: Dictionary) -> void:
-	if dt <= 0.0 or empty():
-		return
-	var k := pow(0.5, dt / DECAY_HALF_LIFE)
-	for m: int in held:
-		var state: Dictionary = held[m].state
-		for f in FIELDS:
-			var target := float(ambient.get(f, _default_field(f)))
-			state[f] = target + (float(state.get(f, target)) - target) * k
+func _displace(keep: int, amount: int) -> void:
+	var other_total := 0
+	var max_amt := 0
+	var others: Array[int] = []
+	for k: int in held:
+		if k != keep:
+			var amt := int(held[k].amount)
+			others.append(k)
+			other_total += amt
+			max_amt = maxi(max_amt, amt)
+	var drop_other := mini(amount, other_total)
+	if drop_other > 0:
+		if drop_other >= other_total:
+			for k: int in others:
+				held.erase(k)
+				carry.erase(k)
+		else:
+			_displace_proportional(others, other_total, max_amt, drop_other)
+	var drop_self := amount - drop_other
+	if drop_self > 0 and held.has(keep):
+		var left_self := int(held[keep].amount) - drop_self
+		if left_self <= 0:
+			held.erase(keep)
+			carry.erase(keep)
+		else:
+			held[keep].amount = left_self
+
+
+func _displace_proportional(others: Array[int], other_total: int, max_amt: int, drop_other: int) -> void:
+	var entries: Array[Dictionary] = []
+	var sum_drops := 0
+	var exact_int := drop_other <= 2_000_000_000 and max_amt <= 2_000_000_000
+	for k: int in others:
+		var amt := int(held[k].amount)
+		var drop := 0
+		var rem := 0.0
+		if exact_int:
+			var prod := drop_other * amt
+			drop = prod / other_total
+			rem = float(prod % other_total)
+		else:
+			var exact := float(drop_other) * (float(amt) / float(other_total))
+			drop = mini(floori(exact), amt)
+			rem = exact - float(drop)
+		sum_drops += drop
+		entries.append({"mat": k, "amt": amt, "drop": drop, "rem": rem})
+	var left := drop_other - sum_drops
+	if left > 0:
+		entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.rem) > float(b.rem))
+		while left > 0:
+			for e: Dictionary in entries:
+				if left == 0:
+					break
+				if int(e.drop) < int(e.amt):
+					e.drop = int(e.drop) + 1
+					left -= 1
+	elif left < 0:
+		entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.rem) < float(b.rem))
+		while left < 0:
+			for e: Dictionary in entries:
+				if left == 0:
+					break
+				if int(e.drop) > 0:
+					e.drop = int(e.drop) - 1
+					left += 1
+	for e: Dictionary in entries:
+		var left_amt := int(e.amt) - int(e.drop)
+		if left_amt <= 0:
+			held.erase(e.mat)
+			carry.erase(e.mat)
+		else:
+			held[e.mat].amount = left_amt
 
 
 func _pick(rng: RandomNumberGenerator) -> int:
