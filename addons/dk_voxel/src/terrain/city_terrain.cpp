@@ -15,7 +15,7 @@ namespace {
 constexpr float PI_F = 3.14159265f;
 // Every overall size, distance and altitude in the city is this many times its first design. Details (windows,
 // ribs, collars, relief, props, anything player-sized at the waterline) keep their size and repeat more often.
-constexpr float WORLD_SCALE = 4.0f;
+constexpr float WORLD_SCALE = 1.5f;
 constexpr float S = WORLD_SCALE;
 constexpr float BED = -14.0f; // the sea bed
 constexpr float FOUNDATION_HALF = 8.0f, FOUNDATION_TOP = 2.0f;
@@ -1505,7 +1505,7 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	auto try_place = [&](CityPOI::Kind kind, int tier, int slot, float base_angle, float jitter_rad,
 							 float r_lo, float r_hi, float sx_lo, float sx_hi, float sz_lo, float sz_hi,
 							 float by_lo, float by_hi, float h_lo, float h_hi, bool tangent_yaw,
-							 bool prefer_open_water = true) -> bool {
+							 bool prefer_open_water = true, float top_lo = -1.0f, float top_hi = -1.0f) -> bool {
 		for (int t = 0; t < 80; t++) {
 			const uint32_t h1 = hash3(slot, t * 3 + 1, (int)kind, s);
 			const uint32_t h2 = hash3(slot, t * 3 + 2, (int)kind, s);
@@ -1523,11 +1523,22 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 			if (prefer_open_water && t < 40 && triangle_ridge_field(p.center.x, p.center.z, seed) > 0.56f) continue;
 			p.size.x = snap(range(h2, sx_lo, sx_hi) * S);
 			p.size.z = snap(range(h2 >> 16, sz_lo, sz_hi) * S);
-			// The sea bed and a ship's waterline stay put; a floating island's altitude grows with the world.
-			p.base_y = snap(range(h3, by_lo, by_hi) * (kind == CityPOI::FLOATING_ISLAND ? S : 1.0f));
-			const float height = snap(range(h3 >> 16, h_lo, h_hi) * S);
-			p.roof_y = p.base_y + height;
-			p.size.y = height;
+			// Floating island and spire tops are absolute design bands (metres above y=0), independent of
+			// WORLD_SCALE; the bounds pad stays inside the band so the exposed AABB top is too.
+			if (top_hi > 0.0f) {
+				p.roof_y = snap(range(h3, top_lo, top_hi - 2.5f * S));
+				if (kind == CityPOI::FLOATING_ISLAND) {
+					p.size.y = snap(range(h3 >> 16, h_lo, h_hi) * S);
+					p.base_y = p.roof_y - p.size.y;
+				} else {
+					p.base_y = snap(range(h3, by_lo, by_hi));
+					p.size.y = p.roof_y - p.base_y;
+				}
+			} else {
+				p.base_y = snap(range(h3, by_lo, by_hi));
+				p.size.y = snap(range(h3 >> 16, h_lo, h_hi) * S);
+				p.roof_y = p.base_y + p.size.y;
+			}
 			p.center.y = (p.base_y + p.roof_y) * 0.5f;
 			p.yaw = tangent_yaw ? (ang + PI_F * 0.5f + (unit(h1 >> 8) * 2.0f - 1.0f) * 0.35f)
 								: (unit(h1 >> 8) * 2.0f * PI_F);
@@ -1544,10 +1555,10 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	// 1. Spires (2): 1 primary Beacon Spire at mid-far range (holds backpack) + 1 taller Deep Frontier Spire far out,
 	// tall enough to tower above every building-mountain ridge as BotW-style guidance landmarks.
 	if (!try_place(CityPOI::SPIRE, 5, 0, turn, 0.45f, 235.0f, 325.0f, 16.0f, 18.0f, 16.0f, 18.0f,
-				BED, BED, 155.0f, 175.0f, false))
+				BED, BED, 0.0f, 0.0f, false, true, 215.0f, 250.0f))
 		return false;
 	if (!try_place(CityPOI::SPIRE, 5, 1, turn + PI_F, 0.85f, 385.0f, 490.0f, 16.0f, 20.0f, 16.0f, 20.0f,
-				BED, BED, 180.0f, 205.0f, false))
+				BED, BED, 0.0f, 0.0f, false, true, 250.0f, 290.0f))
 		return false;
 
 	// 2. Huge Walls (3-4): colossal outer-ring barriers in far high-stake territory (r = 260-460 m).
@@ -1594,24 +1605,25 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	for (int i = 0; i < ruin_count; i++) {
 		const float ang = turn + 0.4f + i * (2.0f * PI_F / ruin_count);
 		const float r_lo = (i < 2) ? 85.0f : 210.0f;
-		const float r_hi = (i < 2) ? 210.0f : 380.0f;
+		const float r_hi = (i < 2) ? 160.0f : 380.0f;
 		if (!try_place(CityPOI::RUIN_CLUSTER, 1, 40 + i, ang, 0.70f, r_lo, r_hi, 20.0f, 28.0f, 20.0f, 28.0f,
 					BED, BED, 38.0f, 58.0f, false))
 			return false;
 	}
 
-	// 6. Floating Islands (5-6): 2 mid-altitude (r = 150-290 m, y = 42-58 m) + 3-4 far high-altitude (r = 270-470 m, y = 58-86 m).
+	// 6. Floating Islands (5-6): 2 mid-altitude (r = 150-290 m, tops 135-165 m) + 3-4 far high-altitude (r = 270-470 m,
+	// tops 165-195 m).
 	for (int i = 0; i < 2; i++) {
 		const float ang = turn + 0.9f + i * PI_F;
 		if (!try_place(CityPOI::FLOATING_ISLAND, 4, 50 + i, ang, 0.75f, 150.0f, 290.0f, 20.0f, 28.0f, 20.0f, 28.0f,
-					42.0f, 58.0f, 14.0f, 18.0f, false, false))
+					0.0f, 0.0f, 14.0f, 18.0f, false, false, 135.0f, 165.0f))
 			return false;
 	}
 	const int far_floats = 3 + (int)(hash3(4, 2, 0, s) % 2);
 	for (int i = 0; i < far_floats; i++) {
 		const float ang = turn + 0.3f + i * (2.0f * PI_F / far_floats);
 		if (!try_place(CityPOI::FLOATING_ISLAND, 4, 55 + i, ang, 0.65f, 270.0f, 470.0f, 22.0f, 30.0f, 22.0f, 30.0f,
-					58.0f, 86.0f, 14.0f, 18.0f, false, false))
+					0.0f, 0.0f, 14.0f, 18.0f, false, false, 165.0f, 195.0f))
 			return false;
 	}
 
