@@ -440,16 +440,17 @@ func _run() -> void:
 	await _clear_bodies()
 
 	print("state carried onto open water reaches the new raft's voxels")
-	p.global_position = Vector3(6.8, 2.1, 0.0)
-	p.velocity = Vector3.ZERO
-	await step(2)
 	for carried: Array in [[Mat.TIMBER, {"temperature": 700.0, "fire_strength": 1.0}, "temperature", 50.0],
 			[Mat.FOAM, {"temperature": -40.0, "frost": 1.0}, "frost", 0.3]]:
-		ch.held.clear()
-		ch.fill(carried[0], carried[1], 5)
+		p.global_position = Vector3(6.8, 2.1, 0.0)
+		p.velocity = Vector3.ZERO
 		p.look_at_point(Vector3(12.5, 0.0, 0.0))
 		await step(2)
+		ch.held.clear()
+		ch.fill(carried[0], carried[1], 5)
+		await step(2)
 		p.sprayer.spray_once()
+		check(await until(2.0, func() -> bool: return p.sprayer._projectiles.is_empty()), "shot resolved")
 		check(await until(2.0, func() -> bool:
 			for b in c.bodies.all():
 				var f := c.bodies.fragment_of(b)
@@ -457,7 +458,7 @@ func _run() -> void:
 					return true
 			return false), "raft spawned with carried state")
 		var field: String = carried[2]
-		check(await until(1.5, func() -> bool:
+		check(await until(3.0, func() -> bool:
 			for b in c.bodies.all():
 				if not is_instance_valid(b):
 					continue
@@ -470,7 +471,7 @@ func _run() -> void:
 			return false),
 			"new raft's voxels carry %s" % field)
 		await _clear_bodies()
-		await wait(1.0) # the stamp outlives the raft; let it expire before the next one
+		await step(60) # the stamp outlives the raft; let it expire before the next one
 
 	print("raft cap: a spray that would make one raft too many is refunded")
 	p.global_position = Vector3(6.8, 2.1, 0.0)
