@@ -29,6 +29,12 @@ const STAMP_RADIUS := 0.6
 const STAMP_LIFETIME := 0.5
 const STAMP_RATE := 10.0
 const MUZZLE := 4.0 ## metres out at which a shot is drawn full size: it leaves from the eye
+const PELLET_HALF_ANGLE := deg_to_rad(6.0) ## 12 deg full cone for multi-pellet volleys
+const PELLET_RADIUS_MULT := 0.7
+const BOUNCE_RADIUS_MULT := 0.6
+const ECHO_INTERVAL := 0.15
+const ECHO_RADIUS_MULT := 0.7
+const RIBBON_TRAIL_PAD := 0.5 ## extra metres behind a flying projectile before extruding a ribbon sphere
 
 var player: Player
 var tank := Tank.new()
@@ -42,6 +48,7 @@ var _spray_was := false
 var _spray_hold := 0.0
 var _tap_pending := false
 var _projectiles: Array[Dictionary] = []
+var _pending_echoes: Array[Dictionary] = []
 var _pending_builds: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _shard_idx := 0
@@ -87,6 +94,7 @@ func _exit_tree() -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	_projectiles.clear()
+	_pending_echoes.clear()
 	_pending_builds.clear()
 
 
@@ -195,33 +203,85 @@ func spray_once() -> bool:
 	var aim := -aim_basis.z.normalized()
 	_apply_recoil(aim, shot.recoil * (1.0 if shot.material == Mat.WATER else 0.5))
 
-	if shot.delivery == &"cone":
-		var space := player.get_world_3d().direct_space_state
-		var painted := Nozzles.deliver_cone(player.city, space, origin, aim, [player.get_rid()], shot.radius, shot.material,
-			shot.state, _stamp_state, _apply_chem)
-		# what it painted pays for it, a unit at least; the rest stays in the tank
-		tank.take_any(maxi(maxi(ceili(painted / UNIT_VOLUME), 1) - shot.cost, 0), shot.material, _rng)
-		changed.emit()
-		return true
-
-	var dir := Nozzles.aim_dir(aim_basis, shot.delivery, _rng, SPREAD)
-	var mesh := MeshInstance3D.new()
-	mesh.top_level = true
-	mesh.mesh = player.city.debris.shard_mesh(_shard_idx)
-	_shard_idx += 1
-	mesh.material_override = player.city.debris.shard_material(shot.material)
-	mesh.scale = Vector3.ONE * 0.05
-	add_child(mesh)
-	mesh.global_position = origin
-	_projectiles.append({
-		"node": mesh,
-		"pos": origin,
-		"from": origin,
-		"vel": dir * shot.speed,
-		"shot": shot,
-		"life": 0.0,
-	})
+	var raw_pellets := maxi(shot.pellets, 1)
+	var raw_echoes := maxi(shot.echoes, 0)
+	var capped_echoes := mini(raw_echoes, Shot.MAX_PROJECTILES - 1)
+	var capped_pellets := mini(raw_pellets, maxi(1, int(Shot.MAX_PROJECTILES / (1 + capped_echoes))))
+	var volley_shot := shot
+	if raw_pellets > 1:
+		var excess_scale := sqrt(float(raw_pellets) / float(capped_pellets))
+		volley_shot = shot.copy()
+		volley_shot.radius *= PELLET_RADIUS_MULT * excess_scale
+	_fire_volley(aim_basis, origin, volley_shot, capped_pellets, false)
+	if capped_echoes > 0:
+		var echo_shot := volley_shot.copy()
+		echo_shot.radius *= ECHO_RADIUS_MULT
+		echo_shot.cost = 0
+		echo_shot.echoes = 0
+		echo_shot.recoil = 0.0
+		for k in capped_echoes:
+			_pending_echoes.append({
+				"delay": ECHO_INTERVAL * float(k + 1),
+				"shot": echo_shot,
+				"count": capped_pellets,
+			})
 	return true
+
+
+func _fire_volley(aim_basis: Basis, origin: Vector3, shot: Shot, count: int, free: bool) -> void:
+	var base_dir := Nozzles.aim_dir(aim_basis, shot.trajectory, _rng, SPREAD)
+	for idx in count:
+		var dir := _pellet_dir(aim_basis, base_dir, idx, count)
+		var mesh := MeshInstance3D.new()
+		mesh.top_level = true
+		mesh.mesh = player.city.debris.shard_mesh(_shard_idx)
+		_shard_idx += 1
+		mesh.material_override = player.city.debris.shard_material(shot.material)
+		mesh.scale = Vector3.ONE * 0.05
+		add_child(mesh)
+		mesh.global_position = origin
+		_projectiles.append({
+			"node": mesh,
+			"pos": origin,
+			"from": origin,
+			"vel": dir * shot.speed,
+			"shot": shot,
+			"life": 0.0,
+			"bounces_left": maxi(shot.bounces, 0),
+			"ribbon_from": origin,
+			"ribbon_spent": 0.0,
+			"cost": shot.cost if idx == 0 and not free else 0,
+			"free": free,
+		})
+
+
+func _pellet_dir(aim_basis: Basis, base_dir: Vector3, index: int, count: int) -> Vector3:
+	if count <= 1 or index == 0:
+		return base_dir
+	var right := base_dir.cross(aim_basis.y).normalized()
+	var up := right.cross(base_dir).normalized()
+	var angle := TAU * float(index - 1) / float(count - 1)
+	var radial := right * cos(angle) + up * sin(angle)
+	return (base_dir * cos(PELLET_HALF_ANGLE) + radial * sin(PELLET_HALF_ANGLE)).normalized()
+
+
+func _step_echoes(dt: float) -> void:
+	if _pending_echoes.is_empty():
+		return
+	if player.state == Player.DEAD:
+		_pending_echoes.clear()
+		return
+	var i := _pending_echoes.size() - 1
+	while i >= 0:
+		var entry: Dictionary = _pending_echoes[i]
+		var delay := float(entry.delay) - dt
+		if delay <= 0.0:
+			_pending_echoes.remove_at(i)
+			if _ready_to_act():
+				_fire_volley(player.camera.global_basis, player.camera.global_position, entry.shot as Shot, int(entry.count), true)
+		else:
+			entry.delay = delay
+		i -= 1
 
 
 ## Short-range close blast shoving loose bodies at the cost of 1 unit.
@@ -249,10 +309,13 @@ func close_blast() -> bool:
 func _physics_process(dt: float) -> void:
 	_sync_capacity()
 	relics.emit(&"on_tick", [dt])
-	if _projectiles.is_empty():
+	if _projectiles.is_empty() and _pending_echoes.is_empty():
 		return
 	if player == null or player.city == null or not player.is_inside_tree():
 		_exit_tree()
+		return
+	_step_echoes(dt)
+	if _projectiles.is_empty():
 		return
 	var city := player.city
 	var space := player.get_world_3d().direct_space_state
@@ -261,14 +324,15 @@ func _physics_process(dt: float) -> void:
 	var i := _projectiles.size() - 1
 	while i >= 0:
 		var proj: Dictionary = _projectiles[i]
+		var shot := proj.shot as Shot
 		var life := float(proj.life) + dt
 		var pos: Vector3 = proj.pos
 		if life >= MAX_LIFE or city.flood.depth_at(pos) > 0.0:
+			_extrude_ribbon(proj, pos, 0.0)
 			_remove_projectile(i)
 			i -= 1
 			continue
-		var grav := (proj.shot as Shot).gravity
-		var vel: Vector3 = proj.vel + Vector3.DOWN * grav * dt
+		var vel: Vector3 = proj.vel + Vector3.DOWN * shot.gravity * dt
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
 		var end_pos: Vector3 = hit.position if not hit.is_empty() else next_pos
@@ -283,16 +347,37 @@ func _physics_process(dt: float) -> void:
 			# a raft riding awash may lie just past where the shot meets the water
 			var under := _cast_live(space, water_pos, water_pos + vel.normalized() * AWASH_REACH, 1, base_exclude, false)
 			if under.is_empty() or city.bodies.fragment_of(under.collider) == null:
-				_on_flood_impact(water_pos, proj.shot as Shot)
+				_extrude_ribbon(proj, water_pos, 0.0)
+				_on_flood_impact(water_pos, shot, int(proj.cost), bool(proj.free))
 				_remove_projectile(i)
 				i -= 1
 				continue
 			hit = under
 		if not hit.is_empty():
-			_on_impact(hit, vel, proj.shot as Shot)
+			_extrude_ribbon(proj, hit.position as Vector3, 0.0)
+			var bounces_left := int(proj.bounces_left)
+			if bounces_left > 0 and hit.collider == city.world:
+				var bounce_r := shot.radius * BOUNCE_RADIUS_MULT
+				_on_impact(hit, vel, shot, bounce_r, 0, bool(proj.free))
+				var nrm := (hit.normal as Vector3).normalized()
+				var bounced_vel := vel.bounce(nrm)
+				var clear_off := 0.05 if shot.veneer else bounce_r * 1.5 + 0.1
+				var clear_pos: Vector3 = hit.position + nrm * clear_off
+				proj.bounces_left = bounces_left - 1
+				proj.life = life
+				proj.pos = clear_pos
+				proj.vel = bounced_vel
+				proj.ribbon_from = clear_pos
+				var bnode: MeshInstance3D = proj.node
+				if is_instance_valid(bnode):
+					bnode.global_position = clear_pos
+				i -= 1
+				continue
+			_on_impact(hit, vel, shot, shot.radius, int(proj.cost), bool(proj.free))
 			_remove_projectile(i)
 			i -= 1
 			continue
+		_extrude_ribbon(proj, next_pos, shot.radius + RIBBON_TRAIL_PAD)
 		proj.life = life
 		proj.pos = next_pos
 		proj.vel = vel
@@ -301,7 +386,7 @@ func _physics_process(dt: float) -> void:
 			node.global_position = next_pos
 			node.rotate_x(dt * 8.0)
 			node.rotate_y(dt * 6.0)
-			node.scale = Vector3.ONE * ((proj.shot as Shot).radius / UNIT_RADIUS) * clampf(next_pos.distance_to(proj.from) / MUZZLE, 0.05, 1.0)
+			node.scale = Vector3.ONE * (shot.radius / UNIT_RADIUS) * clampf(next_pos.distance_to(proj.from) / MUZZLE, 0.05, 1.0)
 		i -= 1
 
 
@@ -379,16 +464,55 @@ func _finish_pulse(source: StringName, point: Vector3, removed: Dictionary, gain
 	return units
 
 
+func _extrude_ribbon(proj: Dictionary, target_pos: Vector3, trailing: float) -> void:
+	var shot := proj.shot as Shot
+	if shot.ribbon_len <= 0.0 or shot.material == Mat.WATER:
+		return
+	var spent := float(proj.ribbon_spent)
+	if spent >= shot.ribbon_len:
+		return
+	var step := maxf(shot.radius, 0.25)
+	var from: Vector3 = proj.ribbon_from
+	var seg := target_pos - from
+	var dist := seg.length()
+	if dist < step + trailing:
+		return
+	var dir := seg / dist
+	var city := player.city
+	var stamp_r := maxf(STAMP_RADIUS, shot.radius + 0.1)
+	var charged := false
+	var free := bool(proj.free)
+	while dist >= step + trailing and spent < shot.ribbon_len:
+		from += dir * step
+		dist -= step
+		spent += step
+		if _overlaps_player_capsule(from, shot.radius):
+			continue
+		if not free:
+			if tank.take_any(1, shot.material, _rng) <= 0:
+				spent = shot.ribbon_len
+				break
+			charged = true
+		city.world.build_sphere(from, shot.radius, shot.material)
+		city.built.mark(from, shot.radius)
+		_stamp_state(from, shot.material, shot.state, stamp_r)
+	proj.ribbon_from = from
+	proj.ribbon_spent = spent
+	if charged:
+		changed.emit()
+
+
 ## A shot landed: what it did, then the relics' on_impact.
-func _on_impact(hit: Dictionary, vel: Vector3, shot: Shot) -> void:
-	var kind := _impact(hit, vel, shot.material, shot.state, shot.radius, shot.cost)
+func _on_impact(hit: Dictionary, vel: Vector3, shot: Shot, radius: float, cost: int, free: bool) -> void:
+	var kind := _impact(hit, vel, shot.material, shot.state, radius, cost, shot.veneer, shot.veneer_scale, free)
 	if kind != &"":
 		relics.emit(&"on_impact", [shot, {"kind": kind, "position": hit.position, "normal": hit.normal,
-			"collider": hit.collider, "material": shot.material, "units": shot.cost}])
+			"collider": hit.collider, "material": shot.material, "units": cost}])
 
 
 ## What a shot of `mat` does where it lands. Returns the kind of thing it hit (see Relic.on_impact), &"" for nothing.
-func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: float, cost: int) -> StringName:
+func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: float, cost: int,
+		veneer: bool, veneer_scale: float, free: bool) -> StringName:
 	var col: Object = hit.collider
 	if col == null:
 		return &""
@@ -409,6 +533,9 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 				_stamp_state(hit.position, mat, st, stamp_r)
 				_push_rigid(body, vel)
 				return &"fragment"
+			if veneer:
+				_paint_veneer(city, hit, radius * sqrt(maxf(veneer_scale, 0.0)), mat, st, cost, free)
+				return &"fragment"
 			_grow_fragment(body, frag, build_at, hit.position, radius, mat, st, cost)
 			return &"fragment"
 		elif mat == Mat.WATER:
@@ -418,6 +545,9 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	if col == city.world:
 		if mat == Mat.WATER:
 			_stamp_state(hit.position, mat, st, stamp_r)
+			return &"terrain"
+		if veneer:
+			_paint_veneer(city, hit, radius * sqrt(maxf(veneer_scale, 0.0)), mat, st, cost, free)
 			return &"terrain"
 		if _overlaps_player_capsule(build_at, radius):
 			_refund(mat, st, cost)
@@ -429,16 +559,25 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	return &""
 
 
+func _paint_veneer(city: CityWorld, hit: Dictionary, paint_r: float, mat: int, st: Dictionary,
+		cost: int, free: bool) -> void:
+	var painted := Nozzles.paint_surface(city, hit, paint_r, mat, st, _stamp_state)
+	if not free and painted > 0.0:
+		var extra := maxi(maxi(ceili(painted / UNIT_VOLUME), 1) - cost, 0)
+		if extra > 0 and tank.take_any(extra, mat, _rng) > 0:
+			changed.emit()
+
+
 ## A shot met the sea: what it does there, then the relics' on_impact.
-func _on_flood_impact(point: Vector3, shot: Shot) -> void:
-	_flood_impact(point, shot.material, shot.state, shot.radius, shot.cost)
+func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> void:
+	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer)
 	relics.emit(&"on_impact", [shot, {"kind": &"water", "position": point, "normal": Vector3.UP, "collider": null,
-		"material": shot.material, "units": shot.cost}])
+		"material": shot.material, "units": cost}])
 
 
-func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int) -> void:
+func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
-	if not mat in BUOYANT_RAFT_MATS:
+	if veneer or not mat in BUOYANT_RAFT_MATS:
 		return
 	var spawn_at := point + Vector3.UP * 0.3
 	var space := player.get_world_3d().direct_space_state

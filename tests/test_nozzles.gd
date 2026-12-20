@@ -59,6 +59,7 @@ func _run() -> void:
 	var dens_surf0 := c.world.get_density(wall_hit.position)
 	var dens_in0 := c.world.get_density(wall_hit.position - wall_hit.normal * 0.2)
 	check(p.sprayer.spray_once(), "wide_coat fired at concrete wall")
+	await wait(0.3)
 	await settle(c.world)
 	check(is_equal_approx(c.world.get_density(wall_hit.position), dens_surf0), "wide_coat leaves surface density unchanged")
 	check(is_equal_approx(c.world.get_density(wall_hit.position - wall_hit.normal * 0.2), dens_in0), "wide_coat leaves interior density unchanged")
@@ -84,6 +85,7 @@ func _run() -> void:
 	ch.held.clear()
 	ch.fill(Mat.GLASS, {}, Nozzles.WIDE_COAT_PULSE)
 	check(p.sprayer.spray_once(), "wide_coat fired at concrete fragment")
+	await wait(0.3)
 	await settle(c.world)
 	check(is_equal_approx(frag.get_volume(), frag_vol0), "wide_coat on fragment keeps volume unchanged")
 	var f_hit := frag.get_material(frag_body.global_position + Vector3(0.0, 0.0, 0.5))
@@ -100,12 +102,12 @@ func _run() -> void:
 	ch.held.clear()
 	ch.fill(Mat.STEEL, {"oil": 1.0}, Nozzles.WIDE_COAT_PULSE)
 	check(p.sprayer.spray_once(), "wide_coat steel+oil fired at player")
-	await step(4)
+	await wait(0.3)
 	check(is_equal_approx(target_p.health, 100.0), "wide_coat on player deals no kinetic damage (hp=%.1f)" % target_p.health)
 	check(target_p.chem.oiled > 0.3, "wide_coat transfers carried state onto player (oiled=%.2f)" % target_p.chem.oiled)
 	target_p.queue_free()
 
-	print("mortar builds a sphere of radius ~ 1.1 and refunds full cost")
+	print("mortar builds a sphere of radius ~ 1.0 and refunds full cost")
 	p.global_position = Vector3(4.0, 2.1, -1.8)
 	p.velocity = Vector3.ZERO
 	await step(2)
@@ -126,14 +128,14 @@ func _run() -> void:
 	if edit_aabbs.size() == 1:
 		var eb := edit_aabbs[0]
 		var sphere_c := eb.get_center()
-		check(is_equal_approx(eb.size.x, 2.2) and is_equal_approx(eb.size.y, 2.2) and is_equal_approx(eb.size.z, 2.2),
-			"mortar edit diameter is ~ 2.2 m (radius 1.1): %s" % eb.size)
-		check(c.world.get_density(sphere_c + Vector3(0.0, 0.0, 0.85)) > 0.2, "mortar solid at +0.85 m outward")
-		check(c.world.get_density(sphere_c + Vector3(0.85, 0.0, 0.3)) > 0.2, "mortar solid at +0.85 m X")
-		check(c.world.get_density(sphere_c + Vector3(-0.85, 0.0, 0.3)) > 0.2, "mortar solid at -0.85 m X")
-		check(c.world.get_density(sphere_c + Vector3(0.0, 0.85, 0.3)) > 0.2, "mortar solid at +0.85 m Y")
-		check(c.world.get_density(sphere_c + Vector3(0.0, 0.0, 1.8)) < 0.1, "mortar air beyond 1.8 m outward")
-		check(c.world.get_density(sphere_c + Vector3(1.5, 0.0, 0.5)) < 0.1, "mortar air beyond 1.5 m sideways")
+		check(is_equal_approx(eb.size.x, 2.0) and is_equal_approx(eb.size.y, 2.0) and is_equal_approx(eb.size.z, 2.0),
+			"mortar edit diameter is ~ 2.0 m (radius 1.0): %s" % eb.size)
+		check(c.world.get_density(sphere_c + Vector3(0.0, 0.0, 0.75)) > 0.2, "mortar solid at +0.75 m outward")
+		check(c.world.get_density(sphere_c + Vector3(0.75, 0.0, 0.3)) > 0.2, "mortar solid at +0.75 m X")
+		check(c.world.get_density(sphere_c + Vector3(-0.75, 0.0, 0.3)) > 0.2, "mortar solid at -0.75 m X")
+		check(c.world.get_density(sphere_c + Vector3(0.0, 0.75, 0.3)) > 0.2, "mortar solid at +0.75 m Y")
+		check(c.world.get_density(sphere_c + Vector3(0.0, 0.0, 1.6)) < 0.1, "mortar air beyond 1.6 m outward")
+		check(c.world.get_density(sphere_c + Vector3(1.4, 0.0, 0.5)) < 0.1, "mortar air beyond 1.4 m sideways")
 		check(inside_material(c.world, sphere_c + Vector3(0.0, 0.0, 0.45)) == Mat.FOAM, "mortar built Mat.FOAM")
 
 	# Self-guard refunds mortar's full cost (4).
@@ -268,7 +270,9 @@ func _run() -> void:
 	ch.fill(Mat.FOAM, {}, Nozzles.WIDE_COAT_PULSE - 1)
 	p.look_at_point(Vector3(-5.0, 3.5, 4.0))
 	await step(2)
-	check(p.sprayer.spray_once() and ch.total() < Nozzles.WIDE_COAT_PULSE - 1, "it fires with less than a pulse in the tank, paying for what it paints")
+	var fired_wc := p.sprayer.spray_once()
+	await wait(0.3)
+	check(fired_wc and ch.total() < Nozzles.WIDE_COAT_PULSE - 1, "it fires with less than a pulse in the tank, paying for what it paints")
 	ch.fill(Mat.FOAM, {}, Tank.BASE_CAPACITY)
 	var spent := 0
 	var each: Array[int] = []
@@ -277,10 +281,11 @@ func _run() -> void:
 		await step(2)
 		var before := ch.total()
 		p.sprayer.spray_once()
+		await wait(0.3)
 		each.append(before - ch.total())
 		spent += before - ch.total()
 	await settle(c.world)
-	check(each.max() > 1 and each.max() < Nozzles.WIDE_COAT_PULSE, "a pulse on a wall costs what it paints, under a full pulse (%s)" % [each])
+	check(each.max() >= 1 and each.max() < Nozzles.WIDE_COAT_PULSE, "a pulse on a wall costs what it paints, under a full pulse (%s)" % [each])
 	ch.held.clear()
 	var got := 0
 	for i in 4:
@@ -291,7 +296,7 @@ func _run() -> void:
 				got += p.sprayer.siphon_once()
 	check(got > 0 and got <= spent, "siphoned back: %d units of the %d spent" % [got, spent])
 
-	print("a cone grown by Heavy Shot is paid for by all it paints")
+	print("a veneer grown by Heavy Shot is paid for by all it paints")
 	p.global_position = Vector3(-5.0, 2.1, 2.4)
 	p.velocity = Vector3.ZERO
 	p.sprayer.relics.reset()
@@ -304,6 +309,8 @@ func _run() -> void:
 	await step(2)
 	var before_big := ch.total()
 	p.sprayer.spray_once()
+	await wait(0.3)
 	await settle(c.world)
-	check(before_big - ch.total() > Nozzles.WIDE_COAT_PULSE, "a cone of radius 4.6 m paints more than a full pulse and pays more than one (%d units)" % (before_big - ch.total()))
+	var big_cost := before_big - ch.total()
+	check(big_cost > int(each.max()), "a grown veneer paints more and pays more than a base veneer (%d > %d units)" % [big_cost, int(each.max())])
 	p.queue_free()

@@ -23,6 +23,12 @@ class Recorder extends Relic:
 	func on_close_blast(_t: Array) -> void: blasts += 1
 
 
+class ShotTweaker extends Relic:
+	var fn: Callable
+	func id() -> StringName: return &"t_tweak"
+	func on_shot(s: Shot) -> void: fn.call(s)
+
+
 func _run() -> void:
 	c = await city()
 
@@ -205,12 +211,13 @@ func _run() -> void:
 	p.sprayer.relics.add(&"mortar")
 	stock(p, Mat.FOAM, 2)
 	check(p.sprayer.spray_once() and p.sprayer.tank.empty(), "a cost-4 mortar glob fires from 2 units and takes them both")
-	check((p.sprayer._projectiles[-1].shot as Shot).cost == 2 and (p.sprayer._projectiles[-1].shot as Shot).delivery == &"glob" and (p.sprayer._projectiles[-1].shot as Shot).radius == 1.1,
+	check((p.sprayer._projectiles[-1].shot as Shot).cost == 2 and (p.sprayer._projectiles[-1].shot as Shot).trajectory == &"mortar" and is_equal_approx((p.sprayer._projectiles[-1].shot as Shot).radius, 1.0),
 		"at full size, costing the 2 units it took")
 	p.sprayer.relics.add(&"wide_coat")
 	stock(p, Mat.FOAM, 1)
-	check(p.sprayer.spray_once() and p.sprayer.tank.empty(), "wide coat then mortar held: the last delivery wins and fires (glob)")
-	check((p.sprayer._projectiles[-1].shot as Shot).delivery == &"glob", "a glob, not a cone")
+	check(p.sprayer.spray_once() and p.sprayer.tank.empty(), "wide coat and mortar held together both apply")
+	check((p.sprayer._projectiles[-1].shot as Shot).trajectory == &"mortar" and (p.sprayer._projectiles[-1].shot as Shot).veneer,
+		"mortar trajectory with veneer flag")
 	p.sprayer.relics.reset()
 	p.sprayer.relics.add_relic(rec)
 	p.sprayer.relics.add(&"mortar")
@@ -403,3 +410,155 @@ func _run() -> void:
 	var blasts_before := rec.blasts
 	check(p.sprayer.close_blast() and p.sprayer.tank.total() == 2 and rec.blasts == blasts_before + 1, "a close blast takes a unit and calls on_close_blast")
 	near.queue_free()
+
+	print("composable shots")
+	var comp := player(c, Vector3(0.0, 2.1, 0.0))
+	await step(2)
+	comp.look_at_point(comp.camera.global_position + Vector3(0.0, 20.0, -10.0))
+	await step(2)
+	# mortar only -> one projectile, radius 1.0 (0.5 * 2.0), cost 4
+	stock(comp, Mat.FOAM, 10)
+	comp.sprayer.relics.add(&"mortar")
+	check(comp.sprayer.spray_once() and comp.sprayer._projectiles.size() == 1, "mortar fires one projectile")
+	var m_shot := comp.sprayer._projectiles[-1].shot as Shot
+	check(m_shot.trajectory == &"mortar" and is_equal_approx(m_shot.radius, 1.0) and m_shot.cost == 4 and comp.sprayer.tank.total() == 6,
+		"mortar: radius 1.0, cost 4 (r=%.2f, cost=%d, left=%d)" % [m_shot.radius, m_shot.cost, comp.sprayer.tank.total()])
+	# mortar + jet -> cannonball
+	comp.sprayer.relics.add(&"jet")
+	stock(comp, Mat.FOAM, 10)
+	check(comp.sprayer.spray_once(), "mortar + jet fires")
+	var cb_shot := comp.sprayer._projectiles[-1].shot as Shot
+	check(cb_shot.trajectory == &"cannonball" and is_equal_approx(cb_shot.radius, 1.0)
+		and is_equal_approx(cb_shot.speed, 30.0) and is_equal_approx(cb_shot.gravity, 6.0)
+		and is_equal_approx(cb_shot.recoil, 2.4), "mortar + jet -> cannonball (%s)" % cb_shot.trajectory)
+	comp.queue_free()
+
+	# jet only -> speed 46.8 (26 * 1.8), gravity 3.5
+	var jet_p := player(c, Vector3(0.0, 2.1, 0.0))
+	await step(2)
+	jet_p.look_at_point(jet_p.camera.global_position + Vector3(0.0, 20.0, -10.0))
+	await step(2)
+	stock(jet_p, Mat.FOAM, 10)
+	jet_p.sprayer.relics.add(&"jet")
+	check(jet_p.sprayer.spray_once() and jet_p.sprayer._projectiles.size() == 1, "jet fires one projectile")
+	var j_shot := jet_p.sprayer._projectiles[-1].shot as Shot
+	check(j_shot.trajectory == &"jet" and is_equal_approx(j_shot.speed, 46.8) and is_equal_approx(j_shot.gravity, 3.5),
+		"jet: speed 46.8, gravity 3.5 (speed=%.2f, g=%.2f)" % [j_shot.speed, j_shot.gravity])
+	jet_p.queue_free()
+
+	# wide_coat -> hitting a wall paints its surface and builds no ball deeper than 0.5 m
+	c.world.build_box(Transform3D(Basis(), Vector3(0.0, 3.5, 6.5)), Vector3(2.0, 1.5, 1.0), Mat.CONCRETE, true)
+	await settle(c.world)
+	var wc_p := player(c, Vector3(0.0, 2.1, 3.0))
+	await step(2)
+	wc_p.look_at_point(Vector3(0.0, 3.6, 5.5))
+	await step(2)
+	wc_p.sprayer.relics.add(&"wide_coat")
+	stock(wc_p, Mat.GLASS, 10)
+	var dens_out := c.world.get_density(Vector3(0.0, 3.6, 4.9))
+	check(wc_p.sprayer.spray_once(), "wide_coat projectile fired at wall")
+	check(await until(1.0, func() -> bool: return wc_p.sprayer._projectiles.is_empty()), "wide_coat projectile landed")
+	await settle(c.world)
+	var wc_hit: Dictionary = c.world.raycast(wc_p.camera.global_position, -wc_p.camera.global_basis.z, 5.0)
+	check(not wc_hit.is_empty() and int(wc_hit.material) == Mat.GLASS, "wide_coat painted wall surface Mat.GLASS (%s)" % [wc_hit.get("material", -1)])
+	check(c.world.get_density(Vector3(0.0, 3.6, 4.9)) < 0.1 and is_equal_approx(c.world.get_density(Vector3(0.0, 3.6, 4.9)), dens_out),
+		"wide_coat built no ball deeper than 0.5 m")
+	wc_p.queue_free()
+
+	# shot.pellets = 5 -> 5 projectiles in flight after one pull
+	var pel_p := player(c, Vector3(0.0, 2.1, 0.0))
+	await step(2)
+	pel_p.look_at_point(pel_p.camera.global_position + Vector3(0.0, 20.0, -10.0))
+	await step(2)
+	var tw5 := ShotTweaker.new()
+	tw5.fn = func(s: Shot) -> void: s.pellets = 5
+	pel_p.sprayer.relics.add_relic(tw5)
+	stock(pel_p, Mat.STEEL, 10)
+	check(pel_p.sprayer.spray_once() and pel_p.sprayer._projectiles.size() == 5,
+		"pellets = 5 puts 5 projectiles in flight (%d)" % pel_p.sprayer._projectiles.size())
+	pel_p.queue_free()
+
+	# pellets 10 + echoes 2 -> at most 18 ever in flight from one pull
+	var cap_p := player(c, Vector3(0.0, 2.1, 0.0))
+	await step(2)
+	cap_p.look_at_point(cap_p.camera.global_position + Vector3(0.0, 20.0, -10.0))
+	await step(2)
+	var tw_cap := ShotTweaker.new()
+	tw_cap.fn = func(s: Shot) -> void:
+		s.pellets = 10
+		s.echoes = 2
+	cap_p.sprayer.relics.add_relic(tw_cap)
+	stock(cap_p, Mat.STEEL, 10)
+	check(cap_p.sprayer.spray_once(), "pellets 10 + echoes 2 fired")
+	var first_pellet_r := (cap_p.sprayer._projectiles[0].shot as Shot).radius
+	var peak := cap_p.sprayer._projectiles.size()
+	var seen_nodes := {}
+	for pr: Dictionary in cap_p.sprayer._projectiles:
+		seen_nodes[pr.node] = true
+	await until(0.5, func() -> bool:
+		peak = maxi(peak, cap_p.sprayer._projectiles.size())
+		for pr: Dictionary in cap_p.sprayer._projectiles:
+			seen_nodes[pr.node] = true
+		return false)
+	check(peak <= Shot.MAX_PROJECTILES and seen_nodes.size() <= Shot.MAX_PROJECTILES and seen_nodes.size() == 18,
+		"pellets 10 + echoes 2 capped at 18 (peak=%d, total=%d)" % [peak, seen_nodes.size()])
+	check(first_pellet_r > 0.5 * 0.7,
+		"excess pellets increased per-pellet radius (%.3f > 0.35)" % first_pellet_r)
+	cap_p.queue_free()
+
+	# bounces 1 at a wall at 45 deg -> two builds (one at the wall, one where it lands)
+	c.world.build_box(Transform3D(Basis(), Vector3(20.0, 10.5, -17.0)), Vector3(5.0, 0.5, 6.0), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(24.0, 13.0, -16.0)), Vector3(0.5, 3.0, 6.0), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(20.0, 13.0, -12.5)), Vector3(5.0, 3.0, 0.5), Mat.CONCRETE, true)
+	await settle(c.world)
+	var b_p := player(c, Vector3(20.5, 11.1, -19.0))
+	await step(2)
+	b_p.look_at_point(Vector3(23.5, 12.7, -16.0))
+	await step(2)
+	var tw_b := ShotTweaker.new()
+	tw_b.fn = func(s: Shot) -> void: s.bounces = 1
+	b_p.sprayer.relics.add_relic(tw_b)
+	stock(b_p, Mat.TIMBER, 10)
+	var b_edits: Array[AABB] = []
+	var b_conn := func(aabb: AABB, _r: Dictionary) -> void: b_edits.append(aabb)
+	c.world.terrain_edited.connect(b_conn)
+	check(b_p.sprayer.spray_once(), "bouncing shot fired at 45 deg wall")
+	check(await until(1.5, func() -> bool: return b_p.sprayer._projectiles.is_empty()), "bouncing shot finished")
+	await settle(c.world)
+	c.world.terrain_edited.disconnect(b_conn)
+	check(b_edits.size() == 2, "bounces = 1 produced two builds (%d)" % b_edits.size())
+	if b_edits.size() == 2:
+		check(c.built.has(b_edits[0].get_center()) and c.built.has(b_edits[1].get_center()),
+			"Built.mark recorded both bounce and landing builds")
+	b_p.queue_free()
+
+	# ribbon_len 8 over a gap -> solid at the midpoint of the gap after the shot lands
+	c.world.build_box(Transform3D(Basis(), Vector3(-24.0, 9.5, -24.0)), Vector3(2.0, 0.5, 2.0), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(-13.5, 11.0, -24.0)), Vector3(0.5, 2.5, 2.5), Mat.CONCRETE, true)
+	await settle(c.world)
+	var r_p := player(c, Vector3(-23.0, 10.1, -24.0))
+	await step(2)
+	r_p.look_at_point(Vector3(-14.0, 11.8, -24.0))
+	await step(2)
+	var tw_r := ShotTweaker.new()
+	tw_r.fn = func(s: Shot) -> void: s.ribbon_len = 8.0
+	r_p.sprayer.relics.add_relic(tw_r)
+	stock(r_p, Mat.TIMBER, 30)
+	check(r_p.sprayer.spray_once(), "ribbon shot fired across 8 m gap")
+	check(await until(1.5, func() -> bool: return r_p.sprayer._projectiles.is_empty()), "ribbon shot landed")
+	await settle(c.world)
+	var mid_solid := false
+	for dy in [-0.6, -0.3, 0.0, 0.3, 0.6]:
+		if c.world.get_density(Vector3(-18.0, 11.6 + dy, -24.0)) > 0.5:
+			mid_solid = true
+			break
+	check(mid_solid, "ribbon_len 8 left solid voxels at gap midpoint")
+	# Low-tank ribbon safety: stops cleanly when tank empties (aim into open air away from previous ribbon)
+	empty_tank(r_p)
+	stock(r_p, Mat.TIMBER, 3)
+	r_p.look_at_point(r_p.camera.global_position + Vector3(0.0, 2.0, 10.0))
+	await step(2)
+	check(r_p.sprayer.spray_once(), "low-tank ribbon shot fired")
+	check(await until(3.0, func() -> bool: return r_p.sprayer._projectiles.is_empty()), "low-tank ribbon finished without crash")
+	check(r_p.sprayer.tank.total() == 0, "low-tank ribbon emptied tank cleanly (%d)" % r_p.sprayer.tank.total())
+	r_p.queue_free()

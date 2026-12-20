@@ -28,14 +28,14 @@ class TimesTwo extends Relic:
 	func modify(stat: StringName, v: float) -> float: return v * 2.0 if stat == Stats.DIG_RADIUS else v
 
 
-class ToCone extends Relic:
-	func id() -> StringName: return &"t_cone"
-	func on_shot(shot: Shot) -> void: shot.delivery = &"cone"
+class ToVeneer extends Relic:
+	func id() -> StringName: return &"t_veneer"
+	func on_shot(shot: Shot) -> void: shot.veneer = true
 
 
-class ToGlob extends Relic:
-	func id() -> StringName: return &"t_glob"
-	func on_shot(shot: Shot) -> void: shot.delivery = &"glob"
+class ToMortar extends Relic:
+	func id() -> StringName: return &"t_mortar"
+	func on_shot(shot: Shot) -> void: shot.trajectory = &"mortar"
 
 
 func _run() -> void:
@@ -70,13 +70,16 @@ func _run() -> void:
 		live.emit(&"on_shot", [Shot.stream(Mat.FOAM, {})])
 	check(is_equal_approx(live.modify(Stats.DIG_RADIUS, 1.0), 1.01), "a relic keeps its own state: 10 shots, +1%% (%f)" % live.modify(Stats.DIG_RADIUS, 1.0))
 	var both := RelicSet.new()
-	both.add_relic(ToCone.new())
-	both.add_relic(ToGlob.new())
+	both.add_relic(ToVeneer.new())
+	both.add_relic(ToMortar.new())
 	var shot := Shot.stream(Mat.FOAM, {})
 	both.emit(&"on_shot", [shot])
-	check(shot.delivery == &"glob", "with two delivery relics the last to set it wins (%s)" % shot.delivery)
-	check(Shot.stream(Mat.FOAM, {}).delivery == &"shot" and shot.radius == 0.5 and shot.cost == 1 and shot.speed == 26.0
-		and shot.gravity == 14.0 and shot.cooldown == 0.08 and shot.recoil == 0.6, "the base shot is the Stream")
+	check(shot.veneer and shot.trajectory == &"mortar", "orthogonal shot flags compose (%s, veneer=%s)" % [shot.trajectory, shot.veneer])
+	var base := Shot.stream(Mat.FOAM, {})
+	check(base.trajectory == &"stream" and not base.veneer and base.veneer_scale == 3.0 and base.ribbon_len == 0.0
+		and base.pellets == 1 and base.bounces == 0 and base.echoes == 0 and Shot.MAX_PROJECTILES == 18
+		and base.radius == 0.5 and base.cost == 1 and base.speed == 26.0 and base.gravity == 14.0
+		and base.cooldown == 0.08 and base.recoil == 0.6, "the base shot is the Stream")
 	live.reset()
 	check(live.items.is_empty() and live.modify(Stats.DIG_RADIUS, 1.0) == 1.0, "reset leaves no relics")
 	check(Relics.make(&"nope") == null, "an unknown id makes nothing")
@@ -100,17 +103,35 @@ func _run() -> void:
 	check(four.modify(Stats.CARVE_HARDNESS, 1.0) == 5.0, "four intakes reach hardness 5")
 	var coat := RelicSet.new()
 	coat.add(&"wide_coat")
-	var cone := Shot.stream(Mat.FOAM, {})
-	coat.emit(&"on_shot", [cone])
-	check(cone.delivery == &"cone" and cone.radius == 1.5 and cone.speed == 0.0 and cone.cooldown == 0.12, "wide coat makes a cone")
+	var vshot := Shot.stream(Mat.FOAM, {})
+	coat.emit(&"on_shot", [vshot])
+	check(vshot.veneer and is_equal_approx(vshot.veneer_scale, 3.0) and vshot.trajectory == &"stream", "wide coat sets veneer 3.0")
+	coat.add(&"wide_coat")
+	var vshot2 := Shot.stream(Mat.FOAM, {})
+	coat.emit(&"on_shot", [vshot2])
+	check(is_equal_approx(vshot2.veneer_scale, 3.8), "two wide coats set veneer_scale 3.8")
 	coat.add(&"mortar")
-	var glob := Shot.stream(Mat.FOAM, {})
-	coat.emit(&"on_shot", [glob])
-	check(glob.delivery == &"glob" and glob.cost == 4 and glob.radius == 1.1 and glob.speed == 14.0 and glob.gravity == 18.0
-		and glob.cooldown == 0.6 and glob.recoil == 1.5, "mortar after wide coat: the last delivery wins")
-	var jet := RelicSet.new()
-	jet.add(&"jet")
-	var beam := Shot.stream(Mat.FOAM, {})
-	jet.emit(&"on_shot", [beam])
-	check(beam.delivery == &"beam" and beam.speed == 45.0 and beam.gravity == 4.0 and beam.radius == 0.35 and beam.cooldown == 0.03 and beam.recoil == 2.2,
-		"jet is a fast thin beam")
+	var mshot := Shot.stream(Mat.FOAM, {})
+	coat.emit(&"on_shot", [mshot])
+	check(mshot.trajectory == &"mortar" and mshot.veneer and mshot.cost == 4 and is_equal_approx(mshot.radius, 1.0)
+		and is_equal_approx(mshot.speed, 14.0) and is_equal_approx(mshot.gravity, 18.0)
+		and is_equal_approx(mshot.cooldown, 0.55) and is_equal_approx(mshot.recoil, 1.2),
+		"mortar composes with wide coat")
+	coat.add(&"jet")
+	var cshot := Shot.stream(Mat.FOAM, {})
+	coat.emit(&"on_shot", [cshot])
+	check(cshot.trajectory == &"cannonball" and cshot.veneer and is_equal_approx(cshot.radius, 1.0)
+		and is_equal_approx(cshot.speed, 30.0) and is_equal_approx(cshot.gravity, 6.0)
+		and is_equal_approx(cshot.recoil, 2.4), "mortar + jet resolves to cannonball")
+	var jet_first := RelicSet.new()
+	jet_first.add(&"jet")
+	var jshot := Shot.stream(Mat.FOAM, {})
+	jet_first.emit(&"on_shot", [jshot])
+	check(jshot.trajectory == &"jet" and is_equal_approx(jshot.speed, 46.8) and is_equal_approx(jshot.gravity, 3.5)
+		and is_equal_approx(jshot.cooldown, 0.08 / 1.8) and is_equal_approx(jshot.recoil, 1.5), "jet scales speed, gravity, fire rate, recoil")
+	jet_first.add(&"mortar")
+	var cshot2 := Shot.stream(Mat.FOAM, {})
+	jet_first.emit(&"on_shot", [cshot2])
+	check(cshot2.trajectory == &"cannonball" and is_equal_approx(cshot2.radius, 1.0)
+		and is_equal_approx(cshot2.speed, 30.0) and is_equal_approx(cshot2.gravity, 6.0)
+		and is_equal_approx(cshot2.recoil, 2.4), "jet + mortar also resolves to cannonball")

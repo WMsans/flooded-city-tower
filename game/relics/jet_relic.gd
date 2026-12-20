@@ -1,6 +1,6 @@
 class_name JetRelic
 extends Relic
-## PLACEHOLDER (the creator designs the real pool): the old Jet nozzle, as a relic.
+## Rare geometry relic: fires a flat high-velocity beam with fierce recoil, or fuses with Mortar into a cannonball.
 
 
 func id() -> StringName:
@@ -12,7 +12,7 @@ func title() -> String:
 
 
 func blurb() -> String:
-	return "Shots become a fast thin beam."
+	return "High-velocity beam with fierce recoil."
 
 
 func color() -> Color:
@@ -20,9 +20,14 @@ func color() -> Color:
 
 
 func on_shot(shot: Shot) -> void:
-	shot.delivery = &"beam"
-	shot.speed = 45.0
-	shot.gravity = 4.0
-	shot.radius = 0.35
-	shot.cooldown = 0.03
-	shot.recoil = 2.2
+	if shot.trajectory == &"mortar":
+		shot.trajectory = &"cannonball"
+		shot.speed = 30.0
+		shot.gravity = 6.0
+		shot.recoil *= 2.0 + 0.6 * (stacks - 1) # combines with Mortar's 2.0x for 4.0x base recoil at 1 stack
+	else:
+		shot.trajectory = &"jet"
+		shot.speed *= 1.8 + 0.3 * (stacks - 1)
+		shot.gravity *= 0.25
+		shot.cooldown /= 1.8
+		shot.recoil *= 2.5 + 0.6 * (stacks - 1)
