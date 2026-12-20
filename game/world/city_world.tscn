@@ -10,6 +10,7 @@
 [ext_resource type="Script" uid="uid://nx04hvggcili" path="res://game/physics/cull.gd" id="cull"]
 [ext_resource type="Script" uid="uid://djr7en5bpai1i" path="res://game/world/terrain_debris.gd" id="debris"]
 [ext_resource type="Script" uid="uid://cpe1pvcd7dfbo" path="res://game/look/dynamic_resolution.gd" id="drs"]
+[ext_resource type="Script" path="res://game/world/erosion.gd" id="erosion"]
 [ext_resource type="Script" uid="uid://bxgjvgi4w57vm" path="res://game/world/flood.gd" id="flood"]
 [ext_resource type="Script" uid="uid://dp7n6furbmiwc" path="res://game/world/flood_hazards.gd" id="hazards"]
 [ext_resource type="Script" uid="uid://b06suk8yhino" path="res://game/world/keeper.gd" id="keeper"]
@@ -150,6 +151,10 @@ world = NodePath("../World")
 
 [node name="Buoyancy" type="Node" parent="." unique_id=1001058576 node_paths=PackedStringArray("city")]
 script = ExtResource("buoy")
+city = NodePath("..")
+
+[node name="Erosion" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("erosion")
 city = NodePath("..")
 
 [node name="TowerCull" type="Node" parent="." unique_id=1977333855 node_paths=PackedStringArray("city")]
