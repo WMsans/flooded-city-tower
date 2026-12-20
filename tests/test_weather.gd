@@ -9,13 +9,14 @@ var w: Weather
 var p: Player
 
 
-## The night `fronts` blow, with the flood so far under `y` that they are at full strength there.
+## The night `fronts` blow at full strength, with the flood so far under `y` that they are at full strength there.
 func night(fronts: Array, y: float) -> void:
 	var t: Array[StringName] = []
 	t.assign(fronts)
 	w.tonight = t
 	c.flood.level = y - Weather.ALTITUDE_FULL
-	clock.set_phase_progress(RunClock.NIGHT, 0.0, true)
+	# 20 s into the night is always inside the first squall (lull 10..15 s, squall 15..20 s)
+	clock.set_phase_progress(RunClock.NIGHT, 20.0 / float(clock.durations[RunClock.NIGHT]), true)
 
 
 func day() -> void:
@@ -49,8 +50,10 @@ func _run() -> void:
 	w.clock = clock
 	_root.add_child(w)
 	_when()
+	_curves()
 	p = player(c, Vector3(0, 2.1, 0))
 	await step(5)
+	await _squalls()
 	await _rain()
 	await _thunder()
 	await _cold()
@@ -123,6 +126,137 @@ func _when() -> void:
 	check(w.strength_at(c.flood.level + 80.0) == 1.0 and w.strength_at(c.flood.level) == 0.1
 		and is_equal_approx(w.strength_at(c.flood.level + 40.0), 0.5) and w.strength_at(c.flood.level + 500.0) == 1.0,
 		"strength grows with height above the flood, 0.1 to 1")
+
+
+func _curves() -> void:
+	print("curves")
+	c.flood.level = 4.0
+	check(is_equal_approx(w.body_strength_at(c.flood.level), 0.55), "body strength is 0.55 at the waterline (%.2f)" % w.body_strength_at(c.flood.level))
+	check(is_equal_approx(w.body_strength_at(c.flood.level + 80.0), 1.0), "and 1.0 at 80 m (%.2f)" % w.body_strength_at(c.flood.level + 80.0))
+	clock.set_phase_progress(RunClock.DUSK, 0.0, true)
+	var start: float = w.ramp()
+	clock.set_phase_progress(RunClock.DUSK, 0.5, true)
+	var half: float = w.ramp()
+	clock.set_phase_progress(RunClock.NIGHT, 0.0, true)
+	var night_ramp: float = w.ramp()
+	check(is_zero_approx(start) and is_equal_approx(half, 0.5) and is_equal_approx(night_ramp, 1.0),
+		"dusk ramps 0 to 1 and night stays full (%.2f, %.2f, %.2f)" % [start, half, night_ramp])
+
+
+## The squall states over one night of `weather`, sampled every 10 ms.
+func _sequence(weather: Weather) -> Array:
+	var out := []
+	var dur := float(clock.durations[RunClock.NIGHT])
+	var last := &""
+	var started := 0.0
+	var t := 0.0
+	while t <= dur + 0.0001:
+		clock.set_phase_progress(RunClock.NIGHT, clampf(t / dur, 0.0, 1.0), true)
+		var s: StringName = weather.squall()
+		if s != last:
+			if last != &"":
+				out.append([last, t - started])
+			last = s
+			started = t
+		t += 0.01
+	if last != &"":
+		out.append([last, dur - started])
+	return out
+
+
+## Whether any of the weather's streak particles is emitting.
+func _streaking() -> bool:
+	for n in w.get_children():
+		if n is CPUParticles3D and (n as CPUParticles3D).emitting:
+			return true
+	return false
+
+
+func _squalls() -> void:
+	print("squalls and lulls")
+	var t: Array[StringName] = [&"rain"]
+	w.tonight = t
+	var seq := _sequence(w)
+	var bad := []
+	var squalls := 0
+	var lulls := 0
+	var i := 0
+	while i < seq.size():
+		var state: StringName = seq[i][0]
+		var length: float = seq[i][1]
+		var last := i == seq.size() - 1
+		if state == &"lull":
+			lulls += 1
+			var total := length
+			var tele := -1.0
+			var tele_last := false
+			if i + 1 < seq.size() and seq[i + 1][0] == &"telegraph":
+				tele = float(seq[i + 1][1])
+				total += tele
+				tele_last = i + 1 == seq.size() - 1
+				last = tele_last
+				i += 1
+			if not last and (total < 10.0 - 0.05 or total > 15.0 + 0.05):
+				bad.append(["lull", total])
+			if tele >= 0.0 and not tele_last and absf(tele - 2.0) > 0.05:
+				bad.append(["telegraph", tele])
+		elif state == &"telegraph":
+			if not last and absf(length - 2.0) > 0.05:
+				bad.append(["telegraph", length])
+		elif state == &"squall":
+			squalls += 1
+			if not last and (length < 15.0 - 0.05 or length > 20.0 + 0.05):
+				bad.append(["squall", length])
+			if i == 0 or seq[i - 1][0] != &"telegraph":
+				bad.append(["no telegraph", i])
+		i += 1
+	check(bad.is_empty(), "squalls 15..20 s, lulls 10..15 s, 2 s telegraph before each squall (%s)" % [bad.slice(0, 3)])
+	check(squalls >= 3 and lulls >= 3, "many squalls and lulls in a night (%d, %d)" % [squalls, lulls])
+
+	var dur := float(clock.durations[RunClock.NIGHT])
+	var gust_bad := []
+	var step_s := 0.0
+	while step_s < dur:
+		clock.set_phase_progress(RunClock.NIGHT, step_s / dur, true)
+		var s: StringName = w.squall()
+		var want := 1.0 if s == &"squall" else 0.3
+		if not is_equal_approx(w.gust(), want):
+			gust_bad.append([s, w.gust()])
+		step_s += 0.05
+	check(gust_bad.is_empty(), "gust is 0.3 in lulls and telegraphs and 1.0 in squalls (%s)" % [gust_bad.slice(0, 3)])
+	clock.set_phase_progress(RunClock.DAY, 0.5, true)
+	check(is_zero_approx(w.gust()), "gust is 0 by day (%.2f)" % w.gust())
+
+	var w2 := Weather.new()
+	w2.city = c
+	w2.clock = clock
+	_root.add_child(w2)
+	var seq2 := _sequence(w2)
+	check(seq == seq2, "the same seed gives the same night's sequence")
+	w2.free()
+
+	var wind: Array[StringName] = [&"wind"]
+	w.tonight = wind
+	clock.set_phase_progress(RunClock.NIGHT, 20.0 / dur, true)
+	await step(2)
+	check(_streaking(), "white streaks mark a wind squall round the player")
+	var tele_t := 0.0
+	var scan := 0.0
+	while scan < dur:
+		clock.set_phase_progress(RunClock.NIGHT, scan / dur, true)
+		if w.squall() == &"telegraph":
+			tele_t = scan
+			break
+		scan += 0.05
+	clock.set_phase_progress(RunClock.NIGHT, tele_t / dur, true)
+	await step(2)
+	check(_streaking(), "and telegraph a wind squall")
+	clock.set_phase_progress(RunClock.NIGHT, 0.5 / dur, true)
+	await step(2)
+	check(not _streaking(), "no streaks in a wind lull")
+	clock.set_phase_progress(RunClock.DAY, 0.5, true)
+	await step(2)
+	check(not _streaking(), "no streaks by day")
 
 
 func _rain() -> void:

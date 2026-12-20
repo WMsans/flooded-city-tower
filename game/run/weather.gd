@@ -9,6 +9,12 @@ const MODIFIERS: Array[StringName] = [&"rain", &"fog"]
 const FRONTS: Array[StringName] = [&"cold", &"debris", &"wind", &"surge", &"thunder", &"heat", &"rain", &"fog"]
 const CLASHES: Array = [[&"cold", &"heat"], [&"thunder", &"heat"], [&"thunder", &"rain"], [&"heat", &"rain"], [&"rain", &"fog"]] ## never both in one night
 const ALTITUDE_FULL := 80.0 ## metres above the flood where a front is at full strength
+const TELEGRAPH := 2.0 ## seconds of warning at the end of each lull
+const LULL_MIN := 10.0
+const LULL_MAX := 15.0
+const SQUALL_MIN := 15.0
+const SQUALL_MAX := 20.0
+const LULL_GUST := 0.3 ## of full gust in a lull or telegraph
 const TICK := 1.0 ## seconds in which the whole box round a player is worked over once
 const BOX := 40.0 ## metres a side of that box
 const STEP := 2.0 ## metres between the places rain and heat look down at
@@ -44,6 +50,8 @@ var tonight: Array[StringName] = []:
 
 var _plan: Array = []
 var _night := 0
+var _cycle: Array[float] = [] ## seconds of each lull, squall, lull, ... tonight
+var _streaks := {} ## {player: CPUParticles3D}, the wind's white streaks round them
 var _cone := WindCone.new()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _fog := 0.0
@@ -156,6 +164,18 @@ func _refresh() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(["front", city.run_seed, _night])
 	heading = Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU)
+	_cycle.clear()
+	var breath := RandomNumberGenerator.new()
+	breath.seed = hash(["squall", city.run_seed, _night])
+	var at := 0.0
+	var end := float(clock.durations.get(RunClock.NIGHT, 150.0)) + SQUALL_MAX
+	while at < end:
+		var lull := breath.randf_range(LULL_MIN, LULL_MAX)
+		_cycle.append(lull)
+		at += lull
+		var gale := breath.randf_range(SQUALL_MIN, SQUALL_MAX)
+		_cycle.append(gale)
+		at += gale
 
 
 ## On the horizon: from midday of its day.
@@ -178,12 +198,53 @@ func strength_at(y: float) -> float:
 	return clampf((y - city.flood.level) / ALTITUDE_FULL, 0.1, 1.0)
 
 
+## Body damage and exposure: 0.55 at the waterline, 1 from ALTITUDE_FULL above it.
+func body_strength_at(y: float) -> float:
+	return 0.5 + 0.5 * strength_at(y)
+
+
+## Tonight's weather breath: &"squall", or &"lull"/&"telegraph" in its last TELEGRAPH seconds.
+func squall() -> StringName:
+	if not active() or clock.phase != RunClock.NIGHT:
+		return &"lull"
+	var t := clock.phase_progress() * float(clock.durations.get(RunClock.NIGHT, 0.0))
+	var at := 0.0
+	for i in _cycle.size():
+		var span: float = _cycle[i]
+		if t < at + span:
+			if i % 2 == 1:
+				return &"squall"
+			return &"telegraph" if at + span - t <= TELEGRAPH else &"lull"
+		at += span
+	return &"lull"
+
+
+## Gust force as a share of full strength: none when tonight's weather is not blowing.
+func gust() -> float:
+	if not active():
+		return 0.0
+	return 1.0 if squall() == &"squall" else LULL_GUST
+
+
+## Dusk ramps the weather from 0 to 1; night keeps it at 1.
+func ramp() -> float:
+	match clock.phase:
+		RunClock.DUSK:
+			return clock.phase_progress()
+		RunClock.NIGHT:
+			return 1.0
+	return 0.0
+
+
 func _physics_process(dt: float) -> void:
 	_refresh()
 	var on := active()
+	var power := gust() * ramp()
 	var players := get_tree().get_nodes_in_group(&"player")
 	_world_wide(on, players)
+	_tell_wind(players, on)
 	_cone.blowing = on and tonight.has(&"wind")
+	_cone.force_scale = power
 	if _cone.blowing:
 		_cone.global_basis = Basis.looking_at(heading)
 	if not on:
@@ -198,7 +259,7 @@ func _physics_process(dt: float) -> void:
 			_due -= 1.0
 			_spot = (_spot + 1) % (SIDE * SIDE)
 			for p: Player in players:
-				_patch(p.global_position, rain)
+				_patch(p.global_position, rain, power)
 	if tonight.has(&"thunder"):
 		_scan(ceili(players.size() * _spots.size() * dt / STRIKE_EVERY), players)
 		_strike_in -= dt
@@ -237,35 +298,81 @@ func _drop(from: Vector3, to: Vector3) -> Dictionary:
 
 
 ## Rain wets, heat dries and warms, and cold chills the wet, of what the sky sees at one place in the box round `at`,
-## each as hard as that place is high.
-func _patch(at: Vector3, rain: bool) -> void:
+## each as hard as that place is high, in the night's gust and dusk ramp.
+func _patch(at: Vector3, rain: bool, power: float) -> void:
 	var x := snappedf(at.x, STEP) + (_spot % SIDE - SIDE / 2 + 0.5) * STEP
 	var z := snappedf(at.z, STEP) + (_spot / SIDE - SIDE / 2 + 0.5) * STEP
 	var hit := _down(x, z, at.y)
-	if hit.is_empty():
+	if hit.is_empty() or power <= 0.0:
 		return
 	var s := strength_at(hit.position.y)
 	if rain: # the skin only
 		city.world.add_element_box(Transform3D(Basis(), hit.position - hit.normal * 0.25), Vector3(STEP / 2.0, 0.3, STEP / 2.0),
-			{"wetness": 1.0}, LIFE, RAIN_RATE * s)
+			{"wetness": 1.0}, LIFE, RAIN_RATE * s * power)
 	if tonight.has(&"heat"): # deeper: what has soaked in creeps straight back out, and warmth below leaks into the skin
 		var deep := Transform3D(Basis(), hit.position - hit.normal * DEEP)
 		var half := Vector3(STEP / 2.0, DEEP + 0.05, STEP / 2.0)
-		city.world.add_element_box(deep, half, {"wetness": 0.0}, LIFE, DRY_RATE * s)
-		city.world.add_element_box(deep, half, {"temperature": HEAT}, LIFE, HEAT_RATE * s, 1) # warms; never quenches
+		city.world.add_element_box(deep, half, {"wetness": 0.0}, LIFE, DRY_RATE * s * power)
+		city.world.add_element_box(deep, half, {"temperature": HEAT}, LIFE, HEAT_RATE * s * power, 1) # warms; never quenches
 	if tonight.has(&"cold"):
-		_chill(hit, s)
+		_chill(hit, s, power)
 
 
 ## Cold on the wet quarters of a patch only: frost grows on anything below zero, and would ice every dry roof.
-func _chill(hit: Dictionary, s: float) -> void:
+func _chill(hit: Dictionary, s: float, power: float) -> void:
 	for q in QUARTERS:
 		var spot := hit.duplicate()
 		spot.position = hit.position + q * (STEP / 2.0) # ponytail: taken to be as high as the middle; a step in it is missed
 		var skin := Surface.read_hit(city, spot, false)
 		if skin.wetness > DAMP or skin.frost > 0.1:
 			city.world.add_element_box(Transform3D(Basis(), spot.position - hit.normal * DEEP), Vector3(STEP / 4.0, DEEP + 0.05, STEP / 4.0),
-				{"temperature": COLD}, LIFE, COLD_RATE * s, -1) # chills; never warms what is colder
+				{"temperature": COLD}, LIFE, COLD_RATE * s * power, -1) # chills; never warms what is colder
+
+
+## White streaks round each player while the wind front telegraphs or blows.
+func _tell_wind(players: Array, on: bool) -> void:
+	var phase := squall()
+	var show := on and tonight.has(&"wind") and (phase == &"telegraph" or phase == &"squall")
+	var seen := {}
+	for p: Player in players:
+		seen[p] = true
+		var s: CPUParticles3D = _streaks.get(p)
+		if s == null or not is_instance_valid(s):
+			s = _make_streaks()
+			_streaks[p] = s
+		s.global_transform = Transform3D(Basis.looking_at(heading), p.global_position + Vector3.UP)
+		s.emitting = show
+	for p in _streaks.keys():
+		if seen.has(p) and is_instance_valid(p):
+			continue
+		var s: CPUParticles3D = _streaks[p]
+		if is_instance_valid(s):
+			s.queue_free()
+		_streaks.erase(p)
+
+
+func _make_streaks() -> CPUParticles3D:
+	var ps := CPUParticles3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.05, 0.7, 0.05)
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.albedo_color = Color(1, 1, 1, 0.85)
+	mesh.material = look
+	ps.mesh = mesh
+	ps.amount = 24
+	ps.lifetime = 0.5
+	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	ps.emission_sphere_radius = 1.5
+	ps.direction = Vector3(0, 0, -1)
+	ps.spread = 10.0
+	ps.gravity = Vector3.ZERO
+	ps.initial_velocity_min = 6.0
+	ps.initial_velocity_max = 10.0
+	ps.particle_flag_align_y = true
+	ps.local_coords = false
+	add_child(ps)
+	return ps
 
 
 ## Looks at `n` more places for the highest steel within reach of a player.

@@ -15,6 +15,7 @@ const DUSTY: Array[int] = [Mat.RUBBLE, Mat.SAND, Mat.BROKEN_CONCRETE, Mat.CHAR]
 @export var angle := 20.0 ## half-angle, degrees
 
 var blowing := false
+var force_scale := 1.0 ## times its push: a front's gust and dusk ramp
 var gust := Callable() ## set: a front, blowing in a box `length` a side round every player at gust.call(height) of its strength
 @export var carry := {} ## element values the wind carries with it
 
@@ -44,7 +45,7 @@ func _physics_process(dt: float) -> void:
 		if not is_instance_valid(e[0]):
 			continue
 		var b: Node3D = e[0]
-		var push: Vector3 = dir * strength * e[1] * _falloff(b.global_position)
+		var push: Vector3 = dir * strength * force_scale * e[1] * _falloff(b.global_position)
 		if b is Player:
 			b.push(push / 80.0)
 		elif b is RigidBody3D and not (b as RigidBody3D).freeze:
