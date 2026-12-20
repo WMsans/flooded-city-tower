@@ -1,0 +1,98 @@
+class_name Blast
+extends Node
+## What an explosion does to players: chips health, launches them up and away by radius and distance, and emits bounced.
+
+const CHIP := 5.0 ## HP taken by a blast within reach
+const REACH_SCALE := 1.5 ## reach = radius * REACH_SCALE
+const CORE_FRAC := 0.25 ## inner core where launch stays at full strength before falling off to MIN_FALLOFF
+const MIN_FALLOFF := 0.3
+const HORIZ_BIAS := 0.35 ## outward horizontal share relative to upward lift when blast is at or below chest height
+
+@export var city: CityWorld
+
+
+func _ready() -> void:
+	if city == null:
+		city = get_parent() as CityWorld
+	if city == null:
+		return
+	if city.is_node_ready():
+		_connect_world()
+	else:
+		city.ready.connect(_connect_world, CONNECT_ONE_SHOT)
+
+
+func _connect_world() -> void:
+	if is_instance_valid(city.world) and not city.world.exploded.is_connected(_on_exploded):
+		city.world.exploded.connect(_on_exploded)
+
+
+## Vertical launch speed (m/s) at full falloff for a blast of `radius` metres:
+## 2.5 m -> 15.5 m/s (~5 m apex), 4.0 m -> 30.5 m/s (~19.4 m apex), 5.5 m -> 34.6 m/s (~25.0 m apex); linear between.
+static func launch_speed(radius: float) -> float:
+	if radius <= 2.5:
+		return 15.5
+	if radius <= 4.0:
+		return lerpf(15.5, 30.5, (radius - 2.5) / 1.5)
+	if radius <= 5.5:
+		return lerpf(30.5, 34.6, (radius - 4.0) / 1.5)
+	return 34.6
+
+
+func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
+	if not is_instance_valid(city) or radius <= 0.0:
+		return
+	var r := radius * _radius_scale(center)
+	var reach := r * REACH_SCALE
+	for node in city.get_tree().get_nodes_in_group(&"player"):
+		var p := node as Player
+		if p == null or p.state == Player.DEAD or (p.city != null and p.city != city):
+			continue
+		var d := _distance_to_body(p, center)
+		if d > reach:
+			continue
+		_apply_to_player(p, center, r, reach, d)
+
+
+func _apply_to_player(p: Player, center: Vector3, radius: float, reach: float, d: float) -> void:
+	p.hurt(CHIP)
+	if p.state == Player.DEAD:
+		return
+	var core := radius * CORE_FRAC
+	var span := maxf(reach - core, 0.001)
+	var falloff := clampf(1.0 - maxf(d - core, 0.0) / span, MIN_FALLOFF, 1.0)
+	var speed := launch_speed(radius) * falloff * _impulse_scale(center, p)
+	var away := _launch_dir(p, center)
+	if p.state == Player.CLIMB:
+		p.state = Player.WALK
+		p.peak_y = p.global_position.y
+	p.velocity += away * speed
+	p.bounced.emit(&"blast")
+
+
+## Distance from `center` to the player's vertical capsule segment [feet, top].
+static func _distance_to_body(p: Player, center: Vector3) -> float:
+	var feet := p.global_position
+	var closest_y := clampf(center.y, feet.y, feet.y + 1.8)
+	return Vector3(feet.x, closest_y, feet.z).distance_to(center)
+
+
+## Outward direction biased upward when the blast is at or below chest height so floor blasts lift players cleanly.
+static func _launch_dir(p: Player, center: Vector3) -> Vector3:
+	var diff := p.global_position - center
+	var horiz := Vector3(diff.x, 0.0, diff.z)
+	if diff.y >= -1.0:
+		if horiz.length_squared() > 0.0025:
+			return (horiz.normalized() * HORIZ_BIAS + Vector3.UP).normalized()
+		return Vector3.UP
+	return diff.normalized()
+
+
+## Hook for relics (e.g. Blast-Core in Task 32) multiplying blast radius around `center`.
+func _radius_scale(_center: Vector3) -> float:
+	return 1.0
+
+
+## Hook for relics (e.g. Blast-Core in Task 32) multiplying blast launch speed for `p`.
+func _impulse_scale(_center: Vector3, _p: Player) -> float:
+	return 1.0

@@ -1,6 +1,7 @@
 [gd_scene format=4 uid="uid://dfab2b832b3uc"]
 
 [ext_resource type="Texture2D" uid="uid://cn2ljikl3pnic" path="res://game/look/cel/cel_ramp.tres" id="2_k6hpn"]
+[ext_resource type="Script" path="res://game/behaviours/blast.gd" id="blast"]
 [ext_resource type="Script" uid="uid://bl08eaq7yr6ml" path="res://game/world/bodies.gd" id="bodies"]
 [ext_resource type="Script" path="res://game/world/built.gd" id="built"]
 [ext_resource type="Script" uid="uid://darwr3e8cwdxv" path="res://game/physics/buoyancy.gd" id="buoy"]
@@ -155,6 +156,10 @@ city = NodePath("..")
 
 [node name="Erosion" type="Node" parent="." node_paths=PackedStringArray("city")]
 script = ExtResource("erosion")
+city = NodePath("..")
+
+[node name="Blast" type="Node" parent="." node_paths=PackedStringArray("city")]
+script = ExtResource("blast")
 city = NodePath("..")
 
 [node name="TowerCull" type="Node" parent="." unique_id=1977333855 node_paths=PackedStringArray("city")]

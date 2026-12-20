@@ -1,10 +1,12 @@
 class_name FloodHazards
 extends Node3D
-## Timed hazards floating on the flood: oil slicks that burn, shock rings, scalding and chilled water. They ride the
-## water, give their state to the swimmers and hulls in them, and never become terrain.
+## Timed hazards floating on the flood: oil slicks that explode when lit, shock rings, scalding and chilled water.
+## They ride the water, give their state to the swimmers and hulls in them, and never become terrain.
 
-const SLICK_BURN := 30.0 ## seconds a lit slick burns
-const SLICK_LIFE := 60.0 ## seconds an unlit one floats
+const SLICK_LIFE := 90.0 ## seconds an unlit one floats
+const SLICK_BLAST_RADIUS := 4.0
+const SLICK_BLAST_POWER := 4
+const SLICK_BLAST_HEAT := 800.0
 const SHOCK_LIFE := 2.0
 const TEMP_LIFE := 10.0 ## seconds water stays hot or chilled
 const LIFE := {&"slick": SLICK_LIFE, &"shock": SHOCK_LIFE, &"hot": TEMP_LIFE, &"chill": TEMP_LIFE}
@@ -16,8 +18,8 @@ const MILD := 20.0 ## degrees C of water nothing has heated or chilled
 const DEPTH := 2.0 ## metres under the surface a zone is felt
 const ABOVE := 0.3 ## and over it
 const EVERY := 0.2 ## seconds between looks for fire and for hulls
-const COLORS := {&"slick": Color(0.12, 0.08, 0.15, 0.7), &"fire": Color(1.0, 0.45, 0.1, 0.8),
-	&"shock": Color(0.5, 0.7, 1.0, 0.6), &"hot": Color(1.0, 0.85, 0.8, 0.45), &"chill": Color(0.65, 0.95, 1.0, 0.55)}
+const COLORS := {&"slick": Color(0.12, 0.08, 0.15, 0.7), &"shock": Color(0.5, 0.7, 1.0, 0.6),
+	&"hot": Color(1.0, 0.85, 0.8, 0.45), &"chill": Color(0.65, 0.95, 1.0, 0.55)}
 
 
 ## One round patch of the surface.
@@ -50,6 +52,16 @@ func _ready() -> void:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.albedo_color = COLORS[k]
 		_looks[k] = m
+	if city:
+		if city.is_node_ready():
+			_connect_world()
+		else:
+			city.ready.connect(_connect_world, CONNECT_ONE_SHOT)
+
+
+func _connect_world() -> void:
+	if is_instance_valid(city.world) and not city.world.exploded.is_connected(_on_exploded):
+		city.world.exploded.connect(_on_exploded)
 
 
 ## A shot of `carrier` with `state` reaching the water at `at`: fuel or oil leaves a slick, charged, hot or chilled
@@ -63,7 +75,7 @@ func add(at: Vector3, carrier: int, state: Dictionary, radius := 2.0) -> void:
 			z = _make(kind, at)
 		z.radius = maxf(z.radius, radius)
 		z.scale = Vector3(z.radius, 1.0, z.radius)
-		z.life = SLICK_BURN if z.burning else float(LIFE[kind])
+		z.life = float(LIFE[kind])
 		if kind == &"shock":
 			z.charge = maxf(z.charge, float(state[&"charge"]))
 		elif kind == &"hot":
@@ -74,11 +86,14 @@ func add(at: Vector3, carrier: int, state: Dictionary, radius := 2.0) -> void:
 		ignite(at)
 
 
-## Lights every slick `p` lies in.
+## Detonates every slick `p` lies in.
 func ignite(p: Vector3) -> void:
+	var lit: Array[Zone] = []
 	for z in zones:
 		if z.kind == &"slick" and _over(z, p):
-			_light(z)
+			lit.append(z)
+	for z in lit:
+		_detonate(z)
 
 
 ## {oil, burning, charge, temperature} felt at `p`, a point on or in the water. The temperature is what hot and chill
@@ -116,9 +131,13 @@ func _physics_process(dt: float) -> void:
 		return
 	_clock = 0.0
 	var hulls := _hulls()
+	var lit: Array[Zone] = []
 	for z in zones:
-		if z.kind == &"slick" and not z.burning and _fire_in(z, hulls):
-			_light(z)
+		if z.kind == &"slick" and _fire_in(z, hulls):
+			lit.append(z)
+	for z in lit:
+		_detonate(z)
+	for z in zones:
 		var values := _values(z)
 		for hull: Array in hulls:
 			var contact := _contact(z, hull[1])
@@ -166,12 +185,23 @@ func _drop(i: int) -> void:
 	zones.remove_at(i)
 
 
-func _light(z: Zone) -> void:
-	if z.burning:
+func _detonate(z: Zone) -> void:
+	var idx := zones.find(z)
+	if idx < 0:
 		return
-	z.burning = true
-	z.life = SLICK_BURN
-	z.material_override = _looks[&"fire"]
+	var p := Vector3(z.position.x, city.flood.level, z.position.z)
+	_drop(idx)
+	city.world.explode(p, SLICK_BLAST_RADIUS, SLICK_BLAST_POWER, SLICK_BLAST_HEAT)
+
+
+func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
+	var reach := radius * Blast.REACH_SCALE
+	var lit: Array[Zone] = []
+	for z in zones:
+		if z.kind == &"slick" and Vector3(z.position.x, city.flood.level, z.position.z).distance_to(center) <= reach + z.radius:
+			lit.append(z)
+	for z in lit:
+		_detonate(z)
 
 
 func _over(z: Zone, p: Vector3) -> bool:
@@ -197,11 +227,8 @@ func _contact(z: Zone, box: AABB) -> Vector3:
 	return Vector3(z.position.x, city.flood.level, z.position.z).clamp(box.position, box.end)
 
 
-## Fire within a slick: a burning slick overlapping it, a burning hull touching it or burning terrain standing in it.
+## Fire within a slick: a burning hull touching it or burning terrain standing in it.
 func _fire_in(z: Zone, hulls: Array) -> bool:
-	for other in zones:
-		if other.burning and Vector2(other.position.x - z.position.x, other.position.z - z.position.z).length() < other.radius + z.radius:
-			return true
 	for hull: Array in hulls:
 		if _over(z, _contact(z, hull[1])) and city.bodies.fragment_of(hull[0]).is_burning():
 			return true
@@ -216,7 +243,7 @@ func _fire_in(z: Zone, hulls: Array) -> bool:
 func _values(z: Zone) -> Dictionary:
 	match z.kind:
 		&"slick":
-			return {"oil": 1.0, "temperature": 600.0, "fire_strength": 1.0} if z.burning else {"oil": 1.0}
+			return {"oil": 1.0}
 		&"shock":
 			return {"charge": z.charge}
 		&"chill":

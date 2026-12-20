@@ -15,6 +15,7 @@ var ready_box := AABB(Vector3(-8, -14, -8), Vector3(16, 16, 16)) ## what must be
 @onready var debris: TerrainDebris = $Debris
 @onready var flood: Flood = $Flood
 @onready var erosion: Erosion = $Erosion
+@onready var blast: Blast = $Blast
 @onready var hazards: FloodHazards = $FloodHazards
 @onready var landmarks: Landmarks = $Landmarks
 @onready var pickups: Pickups = $Pickups

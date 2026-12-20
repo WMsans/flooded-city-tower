@@ -185,3 +185,69 @@ func _run() -> void:
 	check(c.world.get_density(fuel_alone) > 0.5, "wind over fuel with no downwind flame does not ignite")
 	check(c.world.get_density(fuel_frozen) > 0.5, "wind over frozen fuel with downwind flame does not ignite")
 	check(not water_booms.is_empty(), "wind vapour flashes back from downwind spark to detonate oiled water")
+
+	print("blasts launch players and lit sea oil slicks explode")
+	check(c.blast is Blast, "city exposes Blast at city.blast")
+	check(is_equal_approx(Blast.launch_speed(1.0), 15.5)
+		and is_equal_approx(Blast.launch_speed(2.5), 15.5)
+		and is_equal_approx(Blast.launch_speed(3.25), 23.0)
+		and is_equal_approx(Blast.launch_speed(4.0), 30.5)
+		and is_equal_approx(Blast.launch_speed(5.5), 34.6)
+		and is_equal_approx(Blast.launch_speed(8.0), 34.6),
+		"Blast.launch_speed piecewise-linear curve matches spec")
+	var bpad := Vector3(28, 10, -24)
+	c.world.build_box(Transform3D(Basis(), bpad), Vector3(12, 0.5, 4), Mat.CONCRETE, true)
+	await settle(c.world)
+	var near_hit: Dictionary = c.world.raycast(bpad + Vector3(1.0, 3.0, 0.0), Vector3.DOWN, 4.0)
+	var far_hit: Dictionary = c.world.raycast(bpad + Vector3(8.0, 3.0, 0.0), Vector3.DOWN, 4.0)
+	var near_y: float = near_hit.position.y if not near_hit.is_empty() else bpad.y + 0.5
+	var far_y: float = far_hit.position.y if not far_hit.is_empty() else bpad.y + 0.5
+	var p_near := player(c, Vector3(bpad.x + 1.0, near_y + 0.02, bpad.z))
+	var p_far := player(c, Vector3(bpad.x + 8.0, far_y + 0.02, bpad.z))
+	var near_bounces := [0]
+	var far_bounces := [0]
+	p_near.bounced.connect(func(src: StringName) -> void:
+		if src == &"blast":
+			near_bounces[0] += 1)
+	p_far.bounced.connect(func(src: StringName) -> void:
+		if src == &"blast":
+			far_bounces[0] += 1)
+	await until(1.0, func() -> bool: return p_near.is_on_floor() and p_far.is_on_floor())
+	var start_y := p_near.global_position.y
+	var blast_at := Vector3(p_near.global_position.x - 1.0, start_y, p_near.global_position.z)
+	c.world.explode(blast_at, 4.0, 4, 800.0)
+	var peak := start_y
+	for i in 120:
+		await step(1)
+		peak = maxf(peak, p_near.global_position.y)
+	check(is_equal_approx(p_near.health, 95.0), "player 1 m from 4.0 blast loses 5 HP (%.1f)" % p_near.health)
+	check(peak - start_y >= 16.0, "player 1 m from 4.0 blast rises >= 16 m (%.2f m)" % [peak - start_y])
+	check(near_bounces[0] == 1, "player 1 m from 4.0 blast emits bounced(&\"blast\") once (%d)" % near_bounces[0])
+	check(is_equal_approx(p_far.health, 100.0) and p_far.velocity == Vector3.ZERO and far_bounces[0] == 0,
+		"player 8 m away is untouched (hp=%.1f, vel=%s, bounces=%d)" % [p_far.health, str(p_far.velocity), far_bounces[0]])
+	p_near.queue_free()
+	p_far.queue_free()
+
+	c.flood.level = 8.0
+	var slick_at := Vector3(-36.0, 8.0, 0.0)
+	var slick_booms: Array[Dictionary] = []
+	c.world.exploded.connect(func(at: Vector3, r: float, _info: Dictionary) -> void:
+		if Vector2(at.x - slick_at.x, at.z - slick_at.z).length() < 8.0:
+			slick_booms.append({"at": at, "radius": r}))
+	c.hazards.add(slick_at, Mat.FUEL, {})
+	await step(2)
+	c.hazards.ignite(slick_at)
+	await step(4)
+	check(slick_booms.size() == 1 and is_equal_approx(slick_booms[0].radius, 4.0) and c.hazards.zones.is_empty(),
+		"lit oil slick zone produces one 4.0 m explosion and clears (count=%d, booms=%s)" % [slick_booms.size(), str(slick_booms)])
+
+	var wpad := Vector3(-36, 9, 20)
+	c.world.build_box(Transform3D(Basis(), wpad), Vector3(1.0, 0.5, 1.0), Mat.CONCRETE, true)
+	await settle(c.world)
+	var p_dive := player(c, Vector3(wpad.x + 1.0, wpad.y + 0.55, wpad.z))
+	await until(1.0, func() -> bool: return p_dive.is_on_floor())
+	c.world.explode(Vector3(wpad.x, wpad.y + 0.55, wpad.z), 4.0, 4, 800.0)
+	await until(4.0, func() -> bool: return p_dive.state == Player.SWIM)
+	check(p_dive.state == Player.SWIM and is_equal_approx(p_dive.health, 95.0),
+		"blast-launched player landing in deep water takes 0 fall damage (state=%d, hp=%.1f)" % [p_dive.state, p_dive.health])
+	p_dive.queue_free()
