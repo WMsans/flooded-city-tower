@@ -341,8 +341,6 @@ func _physics_process(dt: float) -> void:
 	var space := player.get_world_3d().direct_space_state
 	var base_exclude: Array[RID] = [player.get_rid()]
 	var weather := _find_weather()
-	var wind := weather.heading * Weather.GUST * weather.gust() * WIND_DEFLECT \
-		if weather != null and weather.active() and weather.tonight.has(&"wind") else Vector3.ZERO
 	_prune_pending()
 	var i := _projectiles.size() - 1
 	while i >= 0:
@@ -355,6 +353,8 @@ func _physics_process(dt: float) -> void:
 			_remove_projectile(i)
 			i -= 1
 			continue
+		var wind := weather.heading * Weather.GUST * weather.gust() * weather.strength_at(pos.y) * WIND_DEFLECT \
+			if weather != null and weather.active() and weather.tonight.has(&"wind") else Vector3.ZERO
 		var vel: Vector3 = proj.vel + (Vector3.DOWN * shot.gravity + wind) * dt
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)

@@ -158,6 +158,7 @@ func _leeward() -> void:
 	await step(2)
 	shooter.look_at_point(shooter.camera.global_position + Vector3(0, 0, -20))
 	await step(2)
+	shooter.sprayer._rng.seed = 1 # same spread for every shot so the landings compare
 	stock(shooter, Mat.WATER, 5)
 	check(shooter.sprayer.spray_once(), "a shot into the calm air")
 	check(await until(2.5, func() -> bool: return landing.hits > 0), "the calm shot lands")
@@ -181,11 +182,23 @@ func _leeward() -> void:
 		"a sheltered body feels at most 0.05x the push (%.3f of %.2f)" % [lee_push.length(), open_push.length()])
 
 	var hits_before := landing.hits
+	shooter.sprayer._rng.seed = 1
 	stock(shooter, Mat.WATER, 5)
 	check(shooter.sprayer.spray_once(), "a shot across the wind front")
 	check(await until(2.5, func() -> bool: return landing.hits > hits_before), "the windy shot lands")
 	var downwind := (landing.at - calm_at).dot(weather.heading)
 	check(downwind > 1.0, "a shot across the wind lands %.1f m downwind of where it lands in calm" % downwind)
+
+	c.flood.level = 6.0 # the pad's top: the shot is near the waterline, at the 0.1x clamp
+	await step(2)
+	hits_before = landing.hits
+	shooter.sprayer._rng.seed = 1
+	stock(shooter, Mat.WATER, 5)
+	check(shooter.sprayer.spray_once(), "a shot near the waterline")
+	check(await until(2.5, func() -> bool: return landing.hits > hits_before), "the low shot lands")
+	var low_downwind := (landing.at - calm_at).dot(weather.heading)
+	check(absf(low_downwind - downwind * 0.1) < downwind * 0.03,
+		"a shot near the waterline deflects at 0.1x full strength (%.2f against %.2f)" % [low_downwind, downwind])
 
 	shooter.queue_free()
 	wall_p.queue_free()
