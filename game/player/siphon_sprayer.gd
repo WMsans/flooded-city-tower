@@ -6,11 +6,14 @@ extends Node
 signal changed
 
 const BASE_DIG_RADIUS := 1.0 ## m, of the ball a siphon pulse digs
+const BASE_SHOT_RADIUS := 0.5 ## m, radius of a base Stream shot
 const BASE_DIG_RATE := 6.0 ## pulses a second
 const BASE_REACH := 4.0
 const BASE_HARDNESS := 1.0
 const MAX_CAPACITY := 1e18 ## units: far below an int's limit, so room and fill sums cannot wrap
-const MAX_DIG_RADIUS := 30.0
+const DIG_CAP := 5.5 ## m, soft cap on siphon dig radius before overflowing into yield
+const SHOT_CAP := 3.5 ## m, soft cap on shot radius before overflowing into cost efficiency
+const REACH_CAP := 28.0 ## m, hard cap on siphon reach
 const UNIT_RADIUS := 0.5
 const UNIT_VOLUME := Tank.UNIT_VOLUME
 const TAP := 0.15
@@ -61,7 +64,12 @@ func stat(name: StringName, base: float) -> float:
 
 ## The radius of the ball a siphon pulse digs, m.
 func dig_radius() -> float:
-	return clampf(stat(Stats.DIG_RADIUS, BASE_DIG_RADIUS), 0.25, MAX_DIG_RADIUS)
+	return clampf(stat(Stats.DIG_RADIUS, BASE_DIG_RADIUS), 0.25, DIG_CAP)
+
+
+## Yield multiplier from dig radius overflow past DIG_CAP, multiplying units stored per pulse.
+func dig_yield() -> float:
+	return pow(maxf(1.0, stat(Stats.DIG_RADIUS, BASE_DIG_RADIUS) / DIG_CAP), 3.0)
 
 
 ## The hardest material a siphon pulse digs, 1 to 5.
@@ -69,13 +77,20 @@ func carve_hardness() -> int:
 	return clampi(int(stat(Stats.CARVE_HARDNESS, BASE_HARDNESS)), 1, 5)
 
 
+## Maximum siphon range along camera aim, m.
 func reach() -> float:
-	return stat(Stats.REACH, BASE_REACH)
+	return minf(stat(Stats.REACH, BASE_REACH), REACH_CAP)
 
 
-## Units of sea water one siphon pulse takes: those of its dig ball.
+## Cost-efficiency multiplier from shot radius overflow past SHOT_CAP, dividing shot unit cost.
+func shot_efficiency(raw_radius := -1.0) -> float:
+	var raw := raw_radius if raw_radius >= 0.0 else stat(Stats.SHOT_RADIUS, BASE_SHOT_RADIUS)
+	return maxf(1.0, raw / SHOT_CAP)
+
+
+## Units of sea water one siphon pulse takes: those of its dig ball scaled by overflow yield.
 func water_units() -> int:
-	return floori(4.0 / 3.0 * PI * pow(dig_radius(), 3.0) / UNIT_VOLUME)
+	return floori(minf(4.0 / 3.0 * PI * pow(dig_radius(), 3.0) * dig_yield() / UNIT_VOLUME, MAX_CAPACITY))
 
 
 func _sync_capacity() -> void:
@@ -177,7 +192,9 @@ func make_shot() -> Shot:
 		return null
 	var shot := Shot.stream(int(drawn.material), drawn.state)
 	relics.emit(&"on_shot", [shot])
-	shot.radius = stat(Stats.SHOT_RADIUS, shot.radius)
+	var raw_radius := stat(Stats.SHOT_RADIUS, shot.radius)
+	shot.radius = minf(raw_radius, SHOT_CAP)
+	shot.cost = maxi(1, roundi(float(shot.cost) / shot_efficiency(raw_radius)))
 	shot.speed = stat(Stats.SHOT_SPEED, shot.speed)
 	shot.recoil = stat(Stats.RECOIL, shot.recoil)
 	shot.cooldown = shot.cooldown / maxf(stat(Stats.FIRE_RATE, 1.0), 0.01)
@@ -211,7 +228,7 @@ func spray_once() -> bool:
 	if raw_pellets > 1:
 		var excess_scale := sqrt(float(raw_pellets) / float(capped_pellets))
 		volley_shot = shot.copy()
-		volley_shot.radius *= PELLET_RADIUS_MULT * excess_scale
+		volley_shot.radius = minf(volley_shot.radius * PELLET_RADIUS_MULT * excess_scale, SHOT_CAP)
 	_fire_volley(aim_basis, origin, volley_shot, capped_pellets, false)
 	if capped_echoes > 0:
 		var echo_shot := volley_shot.copy()
@@ -445,10 +462,11 @@ func _store_dig(source: StringName, point: Vector3, st: Dictionary, res: Diction
 		return 0
 	_dug = true
 	var removed: Dictionary = res.get("removed", {})
+	var mult := dig_yield()
 	var gained := {}
 	var displaced := 0
 	for m: int in removed:
-		var stored := tank.store(m, st, float(removed[m]))
+		var stored := tank.store(m, st, float(removed[m]) * mult)
 		if int(stored.gained) > 0:
 			gained[m] = int(stored.gained)
 		displaced += int(stored.displaced)
