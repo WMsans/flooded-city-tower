@@ -121,6 +121,8 @@ func _run() -> void:
 	c.flood.rise_to(top + 0.1, 0.1)
 	check(await until(2.0, func() -> bool: return c.flood.level > top), "the flood covers it")
 	check(not boiler.alive and c.landmarks.source_at(boiler_at, 1.0) == null, "the boiler is dead")
+	await step(2)
+	check(not boiler.is_physics_processing(), "and stops stamping heat")
 	c.flood.level = 0.0
 	await wait(1.2)
 	check(not boiler.alive and c.landmarks.source_at(boiler_at, 1.0) == null, "and stays dead once the water is gone")
@@ -161,3 +163,50 @@ func _run() -> void:
 	p.global_position = at + Vector3.UP * 2.0
 	check(await until(120.0, func() -> bool: return c.landmarks.source_at(at, 1.0) != null), "one appears at %s" % [at])
 	check(c.landmarks.pending() < waiting and c.world.get_density(at) > 0.5, "with its core, off the waiting list")
+
+	print("a pedestal drops its relic when undermined")
+	var g7 := CityTerrainGenerator.new()
+	g7.seed = 7
+	var spot := Vector3.INF
+	for tier: StringName in [&"crate_low", &"crate_mid"]:
+		for pt: Vector3 in g7.get_spawn_points(tier):
+			if _on_pedestal(g7, pt):
+				spot = pt
+				break
+		if spot.is_finite():
+			break
+	check(spot.is_finite(), "seed 7 has a relic pedestal")
+	if spot.is_finite():
+		var ped_viewer := VoxelViewer.new()
+		ped_viewer.view_distance = 48.0
+		ped_viewer.chemistry_distance = 32.0
+		ped_viewer.position = spot
+		_root.add_child(ped_viewer)
+		check(await until(60.0, func() -> bool: return c.world.is_area_ready(
+			AABB(spot - Vector3(5, 5, 5), Vector3(10, 10, 10)), true)), "the pedestal's ground is loaded")
+		c.pickups._spawn({"what": &"relic", "value": &"intake", "at": spot})
+		var pickup := c.pickups.get_child(-1) as Pickup
+		check(await until(2.0, func() -> bool: return pickup.global_position.y < spot.y - 0.4),
+			"its relic settles onto the pedestal top (%.2f -> %.2f)" % [spot.y, pickup.global_position.y])
+		var y0 := pickup.global_position.y
+		await settle(c.world)
+		c.world.dig_box(Transform3D(Basis(), Vector3(spot.x, spot.y - 1.6, spot.z)), Vector3(0.85, 1.7, 0.85), 250, true)
+		check(await until(3.0, func() -> bool: return pickup.global_position.y < y0 - 0.5),
+			"digging out the support drops the relic within 3 s (%.2f -> %.2f)" % [y0, pickup.global_position.y])
+		pickup.queue_free()
+		ped_viewer.queue_free()
+
+
+## Whether `pt` stands on a thin 1 m Timber or Rubble support column.
+static func _on_pedestal(g: CityTerrainGenerator, pt: Vector3) -> bool:
+	var under := pt - Vector3(0, 1.2, 0)
+	var mat := g.get_material(under)
+	if mat != Mat.TIMBER and mat != Mat.RUBBLE:
+		return false
+	var probe := pt - Vector3(0, 1.4, 0)
+	if not g.is_solid(probe):
+		return false
+	for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+		if g.is_solid(probe + d * 0.85):
+			return false
+	return true

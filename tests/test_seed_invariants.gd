@@ -26,6 +26,7 @@ func _run() -> void:
 		"float_count": [], "spire_count": [], "float_top": [], "spire_top": [],
 		"landmark": [], "capacity": [], "bay": [], "near": [],
 		"rubber_island": [], "rubber_ship": [], "rubber_high": [], "fuel": [], "glass": [],
+		"ped_low": [], "ped_mid": [],
 	}
 	for s in range(1, SEEDS + 1):
 		var g := CityTerrainGenerator.new()
@@ -113,6 +114,17 @@ func _run() -> void:
 		if not glass_ok:
 			fails["glass"].append("seed %d" % s)
 
+		# About one in three relic crate spots sits on a thin 1 m wide Timber or Rubble support column.
+		for tier: StringName in [&"crate_low", &"crate_mid"]:
+			var pts := g.get_spawn_points(tier)
+			var on_ped := 0
+			for pt: Vector3 in pts:
+				if _on_pedestal(g, pt):
+					on_ped += 1
+			var key := "ped_low" if tier == &"crate_low" else "ped_mid"
+			if pts.is_empty() or on_ped * 4 < pts.size() or on_ped * 2 > pts.size():
+				fails[key].append("seed %d: %d/%d" % [s, on_ped, pts.size()])
+
 	check(fails["island_count"].is_empty(), "every seed has >= %d islands (%s)" % [ISLAND_MIN, fails["island_count"]])
 	check(fails["ship_count"].is_empty(), "every seed has >= %d ships (%s)" % [SHIP_MIN, fails["ship_count"]])
 	check(fails["ruin_count"].is_empty(), "every seed has >= %d ruin clusters (%s)" % [RUIN_MIN, fails["ruin_count"]])
@@ -130,6 +142,23 @@ func _run() -> void:
 	check(fails["fuel"].is_empty(), "fuel drums on >= 3 ships (%s)" % [fails["fuel"]])
 	check(fails["rubber_high"].is_empty(), "high rubber caches >= 2 (%s)" % [fails["rubber_high"]])
 	check(fails["glass"].is_empty(), "spire facade voxels include Glass (%s)" % [fails["glass"]])
+	check(fails["ped_low"].is_empty(), "crate_low spots on thin Timber/Rubble pedestals, about one in three (%s)" % [fails["ped_low"]])
+	check(fails["ped_mid"].is_empty(), "crate_mid spots on thin Timber/Rubble pedestals, about one in three (%s)" % [fails["ped_mid"]])
+
+
+## Whether `pt` stands on a thin 1 m Timber or Rubble support column.
+static func _on_pedestal(g: CityTerrainGenerator, pt: Vector3) -> bool:
+	var under := pt - Vector3(0, 1.2, 0)
+	var mat := g.get_material(under)
+	if mat != Mat.TIMBER and mat != Mat.RUBBLE:
+		return false
+	var probe := pt - Vector3(0, 1.4, 0)
+	if not g.is_solid(probe):
+		return false
+	for d: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+		if g.is_solid(probe + d * 0.85):
+			return false
+	return true
 
 
 static func _any_in(pts: PackedVector3Array, box: AABB) -> bool:

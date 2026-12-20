@@ -271,7 +271,9 @@ func _run() -> void:
 		var steel_z0 := steel_raft.global_position.z
 		var foam_z0 := foam_only_raft.global_position.z
 		var light_z0 := light_steel_raft.global_position.z
-		c.pickups._spawn({"what": &"relic", "value": &"deep_tank", "at": Vector3(-18.0, 2.3, 6.0)})
+		c.world.build_box(Transform3D(Basis(), Vector3(-18.0, 3.5, 3.0)), Vector3(1.0, 0.5, 4.0), Mat.CONCRETE, true)
+		await settle(c.world)
+		c.pickups._spawn({"what": &"relic", "value": &"deep_tank", "at": Vector3(-18.0, 4.15, 6.0)})
 		var relic_pickup := c.pickups.get_child(-1) as Pickup
 		var pickup_z0 := relic_pickup.global_position.z
 		c.world.add_element_sphere(mag_wall, 2.5, STRIKE, 4.0, 20.0)
@@ -292,8 +294,6 @@ func _run() -> void:
 			"pickup stops moving after magnet charge drops (moved %.3f m)" % relic_pickup.global_position.distance_to(pickup_settled))
 		relic_pickup.queue_free()
 
-		c.world.build_box(Transform3D(Basis(), Vector3(-18.0, 3.5, 4.0)), Vector3(1.0, 0.5, 3.0), Mat.CONCRETE, true)
-		await settle(c.world)
 		c.pickups._spawn({"what": &"relic", "value": &"deep_tank", "at": Vector3(-18.0, 4.15, 6.0)})
 		var floor_pickup := c.pickups.get_child(-1) as Pickup
 		var floor_z0 := floor_pickup.global_position.z

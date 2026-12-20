@@ -66,6 +66,7 @@ struct CityPOI {
 	int tier = 1;
 	uint32_t id = 0;
 	std::vector<CityProp> props;
+	std::vector<Vec3> pedestal_tops; // crate spot standing points atop this POI's thin support columns
 };
 
 struct CityTerrain : Generator {
@@ -90,6 +91,7 @@ struct CityTerrain : Generator {
 
 private:
 	bool lay_out(uint32_t attempt);
+	void place_pedestals();
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;
 	void near_pois_ptrs(const float lo[2], const float hi[2], std::vector<const CityPOI *> &out,
 			std::vector<CityPOI> &sky_buf) const;

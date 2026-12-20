@@ -5,6 +5,8 @@ extends Area3D
 const PULL_DAMP := 4.0 ## 1/s drag on magnetic pull speed
 const MAX_PULL_SPEED := 12.0 ## m/s cap on magnetic pull speed
 const RADIUS := 0.25 ## visual and collision clearance radius
+const GRAVITY := 24.0 ## m/s^2 fall acceleration when unsupported
+const SUPPORT_REACH := RADIUS + 0.08 ## how far down a pickup looks for ground under it
 
 var what: StringName = &"relic"
 var value: Variant ## the relic's id
@@ -29,7 +31,17 @@ func _ready() -> void:
 	add_child(mesh)
 
 
+func _supported() -> bool:
+	var world3d := get_world_3d()
+	if world3d == null or world3d.direct_space_state == null:
+		return true
+	var q := PhysicsRayQueryParameters3D.create(global_position, global_position + Vector3.DOWN * SUPPORT_REACH, 1)
+	return not world3d.direct_space_state.intersect_ray(q).is_empty()
+
+
 func _physics_process(dt: float) -> void:
+	if not _supported():
+		_velocity.y -= GRAVITY * dt
 	if pull == Vector3.ZERO and _velocity == Vector3.ZERO:
 		return
 	_velocity += pull * dt

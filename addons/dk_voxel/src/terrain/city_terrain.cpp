@@ -1509,6 +1509,7 @@ CityTerrain::CityTerrain(uint32_t p_seed) : seed(p_seed) {
 	instance_id = next_id.fetch_add(1, std::memory_order_relaxed);
 	for (uint32_t a = 0; a < ATTEMPTS && !fair; a++) fair = lay_out(a);
 	for (CityPOI &poi : pois) scatter_poi_props(poi, seed);
+	place_pedestals();
 }
 
 bool CityTerrain::lay_out(uint32_t attempt) {
@@ -1804,6 +1805,108 @@ uint8_t CityTerrain::material(Vec3 p, float cell) const {
 	return v.d >= 128 ? v.m : 255;
 }
 
+// Thin 1 m wide Timber/Rubble support columns under about one in three crate_low/crate_mid spots, so undermining a
+// column drops the relic standing on it.
+void CityTerrain::place_pedestals() {
+	const float PED_H = 2.5f, HALF = 0.5f;
+	struct Camp {
+		CityPOI *poi = nullptr;
+		bool low = false;
+		int want = 0;
+		int count = 0;
+	};
+	std::vector<Camp> camps;
+	int low_total = 0, mid_total = 0;
+	for (CityPOI &poi : pois) {
+		const bool low = poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER;
+		const bool mid = poi.kind == CityPOI::SHIP || poi.kind == CityPOI::WALL;
+		if (!low && !mid) continue;
+		const int want = low ? 2 : ((std::sqrt(poi.center.x * poi.center.x + poi.center.z * poi.center.z) > 280.0f * S) ? 4 : 3);
+		camps.push_back({&poi, low, want, 0});
+		if (low) low_total += want;
+		else mid_total += want;
+	}
+	int low_target = (low_total + 1) / 3, mid_target = (mid_total + 1) / 3;
+	for (Camp &c : camps) {
+		if (!c.low || low_target <= 0) continue;
+		c.count = 1;
+		low_target--;
+	}
+	for (Camp &c : camps) {
+		if (c.low || mid_target <= 0) continue;
+		c.count = 1;
+		mid_target--;
+	}
+	for (Camp &c : camps) {
+		if (c.low || c.want < 4 || mid_target <= 0 || c.count >= 2) continue;
+		c.count++;
+		mid_target--;
+	}
+	for (Camp &c : camps) {
+		if (c.low || mid_target <= 0) continue;
+		c.count++;
+		mid_target--;
+	}
+
+	for (Camp &camp : camps) {
+		CityPOI &poi = *camp.poi;
+		if (camp.count <= 0) continue;
+		const float lo[2] = {poi.bmin.x - 1.0f, poi.bmin.z - 1.0f};
+		const float hi[2] = {poi.bmax.x + 1.0f, poi.bmax.z + 1.0f};
+		std::vector<const CityPOI *> near;
+		std::vector<CityPOI> sky_buf;
+		near_pois_ptrs(lo, hi, near, sky_buf);
+		std::vector<ActivePOI> active;
+		const float y_hi = poi.bmax.y + 1.5f;
+		const float y_lo = std::max(camp.low ? 2.0f : 4.0f * S, 1.5f);
+		for (int k = 0; k < camp.count; k++) {
+			bool placed = false;
+			for (int t = 0; t < 96 && !placed; t++) {
+				const uint32_t h = hash3(t, 701 + k * 17, (int)poi.id, seed + 829u);
+				const float px = range(h, poi.bmin.x + 2.0f, poi.bmax.x - 2.0f);
+				const float pz = range(h >> 16, poi.bmin.z + 2.0f, poi.bmax.z - 2.0f);
+				bool near_ped = false;
+				for (const Vec3 &prev : poi.pedestal_tops) {
+					const float dx = px - prev.x, dz = pz - prev.z;
+					if (dx * dx + dz * dz < 9.0f) near_ped = true;
+				}
+				if (near_ped) continue;
+				const size_t n_active = gather_active(near, px - 1.5f, y_lo - 2.0f, pz - 1.5f, px + 1.5f,
+						y_hi + 2.0f, pz + 1.5f, 0.5f, active);
+				auto is_sol = [&](const Vec3 &p) {
+					Nearest nr;
+					add_ground(nr, p, seed);
+					for (size_t i = 0; i < n_active; i++) add_poi_active(nr, active[i], p, 0.5f);
+					return sdf_to_density(std::clamp(nr.sd / 0.5f, -2.0f, 2.0f)) >= 128;
+				};
+				for (float py = y_hi; py >= y_lo; py -= 0.5f) {
+					if (!is_sol(Vec3(px, py, pz))) continue;
+					const float top = py + PED_H;
+					const Vec3 stand(px, top + 1.0f, pz);
+					if (top + 1.8f > y_hi || is_sol(stand) || is_sol(Vec3(px, stand.y + 0.8f, pz)))
+						break;
+					bool clear = true;
+					for (float dy : {-0.4f, 0.5f})
+						for (float d : {-0.85f, 0.85f}) {
+							if (is_sol(Vec3(px + d, top + dy, pz)) || is_sol(Vec3(px, top + dy, pz + d))) clear = false;
+						}
+					if (!clear) break;
+					CityProp pr;
+					pr.shape = CityProp::OBB;
+					pr.pos = Vec3(px, py + (PED_H - 0.5f) * 0.5f, pz);
+					pr.half_extents = Vec3(HALF, (PED_H + 0.5f) * 0.5f, HALF);
+					pr.material = ((h >> 8) & 1u) ? CITY_TIMBER : CITY_RUBBLE;
+					finalize_prop_bounds(pr);
+					poi.props.push_back(pr);
+					poi.pedestal_tops.push_back(stand);
+					placed = true;
+					break;
+				}
+			}
+		}
+	}
+}
+
 std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 	std::vector<Vec3> out;
 	if (kind == "core") return {Vec3(0, 3, 0)};
@@ -1870,9 +1973,12 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 		for (const CityPOI &p : pois) {
 			const float d = dist_of(p);
 			if (tier_kind == "crate_low" && (p.kind == CityPOI::ISLAND || p.kind == CityPOI::RUIN_CLUSTER)) {
-				place_on_poi(p, 2, 2.0f, p.bmax.y + 1.5f, 11u, dst);
+				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
+				place_on_poi(p, std::max(0, 2 - (int)p.pedestal_tops.size()), 2.0f, p.bmax.y + 1.5f, 11u, dst);
 			} else if (tier_kind == "crate_mid" && (p.kind == CityPOI::SHIP || p.kind == CityPOI::WALL)) {
-				place_on_poi(p, d > 280.0f * S ? 4 : 3, 4.0f * S, p.bmax.y + 1.5f, 23u, dst);
+				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
+				place_on_poi(p, std::max(0, (d > 280.0f * S ? 4 : 3) - (int)p.pedestal_tops.size()),
+						4.0f * S, p.bmax.y + 1.5f, 23u, dst);
 			} else if (tier_kind == "crate_high" && (p.kind == CityPOI::FLOATING_ISLAND || p.kind == CityPOI::SPIRE)) {
 				const int want = (p.kind == CityPOI::SPIRE) ? (d > 360.0f * S ? 5 : 3) : (d > 280.0f * S ? 3 : 2);
 				place_on_poi(p, want, 20.0f * S, p.bmax.y + 1.5f, 37u, dst);
