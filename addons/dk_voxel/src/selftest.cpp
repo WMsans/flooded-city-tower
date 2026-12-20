@@ -2996,7 +2996,7 @@ int main() {
 			CHECK(frozen.field(16, 28, 16, chem::F_burn) <= 0.0f, "frozen oil should not ignite");
 		}
 
-		// 2. Oiled stone and oiled voxel water ignite, burn hot, and extinguish cleanly without removing the voxel.
+		// 2. Oiled stone and oiled voxel water ignite with the oil fuse and explode while keeping the voxel.
 		{
 			chem::Sim s(0.5f);
 			props(s);
@@ -3007,26 +3007,31 @@ int main() {
 			s.add_element(ball(stone_at, chem::F_fire_strength, 1.0f, 0.5f));
 			s.add_element(ball(water_at, chem::F_temperature, 600.0f, 0.5f));
 			s.add_element(ball(water_at, chem::F_fire_strength, 1.0f, 0.5f));
-			float peak_stone = 0, peak_water = 0;
 			bool stone_lit = false, water_lit = false;
+			bool stone_exploded = false, water_exploded = false;
 			bool stone_removed = false, water_removed = false;
-			for (int i = 0; i < 120; i++) {
+			float stone_oil = 0.0f, water_oil = 0.0f;
+			for (int i = 0; i < 12; i++) {
 				out.clear();
 				s.tick(v, z, 0.1f, out);
 				for (const auto &ch : out) {
-					if (ch.x == 16 && ch.y == 28 && ch.z == 16) stone_removed = true;
-					if (ch.x == 16 && ch.y == 23 && ch.z == 44) water_removed = true;
+					if (ch.x == 16 && ch.y == 28 && ch.z == 16) {
+						if (ch.exploded && ch.to == chem::REMOVE) stone_removed = true;
+						if (ch.exploded && ch.to == 1) { stone_exploded = true; stone_oil = ch.oil; }
+					}
+					if (ch.x == 16 && ch.y == 23 && ch.z == 44) {
+						if (ch.exploded && ch.to == chem::REMOVE) water_removed = true;
+						if (ch.exploded && ch.to == 3) { water_exploded = true; water_oil = ch.oil; }
+					}
 				}
 				stone_lit |= s.field(16, 28, 16, chem::F_burn) > 0;
 				water_lit |= s.field(16, 23, 44, chem::F_burn) > 0;
-				peak_stone = std::max(peak_stone, s.field(16, 28, 16, chem::F_temperature) + s.world.ambient);
-				peak_water = std::max(peak_water, s.field(16, 23, 44, chem::F_temperature) + s.world.ambient);
 			}
-			CHECK(stone_lit && peak_stone > 400.0f, "oiled stone should burn hot: lit %d peak %.0f", stone_lit, peak_stone);
-			CHECK(water_lit && peak_water > 400.0f, "oiled water should burn hot: lit %d peak %.0f", water_lit, peak_water);
-			CHECK(s.field(16, 28, 16, chem::F_burn) <= 0.0f && s.field(16, 28, 16, chem::F_oil) <= 0.01f, "oiled stone did not go out cleanly");
-			CHECK(s.field(16, 23, 44, chem::F_burn) <= 0.0f && s.field(16, 23, 44, chem::F_oil) <= 0.01f, "oiled water did not go out cleanly");
-			CHECK(!stone_removed && !water_removed, "oil burn should not remove stone (%d) or water (%d)", stone_removed, water_removed);
+			CHECK(stone_lit && stone_exploded && stone_oil > 0.8f, "oiled stone should explode keeping voxel: lit %d boom %d oil %.2f", stone_lit, stone_exploded, stone_oil);
+			CHECK(water_lit && water_exploded && water_oil > 0.8f, "oiled water should explode keeping voxel: lit %d boom %d oil %.2f", water_lit, water_exploded, water_oil);
+			CHECK(s.field(16, 28, 16, chem::F_burn) <= 0.0f && s.field(16, 28, 16, chem::F_oil) <= 0.01f, "oiled stone did not consume oil on blast");
+			CHECK(s.field(16, 23, 44, chem::F_burn) <= 0.0f && s.field(16, 23, 44, chem::F_oil) <= 0.01f, "oiled water did not consume oil on blast");
+			CHECK(!stone_removed && !water_removed, "oil blast should keep stone (%d) and water (%d) voxels", stone_removed, water_removed);
 		}
 
 		// 3. Oiled ice heated above melt temperature still melts (50_phase suppresses only water_id).
@@ -3046,7 +3051,7 @@ int main() {
 			CHECK(ice_melted, "oiled ice should still melt when heated");
 		}
 
-		// 4. Oiled wet timber ignites, dries out, and keeps burning after oil is spent; frost puts oil fire out.
+		// 4. Oiled wet timber ignites and explodes despite wetness; frost puts an oil fuse out before detonation.
 		{
 			chem::Sim s(0.5f);
 			props(s);
@@ -3055,22 +3060,38 @@ int main() {
 			for (int i = 0; i < 6; i++) s.tick(v, z, 0.1f, out);
 			s.add_element(ball(wood_at, chem::F_temperature, 600.0f, 0.5f));
 			s.add_element(ball(wood_at, chem::F_fire_strength, 1.0f, 0.5f));
-			for (int i = 0; i < 90; i++) s.tick(v, z, 0.1f, out);
-			CHECK(s.field(48, 28, 16, chem::F_oil) <= 0.01f, "oil on wet wood should be spent: %.2f", s.field(48, 28, 16, chem::F_oil));
-			CHECK(s.field(48, 28, 16, chem::F_burn) > 0.0f, "wet wood should keep burning after oil dries it (wet %.2f)", s.field(48, 28, 16, chem::F_wetness));
+			bool wet_wood_exploded = false;
+			float wet_wood_oil = 0.0f;
+			for (int i = 0; i < 10; i++) {
+				out.clear();
+				s.tick(v, z, 0.1f, out);
+				for (const auto &ch : out) {
+					if (ch.x == 48 && ch.y == 28 && ch.z == 16 && ch.exploded && ch.to == 2) {
+						wet_wood_exploded = true;
+						wet_wood_oil = ch.oil;
+					}
+				}
+			}
+			CHECK(wet_wood_exploded && wet_wood_oil > 0.8f, "oiled wet wood should explode despite wetness: boom %d oil %.2f", wet_wood_exploded, wet_wood_oil);
 
-			// Frost puts an oil fire out.
+			// Frost puts an oil fuse out before it detonates.
 			chem::Sim f(0.5f);
 			props(f);
 			f.add_element(ball(stone_at, chem::F_oil, 1.0f, 0.5f));
 			for (int i = 0; i < 6; i++) f.tick(v, z, 0.1f, out);
 			f.add_element(ball(stone_at, chem::F_temperature, 600.0f, 0.5f));
 			f.add_element(ball(stone_at, chem::F_fire_strength, 1.0f, 0.5f));
-			for (int i = 0; i < 6; i++) f.tick(v, z, 0.1f, out);
-			CHECK(f.field(16, 28, 16, chem::F_burn) > 0.0f, "oiled stone should be burning before frost");
+			for (int i = 0; i < 2; i++) f.tick(v, z, 0.1f, out);
+			CHECK(f.field(16, 28, 16, chem::F_burn) > 0.0f, "oiled stone should be fusing before frost");
 			f.add_element(ball(stone_at, chem::F_frost, 1.0f, 2.0f));
-			for (int i = 0; i < 15; i++) f.tick(v, z, 0.1f, out);
-			CHECK(f.field(16, 28, 16, chem::F_burn) <= 0.0f, "frost should put an oil fire out");
+			bool defused_boom = false;
+			for (int i = 0; i < 15; i++) {
+				out.clear();
+				f.tick(v, z, 0.1f, out);
+				for (const auto &ch : out)
+					if (ch.x == 16 && ch.y == 28 && ch.z == 16 && ch.exploded) defused_boom = true;
+			}
+			CHECK(!defused_boom && f.field(16, 28, 16, chem::F_burn) <= 0.0f, "frost should defuse an oil fuse");
 		}
 
 		// 5. Oil crosses a fragment contact.
@@ -3115,6 +3136,107 @@ int main() {
 			cold.add_element(ball(fuel_pt, chem::F_temperature, -60.0f, 2.0f));
 			for (int i = 0; i < 20; i++) cold.tick(vf, z, 0.1f, out);
 			CHECK(cold.field(8, 13, 8, chem::F_oil) < 0.05f, "cold stirred oily material should not seed oil: %.2f", cold.field(8, 13, 8, chem::F_oil));
+		}
+
+		// 7. Oil coat always explodes (0.4 s fuse on fire, first tick on spark, blocked by frost) and blocks wetness.
+		{
+			auto seed_cell = [](chem::Sim &s, int x, int y, int z, std::initializer_list<std::pair<int, float>> vals) {
+				chem::SeedCell sc{};
+				sc.x = x; sc.y = y; sc.z = z;
+				for (const auto &kv : vals) sc.v[kv.first] = kv.second;
+				s.seed({sc});
+			};
+
+			// Oiled (0.3) inert brick/stone cell lit by fire -> no change for 0.3 s, exploded with oil ~0.3 by 0.5 s, once.
+			chem::Sim fire_oil(0.5f);
+			props(fire_oil);
+			seed_cell(fire_oil, 16, 28, 16, {{chem::F_oil, 0.3f}, {chem::F_temperature, 580.0f}, {chem::F_fire_strength, 1.0f}});
+			bool early = false;
+			int booms = 0;
+			float boom_oil = -1.0f;
+			int16_t boom_to = -99;
+			for (int i = 0; i < 8; i++) {
+				out.clear();
+				fire_oil.tick(v, z, 0.1f, out);
+				for (const auto &ch : out) {
+					if (ch.x == 16 && ch.y == 28 && ch.z == 16 && ch.exploded) {
+						if (i < 3) early = true; // <= 0.3 s
+						if (i < 5) {
+							booms++;
+							boom_oil = ch.oil;
+							boom_to = ch.to;
+						} else {
+							booms++;
+						}
+					}
+				}
+			}
+			CHECK(!early, "oiled brick exploded before 0.3 s fuse");
+			CHECK(booms == 1 && boom_to == 1 && std::fabs(boom_oil - 0.3f) < 0.02f,
+					"oiled brick should explode once by 0.5 s keeping voxel with oil~0.3: booms=%d to=%d oil=%.3f",
+					booms, boom_to, boom_oil);
+
+			// Same cell with charge 1.0 -> exploded on the first tick.
+			chem::Sim spark_oil(0.5f);
+			props(spark_oil);
+			seed_cell(spark_oil, 16, 28, 16, {{chem::F_oil, 0.3f}, {chem::F_charge, 1.0f}});
+			out.clear();
+			spark_oil.tick(v, z, 0.1f, out);
+			bool spark_boom = false;
+			float spark_oil_val = -1.0f;
+			int16_t spark_to = -99;
+			for (const auto &ch : out) {
+				if (ch.x == 16 && ch.y == 28 && ch.z == 16 && ch.exploded) {
+					spark_boom = true;
+					spark_oil_val = ch.oil;
+					spark_to = ch.to;
+				}
+			}
+			CHECK(spark_boom && spark_to == 1 && std::fabs(spark_oil_val - 0.3f) < 0.02f,
+					"charged oiled brick should explode on tick 1: boom=%d to=%d oil=%.3f",
+					spark_boom, spark_to, spark_oil_val);
+
+			// Frost 0.5 -> never explodes on fire or spark.
+			chem::Sim frost_spark(0.5f);
+			props(frost_spark);
+			seed_cell(frost_spark, 16, 28, 16, {{chem::F_oil, 0.3f}, {chem::F_frost, 0.5f}, {chem::F_charge, 1.0f}});
+			bool frost_boom = false;
+			for (int i = 0; i < 10; i++) {
+				out.clear();
+				frost_spark.tick(v, z, 0.1f, out);
+				for (const auto &ch : out)
+					if (ch.x == 16 && ch.y == 28 && ch.z == 16 && ch.exploded) frost_boom = true;
+			}
+			CHECK(!frost_boom, "frosted oiled brick should never explode from spark");
+
+			chem::Sim frost_fire(0.5f);
+			props(frost_fire);
+			seed_cell(frost_fire, 16, 28, 16, {{chem::F_oil, 0.3f}, {chem::F_frost, 0.5f}, {chem::F_temperature, 130.0f}, {chem::F_fire_strength, 1.0f}});
+			frost_fire.add_element(ball(stone_at, chem::F_frost, 0.5f, 1.0f));
+			frost_fire.add_element(ball(stone_at, chem::F_temperature, 150.0f, 1.0f));
+			frost_fire.add_element(ball(stone_at, chem::F_fire_strength, 1.0f, 1.0f));
+			bool frost_fire_boom = false;
+			for (int i = 0; i < 10; i++) {
+				out.clear();
+				frost_fire.tick(v, z, 0.1f, out);
+				for (const auto &ch : out)
+					if (ch.x == 16 && ch.y == 28 && ch.z == 16 && ch.exploded) frost_fire_boom = true;
+			}
+			CHECK(!frost_fire_boom, "frosted oiled brick should never explode from fire");
+
+			// Oiled cell offered wetness (add_element, seepage, soak) stays dry.
+			chem::Sim dry_oil(0.5f);
+			props(dry_oil);
+			dry_oil.outside_water = [](Vec3) { return true; }; // soak source
+			seed_cell(dry_oil, 16, 28, 16, {{chem::F_oil, 0.3f}});
+			seed_cell(dry_oil, 17, 28, 16, {{chem::F_wetness, 1.0f}}); // seep source
+			dry_oil.add_element(ball(stone_at, chem::F_wetness, 1.0f, 1.0f)); // element source
+			for (int i = 0; i < 10; i++) {
+				out.clear();
+				dry_oil.tick(v, z, 0.1f, out);
+			}
+			CHECK(dry_oil.field(16, 28, 16, chem::F_wetness) < 0.01f,
+					"oiled cell offered wetness should stay dry: %.3f", dry_oil.field(16, 28, 16, chem::F_wetness));
 		}
 	}
 
@@ -3181,7 +3303,7 @@ int main() {
 			CHECK(mat_of(v.get(36, 16, 16)) == 1, "700 C for 20 s should leave sand as sand: got %d", mat_of(v.get(36, 16, 16)));
 		}
 
-		// 2. Partial refine cools back and settles; oil fire (>= REFINE_HEAT) refines sand -> glass.
+		// 2. Partial refine cools back and settles.
 		{
 			Volume v(2, 2, 2, 0.5f);
 			v.edit(BOX, BUILD, {6, 8, 8}, {1.5f, 1.5f, 1.5f}, ID, 1, 0, 1, false);
@@ -3195,15 +3317,6 @@ int main() {
 			}
 			CHECK(mat_of(v.get(12, 16, 16)) == 1, "short intense heat should not refine sand: got %d", mat_of(v.get(12, 16, 16)));
 			CHECK(part.active_count() == 0, "cooled partial refine should settle: %zu active", part.active_count());
-
-			chem::Sim oil_sim(0.5f);
-			props(oil_sim);
-			oil_sim.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_oil, 1.0f, 1.0f, 1.5f, 20.0f));
-			for (int i = 0; i < 6; i++) { out.clear(); oil_sim.tick(v, z, 0.1f, out); v.apply_cells(out); }
-			oil_sim.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_temperature, 600.0f, 0.5f, 1.5f, 20.0f));
-			oil_sim.add_element(ball({6.25f, 8.25f, 8.25f}, chem::F_fire_strength, 1.0f, 0.5f, 1.5f, 20.0f));
-			for (int i = 0; i < 80; i++) { out.clear(); oil_sim.tick(v, z, 0.1f, out); v.apply_cells(out); }
-			CHECK(mat_of(v.get(12, 16, 16)) == 2, "oil fire on sand should refine center to glass: got %d", mat_of(v.get(12, 16, 16)));
 		}
 
 		// 3. Rubble + wet -> sludge -> dries back to rubble (unless touching water); rubble + frost -> permafrost; wet vs dry concrete + frost.

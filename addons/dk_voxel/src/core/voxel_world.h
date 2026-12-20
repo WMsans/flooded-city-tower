@@ -47,6 +47,7 @@ class VoxelWorld : public Node3D {
 	struct Blast {
 		Vector3 at; // global
 		uint8_t material;
+		float oil = 0.0f; // > 0 for an oil coat blast (uses OIL_BLAST_* instead of the material's explosion_radius)
 	};
 	std::vector<Blast> blasts; // explosive cells whose fuse ran out, set off a few a frame
 	std::vector<FragJob> frag_jobs;

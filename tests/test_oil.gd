@@ -1,5 +1,6 @@
 # tests/run.sh oil
-# Oil chemistry in the game: drum splatter on blast, oiled surfaces/bodies, grip loss, and wind vapour.
+# Oil chemistry in the game: fuel drum blast radius (no rim self-detonation), oil coat explosions, frost defusal,
+# oiled surfaces/bodies, grip loss, and wind vapour flashback.
 extends TestLib
 
 
@@ -17,15 +18,22 @@ func _run() -> void:
 	c.world.build_box(Transform3D(Basis(), pad), Vector3(12, 0.5, 6), Mat.CONCRETE, true)
 	await settle(c.world)
 
-	print("drum splatter")
+	print("fuel drum blast keeps its own 5.5 m path without splattering explosive oil onto its rim")
 	var drum_at := pad + Vector3(-8, 1.0, 0)
+	var drum_booms: Array[Dictionary] = []
+	c.world.exploded.connect(func(at: Vector3, r: float, _info: Dictionary) -> void:
+		if at.distance_to(drum_at) < 12.0:
+			drum_booms.append({"at": at, "radius": r}))
 	c.world.build_cylinder(Transform3D(Basis(), drum_at), 0.45, 0.6, Mat.FUEL, true)
 	await settle(c.world)
 	c.world.add_element_sphere(drum_at, 0.8, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
 	await wait(2.0)
-	var near_drum := pad + Vector3(-3.5, 0.25, 0) # on the crater rim, outside the 4 m blast hole
-	var oil_near_drum: float = c.world.get_chemistry(near_drum).get("oil", 0.0)
-	check(oil_near_drum > 0.3, "fuel drum blast splatters oil onto crater rim concrete (%.2f)" % oil_near_drum)
+	check(drum_booms.size() == 1 and is_equal_approx(drum_booms[0].radius, 5.5),
+		"fuel drum explodes once with radius 5.5 (count=%d, booms=%s)" % [drum_booms.size(), str(drum_booms)])
+	var rim_after_drum := pad + Vector3(-1.5, 0.25, 0) # outside the 5.5 m blast hole, inside the 8.25 m fire rim
+	var oil_near_drum: float = c.world.get_chemistry(rim_after_drum).get("oil", 0.0)
+	check(c.world.get_density(rim_after_drum) > 0.5 and oil_near_drum < 0.05,
+		"fuel drum blast leaves rim concrete intact with no unburnt oil splatter (oil=%.2f)" % oil_near_drum)
 
 	print("non-fuel blast does not splatter oil")
 	var bomb_pad := pad + Vector3(8, 0.25, 0)
@@ -34,16 +42,48 @@ func _run() -> void:
 	var oil_near_bomb: float = c.world.get_chemistry(bomb_pad + Vector3(1.5, 0.0, 0)).get("oil", 0.0)
 	check(oil_near_bomb < 0.05, "non-fuel explosion does not splatter oil (%.2f)" % oil_near_bomb)
 
-	print("oiled concrete")
-	var slick_at := pad + Vector3(2, 0.25, 3)
-	c.world.add_element_sphere(slick_at, 0.8, {"oil": 1.0}, 0.5, 20.0)
-	await wait(0.6)
-	var coated_oil: float = c.world.get_chemistry(slick_at).get("oil", 0.0)
-	check(coated_oil > 0.3, "oil coats concrete (%.2f)" % coated_oil)
-	c.world.add_element_sphere(slick_at, 0.7, {"temperature": 600.0, "fire_strength": 1.0}, 0.6, 10.0)
-	await wait(0.8)
-	check(c.world.get_chemistry(slick_at).get("burning", false), "oiled concrete ignites and burns")
-	check(c.world.get_density(slick_at) > 0.5, "concrete voxel stays intact while oil burns on it")
+	print("oiled concrete wall explodes when lit by burning timber shot")
+	var oil_wall := Vector3(20, 12, 16) # isolated from drum_at, within 32 m chemistry zone
+	var frost_wall := Vector3(-20, 12, 16)
+	c.world.build_box(Transform3D(Basis(), oil_wall), Vector3(2.5, 2.5, 0.5), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), frost_wall), Vector3(2.5, 2.5, 0.5), Mat.CONCRETE, true)
+	await settle(c.world)
+	var wall_booms: Array[Dictionary] = []
+	var frost_booms: Array[Vector3] = []
+	var water_booms: Array[Vector3] = []
+	var water_pool := Vector3(0, 20, 20) + Vector3(-4, 1.0, 0)
+	c.world.exploded.connect(func(at: Vector3, r: float, _info: Dictionary) -> void:
+		if at.distance_to(oil_wall) < 6.0:
+			wall_booms.append({"at": at, "radius": r})
+		if at.distance_to(frost_wall) < 6.0:
+			frost_booms.append(at)
+		if at.distance_to(water_pool) < 6.0:
+			water_booms.append(at))
+	c.world.add_element_sphere(oil_wall + Vector3(0, 0, -0.25), 1.4, {"oil": 1.0}, 0.6, 20.0)
+	await wait(0.7)
+	var coated_oil: float = c.world.get_chemistry(oil_wall + Vector3(0, 0, -0.25)).get("oil", 0.0)
+	check(coated_oil > 0.3, "oil coats concrete wall (%.2f)" % coated_oil)
+	var p_shot := player(c, oil_wall + Vector3(0, -1.5, -2.8))
+	p_shot.active = false
+	await step(2)
+	p_shot.look_at_point(oil_wall)
+	await step(2)
+	stock(p_shot, Mat.TIMBER, 10, {"temperature": 700.0, "fire_strength": 1.0})
+	check(p_shot.sprayer.spray_once(), "fired burning timber shot at oiled concrete wall")
+	await wait(2.0)
+	p_shot.queue_free()
+	check(wall_booms.size() == 1 and wall_booms[0].radius >= 2.5 and wall_booms[0].radius <= 4.0,
+		"oiled concrete wall explodes once with radius 2.5..4.0 (count=%d, radii=%s)" % [wall_booms.size(), str(wall_booms)])
+	check(c.world.get_density(oil_wall) < 0.5, "oiled concrete wall has a hole after blast")
+
+	print("frosted oil coat does not explode when lit")
+	c.world.add_element_sphere(frost_wall + Vector3(0, 0, -0.25), 1.2, {"frost": 1.0, "temperature": -40.0}, 6.0, 10.0)
+	await until(4.0, func() -> bool: return c.world.get_chemistry(frost_wall + Vector3(0, 0, -0.25)).get("frost", 0.0) > 0.5)
+	c.world.add_element_sphere(frost_wall + Vector3(0, 0, -0.25), 1.0, {"oil": 1.0}, 0.6, 20.0)
+	await wait(0.7)
+	c.world.add_element_sphere(frost_wall + Vector3(0, 0, -0.25), 1.0, {"temperature": 600.0, "fire_strength": 1.0}, 0.6, 10.0)
+	await wait(3.0)
+	check(frost_booms.is_empty(), "frosted oil coat produces no explosion in 3 s (got %d)" % frost_booms.size())
 
 	print("oiled surface and body")
 	check(Surface.is_slick({"material": Mat.CONCRETE, "wetness": 0.0, "frost": 0.0, "oil": 0.5}), "oiled surface is slick")
@@ -79,9 +119,13 @@ func _run() -> void:
 	check(p2.chem.oiled < oiled_before - 0.002, "stationary oiled player decays instead of locking at 1.0 (%.4f -> %.4f)" % [oiled_before, p2.chem.oiled])
 	p2.queue_free()
 
-	print("fuel fragment blast splatter")
-	var fpad := pad + Vector3(0, 0, -10)
-	c.world.build_box(Transform3D(Basis(), fpad), Vector3(5, 0.5, 5), Mat.CONCRETE, true)
+	print("fuel fragment blast keeps its own 5.5 m path")
+	var fpad := pad + Vector3(0, 0, -14)
+	var fpad_booms: Array[Dictionary] = []
+	c.world.exploded.connect(func(at: Vector3, r: float, _info: Dictionary) -> void:
+		if at.distance_to(fpad) < 10.0:
+			fpad_booms.append({"at": at, "radius": r}))
+	c.world.build_box(Transform3D(Basis(), fpad), Vector3(8, 0.5, 5), Mat.CONCRETE, true)
 	c.world.build_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(0.75, 0.75, 0.75), Mat.FUEL, true)
 	await settle(c.world)
 	var fuel_frag := c.bodies.tear_box(Transform3D(Basis(), fpad + Vector3(0, 1.25, 0)), Vector3(0.45, 0.45, 0.45), 250)
@@ -92,12 +136,14 @@ func _run() -> void:
 		fuel_frag.freeze = true
 		c.world.add_element_sphere(fuel_frag.global_position, 0.8, {"temperature": 600.0, "fire_strength": 1.0}, 1.0, 10.0)
 	await wait(2.0)
-	var frag_rim_oil: float = c.world.get_chemistry(fpad + Vector3(4.2, 0.25, 0)).get("oil", 0.0)
-	check(frag_rim_oil > 0.3, "exploding fuel fragment splatters oil onto crater rim (%.2f)" % frag_rim_oil)
+	check(fpad_booms.size() == 1 and is_equal_approx(fpad_booms[0].radius, 5.5),
+		"exploding fuel fragment fires once with radius 5.5 (count=%d, booms=%s)" % [fpad_booms.size(), str(fpad_booms)])
+	var frag_rim_oil: float = c.world.get_chemistry(fpad + Vector3(6.5, 0.25, 0)).get("oil", 0.0)
+	check(frag_rim_oil < 0.05, "exploding fuel fragment leaves no explosive oil splatter on rim (%.2f)" % frag_rim_oil)
 
 	print("wind vapour flashback")
 	# 1) Unfrozen fuel upwind + flame downwind -> vapour flashes back and ignites/blasts fuel.
-	# Separate pads 10 m apart in Z so fuel_up's 4 m blast (6 m heat/oil rim) cannot reach the control lanes.
+	# Separate pads 10 m apart in Z so fuel_up's 5.5 m blast (8.25 m heat rim) cannot reach the control lanes.
 	var vpad := Vector3(0, 20, 0)
 	for z_off in [0.0, 10.0, -10.0, 20.0]:
 		c.world.build_box(Transform3D(Basis(), vpad + Vector3(0, 0, z_off)), Vector3(8, 0.5, 1.5), Mat.CONCRETE, true)
@@ -138,4 +184,4 @@ func _run() -> void:
 	check(c.world.get_density(fuel_up) < 0.5, "wind vapour flashes back from downwind flame to ignite fuel")
 	check(c.world.get_density(fuel_alone) > 0.5, "wind over fuel with no downwind flame does not ignite")
 	check(c.world.get_density(fuel_frozen) > 0.5, "wind over frozen fuel with downwind flame does not ignite")
-	check(c.world.get_chemistry(water_lane + Vector3(-4, 1.0, 0)).get("burning", false), "wind vapour flashes back from downwind spark to ignite oiled water")
+	check(not water_booms.is_empty(), "wind vapour flashes back from downwind spark to detonate oiled water")

@@ -200,14 +200,14 @@ void Sim::activate(int x, int y, int z) {
 	c->dv[idx] = 0;
 }
 
-void Sim::transition(const Cell &c, int16_t to, bool exploded) {
+void Sim::transition(const Cell &c, int16_t to, bool exploded, float oil) {
 	if (defer_removal) {
 		if (removing.count(key(c.x, c.y, c.z))) return; // already on its way out
 		removing.emplace(key(c.x, c.y, c.z), to);
 		// Only a removal keeps radiating until the voxel actually goes: a melt or freeze leaves the cell solid.
 		if (to == REMOVE && c.v) c.v[F_burn] = 0.001f;
 	}
-	pending.push_back({c.x, c.y, c.z, c.material, to, exploded}); // the caller applies it to the Volume after the tick
+	pending.push_back({c.x, c.y, c.z, c.material, to, exploded, oil}); // the caller applies it to the Volume after the tick
 }
 
 float Sim::field(int x, int y, int z, FieldId f) const {
@@ -517,6 +517,7 @@ void Sim::write_element(const Volume *vol, const Element &e, float dt) {
 			if (!((e.mask >> f) & 1)) continue;
 			const float a = absolute(*cell, (FieldId)f);
 			if (e.only * (e.target[f] - a) < 0) continue; // it lies past the target, on the side this element leaves alone
+			if (f == F_wetness && e.target[f] > a && cell->v && cell->v[F_oil] >= OIL_IGNITION) continue; // oil waterproofs the cell against incoming wetness
 			set_absolute(*cell, (FieldId)f, a + (e.target[f] - a) * std::min(1.0f, e.rate * dt));
 		}
 	};

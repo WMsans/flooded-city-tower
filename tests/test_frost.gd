@@ -46,16 +46,16 @@ func _run() -> void:
 
 	print("fuel")
 	block(Vector3(8, 4, 20), Mat.FUEL, Vector3(0.5, 0.5, 0.5))
-	block(Vector3(16, 4, 20), Mat.FUEL, Vector3(0.5, 0.5, 0.5))
+	block(Vector3(40, 4, 20), Mat.FUEL, Vector3(0.5, 0.5, 0.5)) # > 8.25 m heat rim from frozen fuel (r=5.5 * 1.5)
 	await settle(world)
 	cold(Vector3(8, 4, 20), 1.0)
 	await until(4.0, func() -> bool: return chem(Vector3(8, 4, 20)).frost > 0.9)
 	var booms := []
 	world.exploded.connect(func(at: Vector3, _r: float, _x: Dictionary) -> void: booms.append(at))
-	for at in [Vector3(8, 4, 20), Vector3(16, 4, 20)]:
+	for at in [Vector3(8, 4, 20), Vector3(40, 4, 20)]:
 		world.add_element_sphere(at, 1.2, {"temperature": 600.0, "fire_strength": 1.0}, 1.0)
 	await wait(3.0)
-	check(booms.any(func(at: Vector3) -> bool: return at.distance_to(Vector3(16, 4, 20)) < 2.0), "thawed fuel goes up")
+	check(booms.any(func(at: Vector3) -> bool: return at.distance_to(Vector3(40, 4, 20)) < 2.0), "thawed fuel goes up")
 	check(not booms.any(func(at: Vector3) -> bool: return at.distance_to(Vector3(8, 4, 20)) < 2.0), "frozen fuel does not")
 
 	print("touching pieces")

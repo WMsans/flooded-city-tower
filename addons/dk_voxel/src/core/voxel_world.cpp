@@ -1653,7 +1653,7 @@ void VoxelWorld::apply_chem_changes() {
 			if (it == st->frag_refs.end() || !it->second.is_valid() || !it->second->core || !fragment_pose((uint64_t)pc.fragment, pose)) continue;
 			p = pose.to(it->second->core->sample_pos(pc.c.x, pc.c.y, pc.c.z));
 		}
-		blasts.push_back({gx().xform(Vector3(p.x, p.y, p.z)), pc.c.from});
+		blasts.push_back({gx().xform(Vector3(p.x, p.y, p.z)), pc.c.from, pc.c.oil});
 	}
 	// Fragments first: their cells are applied to the live core, and the Task 2 split/remesh path follows.
 	std::unordered_map<int, std::vector<dkv::chem::CellChange>> by_frag;
@@ -1742,12 +1742,30 @@ static constexpr int EXPLOSIONS_MAX = 2;
 void VoxelWorld::drain_explosions() {
 	for (int n = 0; n < EXPLOSIONS_MAX && !blasts.empty(); n++) {
 		const Blast first = blasts.front();
-		const dkv::PhysicalProps p = st->physical[first.material];
 		Vector3 sum;
 		int count = 0;
 		std::vector<Blast> rest;
+		if (first.oil > 0.0f) {
+			float max_oil = first.oil;
+			for (const Blast &b : blasts) {
+				if (b.oil <= 0.0f || b.at.distance_to(first.at) > dkv::chem::OIL_BLAST_THICK) {
+					rest.push_back(b);
+					continue;
+				}
+				sum += b.at;
+				max_oil = MAX(max_oil, b.oil);
+				count++;
+			}
+			blasts.swap(rest);
+			const bool thick = max_oil >= dkv::chem::OIL_THICK;
+			const float radius = thick ? dkv::chem::OIL_BLAST_THICK : dkv::chem::OIL_BLAST_THIN;
+			const int power = thick ? dkv::chem::OIL_POWER_THICK : dkv::chem::OIL_POWER_THIN;
+			explode_from(sum / (float)count, radius, power, 800.0f, first.material); // a handler may reset()
+			continue;
+		}
+		const dkv::PhysicalProps p = st->physical[first.material];
 		for (const Blast &b : blasts) {
-			if (b.material != first.material || b.at.distance_to(first.at) > p.explosion_radius) {
+			if (b.oil > 0.0f || b.material != first.material || b.at.distance_to(first.at) > p.explosion_radius) {
 				rest.push_back(b);
 				continue;
 			}
