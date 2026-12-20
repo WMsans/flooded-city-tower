@@ -423,6 +423,7 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 			_refund(mat, st, cost)
 			return &"terrain"
 		city.world.build_sphere(build_at, radius, mat)
+		city.built.mark(build_at, radius)
 		_stamp_state(hit.position, mat, st, stamp_r)
 		return &"terrain"
 	return &""

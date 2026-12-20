@@ -11,6 +11,7 @@ var ready_box := AABB(Vector3(-8, -14, -8), Vector3(16, 16, 16)) ## what must be
 
 @onready var world: VoxelWorld = $World
 @onready var bodies: Bodies = $Bodies
+@onready var built: Built = $Built
 @onready var debris: TerrainDebris = $Debris
 @onready var flood: Flood = $Flood
 @onready var hazards: FloodHazards = $FloodHazards

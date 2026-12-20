@@ -2,6 +2,7 @@
 
 [ext_resource type="Texture2D" uid="uid://cn2ljikl3pnic" path="res://game/look/cel/cel_ramp.tres" id="2_k6hpn"]
 [ext_resource type="Script" uid="uid://bl08eaq7yr6ml" path="res://game/world/bodies.gd" id="bodies"]
+[ext_resource type="Script" path="res://game/world/built.gd" id="built"]
 [ext_resource type="Script" uid="uid://darwr3e8cwdxv" path="res://game/physics/buoyancy.gd" id="buoy"]
 [ext_resource type="Script" uid="uid://8ne5rvyaxgaf" path="res://game/look/cel/cel_effect.gd" id="cel_fx"]
 [ext_resource type="Script" uid="uid://bo6t7onwqaqah" path="res://game/world/city_world.gd" id="city"]
@@ -139,6 +140,9 @@ material_set = ExtResource("mats")
 script = ExtResource("bodies")
 world = NodePath("../World")
 parent = NodePath("../Parts")
+
+[node name="Built" type="Node" parent="."]
+script = ExtResource("built")
 
 [node name="Debris" type="Node3D" parent="." unique_id=1046185465 node_paths=PackedStringArray("world")]
 script = ExtResource("debris")

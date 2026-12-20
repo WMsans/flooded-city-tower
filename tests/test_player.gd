@@ -202,11 +202,64 @@ func _run() -> void:
 	c.flood.level = 0.0
 
 	print("falls")
+	check(Fall.hurt(5.0, 1.6, false) == 0.0 and Fall.hurt(10.0, 1.6, false) == 40.0 and Fall.hurt(25.0, 1.0, false) == 100.0 and Fall.hurt(15.0, 0.15, false) == 7.5, "fall formula (balancing §3.2)")
+	check(Fall.hurt(60.0, 1.6, true) == 0.0, "deep water breaks any fall")
 	for fall: Array in [[1.2, false], [6.75, true]]: # onto the foundation, as hard as steel
 		p = await fresh(Vector3(-6, 2.0 + fall[0] + 0.05, 6))
 		await wait(1.5)
 		check((p.health < 100.0) == fall[1], "falling %.1f m %s" % [fall[0], "hurts" if fall[1] else "is free"])
 		p.queue_free()
+	var f_hit: Dictionary = c.world.raycast(Vector3(-6, 4.0, 6), Vector3.DOWN, 4.0)
+	var f_y: float = f_hit.position.y if not f_hit.is_empty() else 2.0
+	p = player(c, Vector3(-6, f_y + 12.0, 6))
+	await until(2.5, func() -> bool: return p.is_on_floor())
+	var lost := 100.0 - p.health
+	check(absf(lost - 56.0) <= 1.0, "12 m drop onto foundation loses 56 HP (lost %.1f)" % lost)
+	p.queue_free()
+	var pad_pos := Vector3(-2.0, 2.0, 5.0)
+	c.world.build_box(Transform3D(Basis(), pad_pos), Vector3(1.5, 0.5, 1.5), Mat.RUBBER, true)
+	await settle(c.world)
+	var pad_hit: Dictionary = c.world.raycast(Vector3(-2.0, 6.0, 5.0), Vector3.DOWN, 6.0)
+	var pad_y: float = pad_hit.position.y if not pad_hit.is_empty() else 2.5
+	p = player(c, Vector3(-2.0, pad_y + 12.0, 5.0))
+	var landed_once := false
+	var bounced_vy := 0.0
+	for i in 150:
+		await physics_frame
+		if landed_once:
+			bounced_vy = p.velocity.y
+			break
+		if p.is_on_floor():
+			landed_once = true
+	check(landed_once and is_equal_approx(p.health, 100.0) and bounced_vy > 0.0,
+		"12 m onto rubber: 0 HP lost and bounces up (hp %.0f, vy %.1f)" % [p.health, bounced_vy])
+	p.queue_free()
+	p = await fresh(Vector3(-2.0, pad_y + 0.1, 5.0))
+	var rubber_bounces := [0]
+	p.bounced.connect(func(src: StringName) -> void:
+		if src == &"rubber":
+			rubber_bounces[0] += 1)
+	p.intent = {"move": Vector2.ZERO, "jump": true}
+	await step(1)
+	p.intent = {"move": Vector2.ZERO, "jump": false}
+	var peak := p.global_position.y
+	for i in 120:
+		await physics_frame
+		peak = maxf(peak, p.global_position.y)
+	var rise := peak - pad_y
+	check(rise >= 6.0 and rise <= 8.0 and rubber_bounces[0] == 1,
+		"rubber jump peaks 6..8 m and emits bounced(&\"rubber\") once (rise %.2f, emits %d)" % [rise, rubber_bounces[0]])
+	p.queue_free()
+	var spray_target := Vector3(-4.0, 2.0, 0.0)
+	p = await fresh(Vector3(-4.0, 2.1, 2.0))
+	stock(p, Mat.FOAM, 10)
+	p.look_at_point(spray_target)
+	await step(2)
+	p.sprayer.spray_once()
+	await until(1.5, func() -> bool: return c.built.has(spray_target))
+	check(c.built.has(spray_target) and not c.built.has(Vector3(3.0, 2.0, 3.0)),
+		"sprayed foam marks city.built; unbuilt foundation stays false")
+	p.queue_free()
 	p = await fresh(Vector3(14, 8.0, 0))
 	c.flood.level = 2.0
 	await wait(2.0)
