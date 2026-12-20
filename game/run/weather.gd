@@ -443,9 +443,9 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 		city.charged_rubber.charge(at, 2.0)
 	elif material == Mat.STEEL or material == Mat.RUSTED_STEEL:
 		city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0)
-	elif is_surface:
-		city.world.add_element_sphere(at, 1.5, {"charge": 1.0}, 0.5, 20.0) # spark: oil detonates in Task 12
-		city.world.explode(at, CRATER, 4, 600)
+	else:
+		city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0) # spark: oil detonates in Task 12
+		city.world.explode(spot, CRATER, 4, 600)
 	_bolt(at)
 	for node in get_tree().get_nodes_in_group(&"player"):
 		var p := node as Player

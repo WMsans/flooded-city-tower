@@ -355,8 +355,8 @@ func _thunder() -> void:
 	check(warned.size() == 1 and warned[0].distance_to(p.global_position + Vector3.UP) < 1.0,
 		"strike warns on the wet player at +80 m (%s)" % [warned])
 	await wait(2.2)
-	check(absf(p.health - 45.0) <= 1.0,
-		"the bolt takes 55 HP at full body strength (health %.1f)" % p.health)
+	check(absf(p.health - 40.0) <= 1.0,
+		"the bolt and its floor blast take 60 HP at full body strength (health %.1f)" % p.health)
 	await day()
 
 	# rubber pad under the struck spot: insulated, and the pad is charged
@@ -381,6 +381,64 @@ func _thunder() -> void:
 	check(is_equal_approx(p.health, 100.0), "a rubber pad insulates the player (health %.1f)" % p.health)
 	check(c.charged_rubber.is_charged(pad_top), "and harvests the strike as charged rubber")
 	c.world.dig_box(Transform3D(Basis(), pad_center), Vector3(2.0, 0.75, 2.0), 250, true)
+	p.chem.wet = 0.0
+	await day()
+
+	# wet player on a concrete roof: the player is the target and the roof craters under the bolt
+	var roof2 := Vector3(-6, 5, 0)
+	block(roof2, Mat.CONCRETE, Vector3(3, 0.5, 3)) # top at y = 5.5
+	await settle(c.world)
+	p.global_position = Vector3(-6, 5.6, 0)
+	p.health = 100.0
+	p.chem.wet = 1.0
+	p.velocity = Vector3.ZERO
+	await step(10)
+	night([&"thunder"], 2.0)
+	p.chem.wet = 1.0
+	await step(1)
+	warned.clear()
+	w.strike()
+	check(warned.size() == 1 and warned[0].distance_to(p.global_position + Vector3.UP) < 1.0,
+		"strike warns on the wet player on the concrete roof (%s)" % [warned])
+	await wait(2.2)
+	var c_hit := c.world.raycast(Vector3(-6, 9, 0), Vector3.DOWN, 4.0)
+	var r_hit := c.world.raycast(Vector3(-3.6, 9, 0), Vector3.DOWN, 4.0)
+	check(c_hit.is_empty() and not r_hit.is_empty(),
+		"a wet player target craters the concrete roof ~2 m (center=%s rim=%s)" % [c_hit, r_hit])
+	c.world.dig_box(Transform3D(Basis(), roof2), Vector3(3.5, 1, 3.5), 250, true)
+	await day()
+
+	# oiled foundation under a wet player: the charge spark detonates the oil
+	var oil_pad := Vector3(-16, 4, 0)
+	block(oil_pad, Mat.FOUNDATION, Vector3(2.5, 0.5, 2.5)) # top at y = 4.5
+	await settle(c.world)
+	c.world.add_element_sphere(Vector3(-16, 4.6, 0), 1.5, {"oil": 1.0}, 4.0, 20.0)
+	await wait(0.7)
+	var oil_booms: Array[float] = []
+	var oil_cb := func(at: Vector3, r: float, _info: Dictionary) -> void:
+		if Vector2(at.x + 16.0, at.z).length() < 2.0 and r > Weather.CRATER:
+			oil_booms.append(r)
+	c.world.exploded.connect(oil_cb)
+	p.global_position = Vector3(-16, 4.6, 0)
+	p.health = 100.0
+	p.chem.wet = 1.0
+	p.velocity = Vector3.ZERO
+	await step(10)
+	night([&"thunder"], 4.5)
+	p.chem.wet = 1.0
+	await step(1)
+	warned.clear()
+	w.strike()
+	await wait(2.2)
+	check(float(chem(Vector3(-16, 4.25, 0)).get("charge", 0.0)) > 0.5,
+		"the player-target strike sparks the floor under it (%.2f)" % float(chem(Vector3(-16, 4.25, 0)).get("charge", 0.0)))
+	await until(1.5, func() -> bool: return not oil_booms.is_empty())
+	c.world.exploded.disconnect(oil_cb)
+	check(not oil_booms.is_empty(), "and the spark detonates the oiled foundation (booms=%s)" % [oil_booms])
+	c.world.dig_box(Transform3D(Basis(), oil_pad), Vector3(3.0, 1, 3.0), 250, true)
+	p.global_position = Vector3(0, 2.1, 0)
+	p.velocity = Vector3.ZERO
+	p.health = 100.0
 	p.chem.wet = 0.0
 	await day()
 
