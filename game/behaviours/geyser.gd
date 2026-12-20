@@ -75,9 +75,8 @@ func _affect_players() -> void:
 		_hit_players[pid] = true
 		if p.chem != null:
 			p.chem.add(&"wet", 0.8 * strength)
-		if p.state == Player.CLIMB:
-			p.state = Player.WALK
-			p.peak_y = p.global_position.y
+		p.release_climb()
+		p.peak_y = p.global_position.y
 		p.velocity.y = maxf(p.velocity.y, lift)
 		p.bounced.emit(&"steam")
 

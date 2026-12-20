@@ -433,6 +433,14 @@ func _climb(_dt: float) -> void:
 		state = WALK
 
 
+## Releases a climbing player back to walking with a relatch cooldown.
+func release_climb() -> void:
+	if state == CLIMB:
+		state = WALK
+		peak_y = global_position.y
+		_relatch_cd = RELATCH_COOLDOWN
+
+
 ## The velocity of the wall where it is held: a climber rides what moves.
 func _carry(wall: Dictionary) -> Vector3:
 	var body := wall.collider as RigidBody3D
