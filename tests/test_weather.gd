@@ -279,29 +279,109 @@ func _rain() -> void:
 
 func _thunder() -> void:
 	print("thunder")
+	c.world.dig_box(Transform3D(Basis(), Vector3(0, 7, -4)), Vector3(3.5, 1, 3.5), 250, true) # the rain roof
+	check(is_equal_approx(Weather.STRIKE_TELEGRAPH, 2.0) and is_equal_approx(Weather.STRIKE_EVERY, 12.0)
+		and is_equal_approx(Weather.BOLT, 55.0) and is_equal_approx(Weather.PULSE, 20.0)
+		and is_equal_approx(Weather.CRATER, 2.0),
+		"lightning: 2 s telegraph, 12 s interval, 55 bolt, 20 pulse, 2 m crater")
+	var warned: Array[Vector3] = []
+	w.strike_warned.connect(func(at: Vector3) -> void: warned.append(at))
+
+	# steel post highest: warn for 2 s, then the post holds charge
 	block(Vector3(5, 4, 4), Mat.STEEL, Vector3(0.5, 2, 0.5)) # top at y = 6
-	block(Vector3(3, 5, 4), Mat.CONCRETE, Vector3(0.5, 3, 0.5)) # taller: top at y = 8
 	await settle(c.world)
-	await wait(0.5)
-	p.chem.wet = 0.0
-	var at := w.strike()
-	check(Vector2(at.x - 5.0, at.z - 4.0).length() < 1.0 and at.y > 5.0, "lightning takes the steel pole, not the taller concrete (%s)" % at)
-	check(await until(1.0, func() -> bool: return float(chem(Vector3(5, 5.75, 4)).charge) > 0.3 or float(chem(Vector3(5, 5.75, 4)).temperature) > 200.0),
-		"and charges and heats it (%s)" % [chem(Vector3(5, 5.75, 4))])
-	check(float(chem(Vector3(3, 7.75, 4)).temperature) < 100.0, "the concrete beside is left alone")
+	night([&"thunder"], 2.0)
+	p.global_position = Vector3(0, 2.1, 0)
+	await step(2)
+	warned.clear()
+	w.strike()
+	check(warned.size() == 1 and Vector2(warned[0].x - 5.0, warned[0].z - 4.0).length() < 1.5 and warned[0].y > 5.0,
+		"strike warns at the highest steel post (%s)" % [warned])
+	check(is_equal_approx(w._strike_in, 8.0), "squall strikes come every 8 s (%.1f)" % w._strike_in)
+	await wait(1.9)
+	check(float(chem(Vector3(5, 5.75, 4)).charge) < 0.1 and c.world.get_density(Vector3(5, 5.75, 4)) > 0.5,
+		"nothing has changed 1.9 s into the telegraph (%.2f)" % float(chem(Vector3(5, 5.75, 4)).charge))
+	check(await until(0.5, func() -> bool: return float(chem(Vector3(5, 5.75, 4)).charge) > 0.3),
+		"after 2 s the steel post holds charge (%.2f)" % float(chem(Vector3(5, 5.75, 4)).charge))
 	c.world.dig_box(Transform3D(Basis(), Vector3(5, 4.5, 4)), Vector3(0.75, 2.4, 0.75), 250, true)
-	block(Vector3(0, 48, 0), Mat.CONCRETE, Vector3(3, 0.5, 3)) # over them, past where terrain collides
+	await day()
+
+	# concrete roof: craters ~2 m and pulses a player on wet floor within 8 m
+	var roof_center := Vector3(-6, 5, 0)
+	block(roof_center, Mat.CONCRETE, Vector3(3, 0.5, 3)) # top at y = 5.5
 	await settle(c.world)
-	p.chem.wet = 1.0
-	at = w.strike()
-	check(at == Vector3.INF and p.chem.charged == 0.0, "a wet player under a roof 45 m up is not struck (%s)" % at)
-	c.world.dig_box(Transform3D(Basis(), Vector3(0, 48, 0)), Vector3(3.5, 1, 3.5), 250, true)
-	await settle(c.world)
-	at = w.strike()
-	check(at.distance_to(p.global_position) < 2.0 and p.chem.charged > 0.5, "with no steel about, a wet player in the open is struck (%s)" % at)
-	p.chem.charged = 0.0
-	p.chem.wet = 0.0
+	c.world.add_element_sphere(Vector3(-6, 5.5, 0), 1.5, {"wetness": 1.0}, 4.0, 20.0)
+	await wait(0.2)
+	night([&"thunder"], 2.0)
+	p.global_position = Vector3(0, 2.1, 0)
 	p.health = 100.0
+	p.chem.wet = 1.0
+	c.world.add_element_sphere(Vector3(0, 2.1, 0), 1.5, {"wetness": 1.0}, 4.0, 20.0)
+	await step(2)
+	var booms: Array[float] = []
+	var boom_cb := func(at: Vector3, r: float, _info: Dictionary) -> void:
+		if Vector2(at.x + 6.0, at.z).length() < 1.5:
+			booms.append(r)
+	c.world.exploded.connect(boom_cb)
+	warned.clear()
+	w.strike()
+	check(warned.size() == 1 and Vector2(warned[0].x + 6.0, warned[0].z).length() < 1.5 and warned[0].y > 5.0,
+		"strike warns at the soaked concrete roof (%s)" % [warned])
+	await wait(2.2)
+	c.world.exploded.disconnect(boom_cb)
+	var center_hit := c.world.raycast(Vector3(-6, 9, 0), Vector3.DOWN, 4.0)
+	var rim_hit := c.world.raycast(Vector3(-3.6, 9, 0), Vector3.DOWN, 4.0)
+	check(center_hit.is_empty() and not rim_hit.is_empty(),
+		"the strike blasts a ~2 m hole in the concrete roof (center=%s rim=%s)" % [center_hit, rim_hit])
+	check(booms.size() == 1 and is_equal_approx(booms[0], Weather.CRATER),
+		"with a 2 m crater (booms=%s)" % [booms])
+	check(is_equal_approx(p.health, 100.0 - Weather.PULSE),
+		"a player on wet floor within 8 m takes the pulse (%.1f)" % p.health)
+	c.world.dig_box(Transform3D(Basis(), roof_center), Vector3(3.5, 1, 3.5), 250, true)
+	await day()
+
+	# direct bolt at +80 m above the flood: full body strength
+	p.global_position = Vector3(0, 2.1, 0)
+	p.health = 100.0
+	p.chem.wet = 1.0
+	p.chem.charged = 0.0
+	p.velocity = Vector3.ZERO
+	await step(5)
+	night([&"thunder"], 2.0)
+	p.chem.wet = 1.0
+	await step(1)
+	warned.clear()
+	w.strike()
+	check(warned.size() == 1 and warned[0].distance_to(p.global_position + Vector3.UP) < 1.0,
+		"strike warns on the wet player at +80 m (%s)" % [warned])
+	await wait(2.2)
+	check(absf(p.health - 45.0) <= 1.0,
+		"the bolt takes 55 HP at full body strength (health %.1f)" % p.health)
+	await day()
+
+	# rubber pad under the struck spot: insulated, and the pad is charged
+	var pad_center := Vector3(0, 2.0, 0)
+	block(pad_center, Mat.RUBBER, Vector3(1.5, 0.5, 1.5))
+	await settle(c.world)
+	var pad_hit: Dictionary = c.world.raycast(Vector3(0, 5, 0), Vector3.DOWN, 5.0)
+	var pad_top: Vector3 = pad_hit.position if not pad_hit.is_empty() else Vector3(0, 2.5, 0)
+	p.global_position = pad_top + Vector3(0, 0.1, 0)
+	p.health = 100.0
+	p.chem.wet = 1.0
+	p.velocity = Vector3.ZERO
+	await step(10)
+	night([&"thunder"], pad_top.y)
+	p.chem.wet = 1.0
+	await step(1)
+	warned.clear()
+	w.strike()
+	check(warned.size() == 1 and Vector2(warned[0].x - p.global_position.x, warned[0].z - p.global_position.z).length() < 1.0,
+		"strike warns over the rubber pad (%s)" % [warned])
+	await wait(2.2)
+	check(is_equal_approx(p.health, 100.0), "a rubber pad insulates the player (health %.1f)" % p.health)
+	check(c.charged_rubber.is_charged(pad_top), "and harvests the strike as charged rubber")
+	c.world.dig_box(Transform3D(Basis(), pad_center), Vector3(2.0, 0.75, 2.0), 250, true)
+	p.chem.wet = 0.0
 	await day()
 
 

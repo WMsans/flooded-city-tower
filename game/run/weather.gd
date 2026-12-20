@@ -3,6 +3,8 @@ extends Node
 ## The night's weather fronts, seeded by the run. Each shows on the horizon from midday, blows from dusk to dawn, and
 ## is stronger the higher above the flood. It works on the world round every player.
 
+signal strike_warned(at: Vector3) ## a bolt has picked its spot and will land after STRIKE_TELEGRAPH seconds
+
 const SHELTER: Array[StringName] = [&"cold", &"debris", &"wind"] ## primaries answered by fortifying
 const RELOCATE: Array[StringName] = [&"surge", &"thunder", &"heat"] ## primaries answered by moving
 const MODIFIERS: Array[StringName] = [&"rain", &"fog"]
@@ -22,9 +24,18 @@ const SIDE := int(BOX / STEP)
 const RAIN_RATE := 2.0 ## per second on each patch, for LIFE: about 0.2 of the way to soaked a tick at full strength
 const DRY_RATE := 8.0
 const LIFE := 0.1 ## seconds a patch of rain, heat or cold lasts: one chemistry tick
+const STRIKE_TELEGRAPH := 2.0 ## seconds a blue crackle marks the target before the bolt lands
 const STRIKE_EVERY := 12.0
+const STRIKE_SQUALL := 8.0 ## seconds between strikes during a squall
+const BOLT := 55.0 ## HP for a direct hit at full body strength
+const PULSE := 20.0 ## HP for a shock wavefront along wet or steel floor at full body strength
+const CRATER := 2.0 ## metres of roof blasted away by a strike
 const STRIKE_REACH := 30.0 ## metres from a player lightning looks
 const STRIKE_STEP := 1.0
+const BOLT_REACH := 1.5 ## metres from the strike a player takes the direct bolt
+const PULSE_REACH := 8.0 ## metres from the strike a wet or steel floor carries the shock
+const WET_CONDUCT := 0.3 ## wetness at which a surface conducts enough to draw lightning
+const BODY_HEIGHT := 1.8 ## player capsule height, for distance to the bolt
 const COLD := -15.0 ## what cold pulls the wet the sky sees toward
 const HEAT := 45.0 ## what heat pulls everything the sky sees toward
 const COLD_RATE := 12.0 ## per second on each patch, like RAIN_RATE: enough to freeze the wet, slowly, at the waterline
@@ -375,7 +386,7 @@ func _make_streaks() -> CPUParticles3D:
 	return ps
 
 
-## Looks at `n` more places for the highest steel within reach of a player.
+## Looks at `n` more places for the highest steel or soaked surface within reach of a player.
 func _scan(n: int, players: Array) -> void:
 	var last := mini(_scanned + n, players.size() * _spots.size())
 	while _scanned < last:
@@ -385,17 +396,21 @@ func _scan(n: int, players: Array) -> void:
 		var hit := _down(p.global_position.x + o.x, p.global_position.z + o.y, p.global_position.y)
 		if hit.is_empty() or (not _best.is_empty() and hit.position.y <= _best.position.y):
 			continue
-		var m: int = Surface.read_hit(city, hit).material
-		if m == Mat.STEEL or m == Mat.RUSTED_STEEL:
+		var s := Surface.read_hit(city, hit)
+		var m: int = s.material
+		if m == Mat.RUBBER:
+			continue
+		if m == Mat.STEEL or m == Mat.RUSTED_STEEL or float(s.wetness) >= WET_CONDUCT:
 			_best = hit
 
 
-## Lightning, now: at the highest steel or wet body in the open near a player. Where it struck, or Vector3.INF.
-func strike() -> Vector3:
+## Lightning, now: picks the highest steel or soaked surface or wet body in the open near a player, warns there for
+## STRIKE_TELEGRAPH seconds, then resolves at that spot.
+func strike() -> void:
 	var players := get_tree().get_nodes_in_group(&"player")
 	_scan(players.size() * _spots.size(), players)
-	var at: Vector3 = _best.get("position", Vector3.INF)
-	var struck: ChemBody = null
+	var hit: Dictionary = _best.duplicate()
+	var at: Vector3 = hit.get("position", Vector3.INF)
 	for b: Node3D in players:
 		var chem: ChemBody = b.chem
 		var head := b.global_position + Vector3.UP
@@ -403,17 +418,100 @@ func strike() -> Vector3:
 			continue
 		if _drop(head + Vector3.UP * 60.0, head).is_empty(): # nothing over it
 			at = head
-			struck = chem
+			hit = {}
 	_best = {}
 	_scanned = 0
-	_strike_in = STRIKE_EVERY
+	_strike_in = STRIKE_SQUALL if squall() == &"squall" else STRIKE_EVERY
 	if at == Vector3.INF:
-		return at
-	city.world.add_element_sphere(at, 1.5, {"charge": 1.0, "temperature": 600.0}, 0.3, 20.0)
-	if struck:
-		struck.add(&"charged", 1.0)
+		return
+	strike_warned.emit(at)
+	_crackle(at)
+	get_tree().create_timer(STRIKE_TELEGRAPH).timeout.connect(_resolve_strike.bind(at, hit))
+
+
+## The bolt at `at`: craters or charges the target, then shocks bodies and wet or steel floors round it.
+func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
+	if not is_inside_tree():
+		return
+	var is_surface := not hit.is_empty()
+	var surface := hit
+	if not is_surface:
+		surface = _floor_under(at)
+	var material := int(Surface.read_hit(city, surface).material) if not surface.is_empty() else -1
+	var spot: Vector3 = at if is_surface or surface.is_empty() else surface.position
+	if material == Mat.RUBBER:
+		city.charged_rubber.charge(at, 2.0)
+	elif material == Mat.STEEL or material == Mat.RUSTED_STEEL:
+		city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0)
+	elif is_surface:
+		city.world.add_element_sphere(at, 1.5, {"charge": 1.0}, 0.5, 20.0) # spark: oil detonates in Task 12
+		city.world.explode(at, CRATER, 4, 600)
 	_bolt(at)
-	return at
+	for node in get_tree().get_nodes_in_group(&"player"):
+		var p := node as Player
+		if p == null or p.state == Player.DEAD:
+			continue
+		var floor_s := _floor_surface(p)
+		if int(floor_s.get("material", -1)) == Mat.RUBBER:
+			continue
+		var d := _body_distance(p, at)
+		var strength := body_strength_at(p.global_position.y)
+		if d <= BOLT_REACH:
+			p.hurt(BOLT * strength)
+		elif d <= PULSE_REACH and _conducts(floor_s):
+			p.hurt(PULSE * strength)
+
+
+## The first surface straight below `at` within two metres.
+func _floor_under(at: Vector3) -> Dictionary:
+	return _drop(at, at + Vector3.DOWN * 2.0)
+
+
+## What `p` is standing on, as Surface.read sees it; {} in the air or water.
+func _floor_surface(p: Player) -> Dictionary:
+	var under := p.floor_contact()
+	if under.is_empty():
+		return {}
+	return Surface.read(city, under.get("collider"), -1, under.get("position", p.global_position))
+
+
+## Whether a surface carries the shock wavefront: steel, or anything wet.
+func _conducts(s: Dictionary) -> bool:
+	var m := int(s.get("material", -1))
+	return m == Mat.STEEL or m == Mat.RUSTED_STEEL or float(s.get("wetness", 0.0)) >= WET_CONDUCT
+
+
+## Distance from `at` to the player's vertical capsule segment.
+func _body_distance(p: Player, at: Vector3) -> float:
+	var feet := p.global_position
+	var closest_y := clampf(at.y, feet.y, feet.y + BODY_HEIGHT)
+	return Vector3(feet.x, closest_y, feet.z).distance_to(at)
+
+
+## Blue crackle marking a strike's target for STRIKE_TELEGRAPH seconds.
+func _crackle(at: Vector3) -> void:
+	var ps := CPUParticles3D.new()
+	ps.name = &"StrikeCrackle"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.04, 0.35, 0.04)
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.albedo_color = Color(0.35, 0.65, 1.0, 0.9)
+	mesh.material = look
+	ps.mesh = mesh
+	ps.amount = 20
+	ps.lifetime = 0.25
+	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	ps.emission_sphere_radius = 0.6
+	ps.direction = Vector3.UP
+	ps.spread = 180.0
+	ps.gravity = Vector3.ZERO
+	ps.initial_velocity_min = 0.5
+	ps.initial_velocity_max = 2.5
+	ps.local_coords = false
+	add_child(ps)
+	ps.global_position = at
+	get_tree().create_timer(STRIKE_TELEGRAPH).timeout.connect(ps.queue_free)
 
 
 func _near(at: Vector3, players: Array) -> bool:
