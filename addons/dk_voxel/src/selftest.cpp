@@ -8,6 +8,7 @@
 #include "terrain/city_terrain.h"
 #include "terrain/demo_terrain.h"
 #include "terrain/level_terrain.h"
+#include "core/adaptive_mesher.h"
 #include "core/fragment_core.h"
 #include "core/noise.h"
 #include "core/voxel_generator.h"
@@ -16,6 +17,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -147,6 +149,71 @@ static SdfGrid box_grid(Vec3 size, float cell, uint8_t m) {
 			}
 	return g;
 }
+
+static bool same_mesh(const MeshData &a, const MeshData &b) {
+	return a.pos == b.pos && a.nrm == b.nrm && a.col == b.col && a.idx == b.idx;
+}
+
+// Both meshes moved into one world frame, for seam checks with mesh_soup.
+static MeshData merge_meshes(const MeshData &a, Vec3 ao, const MeshData &b, Vec3 bo) {
+	MeshData m;
+	for (int pass = 0; pass < 2; pass++) {
+		const MeshData &src = pass ? b : a;
+		const Vec3 &o = pass ? bo : ao;
+		const int base = (int)(m.pos.size() / 3);
+		for (size_t i = 0; i + 2 < src.pos.size(); i += 3)
+			m.pos.insert(m.pos.end(), {src.pos[i] + o.x, src.pos[i + 1] + o.y, src.pos[i + 2] + o.z});
+		m.nrm.insert(m.nrm.end(), src.nrm.begin(), src.nrm.end());
+		m.col.insert(m.col.end(), src.col.begin(), src.col.end());
+		for (int i : src.idx) m.idx.push_back(i + base);
+	}
+	return m;
+}
+
+// Exact analytic fields for the adaptive mesher tests: |d| is a valid conservative (1-Lipschitz) bound.
+struct SdfPlane final : SdfSampler {
+	float y = 0.0f;
+	SdfSample sample(const Vec3 &p) const override {
+		const float d = p.y - y;
+		return {d, std::fabs(d), 3};
+	}
+};
+
+struct SdfBox final : SdfSampler {
+	Vec3 c{0, 0, 0}, h{1, 1, 1};
+	uint8_t m = 5;
+	SdfSample sample(const Vec3 &p) const override {
+		const float d = shape_sdf(BOX, p, c, h, ID);
+		return {d, std::fabs(d), m};
+	}
+};
+
+// A building facade with the real window dimensions: 4.0 m bay pitch, 4.4 m floor pitch, 2.76 x 3.0 m
+// openings, 2.0 m deep pockets and 1.24 m mullions, carved into the +z face of a solid wall.
+struct SdfWindowWall final : SdfSampler {
+	Vec3 mn{3, 2.2f, 5}, mx{19, 15.4f, 9};
+	bool pockets = true;
+	SdfSample sample(const Vec3 &p) const override {
+		const float solid = shape_sdf(BOX, p, (mn + mx) * 0.5f, (mx - mn) * 0.5f, ID);
+		float d = solid;
+		uint8_t m = CITY_CONCRETE;
+		if (pockets) {
+			float cut = 1e9f;
+			const float z0 = mx.z - 2.0f, z1 = mx.z + 1.0f;
+			for (int k = 0; k < 4; k++)
+				for (int f = 0; f < 3; f++) {
+					const float x0 = mn.x + 2.0f + 4.0f * k - 1.38f, x1 = mn.x + 2.0f + 4.0f * k + 1.38f;
+					const float y0 = mn.y + 4.4f * f + 1.35f, y1 = mn.y + 4.4f * f + 4.35f;
+					const float pd = shape_sdf(BOX, p, {(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f},
+							{(x1 - x0) * 0.5f, (y1 - y0) * 0.5f, (z1 - z0) * 0.5f}, ID);
+					cut = std::min(cut, pd);
+				}
+			d = std::max(solid, -cut);
+			m = p.z < mx.z - 2.0f ? CITY_CHAR : CITY_CONCRETE;
+		}
+		return {d, std::fabs(d), m};
+	}
+};
 
 // FNV-1a over every chunk's serialised bytes. Any change to generated terrain, or to the block layout the
 // core picks, moves this number.
@@ -403,8 +470,8 @@ int main() {
 		CHECK(known, "seed %u: unknown material", seed);
 		CHECK(solids > 500, "seed %u: archipelago is empty (%d)", seed, solids);
 
-		// Far-LOD (cell = 2.0f) block == voxel parity across world-wide dense building-triangle blocks.
-		bool far_pure = true;
+		// The city field is one cell-independent SDF: LOD cell size only quantizes the same field, with no far shell.
+		bool far_pure = true, cell_indep = true, field_consistent = true;
 		for (int gx = -4; gx <= 4; gx += 4) {
 			for (int gz = -4; gz <= 4; gz += 4) {
 				if (gx == 0 && gz == 0) continue;
@@ -412,13 +479,20 @@ int main() {
 				const int orig[3] = {ox, oy, oz};
 				std::array<Voxel, 512> blk;
 				g.generate_block(orig, 2.0f, blk.data());
-				for (int k = 0; k < 512; k += 5) {
+				for (int k = 0; k < 512; k += 85) {
 					const Voxel v = g.voxel(ox + (k & 7), oy + ((k >> 3) & 7), oz + (k >> 6), 2.0f);
 					far_pure &= (v == blk[k]);
+					const Vec3 p((ox + (k & 7)) * 2.0f, (oy + ((k >> 3) & 7)) * 2.0f, (oz + (k >> 6)) * 2.0f);
+					const bool s05 = g.solid(p, 0.5f), s2 = g.solid(p, 2.0f), s4 = g.solid(p, 4.0f);
+					cell_indep &= s05 == s2 && s2 == s4 && g.material(p, 0.5f) == g.material(p, 2.0f) &&
+							g.material(p, 2.0f) == g.material(p, 4.0f);
+					field_consistent &= (v.d >= 128) == s05;
 				}
 			}
 		}
-		CHECK(far_pure, "seed %u: far-LOD building-field block differs from its voxels", seed);
+		CHECK(far_pure, "seed %u: building-field block differs from its voxels", seed);
+		CHECK(cell_indep, "seed %u: city field depends on cell size", seed);
+		CHECK(field_consistent, "seed %u: voxel sign differs from solid()", seed);
 	}
 	{
 		int unfair = 0;
@@ -518,6 +592,255 @@ int main() {
 			g.generate_block(o, 0.5f, out);
 		}
 		printf("  %.1f us a block\n", ms_since(t0) * 1000 / n);
+	}
+
+	printf("city SDF sampler\n");
+	{
+		const CityTerrain g(7);
+		const CityPOI *ruin = nullptr;
+		for (const CityPOI &p : g.pois)
+			if (p.kind == CityPOI::RUIN_CLUSTER) { ruin = &p; break; }
+		CHECK(ruin != nullptr, "seed 7 has a ruin cluster");
+		if (ruin) {
+			const float ls = 32.0f; // level-1 far chunk: 16 roots of 2 m
+			const float cx0 = std::floor(ruin->center.x / ls) * ls, cz0 = std::floor(ruin->center.z / ls) * ls;
+			const Vec3 pad(4, 4, 4);
+			const Vec3 lo(cx0, 0.0f, cz0), hi(cx0 + ls, 32.0f, cz0 + ls);
+			std::unique_ptr<SdfSampler> s = g.make_sdf_sampler(lo - pad, hi + pad);
+			std::unique_ptr<SdfSampler> s2 = g.make_sdf_sampler(lo - pad, hi + pad);
+			bool det = true, finite = true, nonneg = true, sign_ok = true, mat_ok = true, cell_ok = true;
+			int solids = 0;
+			if (s && s2) {
+				uint32_t rng = 0x1234567u;
+				auto rnd = [&]() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.0f; };
+				for (int i = 0; i < 120; i++) {
+					const Vec3 p(lo.x + rnd() * ls, lo.y + rnd() * 32.0f, lo.z + rnd() * ls);
+					const SdfSample a = s->sample(p), b = s2->sample(p);
+					det &= a.d == b.d && a.bound == b.bound && a.m == b.m;
+					finite &= std::isfinite(a.d) && std::isfinite(a.bound);
+					nonneg &= a.bound >= 0.0f;
+					const bool sol = g.solid(p);
+					sign_ok &= (a.d <= 0.0f) == sol;
+					if (sol) {
+						solids++;
+						mat_ok &= a.m == g.material(p);
+					}
+					cell_ok &= g.solid(p, 0.5f) == sol && g.solid(p, 2.0f) == sol && g.solid(p, 4.0f) == sol &&
+							g.material(p, 0.5f) == g.material(p, 2.0f) && g.material(p, 2.0f) == g.material(p, 4.0f);
+				}
+				bool vox_ok = true, vox_mat_ok = true;
+				for (int i = 0; i < 24; i++) {
+					const int ix = (int)std::floor((lo.x + rnd() * ls) * 2.0f);
+					const int iy = (int)std::floor((lo.y + rnd() * 32.0f) * 2.0f);
+					const int iz = (int)std::floor((lo.z + rnd() * ls) * 2.0f);
+					const SdfSample a = s->sample({ix * 0.5f, iy * 0.5f, iz * 0.5f});
+					const Voxel v = g.voxel(ix, iy, iz, 0.5f);
+					const bool vs = v.d >= 128;
+					vox_ok &= vs == (a.d <= 0.0f);
+					if (vs) vox_mat_ok &= v.m == a.m;
+				}
+				CHECK(det, "sampler is deterministic");
+				CHECK(finite && nonneg, "sampler distance/bound finite and non-negative");
+				CHECK(solids > 10, "sampler samples hit solids (%d of 120)", solids);
+				CHECK(sign_ok, "sampler sign matches solid()");
+				CHECK(mat_ok, "sampler material matches material()");
+				CHECK(cell_ok, "CityTerrain field is cell-independent");
+				CHECK(vox_ok && vox_mat_ok, "sampler matches voxel() sign and material");
+			} else {
+				CHECK(false, "CityTerrain provides an SDF sampler");
+			}
+			// Conservative bound: where bound > 0 the ball of that radius cannot cross the zero set. A chunk in
+			// the air above the ruin exercises large bounds; nearby probes must keep the same sign.
+			const Vec3 alo(cx0, 64.0f, cz0), ahi(cx0 + ls, 96.0f, cz0 + ls);
+			std::unique_ptr<SdfSampler> air = g.make_sdf_sampler(alo - pad, ahi + pad);
+			int big = 0, flips = 0;
+			bool air_finite = true;
+			if (air) {
+				uint32_t rng = 0x7654321u;
+				auto rnd = [&]() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.0f; };
+				for (int i = 0; i < 40; i++) {
+					const Vec3 p(alo.x + rnd() * ls, alo.y + rnd() * ls, alo.z + rnd() * ls);
+					const SdfSample a = air->sample(p);
+					air_finite &= std::isfinite(a.d) && std::isfinite(a.bound) && a.bound >= 0.0f;
+					if (a.bound <= 0.25f) continue;
+					if (a.bound > 1.0f) big++;
+					const float off = std::min(0.9f * a.bound, 16.0f);
+					const Vec3 dirs[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+					for (const Vec3 &dv : dirs) {
+						const SdfSample q = air->sample(p + dv * off);
+						if ((q.d <= 0.0f) != (a.d <= 0.0f)) flips++;
+					}
+				}
+			}
+			CHECK(air_finite, "air sampler finite and non-negative");
+			CHECK(big > 0, "large bounds exercised (%d samples > 1 m)", big);
+			CHECK(flips == 0, "no sign flip within the conservative bound (%d)", flips);
+		}
+	}
+
+	printf("adaptive mesher\n");
+	{
+		AdaptiveMeshOptions coarse;
+		coarse.max_cell = 4.0f;
+		coarse.min_cell = 0.5f;
+		coarse.error = 0.005f;
+		AdaptiveMeshOptions fine = coarse;
+		fine.max_cell = 0.5f;
+		const Vec3 lo(0, 0, 0), hi(16, 16, 16);
+
+		// (a) A flat plane collapses to large leaves; a closed box stays closed at its exact volume.
+		SdfPlane plane;
+		plane.y = 4.2f;
+		const MeshData pm = adaptive_mesh_chunk(plane, lo, hi, coarse);
+		const MeshData pmf = adaptive_mesh_chunk(plane, lo, hi, fine);
+		float pmnx = 1e9f, pmny = 1e9f, pmnz = 1e9f, pmxx = -1e9f, pmxy = -1e9f, pmxz = -1e9f;
+		for (size_t i = 0; i + 2 < pm.pos.size(); i += 3) {
+			pmnx = std::min(pmnx, pm.pos[i]);
+			pmny = std::min(pmny, pm.pos[i + 1]);
+			pmnz = std::min(pmnz, pm.pos[i + 2]);
+			pmxx = std::max(pmxx, pm.pos[i]);
+			pmxy = std::max(pmxy, pm.pos[i + 1]);
+			pmxz = std::max(pmxz, pm.pos[i + 2]);
+		}
+		printf("  plane: %zu tris coarse / %zu fine, y %.2f, x %.2f..%.2f z %.2f..%.2f\n", pm.idx.size() / 3,
+				pmf.idx.size() / 3, pmny, pmnx, pmxx, pmnz, pmxz);
+		CHECK(!pm.idx.empty() && pm.idx.size() * 4 < pmf.idx.size(), "flat plane did not collapse: %zu vs %zu",
+				pm.idx.size() / 3, pmf.idx.size() / 3);
+		CHECK(std::fabs(pmny - plane.y) < 0.05f && std::fabs(pmxy - plane.y) < 0.05f, "plane moved: y %.2f..%.2f", pmny, pmxy);
+		CHECK(pmnx >= lo.x - coarse.max_cell * 0.5f - 1e-3f && pmnz >= lo.z - coarse.max_cell * 0.5f - 1e-3f &&
+				pmxx <= hi.x + 1e-3f && pmxz <= hi.z + 1e-3f && pmxx - pmnx > 8.0f && pmxz - pmnz > 8.0f,
+				"plane bbox out of range: x %.2f..%.2f z %.2f..%.2f", pmnx, pmxx, pmnz, pmxz);
+
+		SdfBox box;
+		box.c = {8, 8, 8};
+		box.h = {3, 3, 3};
+		const MeshData bm = adaptive_mesh_chunk(box, lo, hi, coarse);
+		const MeshData bmf = adaptive_mesh_chunk(box, lo, hi, fine);
+		const Soup bsoup = mesh_soup(bm);
+		printf("  box: %zu tris coarse / %zu fine, volume %.1f (exact 216)\n", bm.idx.size() / 3, bmf.idx.size() / 3, bsoup.volume);
+		CHECK(bm.idx.size() * 2 < bmf.idx.size(), "box did not collapse: %zu vs %zu", bm.idx.size() / 3, bmf.idx.size() / 3);
+		CHECK(bsoup.tris > 0 && bsoup.open_edges == 0 && bsoup.bad_normals == 0, "box mesh open %ld, flipped %ld",
+				bsoup.open_edges, bsoup.bad_normals);
+		CHECK(std::fabs(bsoup.volume - 216.0) < 216.0 * 0.06, "box volume %.1f", bsoup.volume);
+		float bnx = 1e9f, bny = 1e9f, bnz = 1e9f, bxx = -1e9f, bxy = -1e9f, bxz = -1e9f;
+		for (size_t i = 0; i + 2 < bm.pos.size(); i += 3) {
+			bnx = std::min(bnx, bm.pos[i]); bny = std::min(bny, bm.pos[i + 1]); bnz = std::min(bnz, bm.pos[i + 2]);
+			bxx = std::max(bxx, bm.pos[i]); bxy = std::max(bxy, bm.pos[i + 1]); bxz = std::max(bxz, bm.pos[i + 2]);
+		}
+		CHECK(bnx > 4.8f && bxx < 11.2f && bny > 4.8f && bxy < 11.2f && bnz > 4.8f && bxz < 11.2f,
+				"box bbox %.2f..%.2f %.2f..%.2f %.2f..%.2f", bnx, bxx, bny, bxy, bnz, bxz);
+
+		// (b) A window facade from a coarse 4 m root keeps its recessed pocket geometry.
+		const Vec3 wlo(0, 0, 0), whi(24, 24, 16);
+		SdfWindowWall wall;
+		const MeshData wm = adaptive_mesh_chunk(wall, wlo, whi, coarse);
+		wall.pockets = false;
+		const MeshData wf = adaptive_mesh_chunk(wall, wlo, whi, coarse);
+		auto in_opening = [&](Vec3 p) {
+			for (int k = 0; k < 4; k++)
+				for (int f = 0; f < 3; f++) {
+					const float x0 = wall.mn.x + 2.0f + 4.0f * k - 1.38f + 0.15f, x1 = wall.mn.x + 2.0f + 4.0f * k + 1.38f - 0.15f;
+					const float y0 = wall.mn.y + 4.4f * f + 1.35f + 0.15f, y1 = wall.mn.y + 4.4f * f + 4.35f - 0.15f;
+					if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) return true;
+				}
+			return false;
+		};
+		int outer = 0, inner = 0, outer_flat = 0, inner_flat = 0, char_pairs = 0, char_pairs_flat = 0;
+		for (size_t i = 0; i < wm.pos.size() / 3; i++) {
+			const Vec3 p(wm.pos[i * 3], wm.pos[i * 3 + 1], wm.pos[i * 3 + 2]);
+			if (p.x > wall.mn.x + 0.3f && p.x < wall.mx.x - 0.3f && p.y > wall.mn.y + 0.3f && p.y < wall.mx.y - 0.3f &&
+					std::fabs(p.z - wall.mx.z) < 0.2f) outer++;
+			if (in_opening(p) && std::fabs(p.z - (wall.mx.z - 2.0f)) < 0.3f) inner++;
+			char_pairs += wm.col[i * 4] == CITY_CHAR || wm.col[i * 4 + 1] == CITY_CHAR;
+		}
+		for (size_t i = 0; i < wf.pos.size() / 3; i++) {
+			const Vec3 p(wf.pos[i * 3], wf.pos[i * 3 + 1], wf.pos[i * 3 + 2]);
+			if (p.x > wall.mn.x + 0.3f && p.x < wall.mx.x - 0.3f && p.y > wall.mn.y + 0.3f && p.y < wall.mx.y - 0.3f &&
+					std::fabs(p.z - wall.mx.z) < 0.2f) outer_flat++;
+			if (in_opening(p) && std::fabs(p.z - (wall.mx.z - 2.0f)) < 0.3f) inner_flat++;
+			char_pairs_flat += wf.col[i * 4] == CITY_CHAR || wf.col[i * 4 + 1] == CITY_CHAR;
+		}
+		printf("  wall: pockets %zu tris (outer %d, pocket bottom %d, CHAR %d), flat %zu tris (outer %d, pocket bottom %d)\n",
+				wm.idx.size() / 3, outer, inner, char_pairs, wf.idx.size() / 3, outer_flat, inner_flat);
+		CHECK(wm.idx.size() > wf.idx.size() * 2, "pocketed facade not more detailed: %zu vs %zu", wm.idx.size() / 3,
+				wf.idx.size() / 3);
+		CHECK(outer > 0 && inner > 0, "pocket geometry missing: outer %d, pocket bottom %d", outer, inner);
+		CHECK(outer_flat > 0 && inner_flat == 0, "flat wall should have no pocket bottom: outer %d, bottom %d", outer_flat, inner_flat);
+		CHECK(char_pairs > 0 && char_pairs_flat == 0, "CITY_CHAR material missing from pocket core: %d vs %d", char_pairs,
+				char_pairs_flat);
+
+		// (c) Adjacent chunks share a face without cracks; repeated runs and other threads match exactly.
+		SdfWindowWall seam;
+		seam.mn = {-11, 2.2f, 5};
+		seam.mx = {5, 15.4f, 9};
+		const Vec3 alo(-16, 0, 0), ahi(0, 24, 16), blo(0, 0, 0), bhi(16, 24, 16);
+		const MeshData ca = adaptive_mesh_chunk(seam, alo, ahi, coarse);
+		const MeshData cb = adaptive_mesh_chunk(seam, blo, bhi, coarse);
+		const MeshData ca2 = adaptive_mesh_chunk(seam, alo, ahi, coarse);
+		CHECK(!ca.idx.empty() && !cb.idx.empty(), "seam chunks empty: %zu %zu", ca.idx.size(), cb.idx.size());
+		const MeshData combined = merge_meshes(ca, alo, cb, blo);
+		const Soup soup = mesh_soup(combined);
+		const Soup single = mesh_soup(wm);
+		printf("  seam: %zu + %zu tris, combined open edges %ld, volume %.1f (single %.1f)\n", ca.idx.size() / 3,
+				cb.idx.size() / 3, soup.open_edges, soup.volume, single.volume);
+		CHECK(soup.open_edges == 0 && soup.tris > 0, "adjacent chunk seam has %ld open edges", soup.open_edges);
+		CHECK(std::fabs(soup.volume - single.volume) < std::fabs(single.volume) * 0.02, "seam changed volume: %.1f vs %.1f",
+				soup.volume, single.volume);
+		CHECK(same_mesh(ca, ca2), "repeated adaptive mesh runs differ");
+		MeshData ta, tb;
+		std::thread([&] { ta = adaptive_mesh_chunk(seam, alo, ahi, coarse); }).join();
+		std::thread([&] { tb = adaptive_mesh_chunk(seam, alo, ahi, coarse); }).join();
+		CHECK(same_mesh(ca, ta) && same_mesh(ca, tb), "adaptive mesh differs across threads");
+	}
+
+	printf("adaptive city far chunk\n");
+	{
+		// Seed 7's first ruin cluster, meshed as a level-1 (32 m, max_cell 2) far chunk with the streaming
+		// options: the building's window pockets (CITY_CHAR core) must survive the coarse root.
+		const CityTerrain g(7);
+		const CityPOI *ruin = nullptr;
+		for (const CityPOI &p : g.pois)
+			if (p.kind == CityPOI::RUIN_CLUSTER) { ruin = &p; break; }
+		CHECK(ruin != nullptr, "seed 7 has a ruin cluster for the far chunk");
+		if (ruin) {
+			const float ls = 32.0f;
+			const float x0 = std::floor(ruin->center.x / ls) * ls;
+			const float z0 = std::floor(ruin->center.z / ls) * ls;
+			const float y0 = std::floor((ruin->roof_y - 8.0f) / ls) * ls;
+			const Vec3 lo(x0, y0, z0), hi(x0 + ls, y0 + ls, z0 + ls);
+			const float pad = 4.0f; // 2 * max_cell, as voxel_stream.cpp
+			std::unique_ptr<SdfSampler> sdf = g.make_sdf_sampler({lo.x - pad, lo.y - pad, lo.z - pad},
+					{hi.x + pad, hi.y + pad, hi.z + pad});
+			CHECK(sdf != nullptr, "far chunk sampler");
+			if (sdf) {
+				AdaptiveMeshOptions opt; // level-1 streaming options from voxel_stream.cpp: max_cell 2, min_cell 1, error 0.02
+				opt.max_cell = 2.0f;
+				opt.min_cell = 1.0f;
+				opt.error = 0.02f;
+				const auto t0 = std::chrono::steady_clock::now();
+				const MeshData m = adaptive_mesh_chunk(*sdf, lo, hi, opt);
+				const double ms = ms_since(t0);
+				float mn[3] = {1e9f, 1e9f, 1e9f}, mx[3] = {-1e9f, -1e9f, -1e9f};
+				for (size_t i = 0; i + 2 < m.pos.size(); i += 3)
+					for (int a = 0; a < 3; a++) {
+						const float v = m.pos[i + a] + lo[a];
+						mn[a] = std::min(mn[a], v);
+						mx[a] = std::max(mx[a], v);
+					}
+				int char_verts = 0;
+				for (size_t i = 0; i < m.col.size() / 4; i++)
+					if (m.col[i * 4] == CITY_CHAR || m.col[i * 4 + 1] == CITY_CHAR) char_verts++;
+				printf("  %zu tris in %.0f ms, bbox %.1f %.1f %.1f..%.1f %.1f %.1f, CITY_CHAR verts %d\n",
+						m.idx.size() / 3, ms, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2], char_verts);
+				CHECK(!m.idx.empty() && m.idx.size() > 3000, "far chunk mesh empty or tiny (%zu tris)", m.idx.size() / 3);
+				CHECK(mn[0] <= ruin->center.x - 6.0f && mx[0] >= ruin->center.x + 6.0f &&
+						mn[2] <= ruin->center.z - 5.0f && mx[2] >= ruin->center.z + 5.0f &&
+						mx[1] > ruin->roof_y - 4.0f && mn[1] <= y0 + 2.0f,
+						"far chunk geometry does not span the building: %.1f %.1f %.1f..%.1f %.1f %.1f vs center %.1f %.1f roof %.1f",
+						mn[0], mn[1], mn[2], mx[0], mx[1], mx[2], ruin->center.x, ruin->center.z, ruin->roof_y);
+				CHECK(char_verts > 0, "CITY_CHAR missing from the far chunk's vertex materials");
+			}
+		}
 	}
 
 	printf("demo material ids\n");

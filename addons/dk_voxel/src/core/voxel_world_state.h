@@ -134,7 +134,8 @@ struct WorldState {
 	// chunk_changed), so each level costs about the same and the view distance doubles per level. No collision, saves
 	// or raycasts.
 	struct FarLevel {
-		std::unique_ptr<Volume> vol;
+		std::unique_ptr<Volume> vol; // null when sdf: adaptive-octree far chunks keep no Volume
+		bool sdf = false; // the active generator provides an SDF sampler: far chunks are meshed straight from it
 		std::unordered_map<ChunkKey, Chunk, ChunkKeyHash> chunks;
 		std::vector<Vector3i> streamed_at; // the viewers' chunks at this level when it was last streamed
 	};

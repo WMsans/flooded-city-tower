@@ -50,6 +50,7 @@ src = here.Dir("src")
 obj = here.Dir("build/obj")
 env.VariantDir(obj, src, duplicate=0)
 sources = [obj.File(name) for name in (
+	"core/adaptive_mesher.cpp",
 	"core/register_types.cpp",
 	"core/sdf_grid.cpp",
 	"core/voxel_chunks.cpp",

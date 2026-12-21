@@ -429,26 +429,7 @@ Dictionary VoxelWorld::do_edit(dkv::Shape s, dkv::Mode m, const Transform3D &xf,
 				for (int x = r.cmin[0]; x <= r.cmax[0]; x++)
 					if (dkv::WorldState::Chunk *ch = find_chunk(x, y, z)) ch->version++;
 		st->need_scan |= r.changed;
-		// Mirror the edit into the far levels fine enough to show it, so a crater is still there from afar.
-		// ponytail: far chunks regenerate from the generator when they unload, so a far edit lasts until then.
-		std::vector<dkv::WorldState::Job> jobs;
-		for (int k = 1; r.changed && k <= (int)st->far.size(); k++) {
-			dkv::WorldState::FarLevel &L = st->far[k - 1];
-			if (L.vol->cell > MAX(half.x, MAX(half.y, half.z))) break; // smaller than a cell: only dents the coarse surface
-			memcpy(L.vol->hardness, st->vol->hardness, sizeof L.vol->hardness);
-			memcpy(L.vol->inner, st->vol->inner, sizeof L.vol->inner);
-			L.vol->expose_inner = st->vol->expose_inner;
-			dkv::EditResult fr = L.vol->edit(s, m, {(float)l.origin.x, (float)l.origin.y, (float)l.origin.z}, {(float)half.x, (float)half.y, (float)half.z}, B, (uint8_t)CLAMP(mat, 0, 255), power, strength, sharp, grid);
-			for (int z = fr.cmin[2]; z <= fr.cmax[2]; z++)
-				for (int y = fr.cmin[1]; y <= fr.cmax[1]; y++)
-					for (int x = fr.cmin[0]; x <= fr.cmax[0]; x++) {
-						auto it = L.chunks.find(dkv::ChunkKey(x, y, z));
-						if (it == L.chunks.end()) continue;
-						it->second.version++;
-						dkv::queue_far_mesh(*st, k, it->first, jobs);
-					}
-		}
-		dkv::push_jobs(*st, jobs);
+		// Far levels are never edited (far chunks mesh the pure generator SDF / coarse copies).
 		const float vv = st->vol->cell * st->vol->cell * st->vol->cell;
 		for (int i = 0; i < 256; i++)
 			if (r.removed[i] > 0) {
@@ -766,22 +747,6 @@ Dictionary VoxelWorld::paint_sphere(Vector3 c, float r, int mat, float depth) {
 					st->rescan.push_back(dkv::ChunkKey(x, y, z));
 				}
 	st->need_scan = true;
-	std::vector<dkv::WorldState::Job> jobs;
-	for (int k = 1; k <= (int)st->far.size(); k++) {
-		dkv::WorldState::FarLevel &L = st->far[k - 1];
-		if (L.vol->cell > r) break;
-		memcpy(L.vol->hardness, st->vol->hardness, sizeof L.vol->hardness);
-		const dkv::EditResult fr = L.vol->paint_sphere({(float)l.x, (float)l.y, (float)l.z}, r, (uint8_t)mat, depth);
-		for (int z = fr.cmin[2]; z <= fr.cmax[2]; z++)
-			for (int y = fr.cmin[1]; y <= fr.cmax[1]; y++)
-				for (int x = fr.cmin[0]; x <= fr.cmax[0]; x++) {
-					auto it = L.chunks.find(dkv::ChunkKey(x, y, z));
-					if (it == L.chunks.end()) continue;
-					it->second.version++;
-					dkv::queue_far_mesh(*st, k, it->first, jobs);
-				}
-	}
-	dkv::push_jobs(*st, jobs);
 	const float cell = st->vol->cell;
 	out["changed"] = true;
 	out["volume"] = res.painted * (cell * cell * cell);
@@ -1883,6 +1848,7 @@ Dictionary VoxelWorld::get_stats() {
 	int64_t far_chunks = 0;
 	for (const dkv::WorldState::FarLevel &L : st->far) far_chunks += (int64_t)L.chunks.size();
 	d["far_chunks"] = far_chunks;
+	d["far_sdf"] = !st->far.empty() && st->far[0].sdf;
 	int64_t skirted = 0; // near meshes with skirts: only the ring that meets level 1
 	for (const dkv::WorldState::Chunk &c : st->chunks) skirted += c.skirts && c.tris > 0;
 	d["skirted_meshes"] = skirted;

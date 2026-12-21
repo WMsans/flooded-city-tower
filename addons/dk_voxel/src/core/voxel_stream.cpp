@@ -2,6 +2,7 @@
 // the workers mesh it.
 #include "voxel_world.h"
 #include "voxel_world_state.h"
+#include "adaptive_mesher.h"
 
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -135,10 +136,40 @@ void worker(WorldState &st) {
 				r.frag_boxes[i] = r.job.cores[i]->boxes();
 			}
 		} else if (r.job.level > 0) { // far field: generator only, never saved
-			Volume &fv = *st.far[r.job.level - 1].vol;
-			if (r.job.is_gen) fv.fill_chunk(key.x, key.y, key.z, st.active_generator.get());
-			r.has = r.job.is_gen || fv.mesh_chunk(key.x, key.y, key.z, r.job.lod, r.mesh);
-			if (!r.job.is_gen && r.has) add_skirts(r.mesh, 2.0f * fv.cell); // meets a level twice as coarse
+			const int k = r.job.level;
+			WorldState::FarLevel &L = st.far[k - 1];
+			if (L.sdf) { // adaptive octree DC straight from the generator's SDF: one mesh job, no Volume
+				r.has = true; // an empty mesh is still a meshed chunk (split/hand-off needs lod >= 0)
+				const float ls = CHUNK * st.vol->cell * (float)(k ? 2 << k : 1);
+				const float max_cell = ls / CHUNK; // level's largest leaf cell: 2/4/8/16 m
+				const dkv::Vec3 lo(key.x * ls, key.y * ls, key.z * ls);
+				const dkv::Vec3 hi(lo.x + ls, lo.y + ls, lo.z + ls);
+				const float pad = 2.0f * max_cell; // mesher ghost shell / AO samples outside [lo, hi]
+				int uniform = st.active_generator ? st.active_generator->uniform_region(lo, hi) : 0;
+				std::unique_ptr<dkv::SdfSampler> sdf;
+				if (!uniform && st.active_generator) {
+					sdf = st.active_generator->make_sdf_sampler({lo.x - pad, lo.y - pad, lo.z - pad}, {hi.x + pad, hi.y + pad, hi.z + pad});
+					if (sdf) uniform = sdf->uniform_region(lo, hi);
+				}
+				if (sdf && !uniform) {
+					dkv::AdaptiveMeshOptions opt;
+					opt.max_cell = max_cell;
+					// The leaf size tracks roughly a pixel at each level's distance, so window geometry stays real where it
+					// can be seen and the octree coarsens it only once it is below the pixel footprint (keeps far load bounded).
+					static const float FAR_MIN_CELL[5] = {0.5f, 1.0f, 2.0f, 4.0f, 8.0f};
+					static const float FAR_ERROR[5] = {0.02f, 0.02f, 0.02f, 0.05f, 0.05f};
+					const int ki = CLAMP(k, 1, 4);
+					opt.min_cell = FAR_MIN_CELL[ki];
+					opt.error = FAR_ERROR[ki];
+					r.mesh = dkv::adaptive_mesh_chunk(*sdf, lo, hi, opt);
+					if (!r.mesh.idx.empty()) add_skirts(r.mesh, 2.0f * max_cell); // meets a level twice as coarse
+				}
+			} else {
+				Volume &fv = *L.vol;
+				if (r.job.is_gen) fv.fill_chunk(key.x, key.y, key.z, st.active_generator.get());
+				r.has = r.job.is_gen || fv.mesh_chunk(key.x, key.y, key.z, r.job.lod, r.mesh);
+				if (!r.job.is_gen && r.has) add_skirts(r.mesh, 2.0f * fv.cell); // meets a level twice as coarse
+			}
 		} else if (r.job.is_gen) { // endless: the edited chunk we kept in memory, else the chunk's save file, else generate it
 			std::vector<uint8_t> raw;
 			bool restored = false;

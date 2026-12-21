@@ -150,7 +150,13 @@ void create_far(WorldState &st) {
 	st.far.clear();
 	if (!st.vol || st.vol->bounded) return; // a bounded world is loaded whole
 	st.far.resize((size_t)CLAMP(st.far_levels, 0, 12));
-	for (size_t i = 0; i < st.far.size(); i++) st.far[i].vol = std::make_unique<Volume>(level_size(st, (int)i + 1) / CHUNK);
+	if (st.far.empty()) return;
+	// Generators with an analytic SDF far-mesh straight from it; the rest keep the coarse far Volume path.
+	const bool sdf = st.active_generator && st.active_generator->make_sdf_sampler(Vec3{0, 0, 0}, Vec3{1, 1, 1}) != nullptr;
+	for (size_t i = 0; i < st.far.size(); i++) {
+		st.far[i].sdf = sdf;
+		if (!sdf) st.far[i].vol = std::make_unique<Volume>(level_size(st, (int)i + 1) / CHUNK);
+	}
 }
 
 void free_far(WorldState &st) {
@@ -177,7 +183,7 @@ static void queue_far_mesh(WorldState &st, int k, WorldState::Chunk &c, std::vec
 	if (c.gen_queued || (c.queued && c.queued_version == c.version) || (c.lod >= 0 && c.applied_version == c.version)) return;
 	const Vector3 ctr = center(st, k, key);
 	c.out_of_reach = !in_reach(st, k, ctr);
-	if (c.out_of_reach || !neighbors_generated(st, k, key)) return; // a neighbour's generate result retries
+	if (c.out_of_reach || (!L.sdf && !neighbors_generated(st, k, key))) return; // a neighbour's generate result retries
 	c.queued = true;
 	c.queued_version = c.version;
 	WorldState::Job j;
@@ -187,6 +193,8 @@ static void queue_far_mesh(WorldState &st, int k, WorldState::Chunk &c, std::vec
 	j.lod = k == 1 ? 1 : 2; // level 1 stays sharper where it meets the near field; coarser levels collapse further
 	j.version = c.version;
 	j.prio = priority(st, k, ctr);
+	// SDF far chunks are expensive; keep them behind near-field streaming and meshing jobs.
+	if (L.sdf) j.prio += 256.0f;
 	out.push_back(std::move(j));
 }
 
@@ -254,7 +262,7 @@ bool stream_far(WorldState &st) {
 			it = L.chunks.erase(it);
 			chunk_changed(st, k, gone.back());
 		}
-		L.vol->remove_chunks(gone);
+		if (L.vol) L.vol->remove_chunks(gone);
 		for (const WorldState::Viewer &v : st.active_viewers) {
 			const float r = v.view_distance * (float)(1 << k) + s, h = v.vertical_view_distance * (float)(1 << k) + 3.0f * s;
 			const int x0 = (int)std::floor((v.pos.x - r) / s), x1 = (int)std::floor((v.pos.x + r) / s);
@@ -272,14 +280,18 @@ bool stream_far(WorldState &st) {
 						nc.key = key;
 						nc.level = (int8_t)k;
 						nc.offset = ctr - Vector3(0.5f, 0.5f, 0.5f) * s;
-						nc.gen_queued = true;
-						WorldState::Job j;
-						j.gen = st.generation;
-						j.is_gen = true;
-						j.level = (int8_t)k;
-						j.key = key;
-						j.prio = priority(st, k, ctr);
-						jobs.push_back(std::move(j));
+						if (L.sdf) { // one adaptive mesh job straight from the SDF: no generate stage
+							queue_far_mesh(st, k, nc, jobs);
+						} else {
+							nc.gen_queued = true;
+							WorldState::Job j;
+							j.gen = st.generation;
+							j.is_gen = true;
+							j.level = (int8_t)k;
+							j.key = key;
+							j.prio = priority(st, k, ctr);
+							jobs.push_back(std::move(j));
+						}
 					}
 		}
 		push_jobs(st, jobs);
@@ -309,7 +321,7 @@ void apply_far(WorldState &st, VoxelWorld &world, const Transform3D &gx, WorldSt
 			c.lod = r.job.lod;
 			chunk_changed(st, k, c.key, &c);
 		}
-		queue_far_mesh(st, k, c.key, jobs); // edited again while it was meshing
+		if (!L.sdf) queue_far_mesh(st, k, c.key, jobs); // edited again while it was meshing (no far edits in SDF mode)
 	}
 	push_jobs(st, jobs);
 }

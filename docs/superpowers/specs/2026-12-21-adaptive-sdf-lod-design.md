@@ -23,22 +23,23 @@ geometry, so only an error-bounded octree keeps them as geometry.
 | | Decision | |
 |---|---|---|
 | LOD mechanism | Adaptive octree Dual Contouring sampling the analytic SDF directly, for far chunks | user |
-| Detail at distance | Real window geometry is preserved in every far level; window size/pitch is not scaled up to survive coarse cells | user |
-| Generator | Reduced to one cell-independent SDF (distance + material); every `cell`-driven geometry gate and `far_visible` filter is deleted | my call |
+| Detail at distance | Real window geometry is preserved as geometry wherever the far leaf can resolve it; window size/pitch is never enlarged or hand-scaled to survive coarse cells. The octree leaf shrinks toward a pixel footprint with distance (L1 1 m, L2 2 m, L3 4 m, L4 8 m) | user + my call |
+| Generator | Reduced to one cell-independent SDF (distance + material); every runtime `cell`-driven geometry gate and `far_visible` filter is deleted | my call |
 | Near field | Unchanged: uniform 0.5 m `Volume`, existing mesher, collision, edits and chemistry | my call |
 | Far levels | Keep the existing 4 levels, 16-cell chunk grids (32/64/128/256 m), reach doubling, and split/hide hand-over; each level's old cell size (2/4/8/16 m) becomes its **largest** leaf cell, not its sampling cell | my call |
-| Error budget | One geometric QEF error budget for all far levels, tuned to retain the window grid (starting near the near field's LOD1 error, about 7 cm RMS) | my call |
+| Per-level detail | Leaf/budget table L1 1 m / 0.02 m², L2 2 m / 0.02 m², L3 4 m / 0.05 m², L4 8 m / 0.05 m²: windows stay real out to ~512 m; beyond that the adaptive octree simplifies sub-pixel detail automatically | my call |
 | Far chunk jobs | One worker job builds the adaptive mesh straight from the SDF; far chunks no longer keep a `Volume` | my call |
-| Far edits | Shape edits are recorded in a per-level overlay shared by all its chunks and applied as analytic CSG in the far sampler, so neighbouring chunks see the same field on their shared face; entries drop when no loaded chunk in the level overlaps them, matching today's far-edit lifetime | my call |
+| Far edits | None: the game never edits terrain in the far field, so `do_edit`/paint no longer mirror into far levels and the adaptive sampler reads the pure city SDF | user |
 | Other generators | A generator that does not provide an SDF keeps the existing coarse far path; `CityTerrain` is the first SDF generator | my call |
 | Seams | Adjacent far chunks derive the same boundary-cell subdivision from the SDF on their shared face; skirts stay for near/far and level boundaries | my call |
 
 ## Goals
 
-1. Buildings beyond 128 m show the carved window grid as real geometry, at every far level, anywhere the geometry is
-   resolvable on screen.
-2. The generator has one definition of the city: no `cell > 1.5f`, `cell <= 1.5f`, `far_visible` or equivalent LOD branches
-   in geometry or material.
+1. Buildings beyond 128 m show the carved window grid as real geometry wherever the geometry is resolvable on screen
+   (the detailed L1/L2 range, 128–512 m); outer levels coarsen sub-pixel detail automatically by their leaf/pixel
+   footprint instead of hand-authoring coarse geometry.
+2. The generator has one definition of the city: no runtime `cell > 1.5f`, `cell <= 1.5f`, `far_visible` or equivalent
+   LOD branches in geometry or material.
 3. The near field's meshes, collision, chemistry, dig/spray edits and save behaviour are unchanged.
 4. Far chunk streaming keeps working: async generation, distance priority, split/hide without holes, no cracks between
    same-level chunks.
@@ -57,8 +58,8 @@ look; far-chunk collision, chemistry or saves; persisting far edits after a chun
 - **Window geometry enlarged to survive sampling.** The grid must keep its physical size and proportions.
 - **A fake far look.** No window textures, normal maps, impostors or screen-space pattern standing in for geometry.
 - **Cracks or holes at chunk or level boundaries** hidden by making chunks overlap or by culling near chunks early.
-- **Silent detail loss for speed.** If the error budget has to rise or a distance formula is introduced to meet the frame
-  gate, that is a visible trade-off to report, not a hidden constant.
+- **Silent detail loss for speed.** The per-level leaf/budget table is the documented trade-off; any further coarsening
+  to meet the frame gate must be reported, not hidden.
 
 ## Constraints
 
@@ -103,8 +104,13 @@ the existing benchmark gate; near cell size is 0.5 m; the city's `WORLD_SCALE` a
   still a lower bound on distance to the true zero set. The test for skipping a cell is `min corner bound >
   cell diagonal` (and the solid-inside counterpart), with no additional constant added.
 - The generator is evaluated through a chunk-scoped sampler that caches the POI/prop lists overlapping the chunk (the same
-  AABB culling `generate_block` already does) so a worker does not rescan every POI per sample. The sampler is per chunk,
-  const, and deterministic.
+  AABB culling `generate_block` already does) so a worker does not rescan every POI per sample. Each POI's ~500 scatter
+  props are indexed by a reach-box grid + BVH: `sample()` full-evaluates only props whose reach box contains the point,
+  keeps the original macro→carves→adds merge order, and substitutes a conservative lower bound for skipped props
+  (measured ~8.6→2.7 µs/sample, field/material unchanged). The sampler is per chunk, const, and deterministic.
+- Prop scatter layout keeps its construction-time legacy probe (`PROBE_CELL = 2.0`, `PROBE_NEAR_CELL = 0.5`) so prop
+  positions on fixed seeds stay byte-identical; that probe is not part of the runtime SDF and is used only while the
+  `CityTerrain` layout is built.
 - **Delete every cell-dependent geometry gate.** The `if (cell > 1.5f)` shell branch in `add_solid_building`, all
   `cell <= 1.5f` detail gates (buildings, walls, ships, spires, floating islands, islands, docks, cranes, glass panes,
   carved holds, merlons, overgrowth, crag noise), the `cell > 2.0f`/`cell <= 2.5f` variants, `far_visible` prop filtering
@@ -147,10 +153,13 @@ AO, `MeshData` layout):
     neighbouring chunks evaluate the same SDF on the same face and therefore produce identical border cells without
     communicating.
   - between near/far and between far levels, keep the existing split/hide hand-over and `add_skirts` behaviour.
-- **Budget**: the error budget is a constant in metres² (or solved RMS error in metres) shared by all far levels; the
-  starting value is the near mesher's LOD1 order of error (about 7 cm RMS). It is a single tunable setting on the
-  `VoxelWorld`/mesher, not per level. Finer tuning is by measurement; a budget that stops showing windows fails the
-  first goal.
+- **Budget**: each far level picks its finest leaf and QEF error from its typical distance, so leaves track a pixel
+  footprint while still resolving the window grid at L1/L2: L1 (128–256 m) 1 m / 0.02 m²; L2 (256–512 m) 2 m / 0.02 m²;
+  L3 (512–1024 m) 4 m / 0.05 m²; L4 (1024–2048 m) 8 m / 0.05 m². These live in `voxel_stream.cpp`'s far SDF worker;
+  the mesher itself takes them as options. Measured on seed 7 with all four levels: ~5.4 M total scene triangles
+  (near ~0.5 M), ~7.5 s to quiet in a rendered window, 720p p99 8.7 ms on the RTX 4070 laptop. Raising L3 to 2 m leaves
+  window pockets slightly crisper at ~600 m but costs ~9.3 M triangles and ~17.5 s to quiet; that trade-off is measured,
+  not guessed.
 
 ### 3. Far field and streaming (`voxel_far.cpp`, `voxel_stream.cpp`, `voxel_world.{h,cpp}`, `voxel_world_state.h`)
 
@@ -160,16 +169,14 @@ AO, `MeshData` layout):
 - A far chunk is queued directly for one mesher job (adaptive octree build + DC from the chunk's SDF sampler). The
   separate far generate stage, `neighbors_generated` gate and far-volume storage go; the job returns emptiness or a
   `MeshData`, applied through the existing `upload_chunk` path. `Chunk.lod` keeps marking "meshed" for the split logic.
-- Because every far level uses the same SDF and error budget, a building's window grid is preserved at levels 1–4; only
-  root cell/chunk size and reach differ.
-- **Far edits**: `do_edit` no longer edits far volumes. Each far level holds a shared edit overlay: the shape edit
-  (shape, mode, transform, extents, material, and a snapshot of the SDF grid for `MESH` builds/erases) is added to the
-  overlay of every far level with a chunk whose AABB expanded by the edit's reach/SDF band overlaps, and those chunks are
-  re-queued. The adaptive sampler applies every overlapping overlay op as CSG: `BUILD` unions the shape distance
-  (+material), `ERASE` subtracts it, `SMOOTH` is approximated or skipped far away. Because the overlay is per level and
-  its overlap test includes the band, both chunks either side of a shared face evaluate the same edited field and their
-  boundary subdivisions still agree. An overlay entry is dropped when no loaded chunk in that level overlaps it, matching
-  the current "far edits last until unload" behaviour. Chemistry/erosion edits stay near-only as they already do.
+- Every far level samples the same SDF; the level's root size/chunk extent/reach and its leaf/error entry in the table
+  above are what differ. Levels 1–2 keep the window grid as geometry; levels 3–4 automatically simplify sub-pixel detail.
+  Empty/solid chunks are classified cheaply before sampling (`Generator::uniform_region` / `SdfSampler::uniform_region`),
+  cutting ~18 k streamed far chunks to ~2.6 k content chunks around spawn, and SDF far jobs carry a priority bias so
+  near-field chunks always stream first.
+- **Far edits**: none. The game's edits (dig, spray, explosions, chemistry, erosion) happen within the near field and
+  never matter to visible far chunks, so `do_edit`, `paint_sphere` and chemistry stop mirroring into far levels. Far
+  chunks always mesh the pure city SDF; chemistry/erosion stay near-only as they already do.
 - Non-SDF generators keep the old far-volume path unchanged.
 - Near field code paths (`Volume`, `mesh_chunk`, `scan_chunk`, collision, chemistry) are untouched.
 
@@ -188,18 +195,19 @@ AO, `MeshData` layout):
   a far viewpoint. A skirt hiding a large hole is a failure.
 - **Near-field regression.** Removing cell gates must not change the near 0.5 m city. Diff block outputs against the
   current generator on fixed seeds as part of the selftest before deleting the old branches.
-- **Edit overlay cost.** Snapshotting SDF grids for `MESH` edits in the per-level overlays could grow memory; cap or
-  prune entries once no loaded chunk overlaps them while keeping craters from shape edits.
+- **Far-edit regression check.** Removing far edit mirroring means a crater made near the player is not shown by a far
+  chunk that later comes into view from a distance. The user has accepted this; keep it out of the adaptive sampler.
 
 ## Done means
 
-- Every far level draws buildings with the carved window grid; a screenshot from 128–512 m shows windows on skyline
-  buildings instead of blank shells.
-- `CityTerrain` has one cell-independent SDF; no `cell`-driven geometry/material LOD branch and no `far_visible` remains.
+- Buildings at 128–512 m (far levels 1–2) draw the carved window grid; a 150 m screenshot shows windows on skyline
+  buildings instead of blank shells, and the 600 m view is checked too.
+- `CityTerrain` has one cell-independent runtime SDF; no `cell`-driven geometry/material LOD branch and no `far_visible`
+  remains in the field functions (the construction-time scatter probe is documented above).
 - Core selftest covers: cell-independence and conservative SDF bounds; adaptive mesher collapsing a flat plane; a window
   facade refined from a coarse root with real recessed pocket geometry; adjacent-chunk boundary agreement; determinism
-  and thread parity; far edit overlay shared-face agreement. The headless Godot suite and `tests/run.sh` pass, with
-  `test_city` updated for the cell-independent `is_solid_lod`.
+  and thread parity. The headless Godot suite and `tests/run.sh` pass, with `test_city` updated for the cell-independent
+  `is_solid_lod`.
 - Near meshes are unchanged on fixed seeds; near collision, dig/spray and chemistry behave as before.
 - `benchmarks/bench_city.gd` runs and its numbers are reported; `ENGINE_VERSIONS.md` lists the dk_voxel changes
   (`city_terrain`, `adaptive_mesher`, `terrain_resources`, `voxel_far`, `voxel_stream`, `voxel_world`, `voxel_world_state`,
@@ -209,6 +217,5 @@ AO, `MeshData` layout):
 
 The exact C++ SDF interface and chunk-sampler caching; how the conservative distance bound is derived from the field's
 primitives and blends; octree node memory layout and corner-sample deduplication; the 2:1 balance and boundary-quadtree
-details; how `SMOOTH` and `MESH` edit overlays are represented; worker job sizing or splitting if one chunk's adaptive
-mesh job stalls the queue; and the numeric starting values for the error budget and conservative bound, tuned against
-the selftest facade and the benchmark.
+details; worker job sizing or splitting if one chunk's adaptive mesh job stalls the queue; and the numeric starting
+values for the error budget and conservative bound, tuned against the selftest facade and the benchmark.

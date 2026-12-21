@@ -50,7 +50,6 @@ struct CityProp {
 	float noise_amp = 0.0f;
 	float blend_k = 0.0f; // > 0: smooth-union radius (m) so rock/foliage clusters fuse into cohesive formations
 	bool carve = false;
-	bool far_visible = false;
 	Vec3 bmin{0, 0, 0}, bmax{0, 0, 0};
 };
 
@@ -78,6 +77,8 @@ struct CityTerrain : Generator {
 
 	explicit CityTerrain(uint32_t seed);
 	void generate_block(const int origin[3], float cell, Voxel out[512]) const override;
+	std::unique_ptr<SdfSampler> make_sdf_sampler(const Vec3 &lo, const Vec3 &hi) const override;
+	int uniform_region(const Vec3 &lo, const Vec3 &hi) const override;
 	Voxel voxel(int x, int y, int z, float cell) const; // the one voxel, as generate_block makes it
 	bool solid(Vec3 p, float cell = 0.5f) const;
 	uint8_t material(Vec3 p, float cell = 0.5f) const; // solid voxel's material, or 255 for air
@@ -90,6 +91,9 @@ struct CityTerrain : Generator {
 	std::vector<Vec3> feature_points(const std::string &kind) const;
 
 private:
+	float feature_ceiling = 0.0f; // highest possible solid/SDF surface y, with safety margin
+	float solid_floor = 0.0f; // below this y the field is provably solid everywhere
+	struct Sampler;
 	bool lay_out(uint32_t attempt);
 	void place_pedestals();
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;

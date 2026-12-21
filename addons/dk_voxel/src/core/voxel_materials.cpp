@@ -91,6 +91,7 @@ void dkv::apply_material_rules(WorldState &st) {
 		for (WorldState::Chunk &c : st.chunks) c.version++;
 		std::vector<WorldState::Job> jobs;
 		for (int k = 1; k <= (int)st.far.size(); k++) {
+			if (!st.far[k - 1].vol) continue; // SDF far chunks have no Volume and no water surfaces
 			st.far[k - 1].vol->water_id = wid;
 			for (auto &[key, c] : st.far[k - 1].chunks) {
 				c.version++;

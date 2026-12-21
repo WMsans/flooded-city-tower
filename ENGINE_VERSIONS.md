@@ -12,10 +12,21 @@ To update the copy, re-export it and re-apply what is listed here.
 
 dk_voxel:
 
-- `src/terrain/city_terrain.{h,cpp}`: new, the city generator.
+- `src/terrain/city_terrain.{h,cpp}`: new, the city generator; one cell-independent analytic SDF with a chunk-scoped
+  `Sampler` (cached POIs/props, conservative distance bounds) for adaptive far meshing.
+- `src/core/adaptive_mesher.{h,cpp}`: new, error-bounded adaptive octree Dual Contouring over a `SdfSampler` (QEF
+  error budget, conservative-bound pruning, matching border cells across same-level chunk faces).
+- `src/core/voxel_generator.h`: `SdfSample`/`SdfSampler` and the optional `Generator::make_sdf_sampler` interface;
+  generators without it keep the coarse far path.
 - `src/terrain/terrain_resources.{h,cpp}`: `CityTerrainGenerator`, and its registration.
-- `SConscript`, `SConstruct`: one line each, compiling `city_terrain.cpp`.
-- `src/selftest.cpp`: the "city generator" checks.
+- `SConscript`, `SConstruct`: one line each, compiling `city_terrain.cpp`; `adaptive_mesher.cpp` in `SConscript` and
+  the core self-test.
+- Far SDF LOD: `src/core/voxel_far.cpp` (`FarLevel::sdf`, no far `Volume`, far job priority bias), `voxel_stream.cpp`
+  (one adaptive mesh job straight from the SDF with the per-level leaf/error table and uniform-region culling, skirts),
+  `voxel_world_state.h` (`FarLevel::sdf`), `voxel_world.cpp` (removed far-edit mirroring in `do_edit`/`paint_sphere`,
+  `far_sdf` stat), `voxel_materials.cpp`: far chunks mesh the generator SDF when it provides one; non-SDF generators keep
+  the coarse path. `Generator`/`SdfSampler` also expose `uniform_region` empty/solid classification.
+- `src/selftest.cpp`: the "city generator", cell-independence/SDF-sampler and adaptive mesher checks.
 - `water/scene_color_effect.gd`: returns early with no RenderingDevice (headless), as the cel and underwater effects do.
 - `src/terrain/city_terrain.h`: `CITY_GLASS` (24) appended, matching `game/materials`; the generator places none.
 - Frost (plan 3): `src/core/chemistry/rules/25_frost.cpp` (new field and rule, and a contact pass), `chem.h` (`KEEP`,
