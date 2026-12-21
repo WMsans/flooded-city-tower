@@ -1,5 +1,5 @@
 class_name Haze
-## Smoke and dust hanging in the air for a while: what climbers cannot see through.
+## Smoke and dust hanging in the air for a while: what players cannot see through.
 
 static var _clouds: Array = [] ## [centre, radius, until (seconds)]
 

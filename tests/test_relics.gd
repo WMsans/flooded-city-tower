@@ -127,7 +127,7 @@ func _run() -> void:
 	check(watch.bounces == [&"rubber"] and watch.ticks == 1, "bounce and air-tick hooks dispatch with their arguments")
 
 	print("the relic pool")
-	check(Relics.ids().size() == 38, "thirty-eight relics in the catalog so far (%d)" % Relics.ids().size())
+	check(Relics.ids().size() == 37, "thirty-seven relics in the catalog so far (%d)" % Relics.ids().size())
 	for id in Relics.ids():
 		var r := Relics.make(id)
 		check(r.id() == id and r.title() != "" and r.blurb() != "" and r.tier() != &"" and Relics.TIER_COLOR.has(r.tier())
@@ -192,7 +192,6 @@ func _run() -> void:
 		&"backdraft": ["Backdraft", "Stronger spray recoil thrust."],
 		&"featherweight": ["Featherweight", "Chance for shots to cost zero tank."],
 		&"salvo_pump": ["Salvo Pump", "Every Nth siphon pulse yields double."],
-		&"footing_spray": ["Footing Spray", "Spraying nearby refills climbing grip."],
 		&"soft_touch": ["Soft Touch", "Your own sprayed builds cushion falls."],
 	}
 	for id: StringName in common_meta:
@@ -282,22 +281,6 @@ func _run() -> void:
 	salvo_pulse.call(1)
 	check(salv.tank.total() == 13, "salvo pump 2: every 5th pulse doubles (%d)" % salv.tank.total())
 	salv.queue_free()
-
-	var fp: Player = load("res://game/player/player.tscn").instantiate()
-	fp.is_local = false
-	_root.add_child(fp)
-	await step(1)
-	fp.sprayer.relics.add(&"footing_spray")
-	fp.grip = 0.0
-	var fp_hit := {"kind": &"terrain", "position": fp.camera.global_position - fp.camera.global_basis.z * 3.0,
-		"normal": Vector3.BACK, "collider": null, "material": Mat.FOAM, "units": 1}
-	fp.sprayer.relics.emit(&"on_impact", [Shot.stream(Mat.FOAM, {}), fp_hit])
-	check(is_equal_approx(fp.grip, Player.GRIP * 0.4), "footing spray 1: a wall 3 m away restores grip to 2.8 (%.2f)" % fp.grip)
-	fp.grip = 0.0
-	fp.sprayer.relics.add(&"footing_spray")
-	fp.sprayer.relics.emit(&"on_impact", [Shot.stream(Mat.FOAM, {}), fp_hit])
-	check(is_equal_approx(fp.grip, Player.GRIP * 0.7), "footing spray 2: restores grip to 4.9 (%.2f)" % fp.grip)
-	fp.queue_free()
 
 	var soft := RelicSet.new()
 	soft.add(&"soft_touch")
@@ -982,7 +965,7 @@ func _run() -> void:
 	cp.sprayer.relics.reset()
 	for id in Relics.ids():
 		cp.sprayer.relics.add(id)
-	check(cp.sprayer.relics.items.size() == 38, "all 38 relics held once (%d)" % cp.sprayer.relics.items.size())
+	check(cp.sprayer.relics.items.size() == 37, "all 37 relics held once (%d)" % cp.sprayer.relics.items.size())
 	cp.global_position = Vector3(-6.0, 2.1, 0.0)
 	cp.rotation = Vector3.ZERO
 	cp.camera.rotation.x = 0
@@ -996,6 +979,6 @@ func _run() -> void:
 		cp.sprayer.spray_once()
 		await step(1)
 	await wait(1.2)
-	check(cp.sprayer.relics.items.size() == 38, "100 sprays with all 38 relics held once: no script errors")
+	check(cp.sprayer.relics.items.size() == 37, "100 sprays with all 37 relics held once: no script errors")
 	cp.queue_free()
 	up.queue_free()

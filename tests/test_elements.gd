@@ -205,31 +205,9 @@ func _run() -> void:
 	p_base.queue_free()
 	p_side.queue_free()
 
-	var cpad := Vector3(28, 10, -14)
-	c.world.build_box(Transform3D(Basis(), cpad), Vector3(4, 0.5, 4), Mat.CONCRETE, true)
-	var cwall := Vector3(cpad.x - 2.0, cpad.y + 3.5, cpad.z)
-	c.world.build_box(Transform3D(Basis(), cwall), Vector3(0.5, 3.0, 2.0), Mat.BRICK, true)
 	var fpad := Vector3(28, 10, 14)
 	c.world.build_box(Transform3D(Basis(), fpad), Vector3(4, 0.5, 4), Mat.CONCRETE, true)
 	await settle(c.world)
-
-	var p_climb := player(c, Vector3(cpad.x - 0.6, cpad.y + 0.52, cpad.z))
-	p_climb.rotation.y = PI * 0.5
-	p_climb.intent = {"move": Vector2(0, -1)}
-	check(await until(2.0, func() -> bool: return p_climb.state == Player.CLIMB and p_climb.global_position.y > cpad.y + 1.5),
-		"climber latched onto dry brick wall")
-	var climb_y0 := p_climb.global_position.y
-	Geyser.erupt(c, Vector3(cpad.x - 1.0, cpad.y + 0.52, cpad.z))
-	var climb_apex := climb_y0
-	var stayed_unlatched := true
-	for i in 80:
-		await step(1)
-		climb_apex = maxf(climb_apex, p_climb.global_position.y)
-		if i >= 2 and p_climb.state == Player.CLIMB:
-			stayed_unlatched = false
-	check(stayed_unlatched and climb_apex - climb_y0 >= 12.0,
-		"climber holding forward is released and launched by geyser (rise=%.2f m)" % (climb_apex - climb_y0))
-	p_climb.queue_free()
 
 	var p_fall := player(c, Vector3(fpad.x, fpad.y + 40.0, fpad.z))
 	await until(2.0, func() -> bool: return p_fall.global_position.y < fpad.y + 10.0)

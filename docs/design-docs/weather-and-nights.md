@@ -12,7 +12,7 @@ Detailed systems specification for **Flooded City Tower**'s five-night escalatio
 
 With zero enemies and zero combat, **weather + height + the rising flood** create the core nightly tension. Rather than making every storm punish shelter (which would collapse all runs into pure running/escaping), nights balance **two opposing architectural demands**:
 
-* **3 Shelter-Rewarding Fronts (`Cold Snap`, `Storm Debris`, `Cyclone`):** Genuinely reward pre-dusk fortification, leeward siting, roof armoring, and active shelter upkeep—while **brutally punishing exposed escapers** caught running, climbing, or sailing in the open. *(No arbitrary interior cave-ins or anti-camp cheats when players build proper shelter.)*
+* **3 Shelter-Rewarding Fronts (`Cold Snap`, `Storm Debris`, `Cyclone`):** Genuinely reward pre-dusk fortification, leeward siting, roof armoring, and active shelter upkeep—while **brutally punishing exposed escapers** caught running or sailing in the open. *(No arbitrary interior cave-ins or anti-camp cheats when players build proper shelter.)*
 * **3 Relocation-Forcing Fronts (`Surge`, `Thunderstorm`, `Heatwave`):** Actively break static camping—flushing players out of stationary boxes, steel bunkers, and baking perches, forcing mid-night vertical building, cool-surface hopping, or risky relocations.
 * **Push-Pull Pairings (Nights 4–5):** Pairing one Shelter-Rewarding front with one Relocation-Forcing front creates signature dilemmas where *both* impulses collide (e.g., *Storm Debris + Surge* forces extruding a roofed tower upward floor-by-floor; *Cyclone + Thunderstorm* forces leaving a leeward steel tower or insulating it with scarce Rubber; *Cold Snap + Surge* forces hauling live fire upward before the flood drowns the hearth).
 * **Telegraphed Squalls & Lulls:** Active fronts breathe in readable waves—**~15–20 s intense squall peaks** separated by **~10–15 s lulls** (plus **~2 s static crackle telegraphs** before lightning strikes). Squalls test architecture and nerve; lulls create frantic *PEAK* × *Overcooked* sprint, patch, and rescue windows.
@@ -52,7 +52,7 @@ The hazard numbers in `balancing-and-pacing.md` §4 are the full-altitude values
 ## 3. Primary Fronts: Shelter-Rewarding (Punish Exposed Escapers)
 
 ### 3.1 Cold Snap (Blizzard)
-* **Strategic Role:** Rewards enclosed wind-tight shelter around an actively stoked **Timber / Char hearth**; punishes exposed sprinting, wet climbing, and unheated stone/steel boxes.
+* **Strategic Role:** Rewards enclosed wind-tight shelter around an actively stoked **Timber / Char hearth**; punishes exposed sprinting, wet bodies, and unheated stone/steel boxes.
 * **Squall / Lull Rhythm:**
   * *Baseline (Lull):* Ambient chill (`-15°C` effective) steadily drains body warmth **even inside unheated walls or carved steel** unless standing within **~6 m** of live fire (`burn > 0` or `temperature >= 250°C`). Wet surfaces slowly frost over.
   * *Squall (Blizzard Whiteout, ~15–20 s):* Wind-driven freeze spikes thermal drain **2.5×** on exposed players (windbreak walls cut squall multiplier back to `1.0×`), reduces visibility in swirling snow, and flash-freezes any wet surfaces into slick Ice or hard Permafrost.
@@ -62,22 +62,22 @@ The hazard numbers in `balancing-and-pacing.md` §4 are the full-altitude values
   * Wet players freeze **2× faster**; falling into water or riding a Steam Geyser mid-Cold Snap is an immediate hypothermia emergency.
 
 ### 3.2 Storm Debris (Hail & Falling Wreckage)
-* **Strategic Role:** Rewards building/holding a **roofed shelter** armored with H3–H5 masonry/steel (patching breaches in lulls); brutally punishes exposed runners, climbers, and open perches.
+* **Strategic Role:** Rewards building/holding a **roofed shelter** armored with H3–H5 masonry/steel (patching breaches in lulls); brutally punishes exposed runners and open perches.
 * **Squall / Lull Rhythm:**
   * *Lull (~10–15 s):* Light stray hail pings; safe window to sprint between buildings, harvest fallen shards, or patch roof damage.
   * *Squall (Wreckage Barrage, ~15–20 s):* Sky shadows and whistling telegraphs (~1.2 s warning) precede waves of falling city wreckage/hail impacting sky-facing surfaces around players.
 * **Impact & Material Hardness Rules:**
-  * **Exposed Players:** Direct hit deals heavy impact damage + knockback/ragdoll (flinging climbers off walls and runners off ledges).
+  * **Exposed Players:** Direct hit deals heavy impact damage + knockback/ragdoll (flinging runners off ledges).
   * **H1–H2 Roofs (`Foam`, `Rubble`, `Timber`, `Ice`, `Glass`, `Rubber`):** Smashed straight through on a single heavy debris hit—leaving gaping holes that require immediate re-roofing.
   * **H3–H4 Roofs (`Concrete`, `Brick`, `Permafrost`, `Rock`, `Rusted Steel`):** Absorbs **2–3 direct hits** before cracking/breaching (degrading `Concrete` → `Broken Concrete` → breach), creating tense *Overcooked* ceiling-patching during lulls.
   * **H5 Roofs (`Pure Steel`):** **Withstands debris impacts intact**—a legitimate late-game payoff for earning Intake 5 or forging Rusted Steel with Char/Boilers.
   * **No Fake Interior Collapse:** A solid roof genuinely protects everything beneath it; the threat is getting caught outside, losing a flimsy roof, or being forced out from underneath by a paired Relocation front.
 
 ### 3.3 Cyclone (Directional Gale)
-* **Strategic Role:** Rewards building thick **leeward windbreak walls**, sheltering in leeward skyscraper canyons, and **magnet-anchoring** metal-ballasted rafts; brutally punishes exposed high peaks, narrow bare skybridges, mid-air climbs, and light rafts.
+* **Strategic Role:** Rewards building thick **leeward windbreak walls**, sheltering in leeward skyscraper canyons, and **magnet-anchoring** metal-ballasted rafts; brutally punishes exposed high peaks, narrow bare skybridges, and light rafts.
 * **Squall / Lull Rhythm:**
   * *Heading:* Fixed directional heading broadcast on the midday horizon (slight `±15°` organic flutter, never random 180° flips—so a properly placed leeward wall genuinely holds all night).
-  * *Lull (~10–15 s):* Moderate steady breeze (`0.3×` gust force); safe to sprint across open bridges, climb, or adjust anchor ballast.
+  * *Lull (~10–15 s):* Moderate steady breeze (`0.3×` gust force); safe to sprint across open bridges or adjust anchor ballast.
   * *Squall (Gale Gust, ~15–20 s):* Audible howl + sweeping air streaks (~2 s telegraph), then full directional wind force (`1.0×`) flings unanchored exposed players downwind, strongly deflects sprayed shot arcs, violently shoves/capsizes light rafts, and whips any open fires downwind (leaping flames across gaps!).
 * **Leeward Shelter & Counterplay:**
   * **Wall Occlusion Raycast (Required Delta for `wind.gd`):** Solid voxel walls/terrain upwind within ~12 m block wind force (`0.05×` residual draft), making leeward coves and player-built curved windbreaks completely reliable.
@@ -89,7 +89,7 @@ The hazard numbers in `balancing-and-pacing.md` §4 are the full-altitude values
 ## 4. Primary Fronts: Relocation-Forcing (Break Static Camping)
 
 ### 4.1 Surge (Accelerated Flood & Scalding Steam)
-* **Strategic Role:** Punishes low/mid static camps, dug-out caves, and lingering on rafts; forces rapid upward tower building, pre-built escape bridges, or climbs to Floating Islands / Beacon Spire.
+* **Strategic Role:** Punishes low/mid static camps, dug-out caves, and lingering on rafts; forces rapid upward tower building, pre-built escape bridges, or launches to Floating Islands / Beacon Spire.
 * **Squall / Lull Rhythm:**
   * *Continuous Floor Pressure:* Tonight's permanent flood rises **1.5× faster and higher** (`RunClock.rise_scale = 1.5`), swallowing entire city tiers in one night.
   * *Squall (Scalding Flood-Steam Vents, ~15–20 s):* Boiling dark-red/orange steam surges upward from the rising flood into **enclosed low hollows and rooms within ~12 m above the waterline**, dealing steady scald damage at a base of **`18 HP/s`** (scaled by `s_body`) and flushing out players hunkered in carved skyscraper pockets.
@@ -101,7 +101,7 @@ The hazard numbers in `balancing-and-pacing.md` §4 are the full-altitude values
 ### 4.2 Thunderstorm (Lightning, Craters & Shock Circuits)
 * **Strategic Role:** Punishes camping atop or inside bare conductive **Steel skyscrapers**, standing on soaked floors, and waterproofing roofs with **Oil**; forces active relocation off charged roofs, **scarce Rubber insulation**, or sacrificial lightning-rod spires.
 * **Squall / Lull Rhythm:**
-  * *Continuous Baseline:* Includes full **Downpour** rain (soaking sky-facing surfaces, shedding climbing, dousing exposed flames).
+  * *Continuous Baseline:* Includes full **Downpour** rain (soaking sky-facing surfaces, dousing exposed flames).
   * *Telegraphed Strike Cycle (~10–14 s intervals, faster in squalls):* Scans within `30 m` of players for the **highest exposed conductor** (`Steel`, `Rusted Steel`, or soaked player/surface). Target point crackles brightly with rising blue arcs and loud static hiss for **~2.0 s** before the bolt slams down.
 * **Strike Effects & Counterplay:**
   * **Roof Cratering:** Blasts a crater (~2 m radius) through H1–H4 roofs; **H5 Steel** survives structurally *but* conducts a lethal **Charge wavefront (`charge = 1.0`)** through the entire connected steel structure and any touching wet floors!
@@ -129,7 +129,7 @@ Modifier fronts never roll alone on Nights 2–5—they always layer onto a comp
 
 | Modifier Front | Systemic Effect | Signature Amplification |
 |---|---|---|
-| **Downpour (Rain)** | Steadily soaks all sky-facing surfaces (`wetness → 1.0`), immediately **shedding climbing grip** on exposed walls, turning `Rubble`/`Sand` into slick `Sludge`, and extinguishing unroofed flames (unless protected by a roof or **Oil waterproofing**). | *+ Cold Snap:* Flash-freezes entire skyline into slick ice & cracks wet masonry. *+ Cyclone:* Wet footing + gale gusts = maximum blow-off chaos. *+ Surge:* Blocks emergency bare-wall climbing, forcing sprayed stairs/launches. |
+| **Downpour (Rain)** | Steadily soaks all sky-facing surfaces (`wetness → 1.0`), turning `Rubble`/`Sand` into slick `Sludge`, and extinguishing unroofed flames (unless protected by a roof or **Oil waterproofing**). | *+ Cold Snap:* Flash-freezes entire skyline into slick ice & cracks wet masonry. *+ Cyclone:* Wet footing + gale gusts = maximum blow-off chaos. *+ Surge:* Slick escape routes force sprayed stairs or launches instead of running. |
 | **Fog** | Dense mist collapses sightlines to **~8–15 m** (thickest at high altitude). Live firelight (**Timber/Char beacons**) and electrical arcs cut cleanly through the mist. | *+ Any Relocation Front (Surge / Thunderstorm / Heatwave):* Turns mid-night repositioning into high-tension proximity-voice navigation; rewards pre-dusk burning trail beacons. *+ Storm Debris / Cyclone:* Hides incoming trajectories & distant landmarks until close. |
 
 ---
@@ -138,7 +138,7 @@ Modifier fronts never roll alone on Nights 2–5—they always layer onto a comp
 
 Daytime sea water is safe and navigable (`0` damage, supports floating rafts and breaks any fall). The instant `NIGHT` begins (reverting cleanly at `DAWN`), the rising flood turns hostile:
 
-* **Swimmer Damage:** Immersing in Harmful Night Water rapidly drains player health (making prolonged treading water or waiting on submerged roofs impossible—exact DPS tuned in `balancing-and-pacing.md`, targeting ~6–8 s lethality from full HP so a quick rescue or emergency climb-out is possible, while swimming across a channel is fatal).
+* **Swimmer Damage:** Immersing in Harmful Night Water rapidly drains player health (making prolonged treading water or waiting on submerged roofs impossible—exact DPS tuned in `balancing-and-pacing.md`, targeting ~6–8 s lethality from full HP so a quick rescue or emergency ascent is possible, while swimming across a channel is fatal).
 * **Storm Chop:** Night water applies rolling wave heave and lateral pitch impulses to floating rafts—tossing flat light barges and threatening to spill unanchored teammates into the sea.
 * **Hull Erosion (Material-Differentiated):** Harmful Night Water actively dissolves every submerged buoyant voxel of a floating raft at that material's per-voxel rate, over the whole submerged surface rather than one waterline layer, so rafts work only as frantic emergency lifeboats, never calm overnight bases. The rate ramps up through the night: **`×1` at nightfall to `×4` by three quarters of the night**, and storm chop rolls rafts so more of them gets wet. Only floating rafts erode; sprayed static structure under the flood is left alone.
   * **`Foam` (H1):** Erodes **fast** (buys ~25 s of emergency floating for a typical day raft at nightfall).

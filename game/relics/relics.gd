@@ -19,7 +19,6 @@ const ALL: Array[Script] = [
 	preload("res://game/relics/long_reach_relic.gd"),
 	preload("res://game/relics/featherweight_relic.gd"),
 	preload("res://game/relics/salvo_pump_relic.gd"),
-	preload("res://game/relics/footing_spray_relic.gd"),
 	preload("res://game/relics/soft_touch_relic.gd"),
 	preload("res://game/relics/wide_coat_relic.gd"),
 	preload("res://game/relics/mortar_relic.gd"),

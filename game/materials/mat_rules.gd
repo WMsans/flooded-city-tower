@@ -1,39 +1,11 @@
 class_name MatRules
-## Per-material gameplay rules: dry climbability, fall-damage tier, and scarcity.
+## Per-material gameplay rules: fall-damage tier and scarcity.
 
 const BOUNCE := 0.0
 const SOFT := 0.15
 const MEDIUM := 0.6
 const HARD := 1.0
 const LETHAL := 1.6
-
-const CLIMBABLE := {
-	Mat.RUBBLE: true,
-	Mat.CONCRETE: false,
-	Mat.TIMBER: true,
-	Mat.STEEL: false,
-	Mat.ICE: false,
-	Mat.FUEL: false,
-	Mat.WATER: false,
-	Mat.BROKEN_CONCRETE: true,
-	Mat.RUBBER: false,
-	Mat.FOAM: true,
-	Mat.CHAR: true,
-	Mat.FOUNDATION: false,
-	Mat.SLUDGE: false,
-	Mat.PERMAFROST: true,
-	Mat.BRICK: true,
-	Mat.OVERGROWTH: true,
-	Mat.ROCK: true,
-	Mat.SAND: true,
-	Mat.RUSTED_STEEL: false,
-	Mat.MOSS_STONE: true,
-	Mat.CLIFF_ROCK: true,
-	Mat.FOLIAGE: true,
-	Mat.SNOW: true,
-	Mat.WEATHERED_STONE: true,
-	Mat.GLASS: false,
-}
 
 const FALL_TIER := {
 	Mat.RUBBLE: SOFT,
@@ -90,11 +62,6 @@ const SCARCITY := {
 	Mat.WEATHERED_STONE: &"common",
 	Mat.GLASS: &"localized",
 }
-
-
-## Whether a dry vertical face of this material holds climbing grip.
-static func climbable(m: int) -> bool:
-	return bool(CLIMBABLE.get(m, false))
 
 
 ## Fall-damage multiplier for landing on this material (unknown/-1 defaults to HARD).

@@ -41,8 +41,6 @@ func _run() -> void:
 	var face := world.raycast(Vector3(20, 9, 8), Vector3.DOWN, 6.0)
 	cold(face.position)
 	check(await until(6.0, func() -> bool: return chem(face.position - face.normal * 0.25).frost > 0.5), "timber frosts")
-	var c: CityWorld = null
-	check(Surface.is_slick({"material": Mat.TIMBER, "wetness": 0.0, "frost": chem(face.position - face.normal * 0.25).frost}), "and is slick")
 
 	print("fuel")
 	block(Vector3(8, 4, 20), Mat.FUEL, Vector3(0.5, 0.5, 0.5))

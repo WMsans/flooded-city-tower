@@ -12,7 +12,7 @@ const TOUCH := 0.8 ## metres between two bodies that touch
 const FEEL := 0.9 ## how far round it a body feels for voxels
 const WRITE := 0.3 ## a state above this is given to what it touches
 const PASS_DOWN := 0.3 ## a state passed to a neighbour arrives this much weaker: two bodies cannot keep each other going
-const DAMP := 0.25 ## the most wetness a wet body leaves on a surface: below slick (Surface.is_slick), enough to carry charge
+const DAMP := 0.25 ## the most wetness a wet body leaves on a surface: light, enough to carry charge
 const OIL_SMEAR := 0.5 ## oil smeared onto touched surfaces: above slick (0.3), leaving a flammable slick trail
 ## per second, at rest
 const BURN_OUT := 0.1

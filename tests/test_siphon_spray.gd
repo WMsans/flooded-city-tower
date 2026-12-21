@@ -309,44 +309,6 @@ func _run() -> void:
 	if is_instance_valid(frag_b):
 		frag_b.queue_free()
 
-	print("hands busy while climbing: cannot siphon or spray")
-	c.world.build_box(Transform3D(Basis(), Vector3(-3.0, 6.0, -7.0)), Vector3(2.5, 4.0, 0.5), Mat.FOAM, true)
-	await settle(c.world)
-	p.global_position = Vector3(-3.0, 2.1, -5.0)
-	p.look_at_point(Vector3(-3.0, 3.5, -6.5))
-	p.intent = {"move": Vector2(0, -1), "jump": false}
-	check(await until(2.0, func() -> bool: return p.state == Player.CLIMB), "player latched onto foam wall")
-	await wait(0.3)
-	p.intent = {"move": Vector2.ZERO, "jump": false}
-	p.look_at_point(p.global_position + Vector3(1.5, 2.5, -1.5))
-	await until(3.0, func() -> bool: return p.sprayer._projectiles.is_empty())
-	await step(2)
-	empty_tank(p)
-	check(not p.hands_free(), "hands are busy while climbing")
-	p.intent = {"move": Vector2.ZERO, "jump": false, "siphon": true, "spray": false}
-	await wait(0.25)
-	p.intent = {"move": Vector2.ZERO, "jump": false}
-	check(p.state == Player.CLIMB and p.sprayer.tank.total() == 0, "siphoning while CLIMB is blocked (amt=%d)" % p.sprayer.tank.total())
-
-	stock(p, Mat.FOAM, 10)
-	var spray_target := Vector3(-4.8, p.global_position.y + 1.65, -6.5)
-	p.look_at_point(spray_target)
-	await step(2)
-	var climb_hit: Dictionary = c.world.raycast(p.camera.global_position, -p.camera.global_basis.z, 8.0)
-	var amt_before_climb_spray := p.sprayer.tank.total()
-	p.intent = {"move": Vector2.ZERO, "jump": false, "siphon": false, "spray": true}
-	await step(2)
-	p.intent = {"move": Vector2.ZERO, "jump": false}
-	await wait(0.5)
-	await settle(c.world)
-	check(p.state == Player.CLIMB and p.sprayer.tank.total() == amt_before_climb_spray,
-		"spraying while CLIMB is blocked (%d -> %d)" % [amt_before_climb_spray, p.sprayer.tank.total()])
-	if not climb_hit.is_empty():
-		var build_spot: Vector3 = climb_hit.position + climb_hit.normal * 0.25
-		check(c.world.get_density(build_spot) <= 0.5, "spraying while CLIMB does not build onto wall (dens=%.2f)" % c.world.get_density(build_spot))
-	p.state = Player.WALK
-	p.grip = Player.GRIP
-
 	print("input actions, fragment spray, player hit, close blast")
 	for act: StringName in [&"siphon", &"spray", &"interact"]:
 		check(InputMap.has_action(act), "InputMap has %s" % act)

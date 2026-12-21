@@ -126,7 +126,7 @@ func _fits(p: Vector3, r: float) -> bool:
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = ball
 	q.transform = Transform3D(Basis(), p)
-	q.collision_mask = 1 | 2 | 4 # terrain and fragments, players, climbers; loose debris gets pushed aside
+	q.collision_mask = 1 | 2 | 4 # terrain and fragments, players; loose debris gets pushed aside
 	return world.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 

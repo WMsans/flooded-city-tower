@@ -20,7 +20,6 @@ The game strictly forbids tutorials, popup tips, recipe compendiums, countdown c
 | **Material Mix Bar** | Bottom-left | Thin proportional color-segmented bar showing exact tank mix at a glance. |
 | **Dominant State Dots** | Bottom-left (next to dominant material name) | Color-coded live chemistry dots (`temperature`, `fire_strength`, `wetness`, `oil`, `frost`, `charge`). |
 | **Relic Row & Pickup Toast** | Top-left (`×N` icons/titles) & Top-center (`3.0 s` toast) | Tier-colored relic entries (White/Green/Gold/Purple) + one-line toast on pickup. |
-| **Climb Grip Arc** | Tight radial arc beside crosshair | ***BotW*-style:** appears **only** while climbing or refilling (`0–7.0 m` budget), flashes red with warning audio in the final `20%` (`~1.4 m`), and fades completely invisible at `100%` on flat ground. |
 | **Exposure & Hazard Vignettes** | Screen edges | Crystalline blue frost rim (Cold Snap), rippling ochre shimmer (Heatwave), dark caustic pulse (Harmful Night Water), fiery edge flicker (Burning body), electric blue flash (Shock). |
 
 ### 1.2 Strictly Forbidden on HUD
@@ -79,7 +78,7 @@ Every physical hazard uses a distinct, non-overlapping visual and audio signatur
 | Event / State | Visual Tell | Audio Tell | Critical Contrast |
 |---|---|---|---|
 | **Safe Steam Geyser** *(Water + Fire, 0 dmg)* | **Bright clean white** billowing updraft column with upward swirling rings | Buoyant airy rush / soft hiss | Never confused with Surge Flood-Steam. |
-| **Surge Flood-Steam** *(Relocate, 10 HP/s)* | **Dark charcoal-red** dense boiling vapor flecked with scalding orange embers rising from below | Angry pressurized kettle roar + sizzle | Visually screams "lethal—climb out!" |
+| **Surge Flood-Steam** *(Relocate, 10 HP/s)* | **Dark charcoal-red** dense boiling vapor flecked with scalding orange embers rising from below | Angry pressurized kettle roar + sizzle | Visually screams "lethal—get out!" |
 | **Daytime Sea vs. Harmful Night Water** | **Day:** calm bright turquoise. **Night:** churning dark ink-indigo chop with glowing caustic teal/amber froth + rising bubbles around eroding hulls | **Day:** gentle coastal lap. **Night:** heavy storm surf rumble + acid-fizz crackle on eroding `Foam`/`Timber` hulls | Unmistakable instant phase shift at Nightfall and Dawn. |
 | **Cyclone Squall** *(2.0 s telegraph)* | White sweeping horizontal wind-ribbons & whistling dust streaks crossing ledges before force hits; leeward safe zones stay visually calm | Rising tonal wind howl peaking right as gust slams | Clearly shows safe leeward shelter pockets! |
 | **Storm Debris Barrage** *(1.2 s telegraph)* | Dark circular sky-shadows expanding rapidly on roofs/ground + tumbling debris silhouettes overhead | Sharp descending whistle → thunderous crunch (solid clang on H5 Steel; shattering crack on H1–H3) | Lets exposed players dive under cover or dodge. |
@@ -91,16 +90,13 @@ Every physical hazard uses a distinct, non-overlapping visual and audio signatur
 
 ---
 
-## 5. Surface Grip, Material Scarcity & POI Sea Beacons
+## 5. Surface States, Material Scarcity & POI Sea Beacons
 
-### 5.1 Climbing Surface Readability (The Triangle Rule)
-* **Climbable (Dry & Rough):** Crisp high-roughness tactile normal/albedo grain (`Brick`, `Rubble`, `Timber`, `Foam`, `Rock`, `Weathered Stone`). Grabbing gives a solid dry *thud-grip* audio cue.
-* **Unclimbable (Smooth / Slick / Wet / Overhang):**
-  * *Smooth `Concrete` / `Steel` / `Glass`:* Sleek specular highlight sheen.
-  * *Wet (`>= 0.3`):* Glossy dark wetness shader + active downward drips.
-  * *Oiled (`>= 0.2`):* Slick rainbow-black film.
-  * *Frosted (`>= 0.3`):* Crystalline pale-blue ice glaze.
-  * *Immediate Rejection Feedback:* Attempting to cling onto any invalid surface plays a sharp **hand-scrape / slip sound** and puffs tiny water/dust/ice particles as the hands slide off—teaching every climbing constraint in 1 second with zero text.
+### 5.1 Surface State Readability
+* *Smooth `Concrete` / `Steel` / `Glass`:* Sleek specular highlight sheen—reads as slick footing and slide ramps.
+* *Wet (`>= 0.3`):* Glossy dark wetness shader + active downward drips—reads as slick footing, charge conduction, and concrete primed for frost-crack.
+* *Oiled (`>= 0.2`):* Slick rainbow-black film—reads as a melt-proof speed slide and an explosion hazard.
+* *Frosted (`>= 0.3`):* Crystalline pale-blue ice glaze—reads as slick footing, defused oil, and broken wet circuits.
 
 ### 5.2 Scarce Resources & Relic Tier Tells
 * **Scarce `Rubber`:** Distinct deep matte charcoal with ribbed industrial tire/fender treads (visually pops against bright tan `Foam`, warm brown `Timber`, and gray `Concrete`); distinct muffled *boing-thud* when walked or jumped on.
@@ -133,7 +129,7 @@ Every physical hazard uses a distinct, non-overlapping visual and audio signatur
 ## 7. Implementation Deltas vs. Current Codebase
 
 1. **`front_sky.gd`:** Add the 8th `&"debris"` silhouette outline (jagged tumbling shard-bank, slate-amber tint) and verify paired fronts always orient accurately upwind (`-weather.heading`).
-2. **`hud.gd`:** Add clean Health Bar, screen-edge thermal/hazard vignettes, and the conditional *BotW*-style Climb Grip radial arc (hidden at 100% grounded).
+2. **`hud.gd`:** Add clean Health Bar and screen-edge thermal/hazard vignettes.
 3. **`pickup.gd`:** Add tier-colored vertical light wisps (`~90 m` draw distance), Chaotic eerie hum, and look-at world-space `Title + Blurb` preview (`<= 6 m`).
 4. **Nozzle & Surface Shaders / VFX:** Add first- and third-person sprayer nozzle elemental motes/audio for dominant tank state, Frost-gelled matte Oil visual override, Charged Rubber electric-ripple shader, safe white Steam Geyser vs. dark red Surge Flood-Steam VFX, and Daytime Turquoise → Night Indigo-Caustic flood material shift (`flood_material.tres`).
-5. **Audio Telegraph Bank:** Add distinct spatial SFX for Dusk siren, Dawn sunbreak, Cyclone 2 s howl, Storm Debris 1.2 s whistle, Thunderstorm 2 s static rise, Oil 0.4 s sizzle fuse, unclimbable hand-scrape slip, and night-water hull erosion fizz.
+5. **Audio Telegraph Bank:** Add distinct spatial SFX for Dusk siren, Dawn sunbreak, Cyclone 2 s howl, Storm Debris 1.2 s whistle, Thunderstorm 2 s static rise, Oil 0.4 s sizzle fuse, and night-water hull erosion fizz.

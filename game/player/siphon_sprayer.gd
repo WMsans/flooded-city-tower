@@ -43,8 +43,8 @@ const WIND_DEFLECT := 0.02 ## m/s^2 a shot gains across a wind front, per N/m^2 
 var player: Player
 var tank := Tank.new()
 var relics := RelicSet.new()
-var siphoning := false ## whether Siphon is held and the hands are free this frame
-var spraying := false ## whether Spray is held and the hands are free this frame
+var siphoning := false ## whether Siphon is held this frame
+var spraying := false ## whether Spray is held this frame
 
 var _weather: Weather
 

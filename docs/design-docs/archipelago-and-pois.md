@@ -1,6 +1,6 @@
 # Archipelago World, POIs & Multiplicative Situations
 
-Detailed level-design and procedural-generation specification for **Flooded City Tower**'s archipelago scale, elevation bands aligned with Day-3 city submergence, *Wind Waker* layered horizon gravity, front-loaded scarce resource economy, and concrete `Climb × Build × Chemistry` Situation blueprints for all 6 POI archetypes.
+Detailed level-design and procedural-generation specification for **Flooded City Tower**'s archipelago scale, elevation bands aligned with Day-3 city submergence, *Wind Waker* layered horizon gravity, front-loaded scarce resource economy, and concrete `Build × Chemistry/Launch` Situation blueprints for all 6 POI archetypes.
 
 **Parent GDD:** [flooded_city_tower_gdd.md](flooded_city_tower_gdd.md) (§3.1, §4.3, §6)  
 **System Dependencies:** [elements-and-materials.md](elements-and-materials.md), [weather-and-nights.md](weather-and-nights.md), [relics.md](relics.md)  
@@ -10,7 +10,7 @@ Detailed level-design and procedural-generation specification for **Flooded City
 
 ## 1. World Scale & Elevation Bands
 
-To align macro city geometry with our `6–8 m` short-burst climbs, `14–22 m` elemental launches, 5:00 daylight sailing loops, and **conventional city submergence by ~Day 3**, `city_terrain.cpp` reduces `WORLD_SCALE` from `4.0f` → **`1.5f`** (with a targeted altitude lift on Floating Islands so they clear Night 5's flood cleanly).
+To align macro city geometry with our `14–22 m` elemental launches, jump-height stepped terrain routes, 5:00 daylight sailing loops, and **conventional city submergence by ~Day 3**, `city_terrain.cpp` reduces `WORLD_SCALE` from `4.0f` → **`1.5f`** (with a targeted altitude lift on Floating Islands so they clear Night 5's flood cleanly).
 
 ### 1.1 Elevation & Flood-Fate Map (Aligned with ~100 m Day-3 / ~180 m Night-5 Flood)
 
@@ -55,21 +55,21 @@ Because **Rubber** and **Oil/Fuel** power the game's highest-impact traversal ju
 
 ## 4. Concrete POI Situation Blueprints (`Action × Field × Object → Goal`)
 
-Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce materials, and live elemental sources inside readable **physical & chemical Situations** built around our `6–8 m` climb burst, 6-connected loosening (dropping unsupported caches under gravity), and 5×5 chemistry—always supporting **at least three distinct creative approaches**.
+Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce materials, and live elemental sources inside readable **physical & chemical Situations** built around sprayed construction, `14–22 m` elemental launches, 6-connected loosening (dropping unsupported caches under gravity), and 5×5 chemistry—always supporting **at least three distinct creative approaches**.
 
 ### 4.1 Sunken Islands & Wrecked Piers *(Low Stake · Drowns Nights 1–2)*
 * **Silhouette & Tell:** Terraced coastal rubble/sand mounds ringed by broken timber piers, floating foam wreckage, and warm **Driftwood Embers** (on 1 in 3 islands).
 * **Materials & Loot:** Abundant `Foam`, `Timber`, `Sand`, `Rubble`; **scarce `Rubber` pier fenders** (waterline); live Fire (`embers` on 1/3); `crate_low` (1 relic/spot).
-* **Geometry & Situation:** Piers are shattered by `8–12 m` water gaps; low wet-moss stone faces shed climbing on the seaward front, while crumbling `Rubble` pillars (`9–11 m` tall—just past one `6–8 m` climb burst!) hold glowing relics atop wooden crates/sills.
+* **Geometry & Situation:** Piers are shattered by `8–12 m` water gaps; the dry backside steps up in `~1–1.5 m` rubble/sand terraces, while crumbling `Rubble` pillars (`9–11 m` tall—far beyond a jump!) hold glowing relics atop wooden crates/sills.
 * **Competing Approaches:**
-  * *Climb:* Circle to the dry rough rubble/brick backside and chain two short `6 m` climb hops via natural setback ledges (zero tank spent).
+  * *Terrain (Jump Route):* Circle to the dry backside and hop the stepped `~1–1.5 m` rubble/sand terraces up to the sills (zero tank spent).
   * *Build:* Spray a `Foam` stepping-bridge across pier gaps or place a single `Rubber` fender pad to bounce straight onto the pillar.
   * *Chemistry / Physics:* Siphon base `Rubble` (H1) or burn `Timber` props underneath the relic pillar so 6-connected loosening drops the relic pedestal cleanly down to you!
 
 ### 4.2 Smoldering Freighters *(Mid Stake · Drowns Nights 1–3)*
 * **Silhouette & Tell:** Heavily listed (`15–22°` roll), colossal rusted-steel cargo hulls jutting from the sea with thick dark smoke columns and orange boiler glow.
 * **Materials & Loot:** **Scarce unlit open `Oil` pools & sealed `Fuel` drums**, **scarce `Rubber` hull fenders**, `Rusted Steel` (H4), `Timber` cranes/crates, `Steel` beams; persistent **Smoldering Boiler** (`900°C` live Fire + forging source); `crate_mid` (2 relics/spot).
-* **Geometry & Situation:** Wet, tilted `Rusted Steel` hull sides completely shed climbing (`smooth + wet`). Relics perch on overhanging `Timber` cargo cranes (`12–16 m` above the deck) and inside concrete/steel deckhouse bays sealed behind cracked masonry or stacked fuel drums. Unlit Oil pools sit dangerously close to burning boiler vents.
+* **Geometry & Situation:** Wet, tilted `Rusted Steel` hull sides are steep and slick with no walkable approach. Relics perch on overhanging `Timber` cargo cranes (`12–16 m` above the deck) and inside concrete/steel deckhouse bays sealed behind cracked masonry or stacked fuel drums. Unlit Oil pools sit dangerously close to burning boiler vents.
 * **Competing Approaches:**
   * *Chemistry (Steam Launch):* Spray Sea Water onto the blazing boiler deck to ride a **0-dmg Steam Geyser** (`12–16 m`) straight up onto the crane!
   * *Chemistry (Demolition / Blast):* Ignite an Oil pool/Fuel drum near the deckhouse (or push burning timber into it) to blast open H3–H4 hatches without Intake relics—or drop the crane's perched relic cache by burning its `Timber` support truss!
@@ -77,26 +77,26 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
 
 ### 4.3 Skyline Ruin Clusters & Broken Skybridges *(Early–Mid Backbone · Submerged by ~Day 3)*
 * **Silhouette & Tell:** Jagged tilted monoliths of `Steel`, `Concrete`, and rough `Brick` linked by snapped elevated walkways and littered with rooftop rubble/overgrowth.
-* **Materials & Loot:** Abundant `Brick` (H3, dry-climbable), `Concrete` (H3, smooth), `Rubble`/`Broken Concrete` (H1), `Steel` structural ribs (H5), scattered `Timber` & rare rooftop `Fuel` drums; `crate_low` & `crate_mid` slots.
-* **Geometry & Situation:** Facades alternate between **dry rough `Brick` ribs** and **smooth `Concrete`/`Steel` horizontal bands** (`4–6 m` tall smooth collars) with balconies spaced `9–12 m` apart—deliberately just past one `6–8 m` climb burst. Broken skybridges leave `10–18 m` open-air drops over rubble or water.
+* **Materials & Loot:** Abundant `Brick` (H3, rough), `Concrete` (H3, smooth), `Rubble`/`Broken Concrete` (H1), `Steel` structural ribs (H5), scattered `Timber` & rare rooftop `Fuel` drums; `crate_low` & `crate_mid` slots.
+* **Geometry & Situation:** Facades alternate between **rough `Brick` ribs** and **smooth `Concrete`/`Steel` horizontal bands** (`4–6 m` tall collars) with balconies spaced `9–12 m` apart—far beyond a jump. Broken skybridges leave `10–18 m` open-air drops over rubble or water; eroded setbacks and tilted slabs afford occasional `~1–1.5 m` jump steps.
 * **Competing Approaches:**
-  * *Climb (Triangle Detour):* Read the facade to trace winding dry `Brick` corners and jagged ledges around smooth bands (zero tank cost, vulnerable to Downpour).
-  * *Build:* Spray small resting foam shelves mid-wall to reset grip burst every `6 m`, extrude direct stairs, or bridge broken skybridges with `Spanning Ribbon` / `Foam` spans.
+  * *Terrain (Jump Route):* Read the facade for stepped broken balconies, tilted slabs, and rubble terraces within jump height (`~1.5 m` hops) around smooth bands (zero tank cost, vulnerable to slick weather).
+  * *Build:* Spray resting foam shelves mid-wall, extrude direct stairs, or bridge broken skybridges with `Spanning Ribbon` / `Foam` spans.
   * *Chemistry / Physics:* Wet + Frost smooth `Concrete` bands to crack out carvable `Rubble` handholds/tunnels, or undercut hanging concrete slabs (`loot.gd` slabs) and brittle overhangs to open shortcuts.
 
 ### 4.4 Fractured Seawalls & Cryo-Vaults *(Mid–High Stake · Mostly Drowned Nights 3–4)*
 * **Silhouette & Tell:** Colossal breached concrete-and-stone barrier walls (`80–125 m` tall) crowned with crenellated bastions and spilling shimmering pale frost mist down slick icy facades.
 * **Materials & Loot:** Abundant `Concrete` (H3), `Rock`/`Weathered Stone` (H3–4), `Ice` (H2), `Snow` (H1), `Glass` panes (H2); persistent **Ruptured Cryo-Vault** (live Deep Frost source); `crate_mid` (2 relics/spot).
-* **Geometry & Situation:** Sheer smooth `Concrete` faces sheeted in freezing runoff and slick `Ice` overhangs (`0.02` friction) explicitly punish pure climbing. Relics sit inside recessed icy alcoves, atop bastion crowns (`+15–20 m` above the main parapet), and across breached wall chasms.
+* **Geometry & Situation:** Sheer smooth `Concrete` faces sheeted in freezing runoff and slick `Ice` overhangs (`0.02` friction) leave no jump route. Relics sit inside recessed icy alcoves, atop bastion crowns (`+15–20 m` above the main parapet), and across breached wall chasms.
 * **Competing Approaches:**
-  * *Build + Climb Hybrid:* Chain dry rough `Weathered Stone` bastion corners with sprayed `Foam` resting ledges to catch breath above ice overhangs.
+  * *Build (Switchback):* Spray `Foam` stairs and resting ledges up the sheer facade, staying clear of ice overhangs.
   * *Chemistry (Frost / Fire):* Spray **Frost** on the water to sprint across instant **Sea-Ice** stepping-stones; bring live Fire from a Freighter to melt `Ice` barriers or flash-crack hot `Glass`/`Concrete` via thermal shock; or wet + frost `Concrete` to carve a switchback tunnel straight up through the wall!
-  * *Build:* Spray a spiral exterior ramp or catapult from a ballasted raft with `Rubber` / `Backdraft` recoil.
+  * *Launch:* Spray a spiral exterior ramp, or catapult up from a ballasted raft with `Rubber` / `Backdraft` recoil.
 
 ### 4.5 Storm-Suspended Floating Islands *(High Stake · Survives All 5 Nights)*
 * **Silhouette & Tell:** Craggy inverted sky-slabs suspended at `135–195 m` with smooth steel/glass underside collars, drifting cloud rings, and lethal hard-ground/open-sky drops below.
 * **Materials & Loot:** Pure `Steel` (H5), `Glass` (H2), `Cliff Rock` (H4), small late-game pockets of `Foam`, `Timber`, and **sparse `Rubber` caches**; exposed to high-altitude storm charge/frost; **`crate_high` (3 relics/spot — 30% Rare / 15% Chaotic!)**.
-* **Geometry & Situation:** Zero ground ramp—separated horizontally by `30–60 m` and vertically by `40–80 m` from surviving Night 3–4 rooftops/seawalls, with overhanging inverted cones that completely defeat bare climbing.
+* **Geometry & Situation:** Zero ground ramp—separated horizontally by `30–60 m` and vertically by `40–80 m` from surviving Night 3–4 rooftops/seawalls, with overhanging inverted cones, no ground approach, and no ledge within jump height.
 * **Competing Approaches:**
   * *Build (Multi-Player Cantilever):* Extrude an audacious cantilevered skyscraper tower or spiral staircase upward from a surviving Seawall or player tower (using `Mortar`, `Spanning Ribbon`, or `Heavy Shot`).
   * *Elemental Launch:* Chain a **Charged Rubber** angled catapult, **Steam Geyser**, or controlled **Oil Blast-Jump** across the chasm—spraying a `Foam` catch-pad on the target lip or below before jumping!
@@ -109,7 +109,7 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
 * **Competing Approaches:**
   * *Chemistry (Rubber Harvest):* Coat conductive wet steel decks with scarce insulating **Rubber** (especially stretched via `Wide Coat`!)—simultaneously neutralizing lethal shock AND turning the Spire's own live Charge into **super-charged 14–18 m catapult pads** straight to the summit!
   * *Chemistry (Magnet / Frost):* Freeze wet conductive floors with **Frost** (`frost > 0.5` breaks wet circuits!) or magnetize steel beams (`Charge + Steel`) to yank distant perched relics straight across overhanging gaps!
-  * *Build + Climb:* Weave between dry masonry core ribs, shatter brittle `Glass` partitions with blasts/thermal shock, or rocket straight up the exterior with stacked `Jet` / `Backdraft` / `Spanning Ribbon` relics.
+  * *Build + Launch:* Spray anchor ledges and stair switchbacks between broken masonry ribs, shatter brittle `Glass` partitions with blasts/thermal shock, or rocket straight up the exterior with stacked `Jet` / `Backdraft` / `Spanning Ribbon` relics.
 
 ---
 

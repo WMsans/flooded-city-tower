@@ -33,7 +33,7 @@ static func read(city: CityWorld, collider: Object, _shape: int, point: Vector3)
 
 
 ## The same as read(), cheaper, for a ray hit whose normal is known: one look into the surface instead of looking
-## all round the point. For things that touch many surfaces a second (climbers).
+## all round the point.
 static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) -> Dictionary:
 	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "oil": 0.0, "burning": false, "charge": 0.0, "part": null, "temperature": 20.0}
 	var inside: Vector3 = hit.position - hit.normal * NEAR
@@ -58,8 +58,3 @@ static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) ->
 	out.burning = chem.get("burning", false)
 	out.temperature = chem.get("temperature", 20.0)
 	return out
-
-
-## Too slick to climb or to stand still on a slope: non-climbable materials and anything wet, oiled, or frosted.
-static func is_slick(s: Dictionary) -> bool:
-	return s.get("wetness", 0.0) >= 0.3 or s.get("oil", 0.0) >= 0.2 or s.get("frost", 0.0) >= 0.3 or not MatRules.climbable(s.get("material", -1))

@@ -1,6 +1,6 @@
 # tests/run.sh oil
 # Oil chemistry in the game: fuel drum blast radius (no rim self-detonation), oil coat explosions, frost defusal,
-# oiled surfaces/bodies, grip loss, and wind vapour flashback.
+# oiled surfaces/bodies, smear, and wind vapour flashback.
 extends TestLib
 
 
@@ -104,7 +104,6 @@ func _run() -> void:
 	check(frost_booms.is_empty(), "frosted oil coat produces no explosion in 3 s (got %d)" % frost_booms.size())
 
 	print("oiled surface and body")
-	check(Surface.is_slick({"material": Mat.CONCRETE, "wetness": 0.0, "frost": 0.0, "oil": 0.5}), "oiled surface is slick")
 	var p := player(c, pad + Vector3(0, 0.55, -3))
 	p.active = false
 	await step(2)
@@ -117,18 +116,12 @@ func _run() -> void:
 	check(p.chem.burning < 0.05, "frost still puts out oiled fire (%.2f)" % p.chem.burning)
 	p.queue_free()
 
-	print("oiled player grip loss and smear")
-	var wall_at := pad + Vector3(0, 3.0, -5.0)
-	c.world.build_box(Transform3D(Basis(), wall_at), Vector3(3.0, 2.5, 0.5), Mat.BRICK, true)
-	await settle(c.world)
+	print("oiled player smear")
 	var p2 := player(c, pad + Vector3(0, 0.55, -3.8))
 	p2.active = false
 	p2.rotation.y = 0.0
 	await step(2)
-	check(p2._try_climb(), "unoiled player grips dry brick wall")
-	p2.state = Player.WALK
 	p2.chem.add(&"oiled", 1.0)
-	check(not p2._try_climb(), "oiled player loses grip on dry brick wall")
 	await wait(1.0)
 	var smeared: float = c.world.get_chemistry(pad + Vector3(0, 0.25, -3.8)).get("oil", 0.0)
 	check(smeared >= 0.3, "oiled player smears slick oil onto touched concrete (%.2f)" % smeared)

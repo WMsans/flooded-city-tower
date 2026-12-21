@@ -1,6 +1,6 @@
 # Core Balancing, Pacing & Survival Tuning
 
-Numeric tuning baseline for **Flooded City Tower**'s 5-night clock, permanent flood curve, Triangle Rule climbing vs. sprayer economy, Dawn-only health model, fall-damage hardness curve, weather/hazard lethality, and solo-permadeath vs. 2–4 player co-op scaling.
+Numeric tuning baseline for **Flooded City Tower**'s 5-night clock, permanent flood curve, Triangle Rule building vs. chemistry/launch economy, Dawn-only health model, fall-damage hardness curve, weather/hazard lethality, and solo-permadeath vs. 2–4 player co-op scaling.
 
 **Parent GDD:** [flooded_city_tower_gdd.md](flooded_city_tower_gdd.md) (§3–§4, §7, §10)  
 **System Dependencies:** [elements-and-materials.md](elements-and-materials.md), [weather-and-nights.md](weather-and-nights.md), [relics.md](relics.md), [archipelago-and-pois.md](archipelago-and-pois.md)  
@@ -33,23 +33,17 @@ Numeric tuning baseline for **Flooded City Tower**'s 5-night clock, permanent fl
 
 ---
 
-## 2. Movement, Constrained Climbing & Sprayer Economy (The Triangle Rule)
+## 2. Movement, Vertical Building & Sprayer Economy (The Triangle Rule)
 
-Climbing and building are tuned neck-and-neck so reading dry rough routes competes genuinely with spending tank stock:
+Sprayed construction, chemistry/launch, and reading free terrain jump routes are tuned neck-and-neck so every way up competes genuinely with spending tank stock:
 
-### 2.1 Player Movement & Short-Burst Climbing (`player.gd`)
+### 2.1 Player Movement (`player.gd`)
 | Parameter | Value | Design Intent |
 |---|---:|---|
 | Walk / Sprint / Swim speed | `5.0` / `8.0` / `3.5 m/s` | Crisp platforming; slow swimming makes rafts essential for archipelago crossings. |
-| Jump velocity / Gravity | `9.0 m/s` / `24.0 m/s²` | Punchy `~1.7 m` vertical hop; `1.5 m` auto-mantle clears broken sills cleanly. |
-| Standard Climb speed | `4.5 m/s` | Covers **`7.0 m`** continuous vertical climb in **`~1.55 s`** before grip expires. |
-| Sprint-Climb speed | `6.5 m/s` (`1.5×` grip drain) | Faster risky burst (~`4.7 m` total height)—great for dodging Cyclone lulls or grabbing a sill. |
-| **Climb Grip Burst** | **`7.0 m`** vertical budget | Crosses ~1.5 broken floors; deliberately falls just short of `9–12 m` POI balcony/pillar gaps. |
-| **Grip Recovery Delay** | `0.25 s` steady flat footing → `1.5 s` full refill | Prevents 1-frame mid-air "micro-nub" cheese; rewards resting ledges or `Footing Spray` relic. |
-| **Hands Busy** | Cannot siphon/spray while clinging | Forces jumping clear, standing on a sprayed shelf, or co-op teamwork. |
-| **Shedding Rules** | Instant drop on wet (`>= 0.3`), oiled (`>= 0.2`), frosted (`>= 0.3`), smooth (`Concrete`/`Steel`/`Ice`/`Glass`/`Sludge`), or overhangs | Downpour & smooth architecture make building/chemistry indispensable. |
+| Jump velocity / Gravity | `9.0 m/s` / `24.0 m/s²` | Punchy `~1.7 m` vertical hop; no wall-climbing or ledge mantling, so anything higher must be built over or launched onto. |
 | **Rubber Jump** | `6–8 m` jump on Rubber; `14–18 m` along the surface normal on Charged Rubber | Walking/standing is normal; landing on Rubber takes no fall damage and bounces at `0.8` of landing speed; pressing jump on Rubber launches `6–8 m` up, on Charged Rubber `14–18 m` along the pad normal (angled pads throw sideways). Both fire `on_bounce`; Steam Geysers still launch with no jump needed. |
-| **No Deep Diving** | Surface swimming only | Diving under and breath/drowning are gone; the dive key still lets go of a wall. |
+| **No Deep Diving** | Surface swimming only | Diving under and breath/drowning are gone; holding dive does not submerge the swimmer. |
 
 ### 2.2 Siphon-Sprayer Base Economy (`siphon_sprayer.gd` & `tank.gd`)
 | Parameter | Base Value (0 Relics) | Effective Rate / Feel |
@@ -95,7 +89,7 @@ All damage values are calibrated specifically for **Zero Mid-Night Regen** so mi
 
 | Hazard Source | Buildup / Telegraph | Damage / Effect | Time-to-Kill (from `100 HP`) | Primary Counterplay |
 |---|---|---|---:|---|
-| **Harmful Night Water** | Instant on immersion during `NIGHT` | **`14 HP/s`** | `~7.1 s` | Climb out immediately, spray Foam/Rubber raft underneath, or brief Sea-Ice sprint. |
+| **Harmful Night Water** | Instant on immersion during `NIGHT` | **`14 HP/s`** | `~7.1 s` | Get out immediately, spray Foam/Rubber raft underneath, or brief Sea-Ice sprint. |
 | **Cold Snap (Freeze)** | Exposure bar fills in **`20 s`** unheated lull (`8 s` exposed squall; `2×` faster wet) | **`5 HP/s`** once frozen (clears fast within `6 m` of live fire) | `~28–40 s` | Windbreak shelter + stoked `Timber`/`Char` hearth; stay dry. |
 | **Heatwave (Scorch)** | Exposure bar fills in **`18 s`** static hot perch (`8 s` during flare) | **`5 HP/s`** once overheated (drops quickly on cool/wet surfaces) | `~26–38 s` | Keep moving to fresh/lower perches; splash `Water`, `Ice`, or `Snow`. |
 | **Storm Debris Hit** | `~1.2 s` sky shadow + whistle telegraph | **`30 HP`** + heavy knockback/ragdoll | 4 direct hits (or 1 fall!) | Roofed H3–H5 shelter (`Concrete`/`Steel`), patch H3 hits in lulls. |
@@ -149,6 +143,6 @@ Hull erosion is a per-voxel rate on every submerged buoyant voxel of a floating 
 ## 6. Implementation Deltas vs. Current Codebase
 
 1. **`run_clock.gd`:** Update `RISES` from `[16, 20, 24, 28, 32]` → **`[22.0, 32.0, 42.0, 42.0, 42.0]`**; restrict Dawn flotsam material selection strictly to `[Mat.FOAM, Mat.TIMBER]`; restore all living players to `100 HP` on Dawn.
-2. **`player.gd`:** Implement constrained **Climb Grip Burst** (`7.0 m` budget, `4.5 m/s` climb, `6.5 m/s` sprint-climb at `1.5×` drain, `0.25 s` steady-footing delay + `1.5 s` refill), **Hands Busy** gate blocking siphon/spray during `CLIMB`, surface-shedding material checks, **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`), and Cold/Heat exposure bars (`0` passive HP regen).
+2. **`player.gd`:** Movement is walk/sprint/jump/surface-swim only (no wall-climbing, no ledge mantling, no grip budget or hands-busy gate); implement the **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`) and Cold/Heat exposure bars (`0` passive HP regen).
 3. **`flood.gd` & `buoyancy`:** Add `14 HP/s` swimmer DPS during `NIGHT` and per-voxel submerged-surface erosion on raft fragments (`Foam` `~25 s`, `Timber` `~75 s`, `Rubber` a quarter of Timber's rate), ramping `×1` at nightfall to `×4` by three quarters of the night.
-4. **Co-op Downed / Revive Hooks (Prepared for Networking Pass):** Keep `health`, `exposure`, `grip`, `tank`, and `relics` strictly per-`Player` instance with `downed` state and `3.0 s` revive API ready for multiplayer.
+4. **Co-op Downed / Revive Hooks (Prepared for Networking Pass):** Keep `health`, `exposure`, `tank`, and `relics` strictly per-`Player` instance with `downed` state and `3.0 s` revive API ready for multiplayer.

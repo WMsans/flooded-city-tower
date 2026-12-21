@@ -1,5 +1,5 @@
 extends CanvasLayer
-## The local player's HUD: crosshair, reticle prompts, health bar, climb grip arc, exposure/hazard vignettes,
+## The local player's HUD: crosshair, reticle prompts, health bar, exposure/hazard vignettes,
 ## and what the tank holds (rolling total, material mix bar, dominant state dots, relics, and pickup toasts).
 
 const SHOWS := 0.3 ## a state above this gets its dot
@@ -28,7 +28,6 @@ var _number := Label.new()
 var _bar := HBoxContainer.new()
 var _health_bar := ProgressBar.new()
 var _health_fill := StyleBoxFlat.new()
-var _grip_arc := GripArc.new()
 var _relics := HBoxContainer.new()
 var _toasts := VBoxContainer.new()
 var _shown := 0.0 ## the number on screen, on its way to the tank's total
@@ -38,43 +37,6 @@ var _health_flash := 0.0
 var _night_water_active := false
 var _fire_active := false
 var _shock_active := false
-
-
-## BotW-style radial climb grip gauge beside the crosshair; visible only while climbing or refilling.
-class GripArc extends Control:
-	const COLOR_OK := Color(0.32, 0.94, 0.58, 0.95)
-	const COLOR_LOW_A := Color(0.98, 0.22, 0.22, 0.95)
-	const COLOR_LOW_B := Color(0.70, 0.08, 0.08, 0.95)
-
-	var ratio := 1.0
-
-	func _init() -> void:
-		name = &"GripArc"
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-		offset_left = -56.0
-		offset_top = -18.0
-		offset_right = -20.0
-		offset_bottom = 18.0
-		visible = false
-
-	func set_ratio(r: float) -> void:
-		var clamped := clampf(r, 0.0, 1.0)
-		if not is_equal_approx(ratio, clamped) or clamped <= 0.2:
-			ratio = clamped
-			queue_redraw()
-
-	func _draw() -> void:
-		var center := size * 0.5
-		var radius := minf(size.x, size.y) * 0.5 - 4.0
-		draw_arc(center, radius, 0.0, TAU, 32, Color(0.06, 0.09, 0.12, 0.6), 4.0, true)
-		if ratio <= 0.001:
-			return
-		var col := COLOR_OK
-		if ratio <= 0.2:
-			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.015)
-			col = COLOR_LOW_A.lerp(COLOR_LOW_B, pulse)
-		draw_arc(center, radius, -PI * 0.5, -PI * 0.5 + TAU * ratio, 32, col, 4.0, true)
 
 
 ## Screen-edge vignette overlay driven by exposure and hazard states via shader uniforms.
@@ -163,7 +125,7 @@ func _ready() -> void:
 	_toasts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_toasts.position = Vector2(-150, 60)
 
-	for n: Control in [_number, _bar, _health_bar, _grip_arc, _relics, _toasts]:
+	for n: Control in [_number, _bar, _health_bar, _relics, _toasts]:
 		n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(n)
 
@@ -172,7 +134,6 @@ func _ready() -> void:
 	_last_health = player.health
 	_health_bar.value = player.health
 	_update_health_style(0.0)
-	_update_grip()
 	vignette.set_tint(&"hurt", 1.0 - player.health / Player.MAX_HEALTH)
 
 	player.health_changed.connect(_on_health_changed)
@@ -222,13 +183,6 @@ func _update_health_style(dt: float) -> void:
 		_health_fill.bg_color = HEALTH_LOW_HIGH.lerp(HEALTH_LOW_LOW, pulse)
 	else:
 		_health_fill.bg_color = HEALTH_OK_COLOR
-
-
-func _update_grip() -> void:
-	var show_arc := player.state != Player.DEAD and (player.state == Player.CLIMB or player.grip < Player.GRIP)
-	_grip_arc.visible = show_arc
-	if show_arc:
-		_grip_arc.set_ratio(player.grip / Player.GRIP)
 
 
 func _update_vignettes(dt: float) -> void:
@@ -310,7 +264,6 @@ func _process(dt: float) -> void:
 		return
 	_health_bar.value = player.health
 	_update_health_style(dt)
-	_update_grip()
 	_update_vignettes(dt)
 
 	var tank := player.sprayer.tank

@@ -19,9 +19,8 @@ func _run() -> void:
 	var prompts := hud.get_node_or_null(^"ReticlePrompts") as ReticlePrompts
 	check(prompts != null, "ReticlePrompts node present")
 	check(hud.get_node_or_null(^"HealthBar") is ProgressBar, "HealthBar ProgressBar present")
-	check(hud.get_node_or_null(^"GripArc") is Control, "GripArc Control present")
 	check(hud.get_node_or_null(^"Vignette") is ColorRect, "Vignette ColorRect present")
-	check(hud.get_child_count() == 10, "HUD holds Crosshair, ReticlePrompts, Readout, number, bar, relic row, toasts, HealthBar, GripArc, Vignette (%d)" % hud.get_child_count())
+	check(hud.get_child_count() == 9, "HUD holds Crosshair, ReticlePrompts, Readout, number, bar, relic row, toasts, HealthBar, Vignette (%d)" % hud.get_child_count())
 	if prompts == null:
 		return
 
@@ -107,7 +106,7 @@ func _run() -> void:
 	check(p0.get_node(^"Row/Mouse").visible and not p0.get_node(^"Row/Keycap").visible, "MMB uses mouse icon instead of keycap label")
 	check(p0.get_node(^"Row/Mouse").button == &"MMB", "MMB mouse icon highlights middle button")
 
-	print("health bar, grip arc, vignette")
+	print("health bar, vignette")
 	var health_bar := hud.get_node_or_null(^"HealthBar") as ProgressBar
 	check(health_bar != null, "HealthBar present")
 	if health_bar != null:
@@ -123,31 +122,6 @@ func _run() -> void:
 		p.heal_full()
 		await step(2)
 		check(is_equal_approx(health_bar.value, 100.0), "heal_full restores HealthBar.value to 100")
-
-	var grip_arc := hud.get_node_or_null(^"GripArc") as Control
-	check(grip_arc != null, "GripArc present")
-	if grip_arc != null:
-		p.grip = Player.GRIP
-		p.state = Player.WALK
-		await step(2)
-		check(not grip_arc.visible, "grounded full grip -> GripArc.visible == false")
-		p.grip = Player.GRIP * 0.5
-		await step(2)
-		check(grip_arc.visible, "partial grip -> GripArc.visible == true")
-		p.grip = Player.GRIP
-		await step(2)
-		check(not grip_arc.visible, "restored full grip -> GripArc.visible == false")
-		c.world.build_box(Transform3D(Basis(), Vector3(10, 5.0, -1.0)), Vector3(1.5, 3.0, 1.0), Mat.BRICK, true)
-		await settle(c.world)
-		p.global_position = Vector3(10, 2.1, 1.0)
-		p.velocity = Vector3.ZERO
-		p.look_at_point(Vector3(10, 3.0, 0.0))
-		p.intent = {"move": Vector2(0, -1)}
-		check(await until(1.5, func() -> bool: return p.state == Player.CLIMB), "climbs brick wall")
-		await step(2)
-		check(grip_arc.visible, "climbing -> GripArc.visible == true")
-		p.intent = {}
-		p.state = Player.WALK
 
 	var vignette := hud.get_node_or_null(^"Vignette") as ColorRect
 	check(vignette != null, "Vignette present")
