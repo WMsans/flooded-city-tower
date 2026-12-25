@@ -67,6 +67,7 @@ func _apply_to_player(p: Player, center: Vector3, radius: float, reach: float, d
 	var falloff := clampf(1.0 - maxf(d - core, 0.0) / span, MIN_FALLOFF, 1.0)
 	var speed := launch_speed(radius) * falloff * _impulse_scale(center, p)
 	var away := _launch_dir(p, center)
+	p.release_climb()
 	p.velocity += away * speed
 	p.bounced.emit(&"blast")
 

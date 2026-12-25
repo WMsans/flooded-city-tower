@@ -203,6 +203,7 @@ func _hit_players(at: Vector3) -> void:
 		var away := Vector3(p.global_position.x - at.x, 0.0, p.global_position.z - at.z)
 		if away.length_squared() < 0.0001:
 			away = Vector3.FORWARD
+		p.release_climb()
 		p.velocity += away.normalized() * KNOCKBACK
 
 

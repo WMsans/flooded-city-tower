@@ -58,3 +58,8 @@ static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) ->
 	out.burning = chem.get("burning", false)
 	out.temperature = chem.get("temperature", 20.0)
 	return out
+
+
+## Too slick to climb: glass, ice, and anything wet or frosted.
+static func is_slick(s: Dictionary) -> bool:
+	return s.material == Mat.GLASS or s.material == Mat.ICE or s.wetness > 0.3 or s.frost > 0.5

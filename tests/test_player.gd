@@ -1,5 +1,5 @@
 # tests/run.sh player
-# The body: no climbing or mantling, surface swimming, falling, riding, rubber.
+# The body: mantling, climbing what is not slick, surface swimming, falling, riding, rubber.
 extends TestLib
 
 var c: CityWorld
@@ -18,19 +18,73 @@ func fresh(at: Vector3) -> Player:
 
 func _run() -> void:
 	c = await city()
-	print("no climbing or mantling")
-	wall(Mat.BRICK, -2.0, 2.0)
+	print("surfaces")
+	wall(Mat.CONCRETE, -6.0, 1.5)
+	wall(Mat.CONCRETE, -2.0, 2.0)
+	wall(Mat.CONCRETE, 2.0, 6.0)
+	wall(Mat.GLASS, 6.0, 6.0)
 	await settle(c.world)
-	var p := await fresh(Vector3(-2, 2.1, 1.0))
+	var hit: Dictionary = c.world.raycast(Vector3(2, 4, 0), Vector3.FORWARD, 4.0)
+	check(not Surface.is_slick(Surface.read(c, null, -1, hit.position)), "concrete is not slick")
+	var dry := {"material": Mat.TIMBER, "wetness": 0.1, "frost": 0.0}
+	check(not Surface.is_slick(dry) and Surface.is_slick(dry.merged({"wetness": 0.6}, true))
+		and Surface.is_slick(dry.merged({"frost": 0.6}, true)) and Surface.is_slick(dry.merged({"material": Mat.ICE}, true)),
+		"wet, frosted and ice are, dry timber is not")
+
+	print("mantling")
+	var p := await fresh(Vector3(-6, 2.1, 1.0))
 	p.intent = {"move": Vector2(0, -1), "jump": true}
-	var top := p.global_position.y
-	var stayed_walking := true
-	for _i in 120:
+	check(await until(3.0, func() -> bool: return p.global_position.y > 3.4), "a 1.5 m ledge is mantled")
+	p.queue_free()
+	p = await fresh(Vector3(-2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": false}
+	await wait(1.5)
+	check(p.global_position.y < 2.5, "walking into a 2 m wall does not climb it")
+	p.queue_free()
+
+	print("climbing")
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": true, "siphon": true}
+	check(await until(2.0, func() -> bool: return p.state == Player.CLIMB), "concrete is climbed")
+	await step(5)
+	var y0 := p.global_position.y
+	await step(60)
+	var rate := (p.global_position.y - y0) * Engine.physics_ticks_per_second / 60.0
+	check(absf(rate - Player.CLIMB_SPEED) < 0.15, "at CLIMB_SPEED (%.2f m/s)" % rate)
+	check(p.floor_collider() != null and not p.sprayer.siphoning, "hanging from the wall, hands busy")
+	var x0 := p.global_position.x
+	p.intent = {"move": Vector2(1, 0), "jump": true}
+	await step(20)
+	check(p.global_position.x - x0 > 0.2, "right on a wall moves right (%.2f)" % (p.global_position.x - x0))
+	var z0 := p.global_position.z
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	p.release_climb()
+	p.velocity = Vector3(0, 0, 8)
+	await step(5)
+	check(p.state == Player.WALK and p.global_position.z - z0 > 0.3, "knocked off, it does not grab straight back on")
+	p.queue_free()
+	p = await fresh(Vector3(2, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	check(await until(8.0, func() -> bool: return p.global_position.y > 7.9 and p.state == Player.WALK), "over the top")
+	check(is_equal_approx(p.health, 100.0), "unhurt")
+	p.queue_free()
+	p = await fresh(Vector3(6, 2.1, 1.0))
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	check(not await until(2.0, func() -> bool: return p.state == Player.CLIMB or p.global_position.y > 4.0), "glass cannot be climbed")
+	p.queue_free()
+
+	print("a moving wall")
+	var slab := box(Vector3(0, 5, 6), 1000.0, Vector3(4, 6, 1))
+	slab.gravity_scale = 0.0
+	p = await fresh(Vector3(0, 2.1, 7.2))
+	p.intent = {"move": Vector2(0, -1), "jump": true}
+	await wait(1.0)
+	x0 = p.global_position.x
+	for i in 60:
+		slab.linear_velocity = Vector3(2, 0, 0)
 		await physics_frame
-		top = maxf(top, p.global_position.y)
-		if p.state != Player.WALK:
-			stayed_walking = false
-	check(stayed_walking and top < 3.9, "walking and jumping into a 2 m brick wall never climbs or mantles it (top %.2f)" % top)
+	check(p.global_position.x - x0 > 1.5, "a climber rides a wall moving at 2 m/s (%.1f m)" % (p.global_position.x - x0))
+	slab.queue_free()
 	p.queue_free()
 
 	print("riding")

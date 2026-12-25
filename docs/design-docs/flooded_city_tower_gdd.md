@@ -37,7 +37,7 @@ Cutting all enemies, weapons, contraptions, and side-tools purifies the entire g
 
 ### Anti-Goals (Failure Modes to Prevent)
 * **AFK camping (bunker or barge):** Digging a static cave, spraying a closed dome, or sitting on a calm waterline raft to safely wait out a night without active building, chemistry, or movement.
-* **Free vertical traversal undermining building:** No wall-climbing or ledge mantling may exist; every ascent must cost tank stock (building), chemistry/launch setup, or launch risk—while terrain still offers jump-height stepped routes that compete with spraying.
+* **Free vertical traversal undermining building:** Climbing must stay the slow way up (`1.2 m/s`, both hands busy, no grip on glass, ice, wet or frosted faces), so building and launches remain worth their cost.
 * **Plain open-water sailing:** Flat empty seas dotted with unguarded crates where visiting a landmark feels like a chore rather than a visual pull and a tactical gamble.
 * **Additive feature creep:** Adding one-off gadgets or bespoke puzzle locks with a single "intended" key instead of systemic physical/chemical situations.
 * **Surprise weather:** Tonight's weather front must always be readable on the horizon from midday before dusk locks in.
@@ -50,12 +50,12 @@ Cutting all enemies, weapons, contraptions, and side-tools purifies the entire g
 
 ### 3.1 Movement & Vertical Routes (The Triangle Rule)
 
-Players can walk, sprint, jump (~1.7 m hop), and surface-swim—there is **no wall-climbing and no ledge mantling**. Sheer walls higher than a jump are obstacles solved only through the Siphon-Sprayer, elements, or physics; hands are always free to siphon and spray.
+Players can walk, sprint, jump (~1.7 m hop), surface-swim, mantle ledges up to `1.5 m`, and climb slowly: hold jump while pushing at a wall, let go of jump to drop. Glass, ice, and wet or frosted faces cannot be climbed, and a climber cannot siphon or spray. This is how a swimmer gets out of the water and onto an island.
 
 **The Triangle Rule — three competing ways up:**
 * **Build:** Spend tank stock spraying permanent stairs, shelves, ramps, bridges, or bounce-pads directly up any face, in any weather, leaving a route for teammates.
 * **Chemistry / Launch:** Turn live elements or scarce stock into ascent or vaults—Steam Geysers, Oil blast-jumps, Charged Rubber catapults, Frost sea-ice bridges, and spray-recoil boosts (Backdraft, Jet, Skyhook Recoil).
-* **Terrain / Physics:** Read ruins for free jump routes—stepped rubble and broken balconies within jump height, undercutting or burning rigging to drop caches, and magnet pulls—zero tank stock spent, but slow and exposed to weather.
+* **Terrain / Physics:** Climb dry walls slowly, or read ruins for free jump routes—stepped rubble and broken balconies within jump height, undercutting or burning rigging to drop caches, and magnet pulls—zero tank stock spent, but slow and exposed to weather.
 
 **Why this creates active decision-making:** Looking up at any ruin or landmark poses a genuine *Breath of the Wild* question:
 * *Find a free stepped jump route up the broken backside?* (Zero tank stock spent, slower, vulnerable to slick footing and weather.)
@@ -93,7 +93,7 @@ Every player carries one tool: the **Siphon-Sprayer**. There is no ability wheel
 
 * **Primary Hold:** Siphon / Carve into the tank (displacing existing mix proportionally when full)
 * **Secondary Hold:** Spray from the tank (**Tap:** close-range pulse)
-* **Movement:** Walk, sprint, jump, surface-swim (no wall-climbing or ledge mantling)
+* **Movement:** Walk, sprint, jump, surface-swim; hold jump against a wall to climb or mantle
 * **Interact:** Pick up relics, revive downed teammates
 
 ---

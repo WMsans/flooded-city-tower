@@ -218,6 +218,24 @@ func _run() -> void:
 		"falling WALK player caught by geyser resets peak_y (%.1f -> %.1f)" % [pre_peak, p_fall.peak_y])
 	p_fall.queue_free()
 
+	var cpad := Vector3(28, 10, -14)
+	c.world.build_box(Transform3D(Basis(), cpad), Vector3(4, 0.5, 4), Mat.CONCRETE, true)
+	c.world.build_box(Transform3D(Basis(), Vector3(cpad.x - 2.0, cpad.y + 3.5, cpad.z)), Vector3(0.5, 3.0, 2.0), Mat.BRICK, true)
+	await settle(c.world)
+	var p_climb := player(c, Vector3(cpad.x - 0.6, cpad.y + 0.52, cpad.z))
+	p_climb.rotation.y = PI * 0.5
+	p_climb.intent = {"move": Vector2(0, -1), "jump": true}
+	check(await until(3.0, func() -> bool: return p_climb.state == Player.CLIMB and p_climb.global_position.y > cpad.y + 1.5),
+		"climbing a brick wall")
+	var climb_y0 := p_climb.global_position.y
+	Geyser.erupt(c, Vector3(cpad.x - 1.0, cpad.y + 0.52, cpad.z))
+	var climb_apex := climb_y0
+	for i in 80:
+		await step(1)
+		climb_apex = maxf(climb_apex, p_climb.global_position.y)
+	check(climb_apex - climb_y0 >= 12.0, "a climber still holding on is launched by a geyser (rise=%.2f m)" % (climb_apex - climb_y0))
+	p_climb.queue_free()
+
 	print("magnets")
 	check(is_equal_approx(Magnet.REACH, 9.0) and is_equal_approx(Magnet.MOST, 40.0),
 		"Magnet.REACH is 9.0 and MOST is 40.0 (%.1f, %.1f)" % [Magnet.REACH, Magnet.MOST])

@@ -41,7 +41,8 @@ Sprayed construction, chemistry/launch, and reading free terrain jump routes are
 | Parameter | Value | Design Intent |
 |---|---:|---|
 | Walk / Sprint / Swim speed | `5.0` / `8.0` / `3.5 m/s` | Crisp platforming; slow swimming makes rafts essential for archipelago crossings. |
-| Jump velocity / Gravity | `9.0 m/s` / `24.0 m/s²` | Punchy `~1.7 m` vertical hop; no wall-climbing or ledge mantling, so anything higher must be built over or launched onto. |
+| Jump velocity / Gravity | `9.0 m/s` / `24.0 m/s²` | Punchy `~1.7 m` vertical hop. |
+| Climb speed / Mantle | `1.2 m/s` / `1.5 m` | Hold jump against a wall; no grip limit. Slow on purpose, so building and launches stay worth it. No grip on glass, ice, wet or frosted faces; no siphoning or spraying while climbing. |
 | **Rubber Jump** | `6–8 m` jump on Rubber; `14–18 m` along the surface normal on Charged Rubber | Walking/standing is normal; landing on Rubber takes no fall damage and bounces at `0.8` of landing speed; pressing jump on Rubber launches `6–8 m` up, on Charged Rubber `14–18 m` along the pad normal (angled pads throw sideways). Both fire `on_bounce`; Steam Geysers still launch with no jump needed. |
 | **No Deep Diving** | Surface swimming only | Diving under and breath/drowning are gone; holding dive does not submerge the swimmer. |
 
@@ -143,6 +144,6 @@ Hull erosion is a per-voxel rate on every submerged buoyant voxel of a floating 
 ## 6. Implementation Deltas vs. Current Codebase
 
 1. **`run_clock.gd`:** Update `RISES` from `[16, 20, 24, 28, 32]` → **`[22.0, 32.0, 42.0, 42.0, 42.0]`**; restrict Dawn flotsam material selection strictly to `[Mat.FOAM, Mat.TIMBER]`; restore all living players to `100 HP` on Dawn.
-2. **`player.gd`:** Movement is walk/sprint/jump/surface-swim only (no wall-climbing, no ledge mantling, no grip budget or hands-busy gate); implement the **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`) and Cold/Heat exposure bars (`0` passive HP regen).
+2. **`player.gd`:** Movement is walk/sprint/jump/surface-swim plus slow climbing and mantling (no grip budget; hands busy while climbing); implement the **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`) and Cold/Heat exposure bars (`0` passive HP regen).
 3. **`flood.gd` & `buoyancy`:** Add `14 HP/s` swimmer DPS during `NIGHT` and per-voxel submerged-surface erosion on raft fragments (`Foam` `~25 s`, `Timber` `~75 s`, `Rubber` a quarter of Timber's rate), ramping `×1` at nightfall to `×4` by three quarters of the night.
 4. **Co-op Downed / Revive Hooks (Prepared for Networking Pass):** Keep `health`, `exposure`, `tank`, and `relics` strictly per-`Player` instance with `downed` state and `3.0 s` revive API ready for multiplayer.
