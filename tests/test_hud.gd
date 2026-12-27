@@ -273,6 +273,70 @@ func _run() -> void:
 		check(await until(1.0, func() -> bool: return is_zero_approx(vignette.get_tint(&"night_water"))),
 			"leaving harmful water clears night_water vignette")
 
+	await _test_end_screen()
+
+
+func _test_end_screen() -> void:
+	print("end screen")
+	UiTransitions.reset_for_tests()
+	var screen: CanvasLayer = load("res://game/run/end_screen.tscn").instantiate()
+	_root.add_child(screen)
+	await step(2)
+	for path: NodePath in [^"Panel/Box/Title", ^"Panel/Box/Seed", ^"Panel/Box/Same", ^"Panel/Box/New"]:
+		check(screen.get_node_or_null(path) != null, "%s preserved" % path)
+	var panel := screen.get_node_or_null(^"Panel") as PanelContainer
+	var title := screen.get_node_or_null(^"Panel/Box/Title") as Label
+	var seed_label := screen.get_node_or_null(^"Panel/Box/Seed") as Label
+	var same := screen.get_node_or_null(^"Panel/Box/Same") as Button
+	var new_btn := screen.get_node_or_null(^"Panel/Box/New") as Button
+	var scrim := screen.get_node_or_null(^"Scrim") as ColorRect
+	check(panel != null and panel.theme == UiTheme.theme(),
+		"Panel uses the shared UiTheme.theme()")
+	check(scrim != null, "Scrim ColorRect present")
+	if scrim != null and panel != null:
+		check(scrim.get_parent() == screen and scrim.get_index() < panel.get_index(),
+			"Scrim sits behind Panel")
+		check(scrim.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"Scrim ignores mouse input")
+		check(is_equal_approx(scrim.anchor_right, 1.0) and is_equal_approx(scrim.anchor_bottom, 1.0),
+			"Scrim fills the viewport (%s, %s)" % [scrim.anchor_right, scrim.anchor_bottom])
+		check(scrim.color.is_equal_approx(Color(UiTheme.INK, 0.48)),
+			"Scrim uses ink at 0.48 alpha (%s)" % scrim.color)
+	check(same != null and UiJuice.of(same) != null, "Same has Juice attached")
+	check(new_btn != null and UiJuice.of(new_btn) != null, "New has Juice attached")
+
+	screen.show_end(&"died", 42)
+	await step(2)
+	check(title != null and title.text == "You died.", "died title says You died.")
+	check(seed_label != null and seed_label.text == "seed 42", "seed label says seed 42")
+	check(screen.visible, "show_end makes the screen visible")
+	if panel != null:
+		check(is_equal_approx(panel.modulate.a, 1.0) and panel.scale.is_equal_approx(Vector2.ONE),
+			"headless show_end snaps Panel to full opacity and scale 1.0 (%s, %s)"
+			% [panel.modulate.a, panel.scale])
+
+	screen.show_end(&"won", 7)
+	var events: Array[bool] = []
+	screen.again.connect(func(same_seed: bool) -> void: events.append(same_seed))
+	if same != null:
+		same.pressed.emit()
+		await step(2)
+		check(events == [true] and title != null and title.text == "Dawn. The rescue came."
+			and seed_label != null and seed_label.text == "seed 7",
+			"repeated show_end updates text and Same emits again(true) exactly once (%s)" % [events])
+
+	if scrim != null:
+		UiTransitions.force_enabled = true
+		screen.show_end(&"won", 7)
+		await wait(0.35)
+		check(scrim.color.a > 0.4,
+			"force-enabled show_end animates scrim alpha past 0.4 after 0.35 s (%.3f)" % scrim.color.a)
+	else:
+		check(false, "force-enabled show_end animates the scrim")
+	UiTransitions.reset_for_tests()
+	screen.queue_free()
+	await step(2)
+
 
 func _labels(node: Node) -> Array[Label]:
 	var out: Array[Label] = []
