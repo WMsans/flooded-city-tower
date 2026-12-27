@@ -33,6 +33,7 @@ func _run() -> void:
 	_test_transitions()
 	_test_feedback()
 	_test_attach_button()
+	_test_bar()
 	await _test_icons()
 	_test_no_autoload()
 
@@ -206,6 +207,122 @@ func _test_attach_button() -> void:
 		btn.button_up.emit()
 		check(is_equal_approx(juice.scale_spring.rest, 1.0), "button_up restores rest to 1.0 (%.2f)" % juice.scale_spring.rest)
 	btn.queue_free()
+
+
+func _test_bar() -> void:
+	print("bar")
+	UiTransitions.reset_for_tests()
+	var bar := Bar.new()
+	bar.size = Vector2(280, 30)
+	_root.add_child(bar)
+	var base_children := bar.get_child_count()
+	check(base_children == 2, "Bar builds two static internal layers (%d)" % base_children)
+	for i in 20:
+		var count := i % 4 + 1
+		var varied: Array[Dictionary] = []
+		for j in count:
+			varied.append({
+				"id": StringName("s%d" % j),
+				"fraction": 0.1 * float(j + 1),
+				"color": UiTheme.ACCENT,
+				"side": &"left" if j % 2 == 0 else &"right",
+			})
+		bar.set_segments(varied)
+	check(bar.get_child_count() == base_children,
+		"set_segments never adds or removes child nodes (%d)" % bar.get_child_count())
+
+	var inner_w := bar.size.x
+	var health: Array[Dictionary] = [
+		{"id": &"alive", "fraction": 0.55, "color": UiTheme.HEALTH_OK_TOP, "side": &"left"},
+		{"id": &"injury", "fraction": 0.25, "color": UiTheme.INJURY_A, "side": &"right",
+			"striped": true, "icon": &"injury"},
+		{"id": &"frost", "fraction": 0.20, "color": UiTheme.FROST_TOP, "side": &"right",
+			"icon": &"frost"},
+	]
+	bar.set_segments(health)
+	check(not UiTransitions.is_enabled(bar), "bar transitions are off under --headless")
+	check(is_equal_approx(bar.get_segment_fraction(&"alive"), 0.55),
+		"headless set_segments snaps alive to 0.55 (%.4f)" % bar.get_segment_fraction(&"alive"))
+	check(is_equal_approx(bar.get_target_fraction(&"alive"), 0.55),
+		"get_target_fraction returns the clamped target (%.4f)" % bar.get_target_fraction(&"alive"))
+	var alive_rect := bar.get_segment_rect(&"alive")
+	check(is_equal_approx(alive_rect.position.x, 0.0)
+		and is_equal_approx(alive_rect.size.x, 0.55 * inner_w),
+		"alive starts at x = 0 with width 0.55 * inner_w (%s)" % alive_rect)
+	var injury_rect := bar.get_segment_rect(&"injury")
+	check(is_equal_approx(injury_rect.end.x, inner_w),
+		"injury touches the right edge (%s)" % injury_rect)
+	var frost_rect := bar.get_segment_rect(&"frost")
+	check(is_equal_approx(frost_rect.end.x, injury_rect.position.x)
+		and is_equal_approx(frost_rect.size.x, 0.20 * inner_w),
+		"frost sits flush immediately left of injury (%s vs %s)" % [frost_rect, injury_rect])
+
+	var overflow: Array[Dictionary] = [
+		{"id": &"alive", "fraction": 0.0, "color": UiTheme.HEALTH_OK_TOP, "side": &"left"},
+		{"id": &"injury", "fraction": 0.70, "color": UiTheme.INJURY_A, "side": &"right", "striped": true},
+		{"id": &"frost", "fraction": 0.50, "color": UiTheme.FROST_TOP, "side": &"right"},
+		{"id": &"scorch", "fraction": 0.30, "color": UiTheme.SCORCH_TOP, "side": &"right"},
+	]
+	bar.set_segments(overflow)
+	var rects: Array[Rect2] = [
+		bar.get_segment_rect(&"injury"),
+		bar.get_segment_rect(&"frost"),
+		bar.get_segment_rect(&"scorch"),
+	]
+	var inside := true
+	var non_overlapping := true
+	var non_negative := true
+	for i in rects.size():
+		var r := rects[i]
+		if r.position.x < -0.001 or r.end.x > inner_w + 0.001 or r.end.x < -0.001:
+			inside = false
+		if r.size.x < -0.001:
+			non_negative = false
+		if i > 0 and r.end.x > rects[i - 1].position.x + 0.001:
+			non_overlapping = false
+	check(inside, "overflowing right segments clamp inside [0, inner_w] (%s)" % [rects])
+	check(non_overlapping, "overflowing right segments do not overlap (%s)" % [rects])
+	check(non_negative and is_equal_approx(rects[0].end.x, inner_w),
+		"overflowing right segments have non-negative widths and injury still touches the right edge")
+
+	var full: Array[Dictionary] = [
+		{"id": &"alive", "fraction": 1.0, "color": UiTheme.HEALTH_OK_TOP, "side": &"left"},
+	]
+	bar.set_segments(full)
+	check(is_equal_approx(bar.get_segment_fraction(&"alive"), 1.0),
+		"alive starts at rest at 1.0 before easing")
+	UiTransitions.force_enabled = true
+	var half: Array[Dictionary] = [
+		{"id": &"alive", "fraction": 0.5, "color": UiTheme.HEALTH_OK_TOP, "side": &"left"},
+	]
+	bar.set_segments(half)
+	bar._process(DT)
+	bar._process(DT)
+	var intermediate := bar.get_segment_fraction(&"alive")
+	check(intermediate > 0.5 and intermediate < 1.0,
+		"alive eases smoothly between 0.5 and 1.0 after two frames (%.4f)" % intermediate)
+	for i in 28:
+		bar._process(DT)
+	var settled := bar.get_segment_fraction(&"alive")
+	check(absf(settled - 0.5) < 0.05,
+		"alive converges near 0.5 after 0.5 s (%.4f)" % settled)
+
+	bar.tick_count = -7
+	check(bar.tick_count == 0, "tick_count clamps negative values to zero (%d)" % bar.tick_count)
+	bar.tick_count = 3
+	check(bar.tick_count == 3, "tick_count keeps non-negative values (%d)" % bar.tick_count)
+	bar.flash(Color.WHITE, 0.4)
+	check(bar._flash_alpha > 0.0, "flash activates (%s)" % bar._flash_alpha)
+	for i in 12:
+		bar._process(DT)
+	check(bar._flash_alpha > 0.0 and bar._flash_alpha < 1.0,
+		"flash decays after 0.2 s (%.3f)" % bar._flash_alpha)
+	for i in 24:
+		bar._process(DT)
+	check(is_zero_approx(bar._flash_alpha),
+		"flash decays back to 0.0 after 0.4 s (%.3f)" % bar._flash_alpha)
+	UiTransitions.reset_for_tests()
+	bar.queue_free()
 
 
 func _test_icons() -> void:
