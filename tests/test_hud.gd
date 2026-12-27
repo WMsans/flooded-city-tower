@@ -106,6 +106,17 @@ func _run() -> void:
 		var alive_color := _segment_color(health_bar, &"alive")
 		check(alive_color.r > 0.6 and alive_color.g < 0.45,
 			"below 25 effective HP alive segment turns low-health red (%s)" % alive_color)
+		var pulse_colors := {}
+		var stays_red := true
+		for i in 16:
+			var col := _segment_color(health_bar, &"alive")
+			stays_red = stays_red and col.r > 0.6 and col.g < 0.45
+			pulse_colors[col.to_html()] = true
+			await wait(0.05)
+		check(stays_red, "low-health pulse stays red across samples")
+		check(pulse_colors.size() >= 2,
+			"below 25 effective HP alive segment pulses between red tones (%d colors)"
+			% pulse_colors.size())
 
 	print("zero-number storage bar and chemistry row")
 	if storage_bar != null and chem_row != null:

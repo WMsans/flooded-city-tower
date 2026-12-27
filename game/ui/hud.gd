@@ -282,8 +282,13 @@ func _update_health_bar() -> void:
 	room -= scorch
 	var alive := maxf(room, 0.0)
 	var low := player.effective_health() < LOW_HEALTH
-	var alive_top := UiTheme.HEALTH_LOW_TOP if low else UiTheme.HEALTH_OK_TOP
-	var alive_bot := UiTheme.HEALTH_LOW_BOT if low else UiTheme.HEALTH_OK_BOT
+	var alive_top := UiTheme.HEALTH_OK_TOP
+	var alive_bot := UiTheme.HEALTH_OK_BOT
+	if low:
+		# 50 ms buckets limit updates while keeping the low-health red visibly pulsing.
+		var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec() / 50) * 0.5)
+		alive_top = UiTheme.HEALTH_LOW_TOP.lerp(UiTheme.HEALTH_LOW_BOT, pulse)
+		alive_bot = UiTheme.HEALTH_LOW_BOT
 	var sig := "%s|%.4f|%.4f|%.4f|%.4f" % [alive_top.to_html(), alive, injury, frost, scorch]
 	if sig == _health_sig:
 		return
