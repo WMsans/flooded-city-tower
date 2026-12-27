@@ -7,6 +7,15 @@ layer = 10
 visible = false
 script = ExtResource("end")
 
+[node name="Scrim" type="ColorRect" parent="." unique_id=918273645]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.0666667, 0.0941176, 0.133333, 0.48)
+
 [node name="Panel" type="PanelContainer" parent="." unique_id=1263970284]
 anchors_preset = 8
 anchor_left = 0.5

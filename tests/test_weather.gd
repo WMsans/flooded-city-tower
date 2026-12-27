@@ -38,6 +38,13 @@ func block(at: Vector3, material: int, half: Vector3) -> void:
 	c.world.build_box(Transform3D(Basis(), at), half, material, true)
 
 
+## Puts the shared player back on its feet at full health with exposure cleared for the next scenario.
+func reset_player() -> void:
+	if p.state == Player.DEAD:
+		p.state = Player.WALK
+	p.heal_full()
+
+
 func _run() -> void:
 	_schedule()
 	c = await city()
@@ -315,7 +322,7 @@ func _thunder() -> void:
 	await wait(0.2)
 	night([&"thunder"], 2.0)
 	p.global_position = Vector3(0, 2.1, 0)
-	p.health = 100.0
+	reset_player()
 	p.chem.wet = 1.0
 	c.world.add_element_sphere(Vector3(0, 2.1, 0), 1.5, {"wetness": 1.0}, 4.0, 20.0)
 	await step(2)
@@ -343,7 +350,7 @@ func _thunder() -> void:
 
 	# direct bolt at +80 m above the flood: full body strength
 	p.global_position = Vector3(0, 2.1, 0)
-	p.health = 100.0
+	reset_player()
 	p.chem.wet = 1.0
 	p.chem.charged = 0.0
 	p.velocity = Vector3.ZERO
@@ -362,7 +369,7 @@ func _thunder() -> void:
 
 	# wet player in open air with no floor under the target: only the bolt, no crater or spark in mid-air
 	p.global_position = Vector3(0, 10, 0)
-	p.health = 100.0
+	reset_player()
 	p.velocity = Vector3.ZERO
 	p.chem.wet = 1.0
 	var air_booms: Array[float] = []
@@ -382,7 +389,7 @@ func _thunder() -> void:
 	var pad_hit: Dictionary = c.world.raycast(Vector3(0, 5, 0), Vector3.DOWN, 5.0)
 	var pad_top: Vector3 = pad_hit.position if not pad_hit.is_empty() else Vector3(0, 2.5, 0)
 	p.global_position = pad_top + Vector3(0, 0.1, 0)
-	p.health = 100.0
+	reset_player()
 	p.chem.wet = 1.0
 	p.velocity = Vector3.ZERO
 	await step(10)
@@ -405,7 +412,7 @@ func _thunder() -> void:
 	block(roof2, Mat.CONCRETE, Vector3(3, 0.5, 3)) # top at y = 5.5
 	await settle(c.world)
 	p.global_position = Vector3(-6, 5.6, 0)
-	p.health = 100.0
+	reset_player()
 	p.chem.wet = 1.0
 	p.velocity = Vector3.ZERO
 	await step(10)
@@ -436,7 +443,7 @@ func _thunder() -> void:
 			oil_booms.append(r)
 	c.world.exploded.connect(oil_cb)
 	p.global_position = Vector3(-16, 4.6, 0)
-	p.health = 100.0
+	reset_player()
 	p.chem.wet = 1.0
 	p.velocity = Vector3.ZERO
 	p.peak_y = p.global_position.y # fresh scenario: drop the previous blast launch's fall peak
@@ -455,7 +462,7 @@ func _thunder() -> void:
 	c.world.dig_box(Transform3D(Basis(), oil_pad), Vector3(3.0, 1, 3.0), 250, true)
 	p.global_position = Vector3(0, 2.1, 0)
 	p.velocity = Vector3.ZERO
-	p.health = 100.0
+	reset_player()
 	p.chem.wet = 0.0
 	await day()
 
@@ -606,6 +613,7 @@ func _heat_and_fog() -> void:
 
 func _wind() -> void:
 	print("wind")
+	reset_player()
 	night([&"wind"], 2.0)
 	var way := w.heading
 	check(is_zero_approx(way.y) and is_equal_approx(way.length(), 1.0), "it has a level direction (%s)" % way)
@@ -655,6 +663,7 @@ func _room(at: Vector2, top: float, roofed: bool) -> void:
 
 func _surge_steam() -> void:
 	print("surge steam")
+	reset_player()
 	var flood := 2.0
 	c.flood.level = flood
 	clock.night = 3
@@ -671,10 +680,10 @@ func _surge_steam() -> void:
 
 	p.global_position = Vector3(low.x, flood + 3.05, low.y)
 	p.velocity = Vector3.ZERO
-	p.health = 100.0
+	reset_player()
 	await step(5)
 	check(absf(p.global_position.y - (flood + 3.0)) < 0.2, "the player stands 3 m above the flood (y=%.2f)" % p.global_position.y)
-	p.health = 100.0
+	reset_player()
 	await step(60)
 	var lost := 100.0 - p.health
 	check(lost >= 9.0 and lost <= 11.0, "under a roof 3 m above the flood takes about 10 HP a second (%.1f)" % lost)
@@ -685,7 +694,7 @@ func _surge_steam() -> void:
 	p.global_position = Vector3(low.x, flood + 3.05, low.y)
 	p.velocity = Vector3.ZERO
 	await step(5)
-	p.health = 100.0
+	reset_player()
 	await step(60)
 	check(is_equal_approx(p.health, 100.0), "with no roof there is no steam damage (%.1f)" % p.health)
 	check(not _steaming(), "and no steam particles")
@@ -694,7 +703,7 @@ func _surge_steam() -> void:
 	p.velocity = Vector3.ZERO
 	await step(5)
 	check(absf(p.global_position.y - (flood + 20.0)) < 0.2, "the player stands 20 m above the flood (y=%.2f)" % p.global_position.y)
-	p.health = 100.0
+	reset_player()
 	await step(60)
 	check(is_equal_approx(p.health, 100.0), "under a roof 20 m above the flood there is no steam damage (%.1f)" % p.health)
 	await day()

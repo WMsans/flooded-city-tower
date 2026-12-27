@@ -140,25 +140,49 @@ func floor_contact() -> Dictionary:
 	return best
 
 
+## Permanent Injury locked in since Dawn: what health has been lost.
+func injury() -> float:
+	return MAX_HEALTH - health
+
+
+## Health left after Injury, Frost and Scorch compound.
+func effective_health() -> float:
+	if exposure == null:
+		return health
+	return maxf(0.0, health - (exposure.cold + exposure.heat) * MAX_HEALTH)
+
+
+## Dies when the compounding bar is empty.
+func check_vitality() -> void:
+	if state != DEAD and effective_health() <= 0.0:
+		die()
+
+
+## Dead, for good.
+func die() -> void:
+	state = DEAD
+	velocity = Vector3.ZERO
+	if _mantle:
+		_mantle.kill() # a pull-up half done would carry the body on
+	died.emit(self)
+
+
 ## Hurt to nothing is dead, for good.
 func hurt(amount: float) -> void:
 	if state == DEAD or amount <= 0.0:
 		return
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health)
-	if health == 0.0:
-		state = DEAD
-		velocity = Vector3.ZERO
-		if _mantle:
-			_mantle.kill() # a pull-up half done would carry the body on
-		died.emit(self)
+	check_vitality()
 
 
-## Restores full health to a living player.
+## Restores full health and clears exposure to a living player.
 func heal_full() -> void:
 	if state == DEAD:
 		return
 	health = MAX_HEALTH
+	if exposure != null:
+		exposure.clear()
 	health_changed.emit(health)
 
 

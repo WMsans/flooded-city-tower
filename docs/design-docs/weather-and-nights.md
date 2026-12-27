@@ -38,10 +38,8 @@ The hazard numbers in `balancing-and-pacing.md` §4 are the full-altitude values
 |---|---:|---:|
 | Storm Debris hit | `30 HP` | `16.5 HP` |
 | Lightning direct / floor pulse | `55 / 20 HP` | `30 / 11 HP` |
-| Cold Snap exposure fill (lull / squall) | `20 s / 8 s` | `36 s / 15 s` |
-| Cold Snap frozen damage | `5 HP/s` | `2.75 HP/s` |
-| Heatwave exposure fill (still / flare) | `18 s / 8 s` | `33 s / 15 s` |
-| Heatwave scorch damage | `5 HP/s` | `2.75 HP/s` |
+| Cold Snap Frost fill (lull / squall) | `35 s / 16 s` | `64 s / 29 s` |
+| Heatwave Scorch fill (still / flare) | `32 s / 16 s` | `58 s / 29 s` |
 | Surge steam (rebalanced) | base `18 HP/s` | `9.9–11.3 HP/s` within its 12 m zone |
 
 * **Not a front, not scaled:** Harmful Night Water (`14 HP/s`), burning body (`8 HP/s`), fall damage, and explosions.

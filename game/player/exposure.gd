@@ -1,13 +1,12 @@
 class_name Exposure
 extends Node
 ## The Cold Snap and Heatwave exposure meters of one player: cold fills in the cold unless a fire is close, heat fills
-## only after lingering on dry footing, and a full meter hurts as hard as the player is high above the flood.
+## only after lingering on dry footing, and both eat directly into effective health, compounding with Injury.
 
-const COLD_FILL := 20.0 ## seconds at full body strength in a lull
-const COLD_SQUALL_FILL := 8.0 ## seconds exposed in a cold squall
-const HEAT_FILL := 18.0 ## seconds on a dry perch after lingering
-const HEAT_FLARE_FILL := 8.0 ## seconds in a heat flare
-const DPS := 5.0 ## HP a second at full body strength once a meter is full
+const COLD_FILL := 35.0 ## seconds at full body strength in a lull
+const COLD_SQUALL_FILL := 16.0 ## seconds exposed in a cold squall
+const HEAT_FILL := 32.0 ## seconds on a dry perch after lingering
+const HEAT_FLARE_FILL := 16.0 ## seconds in a heat flare
 const FIRE_REACH := 6.0 ## metres within which fire clears cold
 const LINGER := 3.0 ## seconds on the same dry spot before heat builds
 const LINGER_MOVE := 2.0 ## metres from that spot still counted as the same
@@ -79,10 +78,18 @@ func _physics_process(dt: float) -> void:
 		_anchor_set = false
 		_linger = 0.0
 
-	if cold >= 1.0:
-		p.hurt(DPS * body * dt)
-	if heat >= 1.0:
-		p.hurt(DPS * body * dt)
+	if cold + heat > 0.0:
+		p.check_vitality()
+
+
+## Clears both exposure meters and their lingering state.
+func clear() -> void:
+	cold = 0.0
+	heat = 0.0
+	_fire_clock = 0.0
+	_by_fire = false
+	_anchor_set = false
+	_linger = 0.0
 
 
 ## Whether something solid shields the player from the night's wind.
