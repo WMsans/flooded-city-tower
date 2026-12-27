@@ -8,6 +8,8 @@ extends Node
 ##
 ## It flies by writing the player's global position while the player is held still (`active = false`), which keeps
 ## the VoxelViewer on the player, so chunks keep streaming. Mouse look is the player's own.
+## While on, every relic pickup (spawned or still waiting for its ground to load) raises a tall vertical beacon
+## beam in its tier colour, drawn through terrain, so its whole layout can be found from the air.
 
 const FLY := 12.0 ## m/s
 const BOOST := 40.0 ## m/s with Shift
@@ -18,6 +20,9 @@ const MAX_BRUSH := 5.0 ## m
 const REPEAT := 0.07 ## seconds between held clicks
 const TIME_STEP := 30.0 ## seconds stepped by [ and ] while creative mode is on
 const PHASE_NAMES := ["DAY", "DUSK", "NIGHT", "DAWN"]
+const BEACON_HEIGHT := 420.0 ## m tall beam raised over each pickup while creative mode is on
+const BEACON_RADIUS := 0.5 ## m
+const BEACON_ALPHA := 0.55
 const STATES := {"Burning": {&"temperature": 600.0, &"fire_strength": 1.0}, "Red hot": {&"temperature": 900.0},
 	"Wet": {&"wetness": 1.0}, "Oiled": {&"oil": 1.0}, "Frozen": {&"temperature": -40.0, &"frost": 1.0},
 	"Charged": {&"charge": 1.0}} ## what the tank can be filled with; several at once, a later one's temperature winning
@@ -30,12 +35,15 @@ var player: Player
 var camera: Camera3D
 var world: VoxelWorld
 var bodies: Bodies
+var pickups: Pickups
 var clock: RunClock
 var weather: Weather ## found when first asked for: the run makes it after this is ready
 
 var _cooldown := 0.0
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _was_active := false
+var _beacons := {} ## key -> MeshInstance3D: one beam per pending plan entry and per spawned pickup
+var _beacon_root: Node3D
 
 @onready var ui: CreativeUI = $UI
 
@@ -49,6 +57,9 @@ func _ready() -> void:
 		push_warning("CreativeMode: needs a VoxelWorld, Bodies and a camera to aim with; it stays off.")
 		queue_free()
 		return
+	_beacon_root = Node3D.new()
+	_beacon_root.name = "Beacons"
+	add_child(_beacon_root)
 	ui.build(world.material_set.materials, material)
 	ui.add_row("Tank", ["Fill tank"], false, func(_name: String, _on: bool) -> void: grant())
 	var relics := Relics.ids().map(func(id: StringName) -> String: return Relics.make(id).title())
@@ -84,6 +95,7 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	_update_beacons()
 	if not on or player == null:
 		return
 	player.active = false # the game sets it back once the city is ready; flight must not fight it
@@ -112,6 +124,10 @@ func set_on(on_now: bool) -> void:
 	on = on_now
 	ui.set_on(on_now)
 	set_physics_process(on_now)
+	if on_now:
+		_update_beacons()
+	else:
+		_clear_beacons()
 	if player:
 		if on_now:
 			_was_active = player.active
@@ -237,6 +253,78 @@ func aim(from: Vector3, dir: Vector3) -> Dictionary:
 	return {position = terrain.position, normal = terrain.normal, fragment = null}
 
 
+## Shows a beam over every pickup location: pending plan entries at their spot, spawned pickups following the
+## node. Drops beams whose pickup was taken or spawned away from the plan.
+func _update_beacons() -> void:
+	if _beacon_root == null:
+		return
+	var seen := {}
+	if pickups != null:
+		var pending := {}
+		for i: int in pickups._waiting: # indices of plan entries whose ground is not loaded yet
+			pending[i] = true
+		for i in pickups.plan.size():
+			if pending.has(i):
+				var e: Dictionary = pickups.plan[i]
+				_show_beacon("plan:%d" % i, e.at, _relic_color(e.value), seen)
+	for n in get_tree().get_nodes_in_group(&"pickup"):
+		var p := n as Pickup
+		if p == null or p.is_queued_for_deletion():
+			continue
+		_show_beacon(p.get_instance_id(), p.global_position, _relic_color(p.value), seen)
+	for key in _beacons.keys():
+		if not seen.has(key):
+			var old: MeshInstance3D = _beacons[key]
+			_beacons.erase(key)
+			old.queue_free()
+
+
+func _show_beacon(key: Variant, at: Vector3, color: Color, seen: Dictionary) -> void:
+	seen[key] = true
+	var beam: MeshInstance3D = _beacons.get(key)
+	if beam == null:
+		beam = _make_beacon(color)
+		_beacons[key] = beam
+		_beacon_root.add_child(beam)
+	beam.global_position = at + Vector3.UP * BEACON_HEIGHT * 0.5
+
+
+func _make_beacon(color: Color) -> MeshInstance3D:
+	var beam := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = BEACON_RADIUS
+	cylinder.bottom_radius = BEACON_RADIUS
+	cylinder.height = BEACON_HEIGHT
+	cylinder.radial_segments = 8
+	cylinder.rings = 1
+	beam.mesh = cylinder
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	look.albedo_color = Color(color.r, color.g, color.b, BEACON_ALPHA)
+	look.emission_enabled = true
+	look.emission = color
+	look.emission_energy_multiplier = 1.5
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	look.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	look.cull_mode = BaseMaterial3D.CULL_DISABLED
+	look.no_depth_test = true # readable through terrain, like the pickup label
+	look.disable_fog = true
+	beam.material_override = look
+	return beam
+
+
+func _clear_beacons() -> void:
+	for beam: MeshInstance3D in _beacons.values():
+		beam.queue_free()
+	_beacons.clear()
+
+
+static func _relic_color(value: Variant) -> Color:
+	var relic := Relics.make(value)
+	return Relics.TIER_COLOR.get(relic.tier(), Color.WHITE) if relic != null else Color.WHITE
+
+
 func _refresh() -> void:
 	var pick := "?"
 	if world and world.material_set and material < world.material_set.materials.size():
@@ -262,6 +350,8 @@ func _wire() -> bool:
 				bodies = n
 			elif clock == null and n is RunClock:
 				clock = n
+			elif pickups == null and n is Pickups:
+				pickups = n
 	if camera == null:
 		for n in get_tree().root.find_children("*", "Camera3D", true, false):
 			camera = n

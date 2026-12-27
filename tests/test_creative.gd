@@ -18,7 +18,52 @@ func _run() -> void:
 	check(mode.ui.button_count() == world.material_set.materials.size(), "the palette has every material (%d)" % world.material_set.materials.size())
 	check(not mode.on, "starts off")
 
-	print("terrain")
+	print("pickup beacons")
+	var pickups := Pickups.new()
+	pickups.plan = [
+		{"what": &"relic", "value": &"deep_tank", "at": Vector3(10, 5, 10)},
+		{"what": &"relic", "value": &"intake", "at": Vector3(20, 6, 20)},
+	]
+	pickups._waiting.assign([0, 1])
+	_root.add_child(pickups)
+	mode.pickups = pickups
+	var beams: Node3D = mode.get_node("Beacons")
+	check(beams.get_child_count() == 0, "no pickup beacons while creative is off")
+	mode.set_on(true)
+	await step(1)
+	check(beams.get_child_count() == 2, "creative shows a beacon over each waiting pickup (%d)" % beams.get_child_count())
+	var first: MeshInstance3D = null
+	for b: MeshInstance3D in beams.get_children():
+		if b.global_position.x == 10.0 and b.global_position.z == 10.0:
+			first = b
+	check(first != null, "one beacon stands on the pickup's spot")
+	if first != null:
+		var cyl := first.mesh as CylinderMesh
+		var mat := first.material_override as StandardMaterial3D
+		var tier_color: Color = Relics.TIER_COLOR[Relics.make(&"deep_tank").tier()]
+		check(cyl != null and cyl.height >= 100.0 and first.global_position.y > 105.0,
+			"and rises high into the sky like a beacon (h=%.1f y=%.1f)" % [cyl.height if cyl else 0.0, first.global_position.y])
+		check(mat != null and mat.no_depth_test and mat.emission.is_equal_approx(tier_color),
+			"in the relic's tier colour, drawn through terrain")
+	pickups._waiting.erase(0)
+	pickups._spawn(pickups.plan[0])
+	await step(1)
+	check(beams.get_child_count() == 2, "a spawned pickup keeps its beacon (pending + spawned = 2)")
+	var spawned := pickups.get_child(0) as Pickup
+	spawned.global_position = Vector3(12, 9, 10)
+	await step(1)
+	var followed := beams.get_children().any(func(b: MeshInstance3D) -> bool:
+		return is_equal_approx(b.global_position.x, 12.0) and is_equal_approx(b.global_position.z, 10.0))
+	check(followed, "and the beacon follows the pickup when it moves")
+	spawned.queue_free()
+	await step(2)
+	check(beams.get_child_count() == 1, "a taken pickup's beacon goes away")
+	mode.set_on(false)
+	await step(1)
+	check(beams.get_child_count() == 0, "turning creative off clears the beacons")
+	pickups.queue_free()
+	await step(2)
+
 	world.build_box(Transform3D(Basis(), Vector3(8, 4, 8)), Vector3(3, 3, 3), Mat.CONCRETE, true)
 	await settle(world)
 	check(world.get_density(Vector3(8, 6.5, 8)) > 0.0, "a concrete block to work on")
