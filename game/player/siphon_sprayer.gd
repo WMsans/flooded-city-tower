@@ -845,7 +845,9 @@ func _apply_recoil(aim: Vector3, amount: float) -> void:
 		var body := floor_col as RigidBody3D
 		if player.city.bodies.fragment_of(body) != null and not body.freeze:
 			body.sleeping = false
-			body.apply_central_impulse(recoil_vec * PLAYER_MASS)
+			# The hull gets the sprayer's recoil as a velocity change, not the rider's 80 kg impulse: a modest Foam or
+			# Timber raft both cruise at the design sea-water speed instead of the heavy timber wreck barely moving.
+			body.apply_central_impulse(recoil_vec * body.mass)
 
 
 func _has_close_target() -> bool:

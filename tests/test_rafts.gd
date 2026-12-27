@@ -218,10 +218,15 @@ func _run() -> void:
 	p.sprayer.relics.reset()
 	var z0 := sail_raft.global_position.z
 	p.intent = {"move": Vector2.ZERO, "spray": true}
-	await wait(3.0)
+	await wait(2.0)
+	var z_cruise := sail_raft.global_position.z
+	await wait(2.0)
+	var cruise_speed := (sail_raft.global_position.z - z_cruise) / 2.0
 	p.intent = {"move": Vector2.ZERO, "spray": false}
 	var sailed := sail_raft.global_position.z - z0
-	check(sailed >= 3.0, "holding Stream with water backward for 3 s sails raft >= 3 m forward (dz=%.2f m)" % sailed)
+	check(sailed >= 3.0, "holding Stream with water backward for 4 s sails raft >= 3 m forward (dz=%.2f m)" % sailed)
+	check(cruise_speed >= 6.5 and cruise_speed <= 8.0,
+		"Day-1 Stream water raft speed is ~6.5-8.0 m/s (%.2f m/s)" % cruise_speed)
 	await _clear_bodies()
 
 	print("raft touching terrain: a shot at the seam grows the raft and leaves the terrain alone")

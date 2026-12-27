@@ -4,7 +4,7 @@ extends Node
 ## floating hull is, and slowed by it. A part's volume is its voxels' for a torn piece, its collision box's for anything else.
 
 const DENSITY := 1000.0 ## kg/m3
-const DRAG := 200.0 ## N per (m/s) per m3 under water, along the water: a hull slides
+const DRAG := 900.0 ## N per (m/s) per m3 under water, along the water: a floating hull's drag is its mass times 0.9/s, so Stream water recoil settles at ~7 m/s within about 1 s
 const HEAVE_DRAG := 4000.0 ## the same, up and down: about half of critical for a slab, so bobbing dies within a swell or two
 const SPIN_DRAG := 300.0 ## the same, turning
 
@@ -17,7 +17,7 @@ var _level := NAN ## the flood's level last frame: a change wakes everything
 var _frame := 0
 var _slices: Array = [] ## this round's RigidBody3Ds per slice
 
-const SLICES := 5 ## a body is updated every fifth physics frame (12 Hz); its force holds in between
+const SLICES := 2 ## a body is updated every second physics frame (30 Hz); its force holds in between, fast enough to hold a light hull level
 
 
 func _ready() -> void:

@@ -50,6 +50,22 @@ func _run() -> void:
 	check(await until(5.0, func() -> bool: return p.floor_collider() is RigidBody3D), "the player stands on the wreck")
 	await wait(3.0) # a wreck with a rider on it bobs, and never sleeps
 	check(is_instance_valid(wreck) and wreck.global_position.y > -0.5, "the wreck floats (%.2f)" % wreck.global_position.y)
+	p.is_local = false
+	p.rotation.y = 0.0
+	p.camera.rotation.x = 0.0
+	p.sprayer.tank.held.clear()
+	p.sprayer.tank.fill(Mat.WATER, {}, Tank.BASE_CAPACITY)
+	var wz0 := wreck.global_position.z
+	p.intent = {"move": Vector2.ZERO, "spray": true}
+	await wait(2.0)
+	var wz_cruise := wreck.global_position.z
+	await wait(2.0)
+	var wreck_speed := (wreck.global_position.z - wz_cruise) / 2.0
+	p.intent = {"move": Vector2.ZERO, "spray": false}
+	check(wreck_speed >= 6.5 and wreck_speed <= 8.0,
+		"the starting timber wreck sails by sea-water recoil at ~6.5-8.0 m/s (%.2f m/s, dz=%.1f m)" % [
+			wreck_speed, wreck.global_position.z - wz0])
+	check(p.floor_collider() == wreck, "the sailor still stands on the wreck while sailing")
 	var float_ok := shards.size() == 6
 	for sh in shards:
 		var rb := sh as RigidBody3D
