@@ -29,6 +29,7 @@ func _run() -> void:
 	_test_material_colors()
 	_test_spring()
 	_test_juice()
+	_test_juice_process_gate()
 	_test_transitions()
 	_test_feedback()
 	_test_attach_button()
@@ -100,6 +101,24 @@ func _test_juice() -> void:
 	check(ctrl.pivot_offset == Vector2(50, 20), "the pivot is the control's centre (%s)" % ctrl.pivot_offset)
 	juice.advance(0.35)
 	check(ctrl.scale.is_equal_approx(Vector2.ONE), "the scale returns to one after the beat (%s)" % ctrl.scale)
+	ctrl.queue_free()
+
+
+func _test_juice_process_gate() -> void:
+	print("juice process gate")
+	UiTransitions.reset_for_tests()
+	var ctrl := Control.new()
+	ctrl.size = Vector2(100, 40)
+	_root.add_child(ctrl)
+	var juice := UiJuice.attach(ctrl)
+	juice.juice_up(0.12, deg_to_rad(4.0))
+	juice._process(DT)
+	check(ctrl.scale == Vector2.ONE and is_zero_approx(ctrl.rotation),
+		"_process leaves the parent untouched under --headless (%s, %.3f)" % [ctrl.scale, ctrl.rotation])
+	UiTransitions.force_enabled = true
+	juice._process(DT)
+	check(ctrl.scale != Vector2.ONE, "_process animates when transitions are force-enabled (%s)" % ctrl.scale)
+	UiTransitions.reset_for_tests()
 	ctrl.queue_free()
 
 

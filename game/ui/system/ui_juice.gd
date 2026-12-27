@@ -29,6 +29,8 @@ func _init() -> void:
 
 
 func _process(delta: float) -> void:
+	if not UiTransitions.is_enabled(get_parent()):
+		return
 	advance(delta)
 
 
