@@ -60,12 +60,14 @@ Sprayed construction, chemistry/launch, and reading free terrain jump routes are
 
 ## 3. Health, Dawn-Only Recovery & Fall Damage
 
-### 3.1 Health & Recovery Rules (*PEAK* Campfire Tension)
+### 3.1 Health & Recovery Rules (*PEAK* Compounding Bar)
 * **Max Health:** `100 HP`.
-* **Zero Passive Regen:** Health **never regenerates** during Day or Night. Every fall, burn, shock, or storm hit carries lasting tension through the remainder of the cycle.
-* **Dawn Full Reset:** Reaching **Dawn** restores every living player cleanly to **`100 HP`** (and wakes unrescued downed co-op teammates near the squad at `100 HP` with an empty tank).
-* **Solo Mode:** **Strict permadeath** — `0 HP` immediately ends the run.
-* **Co-op Mode (2–4p):** At `0 HP`, the player enters **Downed** ragdoll (bobs in water / tumbles on land). Teammates can revive on the spot (**`3.0 s` interact hold** → revives at **`50 HP`**). If all players are simultaneously downed, the run ends immediately.
+* **One Compounding Bar:** Remaining health is `effective_health = max(0, health - (cold + heat) * 100)`. Permanent **Injury** (`MAX_HEALTH - health`) locks in from the right until Dawn; Cold Snap **Frost** (`cold * 100`) and Heatwave **Scorch** (`heat * 100`) creep directly in from the right, each eating one-for-one into effective health. The player dies/downs when `Injury + Frost + Scorch >= 100` — whether a hit lands on existing Frost/Scorch or creeping exposure lands on existing Injury.
+* **Immediate Counterplay:** Fire within `6 m` drains Frost (full meter in `3.0 s`); cooling, wet footing, or moving drains Scorch (full meter in `4.0 s`). Exposure no longer waits a hidden two-stage timer or ticks a separate `5 HP/s` once full.
+* **Zero Passive Regen:** Injury **never regenerates** during Day or Night. Every fall, burn, shock, or storm hit carries lasting tension through the remainder of the cycle.
+* **Dawn Full Reset:** Reaching **Dawn** restores every living player cleanly to **`100 HP`** and clears all Frost and Scorch (and wakes unrescued downed co-op teammates near the squad at `100 HP` with an empty tank).
+* **Solo Mode:** **Strict permadeath** — `effective_health <= 0` immediately ends the run.
+* **Co-op Mode (2–4p):** At `effective_health <= 0`, the player enters **Downed** ragdoll (bobs in water / tumbles on land). Teammates can revive on the spot (**`3.0 s` interact hold** → revives at **`50 HP`**). If all players are simultaneously downed, the run ends immediately.
 
 ### 3.2 Fall Damage by Landing Material Hardness
 * **Safe Drop Threshold:** `<= 5.0 m` vertical drop = **`0 HP`** on any material.
@@ -91,8 +93,8 @@ All damage values are calibrated specifically for **Zero Mid-Night Regen** so mi
 | Hazard Source | Buildup / Telegraph | Damage / Effect | Time-to-Kill (from `100 HP`) | Primary Counterplay |
 |---|---|---|---:|---|
 | **Harmful Night Water** | Instant on immersion during `NIGHT` | **`14 HP/s`** | `~7.1 s` | Get out immediately, spray Foam/Rubber raft underneath, or brief Sea-Ice sprint. |
-| **Cold Snap (Freeze)** | Exposure bar fills in **`20 s`** unheated lull (`8 s` exposed squall; `2×` faster wet) | **`5 HP/s`** once frozen (clears fast within `6 m` of live fire) | `~28–40 s` | Windbreak shelter + stoked `Timber`/`Char` hearth; stay dry. |
-| **Heatwave (Scorch)** | Exposure bar fills in **`18 s`** static hot perch (`8 s` during flare) | **`5 HP/s`** once overheated (drops quickly on cool/wet surfaces) | `~26–38 s` | Keep moving to fresh/lower perches; splash `Water`, `Ice`, or `Snow`. |
+| **Cold Snap (Frost)** | Compounding **Frost** fills in **`35 s`** unheated lull (`16 s` exposed squall; `2×` faster wet); drains in `3 s` within `6 m` of fire | **`100` Frost at full** (`cold * 100` effective HP) — no separate `5 HP/s` tick; lethal when **Injury + Frost + Scorch >= `100`** | `~35–64 s` alone (`16–29 s` exposed squall); faster with any Injury | Windbreak shelter + stoked `Timber`/`Char` hearth; stay dry. |
+| **Heatwave (Scorch)** | Compounding **Scorch** fills in **`32 s`** static dry perch after `3 s` linger (`16 s` flare); drains in `4 s` on cool/wet footing or movement | **`100` Scorch at full** (`heat * 100` effective HP) — no separate `5 HP/s` tick; lethal when **Injury + Frost + Scorch >= `100`** | `~35–61 s` alone (`19–32 s` flare); faster with any Injury | Keep moving to fresh/lower perches; splash `Water`, `Ice`, or `Snow`. |
 | **Storm Debris Hit** | `~1.2 s` sky shadow + whistle telegraph | **`30 HP`** + heavy knockback/ragdoll | 4 direct hits (or 1 fall!) | Roofed H3–H5 shelter (`Concrete`/`Steel`), patch H3 hits in lulls. |
 | **Cyclone Gale** | `~2.0 s` rising howl + wind streaks | **`0 HP` direct** — fierce directional fling (`900 N/m²` @ full alt) | Lethal via fall / night sea | Leeward walls/canyons, ballasted/magnet-anchored rafts, `Draft Stabilizer`. |
 | **Thunderstorm Bolt** | `~2.0 s` bright blue static crackle on highest steel/wet target | **`55 HP`** direct hit + knockback; **`20 HP`** per conductive floor pulse | 2 direct bolts / 5 pulses | Scarce `Rubber` canopy/floor (harvests launch!), sacrificial steel rod, relocate on telegraph, or freeze wet floor. |
@@ -102,17 +104,17 @@ All damage values are calibrated specifically for **Zero Mid-Night Regen** so mi
 | **Steam Geyser / Charged Rubber** | Reaction trigger | **`0 HP`** (`12–16 m` updraft / `14–18 m` directional bounce) | Never direct (fall kills!) | Core multiplicative vertical traversal. |
 
 ### Weather Altitude Scaling (Two Curves)
-Forces and fields use `s = clamp((y - flood) / 80, 0.1, 1.0)`: Cyclone gust force, Downpour soak, fog thickness, Heatwave drying and warming of voxels, Cold Snap chilling of voxels, and shot deflection. Body damage and exposure use `s_body = 0.5 + 0.5 · s` (`0.55×` at the waterline → `1.0×` at `+80 m`). The table above gives the full-altitude numbers; at the waterline body damage and exposure scale by `s_body`:
+Forces and fields use `s = clamp((y - flood) / 80, 0.1, 1.0)`: Cyclone gust force, Downpour soak, fog thickness, Heatwave drying and warming of voxels, Cold Snap chilling of voxels, and shot deflection. Body damage and exposure use `s_body = 0.5 + 0.5 · s` (`0.55×` at the waterline → `1.0×` at `+80 m`). The table above gives the full-altitude numbers; at the waterline body damage scales by `s_body` and exposure fill times lengthen by `1 / s_body`:
 
 | Hazard | At `+80 m` (doc number) | At the waterline |
 |---|---:|---:|
 | Storm Debris hit | `30 HP` | `16.5 HP` |
 | Lightning direct / floor pulse | `55 / 20 HP` | `30 / 11 HP` |
-| Cold Snap exposure fill (lull / squall) | `20 s / 8 s` | `36 s / 15 s` |
-| Cold Snap frozen damage | `5 HP/s` | `2.75 HP/s` |
-| Heatwave exposure fill (still / flare) | `18 s / 8 s` | `33 s / 15 s` |
-| Heatwave scorch damage | `5 HP/s` | `2.75 HP/s` |
+| Cold Snap Frost fill (lull / squall) | `35 s / 16 s` | `64 s / 29 s` |
+| Heatwave Scorch fill (still / flare) | `32 s / 16 s` | `58 s / 29 s` |
 | Surge steam (rebalanced) | base `18 HP/s` | `9.9–11.3 HP/s` within its 12 m zone |
+
+Frost and Scorch each consume `100` effective HP at a full meter (`cold * 100`, `heat * 100`), independent of altitude; only how fast the meters fill scales by `s_body`. Exposure no longer deals separate `5 HP/s` damage once full.
 
 Harmful Night Water (`14 HP/s`), burning body (`8 HP/s`), fall damage and explosions are not weather fronts and do not scale. How often things happen (lightning interval, debris density, squall rhythm) does not scale; only how hard.
 
@@ -144,6 +146,6 @@ Hull erosion is a per-voxel rate on every submerged buoyant voxel of a floating 
 ## 6. Implementation Deltas vs. Current Codebase
 
 1. **`run_clock.gd`:** Update `RISES` from `[16, 20, 24, 28, 32]` → **`[22.0, 32.0, 42.0, 42.0, 42.0]`**; restrict Dawn flotsam material selection strictly to `[Mat.FOAM, Mat.TIMBER]`; restore all living players to `100 HP` on Dawn.
-2. **`player.gd`:** Movement is walk/sprint/jump/surface-swim plus slow climbing and mantling (no grip budget; hands busy while climbing); implement the **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`) and Cold/Heat exposure bars (`0` passive HP regen).
+2. **`player.gd`:** Movement is walk/sprint/jump/surface-swim plus slow climbing and mantling (no grip budget; hands busy while climbing); implement the **Fall Damage** curve by landing tier (`0× / 0.15× / 0.6× / 1.0× / 1.6×`) and compounding Cold Snap Frost / Heatwave Scorch bars (`0` passive HP regen; `Injury + Frost + Scorch >= 100` lethal).
 3. **`flood.gd` & `buoyancy`:** Add `14 HP/s` swimmer DPS during `NIGHT` and per-voxel submerged-surface erosion on raft fragments (`Foam` `~25 s`, `Timber` `~75 s`, `Rubber` a quarter of Timber's rate), ramping `×1` at nightfall to `×4` by three quarters of the night.
 4. **Co-op Downed / Revive Hooks (Prepared for Networking Pass):** Keep `health`, `exposure`, `tank`, and `relics` strictly per-`Player` instance with `downed` state and `3.0 s` revive API ready for multiplayer.
