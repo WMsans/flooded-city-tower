@@ -58,6 +58,9 @@ func _run() -> void:
 		"lit slick explodes once at radius 4.0 and clears (booms=%d, zones=%d)" % [slick_booms.size(), c.hazards.zones.size()])
 	_clear()
 
+	for b in c.bodies.all():
+		b.queue_free()
+	await step(2)
 	print("wide coat: liquid carriers make hazards on open water, solids nothing")
 	p.sprayer.relics.add(&"wide_coat")
 	p.global_position = Vector3(-20.0, LEVEL - 0.6, 0.0)
@@ -189,9 +192,22 @@ func _run() -> void:
 	var sea := Vector3(-20.0, LEVEL, 50.0)
 	var ice_player: Player = await _shooter(Vector3(-16.0, LEVEL + 1.0, 50.0), sea, Mat.RUBBLE, {"frost": 1.0})
 	check(ice_player.sprayer.spray_once(), "frosted rubble fired")
-	check(await until(1.0, func() -> bool: return c.bodies.all().size() == 1), "frosted shot leaves an ice body")
-	var ice_body: RigidBody3D = c.bodies.all()[0] if not c.bodies.all().is_empty() else null
+	check(await until(1.0, func() -> bool:
+		for b in c.bodies.all():
+			var f := c.bodies.fragment_of(b)
+			if f != null and f.get_materials().has(Mat.ICE):
+				return true
+		return false), "frosted shot leaves an ice body")
+	var ice_body: RigidBody3D = null
+	for b in c.bodies.all():
+		var f := c.bodies.fragment_of(b)
+		if f != null and f.get_materials().has(Mat.ICE):
+			ice_body = b
 	var ice_frag: VoxelFragment = c.bodies.fragment_of(ice_body) if ice_body else null
+	for b in c.bodies.all():
+		if b != ice_body:
+			b.queue_free() # the dense rubble body normally sinks and weighs the crust down
+	await step(2)
 	var ice_mats: Dictionary = ice_frag.get_materials() if ice_frag else {}
 	check(ice_frag != null and float(ice_mats.get(Mat.ICE, 0.0)) > 0.0, "the body is Mat.ICE")
 	check(await until(1.0, func() -> bool:
@@ -201,8 +217,8 @@ func _run() -> void:
 	await wait(1.0)
 	check(is_instance_valid(ice_body) and absf(ice_body.global_position.y - LEVEL) < 0.3,
 		"it floats at the waterline (y=%.2f)" % (ice_body.global_position.y if is_instance_valid(ice_body) else -999.0))
-	if is_instance_valid(ice_body):
-		ice_body.queue_free()
+	for b in c.bodies.all():
+		b.queue_free()
 	await step(2)
 	ice_player.queue_free()
 	_clear()

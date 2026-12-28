@@ -27,7 +27,6 @@ const MAX_RAFT_VOLUME := 120.0
 const AWASH_REACH := 1.0 ## m past the water surface a shot still finds a raft deck
 const RAFT_ATTACH_MARGIN := 0.35 ## m past shot radius an open-water buoyant shot still snaps into the nearest raft
 const PENDING_BUILD_TTL := 0.5 ## s a recorded spawn/build_sphere stays visible before async collision catches up
-const BUOYANT_RAFT_MATS: Array[int] = [Mat.FOAM, Mat.TIMBER, Mat.RUBBER, Mat.ICE]
 const STAMP_RADIUS := 0.6
 const STAMP_LIFETIME := 0.5
 const STAMP_RATE := 10.0
@@ -638,7 +637,7 @@ func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> voi
 func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool, sinks := false) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	var frosted := float(st.get(&"frost", 0.0)) >= 0.3
-	if veneer or not mat in BUOYANT_RAFT_MATS:
+	if veneer or mat == Mat.WATER or mat == Mat.FUEL: # liquids leave only their surface zone; every solid voxel can form a body
 		if frosted:
 			player.city.sea_ice.crust(point)
 		return

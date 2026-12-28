@@ -134,23 +134,26 @@ func _run() -> void:
 		check(swept_frag.get_volume() > 3.0,
 			"swept raft accumulated volume (%.2f > 3.0)" % swept_frag.get_volume())
 
-	# Other buoyant raft solids (TIMBER, RUBBER, ICE) also spawn floating bodies on open water; FUEL, WATER, STEEL do not.
+	# Every solid voxel material seeds a body on open water, buoyant or dense; only the liquids FUEL and WATER do not.
 	await _clear_bodies()
 	p.global_position = Vector3(6.8, 2.1, -4.0)
 	await step(2)
-	var open_z := [-10.0, -5.0, 0.0]
-	var buoyant_mats: Array[int] = [Mat.TIMBER, Mat.RUBBER, Mat.ICE]
-	for idx in buoyant_mats.size():
-		var m := buoyant_mats[idx]
+	var solid_mats: Array[int] = []
+	for m in range(Mat.set_().materials.size()):
+		if m != Mat.FUEL and m != Mat.WATER:
+			solid_mats.append(m)
+	check(solid_mats.size() >= 20, "the material set has solid voxel materials to test (%d)" % solid_mats.size())
+	for m in solid_mats:
 		ch.held.clear()
 		ch.fill(m, {}, 5)
-		p.look_at_point(Vector3(12.5, 0.0, open_z[idx]))
+		p.look_at_point(Vector3(12.5, 0.0, 5.0))
 		await step(2)
 		var n0 := c.bodies.all().size()
 		p.sprayer.spray_once()
 		check(await until(2.0, func() -> bool: return c.bodies.all().size() == n0 + 1),
-			"buoyant solid mat %d spawns a new body on open water" % m)
-	for m: int in [Mat.FUEL, Mat.WATER, Mat.STEEL]:
+			"solid voxel mat %d spawns a new body on open water" % m)
+		await _clear_bodies()
+	for m: int in [Mat.FUEL, Mat.WATER]:
 		ch.held.clear()
 		ch.fill(m, {}, 5)
 		p.look_at_point(Vector3(12.5, 0.0, 5.0))
@@ -159,7 +162,7 @@ func _run() -> void:
 		p.sprayer.spray_once()
 		await wait(0.6)
 		check(c.bodies.all().size() == n0,
-			"non-raft mat %d on open water creates no body (%d == %d)" % [m, c.bodies.all().size(), n0])
+			"liquid mat %d on open water creates no body (%d == %d)" % [m, c.bodies.all().size(), n0])
 
 	p.sprayer.relics.add(&"jet")
 	ch.held.clear()
