@@ -47,8 +47,16 @@ func _test_theme() -> void:
 		check(first.has_stylebox(state, &"Button"), "Button has a %s stylebox" % state)
 	check(first.has_color(&"font_color", &"Label"), "Label has a font color")
 	var panel := UiTheme.panel()
-	check(panel.border_width_left == 3 and panel.border_color == UiTheme.INK
-		and panel.shadow_offset == Vector2(0, 3), "panel has a 3 px ink rim and a hard bottom shadow")
+	check(panel.border_width_left == 0 and panel.bg_color == UiTheme.PAPER
+		and panel.shadow_offset == Vector2(0, 8) and panel.shadow_size == 12
+		and panel.corner_radius_top_left == 12,
+		"panel is a borderless soft-shadowed paper card")
+	check(UiTheme.font() != null and UiTheme.font() is Font
+		and UiTheme.theme().default_font == UiTheme.font(),
+		"UiTheme bundles and applies the Daruma Drop One font")
+	check(UiTheme.CREAM == Color("#dedbc2") and UiTheme.TEAL == Color("#1a444d")
+		and UiTheme.LIME == Color("#59c700") and UiTheme.LIME_ACCENT == Color("#bded1c"),
+		"PEAK palette tokens are defined")
 	check(UiTheme.chip() != null and UiTheme.toast(UiTheme.ACCENT) != null, "chip and toast builders return styleboxes")
 
 
@@ -145,7 +153,7 @@ func _test_transitions() -> void:
 	check(tween == null, "tween_enter_panel returns null when transitions are off")
 	check(panel.scale.is_equal_approx(Vector2.ONE) and is_equal_approx(panel.modulate.a, 1.0),
 		"and snaps the panel to full size and opacity")
-	check(is_equal_approx(scrim.color.a, 0.48), "and snaps the scrim to 0.48 (%s)" % scrim.color.a)
+	check(is_equal_approx(scrim.color.a, 0.90), "and snaps the scrim to 0.90 (%s)" % scrim.color.a)
 
 	UiTransitions.force_enabled = true
 	panel.position = Vector2(10, 20)
