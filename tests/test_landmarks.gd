@@ -43,6 +43,70 @@ func _run() -> void:
 	c = await city()
 	check(c.landmarks.plan == Landmarks.deal(c.generator) and c.landmarks.pending() == c.landmarks.plan.size(),
 		"the city lays out its seed's landmarks")
+
+	print("freighter boiler smoke plumes")
+	var boilers: Array[Dictionary] = c.landmarks.plan.filter(func(e: Dictionary) -> bool: return e.kind == &"boiler")
+	var other_kinds := c.landmarks.plan.filter(func(e: Dictionary) -> bool: return e.kind == &"cryo" or e.kind == &"mast" or e.kind == &"embers")
+	var plumes := _plume_nodes(c.landmarks)
+	var matched := 0
+	for e in boilers:
+		if _plume_at(c.landmarks, (e.at as Vector3) + Vector3.UP * 1.5) != null:
+			matched += 1
+	check(boilers.size() > 0 and plumes.size() == boilers.size() and matched == boilers.size(),
+		"one smoke plume per boiler on lay(), none for cryo/mast/embers (%d plumes, %d boilers, %d other)"
+		% [plumes.size(), boilers.size(), other_kinds.size()])
+
+	var surfaces := 0
+	var non_emissive := true
+	var dark := true
+	var ranged := true
+	for plume in plumes:
+		for n in plume.find_children("*", "GeometryInstance3D", true, false):
+			var gi := n as GeometryInstance3D
+			ranged = ranged and gi.visibility_range_end >= 500.0
+			var mat: Material = null
+			if gi is MeshInstance3D:
+				var mi := gi as MeshInstance3D
+				mat = mi.material_override
+				if mat == null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+					mat = mi.mesh.surface_get_material(0)
+			elif gi is CPUParticles3D:
+				var ps := gi as CPUParticles3D
+				if ps.mesh != null and ps.mesh.get_surface_count() > 0:
+					mat = ps.mesh.surface_get_material(0)
+			if mat is StandardMaterial3D:
+				surfaces += 1
+				var sm := mat as StandardMaterial3D
+				non_emissive = non_emissive and not sm.emission_enabled
+				var col := sm.albedo_color
+				dark = dark and col.r <= 0.25 and col.g <= 0.25 and col.b <= 0.3
+	check(surfaces > 0 and non_emissive and dark and ranged,
+		"smoke uses non-emissive dark charcoal with 550 m visibility range (%d surfaces)" % surfaces)
+
+	var before := plumes.size()
+	c.landmarks.lay()
+	var relaid := _plume_nodes(c.landmarks)
+	check(before == boilers.size() and relaid.size() == boilers.size(),
+		"calling lay() again replaces plumes cleanly without doubling (%d -> %d for %d boilers)"
+		% [before, relaid.size(), boilers.size()])
+
+	var flooded_at: Vector3 = boilers[0].at
+	var target := _plume_at(c.landmarks, flooded_at + Vector3.UP * 1.5)
+	check(target != null, "the boiler at %s has a smoke plume" % flooded_at)
+	var flooded := false
+	if target != null:
+		c.flood.level = flooded_at.y + Landmark.CORE + 0.1
+		var deadline := Time.get_ticks_msec() + 1000
+		while Time.get_ticks_msec() < deadline and is_instance_valid(target):
+			await physics_frame
+		flooded = not is_instance_valid(target)
+	check(flooded, "raising the flood above a boiler extinguishes its plume within 1.0 s")
+	c.flood.level = 0.0
+	await wait(0.8)
+	var remaining := _plume_nodes(c.landmarks)
+	check(_plume_at(c.landmarks, flooded_at + Vector3.UP * 1.5) == null,
+		"the drowned boiler's plume stays gone once the water is lowered (%d remain)" % remaining.size())
+
 	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
 	await settle(c.world)
 
@@ -197,6 +261,22 @@ func _run() -> void:
 			"digging out the support drops the relic within 3 s (%.2f -> %.2f)" % [y0, pickup.global_position.y])
 		pickup.queue_free()
 		ped_viewer.queue_free()
+
+
+## Smoke plume nodes owned under Landmarks' plume root.
+static func _plume_nodes(l: Landmarks) -> Array[Node]:
+	var root: Variant = l.get("_plume_root")
+	if root is Node3D and is_instance_valid(root):
+		return (root as Node3D).get_children()
+	return []
+
+
+## The smoke plume node at `pos`, or null.
+static func _plume_at(l: Landmarks, pos: Vector3) -> Node3D:
+	for n in _plume_nodes(l):
+		if n is Node3D and (n as Node3D).position.distance_to(pos) < 0.01:
+			return n as Node3D
+	return null
 
 
 ## Whether `pt` stands on a thin 1 m Timber or Rubble support column.
