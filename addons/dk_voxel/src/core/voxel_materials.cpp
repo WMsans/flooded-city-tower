@@ -227,9 +227,9 @@ void dkv::apply_chem_props(WorldState &st) {
 }
 
 void VoxelMaterialDef::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("set_name", "v"), &VoxelMaterialDef::set_name);
-	ClassDB::bind_method(D_METHOD("get_name"), &VoxelMaterialDef::get_name);
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "set_name", "get_name");
+	ClassDB::bind_method(D_METHOD("set_material_name", "v"), &VoxelMaterialDef::set_material_name);
+	ClassDB::bind_method(D_METHOD("get_material_name"), &VoxelMaterialDef::get_material_name);
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "name"), "set_material_name", "get_material_name");
 	ClassDB::bind_method(D_METHOD("set_color_a", "v"), &VoxelMaterialDef::set_color_a);
 	ClassDB::bind_method(D_METHOD("get_color_a"), &VoxelMaterialDef::get_color_a);
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color_a"), "set_color_a", "get_color_a");

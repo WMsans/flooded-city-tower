@@ -27,6 +27,7 @@ dk_voxel:
   `far_sdf` stat), `voxel_materials.cpp`: far chunks mesh the generator SDF when it provides one; non-SDF generators keep
   the coarse path. `Generator`/`SdfSampler` also expose `uniform_region` empty/solid classification.
 - `src/selftest.cpp`: the "city generator", cell-independence/SDF-sampler and adaptive mesher checks.
+- `src/core/voxel_materials.{h,cpp}`: the `name` property's accessors are `set_material_name`/`get_material_name`, since Godot 4.8's `Resource` already owns `set_name`/`get_name`.
 - `water/scene_color_effect.gd`: returns early with no RenderingDevice (headless), as the cel and underwater effects do.
 - `src/terrain/city_terrain.h`: `CITY_GLASS` (24) appended, matching `game/materials`; the generator places none.
 - Frost (plan 3): `src/core/chemistry/rules/25_frost.cpp` (new field and rule, and a contact pass), `chem.h` (`KEEP`,

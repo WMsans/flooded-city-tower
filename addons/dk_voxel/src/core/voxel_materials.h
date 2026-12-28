@@ -72,8 +72,8 @@ class VoxelMaterialDef : public Resource {
 	bool liquid = false; // the set's water: its index is the world's water id (at most one per set)
 
 public:
-	void set_name(const String &p_name) { name = p_name; emit_changed(); }
-	String get_name() const { return name; }
+	void set_material_name(const String &p_name) { name = p_name; emit_changed(); }
+	String get_material_name() const { return name; }
 	// Chemistry. Every default is inert, so a material set that names no chemistry behaves exactly as it did
 	// before chemistry. A threshold starts disabled: setting its value turns it on, `chem_*_enabled` turns it
 	// off again (the core reads a disabled threshold as NaN). electrical_resistivity -1 = an insulator (INF).

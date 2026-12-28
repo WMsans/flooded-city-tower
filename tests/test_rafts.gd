@@ -150,7 +150,7 @@ func _run() -> void:
 	for m in solid_mats:
 		ch.held.clear()
 		ch.fill(m, {}, 5)
-		p.look_at_point(Vector3(12.5, 0.0, 5.0))
+		p.look_at_point(side * 10.0 + along * 4.0)
 		await step(2)
 		var n0 := c.bodies.all().size()
 		p.sprayer.spray_once()
@@ -208,6 +208,11 @@ func _run() -> void:
 	await _clear_bodies()
 
 	print("sailing by Stream water recoil")
+	c.flotsam.set_physics_process(false)
+	for n in c.debris.get_children():
+		if n.has_meta(&"floating_chunk"):
+			n.queue_free()
+	await step(2)
 	c.world.build_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(1.5, 0.25, 1.5), Mat.FOAM, true)
 	await settle(c.world)
 	var sail_raft := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(1.6, 0.4, 1.6), 250)

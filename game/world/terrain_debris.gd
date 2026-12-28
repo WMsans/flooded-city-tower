@@ -27,6 +27,11 @@ func _ready() -> void:
 	_ensure_variants()
 
 
+## Makes floating chunks' part counts and shapes repeat for a run seed.
+func seed_for(run_seed: int) -> void:
+	_rng.seed = hash(["terrain_debris", run_seed])
+
+
 func shard_mesh(index: int) -> Mesh:
 	_ensure_variants()
 	return _meshes[posmod(index, _meshes.size())]

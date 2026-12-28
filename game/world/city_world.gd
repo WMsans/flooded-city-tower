@@ -35,6 +35,7 @@ func _ready() -> void:
 	if run_seed < 0:
 		run_seed = randi()
 	generator.seed = run_seed
+	debris.seed_for(run_seed)
 	world.generator = generator
 	world.add_to_group(&"dk_world")
 	add_to_group(&"city")

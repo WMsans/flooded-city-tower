@@ -69,6 +69,18 @@ func _run() -> void:
 	check(await until(5.0, func() -> bool: return p.floor_collider() is RigidBody3D), "the player stands on the wreck")
 	await wait(3.0) # a wreck with a rider on it bobs, and never sleeps
 	check(is_instance_valid(wreck) and wreck.global_position.y > -0.5, "the wreck floats (%.2f)" % wreck.global_position.y)
+	var float_ok := shards.size() == 6
+	for sh in shards:
+		var rb := sh as RigidBody3D
+		if rb == null or not is_instance_valid(rb) or rb.global_position.y <= -0.5:
+			float_ok = false
+	check(float_ok, "all 6 shards stay afloat after 3 s")
+	# Clear floating salvage from the sailing lane: chunks are solid now, and a collision stops the wreck.
+	main_city.flotsam.set_physics_process(false)
+	for n in main_city.debris.get_children():
+		if n.has_meta(&"floating_chunk"):
+			n.queue_free()
+	await step(2)
 	p.is_local = false
 	p.rotation.y = main_city.generator.get_starter_pier_yaw() + PI * 0.5
 	p.camera.rotation.x = 0.0
@@ -86,12 +98,6 @@ func _run() -> void:
 		"the starting timber wreck sails by sea-water recoil at ~6.5-8.0 m/s (%.2f m/s, d=%.1f m)" % [
 			wreck_speed, (w_now - w0).length()])
 	check(p.floor_collider() == wreck, "the sailor still stands on the wreck while sailing")
-	var float_ok := shards.size() == 6
-	for sh in shards:
-		var rb := sh as RigidBody3D
-		if rb == null or not is_instance_valid(rb) or rb.global_position.y <= -0.5:
-			float_ok = false
-	check(float_ok, "all 6 shards stay afloat after 3 s")
 	main.queue_free()
 	await step(5)
 
