@@ -26,8 +26,9 @@ The mismatch between our guessed dark-neon "PEAK" and PEAK's actual warm field-g
 - Replace `UiTheme` visuals with PEAK's measured tokens: paper/cream/deep-teal/lime palette, Daruma Drop One display font, flat fills, soft blurred shadows, chunky rounded geometry, no gradients.
 - Bundle Daruma Drop One (`game/ui/fonts/DarumadropOne-Regular.ttf`) and its `OFL.txt`; load it once through `UiTheme.font()` and use it as the `UiTheme.theme()` default font for every UI surface.
 - Restyle HUD chrome using PEAK's real forms: cream-rimmed deep-teal bars with flat lime fill and flat affliction segments (repeated icons, no hatch), cream rounded-square chemistry tiles, paper relic tags and tier-banded paper toasts, cream dot crosshair.
-- Restyle `EndScreen` as PEAK's "scouting report" card: 0.90 black scrim, `#e3dbd1` paper panel, dark brown text, a drawn ribbon banner colored by outcome, chunky teal buttons.
+- Restyle `EndScreen` as PEAK's "scouting report" card: 0.90 black scrim, `#e3dbd1` paper panel, dark brown text, a **placeholder ribbon sprite** (`TextureRect` using an original placeholder SVG that can be swapped for a final sprite), chunky teal buttons.
 - Restyle the debug creative palette (`creative_ui.gd` / `.tscn`) with the same theme, font, paper panel, and chunky buttons.
+- **Scene-authored UI:** move all layout chrome out of runtime GDScript construction into editable `.tscn` scenes and reusable sub-scenes (`hud.tscn`, `vignette.tscn`, `crosshair.tscn`, `bar.tscn`, `chem_badge.tscn`, `relic_chip.tscn`, `toast.tscn`, `palette_button.tscn`, plus the existing `end_screen.tscn` and `creative_ui.tscn`), so designers and devs can open and customize the nodes in the Godot editor.
 - Update the tests that pin the old visual values and update `docs/design-docs/world-readability.md` §1.1 to describe the new look.
 
 ### Non-Goals
@@ -50,7 +51,8 @@ The mismatch between our guessed dark-neon "PEAK" and PEAK's actual warm field-g
 - `tests/test_ui_system.gd` currently asserts the old tokens directly: paper-less panel border `== 3`, `border_color == UiTheme.INK`, `shadow_offset == Vector2(0, 3)`, `UiTheme.ACCENT`, `UiTheme.HEALTH_OK_TOP`, and scrim snap `0.48`. These assertions must move to the new PEAK expectations (soft shadow, paper panel, new accent/scrim) while keeping API names where practical.
 - `tests/test_hud.gd` pins: `BarStack` offsets 24/-24 and separation 6; StorageBar 280×20; HealthBar 280×30; 5 pooled chem badges; `Vignette` shader string contains `0.65`; heal flash is `Color.WHITE`; low-health alive segment red (`r > 0.6, g < 0.45`) and pulsing across ≥2 colors; EndScreen `Panel/Box/{Title,Seed,Same,New}` paths, panel theme identity, scrim color `Color(UiTheme.INK, 0.48)`, and title texts. Structural checks (node paths, child counts, zero numeric labels, signals) must keep passing; visual constants and bar/stack dimensions update to the new spec.
 - `tests/test_run.gd` checks the EndScreen title text and restart flow. `tests/test_creative.gd` checks button count/text and behavior only.
-- `game/ui/hud.tscn` is an empty `CanvasLayer`; HUD nodes are built in `hud.gd` (`BarStack`, `ChemRow`, `StorageBar`, `HealthBar`, `RelicRow`, `Toasts`, `Vignette`, `Crosshair`). Keep these paths and the zero-child-churn guarantees.
+- `game/ui/hud.tscn` is currently an empty `CanvasLayer`; HUD nodes are built in `hud.gd` (`BarStack`, `ChemRow`, `StorageBar`, `HealthBar`, `RelicRow`, `Toasts`, `Vignette`, `Crosshair`). This pass moves them into the scene tree while keeping these node paths and the zero-child-churn guarantees.
+- `Bar._init()` currently creates its two internal `FillLayer`/`OverlayLayer` children in GDScript; this pass moves them into `bar.tscn` and updates tests to instantiate `bar.tscn` instead of `Bar.new()`.
 - `Vignette` shader and `UiTheme.draw_icon` glyph kinds (`injury`, `frost`, `scorch`, `fire`, `wet`, `oil`, `charge`) are referenced by tests and HUD; keep the kinds and vignette alpha cap at 0.65.
 - `Bar` keeps `set_segments`, `get_segment_fraction`, `get_target_fraction`, `get_segment_rect`, `flash`, `tick_count`, `bar_height`, `corner_radius`, `outline_width`, `divider_width`, and the two static layers `FillLayer` / `OverlayLayer` with zero per-update child churn.
 - Window stretch is `canvas_items` / `expand`; HUD offsets are in canvas pixels. The project has no [autoload] section and must not gain one.
@@ -118,41 +120,60 @@ Existing names map as: `INK -> TEAL` (dark backing only, no longer a rim), `TRAC
 - Affliction segments: keep right-to-left compounding layout. Replace diagonal hatch stripes with PEAK-style repeated segment icons: when a segment is wider than ~1.3× bar height, draw its `icon` repeated every `bar_height * 1.45` in `CREAM` at 55 % alpha; `striped` remains accepted in the segment dict but no longer draws hatch. Capacity ticks become thin `CREAM` 22 % hairlines (already similar).
 - Bar dimensions in HUD: HealthBar `360 × 38`, StorageBar `360 × 26`; `BarStack` anchored bottom-left with 28 px margins and 8 px separation; `ChemRow` separation 6 px with 34×34 tiles.
 
-### 5.3 HUD (`game/ui/hud.gd`)
+### 5.3 Scene-Authored HUD (`game/ui/hud.tscn`, `game/ui/hud.gd`, `game/ui/system/*`)
 
-- **ChemRow / ChemBadge**: 34×34 rounded-square cream tiles (radius 8), soft 0.30 shadow, no ink circle; colored icon (fire/wet/oil/frost/charge) centered at ~22 px. Pooled 5 badges, zero churn; visible rules unchanged.
-- **HealthBar / StorageBar**: `Bar` with above dimensions and PEAK tokens: alive `LIME` (flat), low-health pulse `#ff3b30 ↔ RED_HOT`; injury `#e03642` with repeated injury icon; frost `CYAN` with repeated frost icon; scorch `ORANGE` with repeated scorch icon; storage segments use `UiTheme.material_color`, flat fill (no `darkened(0.18)` gradient), `tick_count` unchanged.
-- **RelicRow**: remains top-left `HFlowContainer` at 28 px margin with 8/6 separation; chips use `UiTheme.chip()` (cream paper), small tier-colored square swatch (10×10), Daruma 16 px label in `BROWN`.
-- **Toasts**: top-center at 32 px; paper card `UiTheme.toast(tier_color)` with dark brown Daruma title (18 px) and blurb (14 px); toast timing (`3.0 s`, `0.25 s` fade), juice, and structure unchanged.
-- **Crosshair**: 5 px `CREAM` dot with a 1.5 px black 35 % soft offset shadow `(0, 1.5)`, no black ring.
-- **Vignette**: unchanged shader behavior/colors and 0.65 alpha cap.
-- **Scene root**: no changes to `hud.tscn`.
+No runtime node construction for layout: `hud.gd` stops calling `_build_ui()` and instead binds to nodes authored in `hud.tscn`. The scene tree is:
+
+```
+HUD (CanvasLayer, hud.gd)
+├── Vignette (vignette.tscn)
+├── Crosshair (crosshair.tscn)
+├── BarStack (VBoxContainer)
+│   ├── ChemRow (HBoxContainer)
+│   │   ├── fire (chem_badge.tscn, kind=&"fire")
+│   │   ├── wet (chem_badge.tscn, kind=&"wet")
+│   │   ├── oil (chem_badge.tscn, kind=&"oil")
+│   │   ├── frost (chem_badge.tscn, kind=&"frost")
+│   │   └── charge (chem_badge.tscn, kind=&"charge")
+│   ├── StorageBar (bar.tscn: bar_height=26, tick_count=3)
+│   └── HealthBar (bar.tscn: bar_height=38)
+├── RelicRow (HFlowContainer)
+└── Toasts (VBoxContainer)
+```
+
+- **`vignette.tscn`** — `ColorRect` + `vignette.gd` (exposes `set_tint`/`get_tint`) + `vignette.gdshader` with the existing uniform-driven shader and 0.65 alpha cap, extracted from the inner class in `hud.gd`. Full-rect, mouse ignore.
+- **`crosshair.tscn`** — `Control` + `crosshair.gd` drawing the 5 px `CREAM` dot with a 1.5 px black 35 % soft offset shadow `(0, 1.5)`, no black ring.
+- **`chem_badge.tscn`** — `Control` + `chem_badge.gd` with `@export var kind: StringName` and 34×34 custom min size; draws the rounded-square cream tile (radius 8, soft 0.30 shadow) and centered colored icon at ~22 px. The five instances live in `hud.tscn` with names `fire`, `wet`, `oil`, `frost`, `charge` (keeps `_visible_chem_kinds` contract), start hidden, zero churn.
+- **`bar.tscn`** — `Bar` (`Control` + `bar.gd`) with `FillLayer` and `OverlayLayer` child nodes authored in the scene; `bar.gd` no longer adds children at runtime. Exported `bar_height`/`corner_radius`/`outline_width`/`tick_count` are set in the scene for HealthBar/StorageBar. Above PEAK dimensions/tokens: alive `LIME` flat, low-health pulse `#ff3b30 ↔ RED_HOT`, injury `#e03642` repeated icon, frost `CYAN` repeated icon, scorch `ORANGE` repeated icon; storage segments flat `UiTheme.material_color` (no `darkened(0.18)` gradient).
+- **`relic_chip.tscn`** — `PanelContainer` + `relic_chip.gd` with a `Margin/HBox` containing a 10×10 tier-color swatch `ColorRect` and `Label`; scene has the cream paper chip stylebox/font/size; `setup(relic)` sets swatch color and text (`"Deep Tank ×2"`). `hud.gd` instantiates this scene per held relic instead of building nodes.
+- **`toast.tscn`** — `PanelContainer` + `toast.gd` with a `VBox` containing `Title` and `Blurb` labels; `setup(relic)` applies `UiTheme.toast(relic.color())` and text. `hud.gd` instantiates this scene per pickup, keeps the `3.0 s` hold + `0.25 s` fade + `UiJuice`/`UiFeedback` behavior.
+- **Layout values in scene:** `BarStack` bottom-left offsets 28/-28, separation 8; `ChemRow` separation 6; `RelicRow` top-left 28 px margins, h/v separation 8/6; `Toasts` top-center at 32 px. `hud.gd` only updates state on existing nodes and reuses its pooled badges.
 
 ### 5.4 EndScreen (`game/run/end_screen.gd`, `.tscn`)
 
+- The whole card is authored in `end_screen.tscn`; `end_screen.gd` only wires signals, sets text/ribbon tint, and plays the transition.
 - Root `CanvasLayer` keeps `Scrim` behind `Panel`, paths `Panel/Box/{Title,Seed,Same,New}` intact.
 - `UiTransitions.SCRIM_ALPHA` changes 0.48 → 0.90; `Scrim` color `Color(0, 0, 0, 0.90)` (PEAK end BG). Update `test_ui_system` / `test_hud` expectations accordingly.
 - `Panel` becomes a 420 × ~480 centered paper card (`custom_minimum_size`, offsets centered) with `UiTheme.panel()`: `PAPER` fill, soft shadow, 26/22 padding, radius 12.
-- Add to `Panel/Box` in the `.tscn` (order):
+- `Panel/Box` children in the `.tscn` (order):
   1. `Header` Label — `"FIELD REPORT"` (13 px, `BROWN` at 65 % alpha, centered).
-  2. `Ribbon` — custom inner `Ribbon extends Control` (in `end_screen.gd`), `custom_minimum_size = Vector2(340, 58)`, draws an original curved/swallowtail ribbon shape in outcome color with a soft dark shadow: `won` → `LIME`/`GOLD` blend `#c9c818` or `GOLD`, `died` → `ORANGE`. No copied PEAK art; drawn with `draw_colored_polygon`/`draw_polyline`. Outcome set in `show_end`.
+  2. `Ribbon` — **`TextureRect` with a placeholder sprite** (`res://game/ui/placeholder_ribbon.svg`, an original simple ribbon silhouette created for this pass; clearly a placeholder to be swapped for a final sprite by art). `custom_minimum_size = Vector2(340, 58)`, `expand_mode = EXPAND_IGNORE_SIZE`, `stretch_mode = STRETCH_KEEP_ASPECT_CENTERED`. `show_end` tints it via `modulate`: `won` → `GOLD`/`#c9c818`, `died` → `ORANGE`. No procedural ribbon drawing and no copied PEAK art.
   3. `Title` Label — 38 px Daruma, `BROWN`, centered, text unchanged (`"You died."` / `"Dawn. The rescue came."`).
   4. `Seed` Label — 13 px Daruma, `BROWN` 65 %, centered, text unchanged (`"seed %d"`).
   5. `Same` and `New` Buttons — teal chunky buttons with `LIME_ACCENT` hover/focus, min height 48; existing signals and `UiFeedback.attach_button` unchanged.
 - `Box` separation 14 px; panel enter transition still `UiTransitions.tween_enter_panel`.
 
-### 5.5 Creative Debug UI (`game/debug/creative_ui.gd`, `.tscn`)
+### 5.5 Creative Debug UI (`game/debug/creative_ui.gd`, `.tscn`, `palette_button.tscn`)
 
-- In `_ready`: `_palette.theme = UiTheme.theme()`, `_palette.add_theme_stylebox_override(&"panel", UiTheme.panel())`, `_readout.theme = UiTheme.theme()`.
-- Palette title label: `BROWN`, 18 px. Palette buttons rebuilt in `build()` / `add_row()`: apply dark-brown label color, `PAPER_DARK` normal fill, `LIME_ACCENT` hover/focus, chunky radius 8, Daruma 14 px, and keep swatch icons. Button texts/counts unchanged.
-- `Readout` label: `CREAM` 16 px Daruma with soft dark shadow overrides (`font_shadow_color = Color(0,0,0,0.6)`, `shadow_offset_x/y` via theme constants `shadow_offset_x=0`, `shadow_offset_y=2`), no change to its text format.
-- `Crosshair` label: keep node and text/position, restyle to `CREAM` `•`-style dot (or keep `+` with cream color and shadow) using theme font; simplest: set text `"•"`, font size 22, `CREAM`, dark shadow. No behavior change.
+- Static chrome (`Palette/Margin/Scroll/VBox/{Title,Grid,Rows}`, `Readout`, `Crosshair`) stays authored in `creative_ui.tscn`; `Crosshair` is replaced by an instance of `crosshair.tscn` at the same node path. `_ready` applies the theme/styleboxes to existing nodes only.
+- **`palette_button.tscn`** — a styled `Button` scene (Daruma 14 px, dark-brown text, `PAPER_DARK` normal fill, `LIME_ACCENT` hover/focus, chunky radius 8, left-aligned) instantiated by `build()` and `add_row()` for the data-driven material/row buttons instead of `Button.new()`. Swatch icons are assigned on the instance as today. Button texts/counts unchanged.
+- Palette title label: `BROWN`, 18 px. `Readout` label: `CREAM` 16 px Daruma with soft dark shadow overrides (`font_shadow_color = Color(0,0,0,0.6)`, offset `(0, 2)`), no change to its text format.
 - Keep `CreativeUI.swatch` as-is.
 
 ### 5.6 Tests & Docs to Update
 
-- `tests/test_ui_system.gd`: panel assertions → paper fill, no border, soft shadow offset `(0, 8)`; add Daruma font load check (`UiTheme.font() != null`); scrim snap 0.90; keep everything else behavior-focused.
-- `tests/test_hud.gd`: update bar sizes (360×38 / 360×26), stack offsets 28/-28, separation 8, EndScreen scrim `Color(0, 0, 0, 0.90)`, new panel/paper check, and add checks for the new HUD specifics that are cheap: chem badges are 34×34, crosshair exists. Keep low-health red/pulse, heal white flash, zero-number, child-churn, relic/toast/vignette invariant checks.
+- `tests/test_ui_system.gd`: panel assertions → paper fill, no border, soft shadow offset `(0, 8)`; add Daruma font load check (`UiTheme.font() != null`); scrim snap 0.90; instantiate `bar.tscn` instead of `Bar.new()` in `_test_bar`; keep everything else behavior-focused.
+- `tests/test_hud.gd`: update bar sizes (360×38 / 360×26), stack offsets 28/-28, separation 8, EndScreen scrim `Color(0, 0, 0, 0.90)`, new panel/paper check, check `Ribbon` is a `TextureRect` with the placeholder texture; add checks for the new HUD specifics that are cheap: chem badges are 34×34, crosshair exists. Keep low-health red/pulse, heal white flash, zero-number, child-churn, relic/toast/vignette invariant checks.
 - `docs/design-docs/world-readability.md` §1.1: describe the PEAK field-guide look (cream-rimmed deep-teal bars, lime live fill, flat affliction segments with repeated icons, cream square chemistry tiles, Daruma Drop One, paper scouting-report end screen).
 - No changes to `tests/test_run.gd`, `tests/test_creative.gd` expectations unless an assertion breaks; run the full `tests/run.sh` suite plus a visual in-game check.
 
@@ -164,17 +185,19 @@ Existing names map as: `INK -> TEAL` (dark backing only, no longer a rim), `TRAC
 - **Bar sizes:** 360×38 Health / 360×26 Storage with 28 px margins, matching PEAK's ~31 % viewport-width bar scaled to the project's default 1152-wide canvas.
 - **Injury styling:** drop diagonal hatch stripes (PEAK has none) in favor of repeated flat-color segment icons; keep the `striped` key accepted in `set_segments` for API compatibility.
 - **Font source:** fetch Daruma Drop One from Google Fonts OFL (`ofl/darumadropone/DarumadropOne-Regular.ttf`, SHA-256 `beef6d90…10689`) and commit with `OFL.txt`; do not extract proprietary PEAK sprites/textures into the repo.
-- **EndScreen ribbon:** original procedural ribbon Control colored by outcome (`won` gold/lime, `died` orange), not copied from PEAK's banner textures.
+- **EndScreen ribbon:** a `TextureRect` using an original placeholder ribbon SVG (`game/ui/placeholder_ribbon.svg`), tinted by outcome; art will replace the texture later without changing the scene structure.
 - **EndScreen scrim:** 0.90 black like PEAK's end canvas; `UiTransitions.SCRIM_ALPHA` updated to match.
 - **CreativeUI scope:** theme and restyle the palette/readout/crosshair, keep behavior and node paths.
+- **Scene-authored nodes:** all layout chrome moves into `.tscn` scenes/sub-scenes; runtime construction is limited to instantiating authored scenes for data-driven content (chem badges are static scene instances; relic chips/toasts per event; palette buttons per data row) and `Bar.FillLayer`/`OverlayLayer` live in `bar.tscn`.
 - **Material swatches:** keep the existing 25 curated swatches (already distinct and non-white); only flatten their rendered bar segments (no `darkened` gradient).
 
 ---
 
 ## 7. Left to the Builder
 
-- Exact ribbon polygon/path points for `Ribbon._draw` (curved banner with swallowtail ends + soft shadow) and the `won`/`died` color pairs.
+- Exact placeholder ribbon SVG artwork (simple original ribbon silhouette; will be replaced by a sprite) and the `won`/`died` tint pairs.
 - Exact StyleBoxFlat shadow sizes/offsets and content margin values within the stated bounds so text never clips in Godot's default 1152×648 window.
 - Exact repeated-icon spacing/alpha in `Bar._draw_overlay` and `draw_icon` stroke tweaks for legibility at 34 px tiles.
 - Exact button/label overrides in `creative_ui.gd` and `end_screen.gd` needed to get brown-on-paper vs cream-on-teal contrast right (verify WCAG-style contrast against the fills).
-- Running Godot's import so the `.ttf.import` is generated and committed, and visual verification via the game/tests.
+- Exact `.tscn` node property values (anchors/offsets, exported bar/badge properties, theme overrides) so all scenes open cleanly in the Godot editor.
+- Running Godot's import so the `.ttf.import`/SVG import files are generated and committed, and visual verification via the game/tests.
