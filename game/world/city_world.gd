@@ -7,7 +7,8 @@ signal ready_to_play ## ready_box is meshed and solid
 @export var run_seed := 0 ## -1: a new one, picked at random
 
 var generator := CityTerrainGenerator.new()
-var ready_box := AABB(Vector3(-8, -14, -8), Vector3(16, 16, 16)) ## what must be meshed before play: the foundation, or where a run starts
+var ready_box := AABB(Vector3(-2.8, -14, -2.8), Vector3(5.6, 16, 5.6)) ## what must be meshed before play: the foundation, or where a run starts
+var visible_ready_box := AABB() ## what must be meshed before play, collision not needed
 
 @onready var world: VoxelWorld = $World
 @onready var bodies: Bodies = $Bodies
@@ -56,11 +57,15 @@ func _ready() -> void:
 
 
 func foundation_aabb() -> AABB:
-	return AABB(Vector3(-8, -14, -8), Vector3(16, 16, 16))
+	return AABB(Vector3(-2.8, -14, -2.8), Vector3(5.6, 16, 5.6))
 
 
 func _wait_ready() -> void:
-	while not world.is_area_ready(ready_box.grow(8.0), true):
+	while true:
+		var solid := world.is_area_ready(ready_box.grow(8.0), true)
+		var visible := not visible_ready_box.has_volume() or world.is_area_ready(visible_ready_box, false)
+		if solid and visible:
+			break
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return

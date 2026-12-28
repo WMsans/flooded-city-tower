@@ -43,6 +43,8 @@ func _run() -> void:
 	c = await city()
 	check(c.landmarks.plan == Landmarks.deal(c.generator) and c.landmarks.pending() == c.landmarks.plan.size(),
 		"the city lays out its seed's landmarks")
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
+	await settle(c.world)
 
 	print("a ship boiler lays a fuel drum and an unlit oil pool beside it")
 	var ship: Dictionary = c.generator.get_pois().filter(func(p: Dictionary) -> bool: return p.kind == &"ship")[0]
@@ -106,7 +108,7 @@ func _run() -> void:
 	check(c.world.get_density(cryo_at) == core_before, "the core cannot be dug at hardness 5 (the sand heap beside it can: %s)" % dug.changed)
 
 	print("a surface too hard to carve gives nothing")
-	var slab_at := Vector3(3.0, 2.6, 4.0)
+	var slab_at := Vector3(1.5, 2.6, 1.5)
 	c.world.build_box(Transform3D(Basis(), slab_at), Vector3(0.8, 0.6, 0.8), Mat.STEEL, true)
 	await settle(c.world)
 	c.world.add_element_sphere(slab_at, 1.5, {"charge": 1.0}, 5.0, 20.0)

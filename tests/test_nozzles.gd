@@ -19,6 +19,8 @@ func _run() -> void:
 		check(Relics.ids().has(id), "%s is a relic" % id)
 
 	c = await city()
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
+	await settle(c.world)
 
 	c.world.build_box(Transform3D(Basis(), Vector3(-4.0, 3.5, -5.0)), Vector3(1.5, 1.5, 1.0), Mat.CONCRETE, true)
 	c.world.build_box(Transform3D(Basis(), Vector3(4.0, 4.0, -5.0)), Vector3(2.5, 2.0, 1.0), Mat.CONCRETE, true)

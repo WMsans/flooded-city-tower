@@ -5,8 +5,8 @@ extends PlayLib
 func _play() -> void:
 	player.global_position = ground + Vector3(0, 0.2, 0)
 	await until(10.0, func() -> bool: return city.world.is_area_ready(city.foundation_aabb().grow(4.0), true))
-	var a := await spawn(&"block", ground + Vector3(-6, 0.6, 6))
-	var b := await spawn(&"block", ground + Vector3(6, 0.6, -6))
+	var a := await spawn(&"block", ground + Vector3(-2, 0.6, 2))
+	var b := await spawn(&"block", ground + Vector3(2, 0.6, -2))
 	await look(180.0, 0.0) # face away, so the turns take a while
 	create_timer(0.1).timeout.connect(a.queue_free)
 	expect(not await look_at_part(a), "a look whose body goes while turning to it is refused")

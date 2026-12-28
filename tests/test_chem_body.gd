@@ -21,6 +21,8 @@ func states(b: ChemBody) -> String:
 
 func _run() -> void:
 	c = await city()
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
+	await settle(c.world)
 
 	print("meeting on one body")
 	var p := player(c, Vector3(-5, 2.05, -5))
