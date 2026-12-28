@@ -154,8 +154,10 @@ func _run() -> void:
 	var w := main.get_node(^"Weather") as Weather
 	var rubber_spot := Vector3(40.0, 10.0, 40.0)
 	city.charged_rubber.charge(rubber_spot, 1.5)
-	var build_target := Vector3(-4.0, 2.0, 0.0)
-	p.global_position = Vector3(-4.0, 2.1, 2.0)
+	var yaw := city.generator.get_starter_pier_yaw()
+	var along := Vector3(cos(yaw), 0.0, sin(yaw))
+	var build_target := along * 8.0 + Vector3(0.0, 2.0, 0.0)
+	p.global_position = along * 6.0 + Vector3(0.0, 2.1, 0.0)
 	await step(2)
 	stock(p, Mat.FOAM, 10)
 	p.look_at_point(build_target)

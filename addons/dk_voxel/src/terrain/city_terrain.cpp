@@ -18,7 +18,7 @@ constexpr float PI_F = 3.14159265f;
 constexpr float WORLD_SCALE = 1.5f;
 constexpr float S = WORLD_SCALE;
 constexpr float BED = -14.0f; // the sea bed
-constexpr float FOUNDATION_HALF = 8.0f, FOUNDATION_TOP = 2.0f;
+constexpr float PIER_RADIUS = 14.0f, PIER_TOP = 3.5f;
 constexpr float FOUNDATION_CLEAR = 35.0f; // clear water radius around (0, 0) for sea-level POIs
 constexpr float SEA_GAP = 32.5f * S; // macro 2D water gap so worst-case diagonal post-scatter bounds stay >= 28 m apart
 constexpr float FLOAT_GAP = 25.0f * S; // macro 3D gap so post-scatter bounds stay >= 20 m apart
@@ -2086,11 +2086,24 @@ struct ActivePOI {
 	std::vector<const CityProp *> adds;
 };
 
-// The sea bed and the starter foundation.
-void add_ground(Nearest &n, const Vec3 &p, uint32_t seed) {
+// The sea bed and the rotated Starter Pier.
+void add_ground(Nearest &n, const Vec3 &p, uint32_t seed, float pier_yaw) {
 	const float bed = p.y - BED - (p.y < BED + 4 ? noise3(p.x / 9, 0.5f, p.z / 9, seed + SEED_BED) : 0.0f);
 	n.add_b(bed, CITY_RUBBLE, lbd(bed, LB_BED, 1.0f));
-	n.add(box(p, -FOUNDATION_HALF, BED - 8, -FOUNDATION_HALF, FOUNDATION_HALF, FOUNDATION_TOP, FOUNDATION_HALF), CITY_FOUNDATION);
+	const float c = std::cos(pier_yaw), s = std::sin(pier_yaw);
+	const Vec3 lp(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
+	// Stone jetty head: local [-4, 4] x [-4, 4], from BED - 8 to y = 2.0.
+	n.add(box(lp, -4.0f, BED - 8.0f, -4.0f, 4.0f, 2.0f, 4.0f), CITY_FOUNDATION);
+	// Timber walkway extending toward the anchor island.
+	n.add(box(lp, 4.0f, 1.2f, -2.25f, 12.0f, 2.0f, 2.25f), CITY_TIMBER);
+	// Four pilings down to the sea bed.
+	for (float px : {5.5f, 10.8f})
+		for (float pz : {-1.85f, 1.85f}) {
+			const uint8_t pm = px < 8.0f ? CITY_TIMBER : CITY_WEATHERED_STONE;
+			n.add(box(lp, px - 0.45f, BED, pz - 0.45f, px + 0.45f, 1.2f, pz + 0.45f), pm);
+		}
+	// Weathered stone plinth at the pier tip (top y = 3.0).
+	n.add(box(lp, 9.5f, 2.0f, -1.0f, 11.5f, 3.0f, 1.0f), CITY_WEATHERED_STONE);
 }
 
 // The POIs whose bounds touch the box, each with only the props that can reach into it: what a block, or a column
@@ -2401,6 +2414,22 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 			return false;
 	}
 
+	const CityPOI *anchor = nullptr;
+	float best_d2 = 1e30f;
+	for (const CityPOI &p : pois) {
+		if (p.kind != CityPOI::ISLAND) continue;
+		const float d2 = p.center.x * p.center.x + p.center.z * p.center.z;
+		if (d2 < best_d2) { best_d2 = d2; anchor = &p; }
+	}
+	if (!anchor) {
+		for (const CityPOI &p : pois) {
+			if (p.kind == CityPOI::FLOATING_ISLAND || p.kind == CityPOI::SPIRE) continue;
+			const float d2 = p.center.x * p.center.x + p.center.z * p.center.z;
+			if (d2 < best_d2) { best_d2 = d2; anchor = &p; }
+		}
+	}
+	starter_pier_yaw = anchor ? std::atan2(anchor->center.z, anchor->center.x) : 0.0f;
+	starter_relic_point = Vec3(std::cos(starter_pier_yaw) * 10.5f, 4.0f, std::sin(starter_pier_yaw) * 10.5f);
 	return true;
 }
 
@@ -2474,7 +2503,7 @@ void CityTerrain::near_pois_ptrs(const float lo[2], const float hi[2], std::vect
 
 Voxel CityTerrain::voxel_at(const Vec3 &p, float cell, const std::vector<const CityPOI *> &near) const {
 	Nearest n;
-	add_ground(n, p, seed);
+	add_ground(n, p, seed, starter_pier_yaw);
 	for (const CityPOI *poi : near) add_poi(n, *poi, p);
 	return {sdf_to_density(std::clamp(n.sd / cell, -2.0f, 2.0f)), n.m};
 }
@@ -2506,8 +2535,8 @@ void CityTerrain::generate_block(const int origin[3], float cell, Voxel out[512]
 		near_pois_ptrs(lo, hi, near, sky_buf);
 	}
 	float top = BED + 4.0f;
-	if (hi[0] >= -FOUNDATION_HALF && lo[0] <= FOUNDATION_HALF && hi[1] >= -FOUNDATION_HALF && lo[1] <= FOUNDATION_HALF)
-		top = FOUNDATION_TOP;
+	if (hi[0] >= -PIER_RADIUS && lo[0] <= PIER_RADIUS && hi[1] >= -PIER_RADIUS && lo[1] <= PIER_RADIUS)
+		top = PIER_TOP;
 	for (const CityPOI *p : near) top = std::max(top, p->bmax.y + 2.0f);
 	if (origin[1] * cell > top + 2.0f * cell) {
 		std::fill_n(out, 512, Voxel{});
@@ -2521,7 +2550,7 @@ void CityTerrain::generate_block(const int origin[3], float cell, Voxel out[512]
 		const Vec3 pos((origin[0] + (i & 7)) * cell, (origin[1] + ((i >> 3) & 7)) * cell,
 				(origin[2] + (i >> 6)) * cell);
 		Nearest n;
-		add_ground(n, pos, seed);
+		add_ground(n, pos, seed, starter_pier_yaw);
 		for (size_t k = 0; k < active_count; k++) add_poi_active(n, active[k], pos);
 		out[i] = {sdf_to_density(std::clamp(n.sd / cell, -2.0f, 2.0f)), n.m};
 	}
@@ -2534,7 +2563,7 @@ bool CityTerrain::solid(Vec3 p, float cell) const {
 	std::vector<CityPOI> sky_buf;
 	near_pois_ptrs(lo, hi, near, sky_buf);
 	Nearest n;
-	add_ground(n, p, seed);
+	add_ground(n, p, seed, starter_pier_yaw);
 	for (const CityPOI *poi : near) add_poi(n, *poi, p);
 	return n.sd <= 0.0f;
 }
@@ -2546,7 +2575,7 @@ uint8_t CityTerrain::material(Vec3 p, float cell) const {
 	std::vector<CityPOI> sky_buf;
 	near_pois_ptrs(lo, hi, near, sky_buf);
 	Nearest n;
-	add_ground(n, p, seed);
+	add_ground(n, p, seed, starter_pier_yaw);
 	for (const CityPOI *poi : near) add_poi(n, *poi, p);
 	return n.sd <= 0.0f ? n.m : 255;
 }
@@ -2787,8 +2816,8 @@ struct CityTerrain::Sampler final : SdfSampler {
 		if (lo.x < chunk_lo.x || hi.x > chunk_hi.x || lo.y < chunk_lo.y || hi.y > chunk_hi.y ||
 				lo.z < chunk_lo.z || hi.z > chunk_hi.z)
 			return 0;
-		const Box foundation{Vec3(-FOUNDATION_HALF, BED - 8.0f, -FOUNDATION_HALF),
-				Vec3(FOUNDATION_HALF, FOUNDATION_TOP, FOUNDATION_HALF)};
+		const Box foundation{Vec3(-PIER_RADIUS, BED - 8.0f, -PIER_RADIUS),
+				Vec3(PIER_RADIUS, PIER_TOP, PIER_RADIUS)};
 		if (overlaps_padded(foundation, lo, hi, AABB_PAD)) return 0;
 		for (const Box &b : boxes)
 			if (overlaps_padded(b, lo, hi, AABB_PAD)) return 0;
@@ -2805,7 +2834,7 @@ struct CityTerrain::Sampler final : SdfSampler {
 
 	SdfSample sample(const Vec3 &p) const override {
 		Nearest n;
-		add_ground(n, p, city->seed);
+		add_ground(n, p, city->seed, city->starter_pier_yaw);
 		static thread_local std::vector<int32_t> carve_hits, add_hits;
 		for (size_t ai = 0; ai < active.size(); ai++) {
 			const ActivePOI &ap = active[ai];
@@ -2941,7 +2970,7 @@ void CityTerrain::place_pedestals() {
 						y_hi + 2.0f, pz + 1.5f, active);
 				auto is_sol = [&](const Vec3 &p) {
 					Nearest nr;
-					add_ground(nr, p, seed);
+					add_ground(nr, p, seed, starter_pier_yaw);
 					for (size_t i = 0; i < n_active; i++) add_poi_active(nr, active[i], p);
 					return sdf_to_density(std::clamp(nr.sd / 0.5f, -2.0f, 2.0f)) >= 128;
 				};
@@ -2975,11 +3004,13 @@ void CityTerrain::place_pedestals() {
 
 std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 	std::vector<Vec3> out;
+	if (kind == "starter_relic") return {starter_relic_point};
 	if (kind == "core") return {Vec3(0, 3, 0)};
 	if (kind == "player") return {Vec3(4, 3, 0), Vec3(-4, 3, 0), Vec3(0, 3, 4), Vec3(0, 3, -4)};
 
 	auto place_on_poi = [&](const CityPOI &poi, int want, float min_y, float max_y, uint32_t salt,
-								std::vector<Vec3> &dst, int kind_slot = 0, bool center_first = false) {
+								std::vector<Vec3> &dst, int kind_slot = 0, bool center_first = false,
+								float center_clear = 0.0f) {
 		const float lo[2] = {poi.bmin.x - 1.0f, poi.bmin.z - 1.0f};
 		const float hi[2] = {poi.bmax.x + 1.0f, poi.bmax.z + 1.0f};
 		std::vector<const CityPOI *> near;
@@ -2990,7 +3021,7 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 		size_t n_active = 0;
 		auto is_sol = [&](const Vec3 &p) {
 			Nearest nr;
-			add_ground(nr, p, seed);
+			add_ground(nr, p, seed, starter_pier_yaw);
 			for (size_t k = 0; k < n_active; k++) add_poi_active(nr, active[k], p);
 			return sdf_to_density(std::clamp(nr.sd / 0.5f, -2.0f, 2.0f)) >= 128;
 		};
@@ -3018,6 +3049,10 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 				px = std::floor(px / 1.5f) * 1.5f + ox;
 				pz = std::floor(pz / 1.5f) * 1.5f + oz;
 			}
+			if (center_clear > 0.0f) {
+				const float dx = px - poi.center.x, dz = pz - poi.center.z;
+				if (dx * dx + dz * dz < center_clear * center_clear) continue;
+			}
 			n_active = gather_active(near, px - 0.5f, y_lo - 2.0f, pz - 0.5f, px + 0.5f, y_hi + 2.0f, pz + 0.5f, active);
 			for (float py = y_hi; py >= y_lo; py -= 0.5f) {
 				const Vec3 p(px, py, pz);
@@ -3032,6 +3067,76 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 			}
 		}
 	};
+	// Highest clear standing surface in the POI's upper footprint, graded by its visual apex band.
+	auto place_apex_on_poi = [&](const CityPOI &poi, float min_y, float max_y, uint32_t salt,
+									std::vector<Vec3> &dst) -> int {
+		const int before = (int)dst.size();
+		const float lo[2] = {poi.bmin.x - 1.0f, poi.bmin.z - 1.0f};
+		const float hi[2] = {poi.bmax.x + 1.0f, poi.bmax.z + 1.0f};
+		std::vector<const CityPOI *> near;
+		std::vector<CityPOI> sky_buf;
+		near_pois_ptrs(lo, hi, near, sky_buf);
+		std::vector<ActivePOI> active;
+		size_t n_active = 0;
+		auto is_sol = [&](const Vec3 &p) {
+			Nearest nr;
+			add_ground(nr, p, seed, starter_pier_yaw);
+			for (size_t k = 0; k < n_active; k++) add_poi_active(nr, active[k], p);
+			return sdf_to_density(std::clamp(nr.sd / 0.5f, -2.0f, 2.0f)) >= 128;
+		};
+		const float x0 = poi.bmin.x + 1.5f, x1 = std::max(x0 + 1.0f, poi.bmax.x - 1.5f);
+		const float z0 = poi.bmin.z + 1.5f, z1 = std::max(z0 + 1.0f, poi.bmax.z - 1.5f);
+		const float y_hi = std::min(max_y, poi.bmax.y + 1.5f);
+		const float y_lo = std::max(min_y, 1.5f);
+		if (y_hi < y_lo) return 0;
+		const float step = 3.0f;
+		std::vector<float> xs, zs;
+		for (float px = x0; px <= x1 + 1e-3f; px += step) xs.push_back(px);
+		if (x1 > xs.back() + 1e-3f) xs.push_back(x1);
+		for (float pz = z0; pz <= z1 + 1e-3f; pz += step) zs.push_back(pz);
+		if (z1 > zs.back() + 1e-3f) zs.push_back(z1);
+		std::vector<std::pair<float, float>> cols;
+		cols.reserve(xs.size() * zs.size());
+		for (float px : xs)
+			for (float pz : zs) cols.emplace_back(px, pz);
+		const float cxp = poi.center.x, czp = poi.center.z;
+		std::sort(cols.begin(), cols.end(), [&](const std::pair<float, float> &a, const std::pair<float, float> &b) {
+			const float da = (a.first - cxp) * (a.first - cxp) + (a.second - czp) * (a.second - czp);
+			const float db = (b.first - cxp) * (b.first - cxp) + (b.second - czp) * (b.second - czp);
+			if (da != db) return da < db;
+			return a < b;
+		});
+		bool found = false;
+		float best_y = -1e30f;
+		Vec3 best;
+		for (const auto &col : cols) {
+			const float px = col.first, pz = col.second;
+			if (poi.kind == CityPOI::SHIP) {
+				const float dx = px - poi.center.x, dz = pz - poi.center.z;
+				if (dx * dx + dz * dz < 16.0f) continue;
+			}
+			n_active = gather_active(near, px - 0.5f, y_lo - 2.0f, pz - 0.5f, px + 0.5f, y_hi + 2.0f, pz + 0.5f, active);
+			for (float py = y_hi; py >= y_lo; py -= 0.5f) {
+				if (found && py + 1.0f <= best_y) break;
+				const Vec3 p(px, py, pz);
+				if (!is_sol(p)) continue;
+				const Vec3 stand(px, py + 1.0f, pz);
+				bool clear = !is_sol(Vec3(stand.x, stand.y + 0.8f, stand.z)) &&
+						!is_sol(Vec3(stand.x, stand.y + 2.0f, stand.z)) &&
+						is_sol(Vec3(stand.x, stand.y - 1.2f, stand.z));
+				for (const Vec3 &prev : dst) {
+					const float dx = stand.x - prev.x, dy = stand.y - prev.y, dz = stand.z - prev.z;
+					if (dx * dx + dy * dy + dz * dz < 9.0f) clear = false;
+				}
+				if (clear) { best = stand; best_y = stand.y; found = true; }
+				break;
+			}
+		}
+		if (found) dst.push_back(best);
+		if ((int)dst.size() == before)
+			place_on_poi(poi, 1, min_y, max_y, salt, dst, 0, false, poi.kind == CityPOI::SHIP ? 4.0f : 0.0f);
+		return (int)dst.size() - before;
+	};
 
 	// Distance-scaled rewards: POIs farther from spawn grant richer high-tier loot.
 	auto dist_of = [](const CityPOI &p) { return std::sqrt(p.center.x * p.center.x + p.center.z * p.center.z); };
@@ -3039,15 +3144,23 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 		for (const CityPOI &p : pois) {
 			const float d = dist_of(p);
 			if (tier_kind == "crate_low" && (p.kind == CityPOI::ISLAND || p.kind == CityPOI::RUIN_CLUSTER)) {
+				const int want = 2;
+				const int apex_n = place_apex_on_poi(p, 0.50f * std::max(1.0f, p.roof_y), p.bmax.y + 1.5f, 11u, dst);
 				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
-				place_on_poi(p, std::max(0, 2 - (int)p.pedestal_tops.size()), 2.0f, p.bmax.y + 1.5f, 11u, dst);
+				place_on_poi(p, std::max(0, want - apex_n - (int)p.pedestal_tops.size()), 2.0f, p.bmax.y + 1.5f, 11u, dst);
 			} else if (tier_kind == "crate_mid" && (p.kind == CityPOI::SHIP || p.kind == CityPOI::WALL)) {
+				const int want = d > 280.0f * S ? 4 : 3;
+				const float frac = p.kind == CityPOI::WALL ? 0.65f : 0.50f;
+				const int apex_n = place_apex_on_poi(p, frac * std::max(1.0f, p.roof_y), p.bmax.y + 1.5f, 23u, dst);
 				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
-				place_on_poi(p, std::max(0, (d > 280.0f * S ? 4 : 3) - (int)p.pedestal_tops.size()),
+				place_on_poi(p, std::max(0, want - apex_n - (int)p.pedestal_tops.size()),
 						4.0f * S, p.bmax.y + 1.5f, 23u, dst);
 			} else if (tier_kind == "crate_high" && (p.kind == CityPOI::FLOATING_ISLAND || p.kind == CityPOI::SPIRE)) {
 				const int want = (p.kind == CityPOI::SPIRE) ? (d > 360.0f * S ? 5 : 3) : (d > 280.0f * S ? 3 : 2);
-				place_on_poi(p, want, 20.0f * S, p.bmax.y + 1.5f, 37u, dst);
+				const float min_y = (p.kind == CityPOI::SPIRE) ? p.roof_y - 24.0f * S : 0.65f * std::max(1.0f, p.roof_y);
+				const float max_y = (p.kind == CityPOI::SPIRE) ? p.roof_y - 12.0f * S : p.bmax.y + 1.5f;
+				const int apex_n = place_apex_on_poi(p, min_y, max_y, 37u, dst);
+				place_on_poi(p, std::max(0, want - apex_n), 20.0f * S, p.bmax.y + 1.5f, 37u, dst);
 			}
 		}
 	};

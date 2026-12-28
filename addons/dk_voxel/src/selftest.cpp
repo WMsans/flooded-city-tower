@@ -226,6 +226,90 @@ static uint64_t hash_volume(const Volume &v) {
 	return h;
 }
 
+// Starter Pier geometry, starter relic plinth, and true visual-apex POI spawn points.
+static void run_starter_pier_apex_tests() {
+	for (uint32_t seed = 1; seed <= 10; seed++) {
+		const CityTerrain t(seed);
+		const auto starter = t.spawn_points("starter_relic");
+		CHECK(starter.size() == 1, "seed %u: starter_relic returned %zu points", seed, starter.size());
+		if (!starter.empty()) {
+			const Vec3 sp = starter[0];
+			CHECK(std::fabs(sp.y - 4.0f) < 0.01f, "seed %u: starter_relic y %.3f", seed, sp.y);
+			const float r = std::sqrt(sp.x * sp.x + sp.z * sp.z);
+			CHECK(std::fabs(r - 10.5f) < 0.05f, "seed %u: starter_relic radius %.3f", seed, r);
+			CHECK(!t.solid(sp), "seed %u: starter_relic standing point is solid", seed);
+			const Vec3 under(sp.x, sp.y - 1.2f, sp.z);
+			CHECK(t.solid(under) && t.material(under) == CITY_WEATHERED_STONE,
+					"seed %u: plinth under starter_relic solid %d material %u", seed, (int)t.solid(under), (unsigned)t.material(under));
+		}
+		bool core_ok = true, core_mat = true, core_air = true;
+		for (float x = -2.5f; x <= 2.5f + 1e-4f; x += 1.0f)
+			for (float z = -2.5f; z <= 2.5f + 1e-4f; z += 1.0f) {
+				const Vec3 p(x, 1.8f, z);
+				core_ok &= t.solid(p);
+				if (t.solid(p)) core_mat &= t.material(p) == CITY_FOUNDATION;
+				core_air &= !t.solid(Vec3(x, 2.4f, z));
+			}
+		CHECK(core_ok && core_mat, "seed %u: Starter Pier core is not solid CITY_FOUNDATION", seed);
+		CHECK(core_air, "seed %u: Starter Pier core has solid above y=2.0", seed);
+		const CityPOI *anchor = nullptr;
+		float best_d2 = 1e30f;
+		for (const CityPOI &p : t.pois) {
+			if (p.kind != CityPOI::ISLAND) continue;
+			const float d2 = p.center.x * p.center.x + p.center.z * p.center.z;
+			if (d2 < best_d2) { best_d2 = d2; anchor = &p; }
+		}
+		const float pier_yaw = anchor ? std::atan2(anchor->center.z, anchor->center.x) : 0.0f;
+		CHECK(std::fabs(t.starter_pier_yaw - pier_yaw) < 1e-4f, "seed %u: starter_pier_yaw %.4f != %.4f", seed, t.starter_pier_yaw, pier_yaw);
+		const float back_x = std::cos(pier_yaw + 3.14159265f) * 24.0f;
+		const float back_z = std::sin(pier_yaw + 3.14159265f) * 24.0f;
+		const float side_x = -std::sin(pier_yaw), side_z = std::cos(pier_yaw);
+		bool behind_open = true;
+		for (float o : {-2.0f, 0.0f, 2.0f})
+			for (float y : {-0.5f, 0.5f})
+				behind_open &= !t.solid(Vec3(back_x + side_x * o, y, back_z + side_z * o));
+		CHECK(behind_open, "seed %u: pier rear 20 m water is not open", seed);
+
+		const auto low = t.spawn_points("crate_low");
+		const auto mid = t.spawn_points("crate_mid");
+		const auto high = t.spawn_points("crate_high");
+		for (const CityPOI &p : t.pois) {
+			const char *tier = nullptr;
+			const std::vector<Vec3> *pts = nullptr;
+			if (p.kind == CityPOI::ISLAND || p.kind == CityPOI::RUIN_CLUSTER) { tier = "crate_low"; pts = &low; }
+			else if (p.kind == CityPOI::SHIP || p.kind == CityPOI::WALL) { tier = "crate_mid"; pts = &mid; }
+			else if (p.kind == CityPOI::FLOATING_ISLAND || p.kind == CityPOI::SPIRE) { tier = "crate_high"; pts = &high; }
+			else continue;
+			std::vector<Vec3> owned;
+			for (const Vec3 &q : *pts)
+				if (q.x >= p.bmin.x - 2.0f && q.x <= p.bmax.x + 2.0f &&
+						q.z >= p.bmin.z - 2.0f && q.z <= p.bmax.z + 2.0f &&
+						q.y >= p.bmin.y - 2.0f && q.y <= p.bmax.y + 4.0f)
+					owned.push_back(q);
+			CHECK(!owned.empty(), "seed %u: POI kind %d owns no %s spot", seed, (int)p.kind, tier);
+			if (owned.empty()) continue;
+			const Vec3 apex = owned[0];
+			const float top = std::max(1.0f, p.roof_y);
+			bool band_ok = false;
+			if (p.kind == CityPOI::ISLAND || p.kind == CityPOI::SHIP || p.kind == CityPOI::RUIN_CLUSTER)
+				band_ok = apex.y >= 0.50f * top;
+			else if (p.kind == CityPOI::WALL || p.kind == CityPOI::FLOATING_ISLAND)
+				band_ok = apex.y >= 0.65f * top;
+			else if (p.kind == CityPOI::SPIRE)
+				band_ok = apex.y >= p.roof_y - 24.0f * 1.5f && apex.y <= p.roof_y - 12.0f * 1.5f;
+			CHECK(band_ok, "seed %u: POI kind %d apex y %.2f outside band (top %.2f)", seed, (int)p.kind, apex.y, top);
+			CHECK(!t.solid(apex) && !t.solid(Vec3(apex.x, apex.y + 0.8f, apex.z)) &&
+					!t.solid(Vec3(apex.x, apex.y + 2.0f, apex.z)) &&
+					t.solid(Vec3(apex.x, apex.y - 1.2f, apex.z)),
+					"seed %u: POI kind %d apex is not a clear standing point", seed, (int)p.kind);
+			if (p.kind == CityPOI::SHIP) {
+				const float dx = apex.x - p.center.x, dz = apex.z - p.center.z;
+				CHECK(dx * dx + dz * dz >= 16.0f, "seed %u: ship apex %.2f m from boiler", seed, std::sqrt(dx * dx + dz * dz));
+			}
+		}
+	}
+}
+
 int main() {
 	const double PI = 3.14159265358979;
 	auto lod0 = [](int, int, int) { return 0; };
@@ -494,6 +578,7 @@ int main() {
 		CHECK(cell_indep, "seed %u: city field depends on cell size", seed);
 		CHECK(field_consistent, "seed %u: voxel sign differs from solid()", seed);
 	}
+	run_starter_pier_apex_tests();
 	{
 		int unfair = 0;
 		int bad_post_gap = 0;

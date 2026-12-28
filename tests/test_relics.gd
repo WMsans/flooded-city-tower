@@ -127,7 +127,7 @@ func _run() -> void:
 	check(watch.bounces == [&"rubber"] and watch.ticks == 1, "bounce and air-tick hooks dispatch with their arguments")
 
 	print("the relic pool")
-	check(Relics.ids().size() == 37, "thirty-seven relics in the catalog so far (%d)" % Relics.ids().size())
+	check(Relics.ids().size() == 38, "thirty-eight relics in the catalog so far (%d)" % Relics.ids().size())
 	for id in Relics.ids():
 		var r := Relics.make(id)
 		check(r.id() == id and r.title() != "" and r.blurb() != "" and r.tier() != &"" and Relics.TIER_COLOR.has(r.tier())
@@ -965,7 +965,7 @@ func _run() -> void:
 	cp.sprayer.relics.reset()
 	for id in Relics.ids():
 		cp.sprayer.relics.add(id)
-	check(cp.sprayer.relics.items.size() == 37, "all 37 relics held once (%d)" % cp.sprayer.relics.items.size())
+	check(cp.sprayer.relics.items.size() == 38, "all 38 relics held once (%d)" % cp.sprayer.relics.items.size())
 	cp.global_position = Vector3(-6.0, 2.1, 0.0)
 	cp.rotation = Vector3.ZERO
 	cp.camera.rotation.x = 0
@@ -979,6 +979,39 @@ func _run() -> void:
 		cp.sprayer.spray_once()
 		await step(1)
 	await wait(1.2)
-	check(cp.sprayer.relics.items.size() == 37, "100 sprays with all 37 relics held once: no script errors")
+	check(cp.sprayer.relics.items.size() == 38, "100 sprays with all 38 relics held once: no script errors")
+
+	print("bloody burn")
+	var p := player(uc, Vector3(0, 2.1, 0))
+	p.active = false
+	await step(1)
+	p.heal_full()
+	var bb := Relics.make(&"bloody_burn")
+	check(bb != null and bb.title() == "Bloody Burn" and bb.blurb() == "Restores 10 HP every minute.", "bloody_burn metadata")
+	check(is_zero_approx(bb.weight()), "bloody_burn never rolls at random (weight 0)")
+	check(bb.color().is_equal_approx(Color(0.95, 0.32, 0.22)), "bloody_burn uses ember-crimson color")
+	p.sprayer.relics.add(&"bloody_burn")
+	# Review Focus 1a: timer stays reset while at full HP (must not bank a heal before injury)
+	p.sprayer.relics.emit(&"on_tick", [59.0])
+	p.hurt(35.0)
+	p.sprayer.relics.emit(&"on_tick", [5.0])
+	check(is_equal_approx(p.health, 65.0), "bloody_burn does not bank time at full HP")
+	# Review Focus 1b: heals 10 HP after 60 s injured, without clearing exposure
+	p.exposure.cold = 0.4
+	p.sprayer.relics.emit(&"on_tick", [55.0])
+	check(is_equal_approx(p.health, 75.0), "bloody_burn restores 10 HP at 60 s")
+	check(is_equal_approx(p.exposure.cold, 0.4), "bloody_burn leaves active cold exposure intact")
+	# Stacking scales linearly (2 stacks -> +20 HP)
+	p.sprayer.relics.add(&"bloody_burn")
+	p.sprayer.relics.emit(&"on_tick", [60.0])
+	check(is_equal_approx(p.health, 95.0), "2 stacks restore 20 HP")
+	p.sprayer.relics.emit(&"on_tick", [60.0])
+	check(is_equal_approx(p.health, Player.MAX_HEALTH), "heal clamps at MAX_HEALTH")
+	# Review Focus 1c: never revives a dead player
+	p.state = Player.DEAD
+	p.health = 0.0
+	p.sprayer.relics.emit(&"on_tick", [60.0])
+	check(p.state == Player.DEAD and is_zero_approx(p.health), "bloody_burn never heals a dead player")
+	p.queue_free()
 	cp.queue_free()
 	up.queue_free()

@@ -23,6 +23,7 @@ func _run() -> void:
 	wall(Mat.CONCRETE, -2.0, 2.0)
 	wall(Mat.CONCRETE, 2.0, 6.0)
 	wall(Mat.GLASS, 6.0, 6.0)
+	c.world.build_box(Transform3D(Basis(), Vector3(-6.0, 1.0, -0.25)), Vector3(1.5, 1.0, 2.25), Mat.FOUNDATION, true)
 	await settle(c.world)
 	var hit: Dictionary = c.world.raycast(Vector3(2, 4, 0), Vector3.FORWARD, 4.0)
 	check(not Surface.is_slick(Surface.read(c, null, -1, hit.position)), "concrete is not slick")
@@ -135,13 +136,13 @@ func _run() -> void:
 	check(Fall.hurt(5.0, 1.6, false) == 0.0 and Fall.hurt(10.0, 1.6, false) == 40.0 and Fall.hurt(25.0, 1.0, false) == 100.0 and Fall.hurt(15.0, 0.15, false) == 7.5, "fall formula (balancing §3.2)")
 	check(Fall.hurt(60.0, 1.6, true) == 0.0, "deep water breaks any fall")
 	for fall: Array in [[1.2, false], [6.75, true]]: # onto the foundation, as hard as steel
-		p = await fresh(Vector3(-6, 2.0 + fall[0] + 0.05, 6))
+		p = await fresh(Vector3(-1.5, 2.0 + fall[0] + 0.05, 1.5))
 		await wait(1.5)
 		check((p.health < 100.0) == fall[1], "falling %.1f m %s" % [fall[0], "hurts" if fall[1] else "is free"])
 		p.queue_free()
-	var f_hit: Dictionary = c.world.raycast(Vector3(-6, 4.0, 6), Vector3.DOWN, 4.0)
+	var f_hit: Dictionary = c.world.raycast(Vector3(-1.5, 4.0, 1.5), Vector3.DOWN, 4.0)
 	var f_y: float = f_hit.position.y if not f_hit.is_empty() else 2.0
-	p = player(c, Vector3(-6, f_y + 12.0, 6))
+	p = player(c, Vector3(-1.5, f_y + 12.0, 1.5))
 	await until(2.5, func() -> bool: return p.is_on_floor())
 	var lost := 100.0 - p.health
 	check(absf(lost - 56.0) <= 1.0, "12 m drop onto foundation loses 56 HP (lost %.1f)" % lost)

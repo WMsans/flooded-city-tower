@@ -5,6 +5,7 @@ extends CharacterBody3D
 
 signal died(player: Player)
 signal health_changed(health: float)
+signal dawn_healed
 signal landed(material: int, drop_m: float, built: bool)
 signal bounced(source: StringName)
 
@@ -178,14 +179,26 @@ func hurt(amount: float) -> void:
 	check_vitality()
 
 
+## Restores Injury only, clamped to MAX_HEALTH, keeping Frost/Scorch exposure intact.
+func heal(amount: float) -> void:
+	if state == DEAD or amount <= 0.0 or health >= MAX_HEALTH:
+		return
+	health = minf(health + amount, MAX_HEALTH)
+	health_changed.emit(health)
+
+
 ## Restores full health and clears exposure to a living player.
 func heal_full() -> void:
 	if state == DEAD:
 		return
+	var was_hurt := health < MAX_HEALTH
+	var was_exposed := exposure != null and (exposure.cold > 0.0 or exposure.heat > 0.0)
 	health = MAX_HEALTH
 	if exposure != null:
 		exposure.clear()
 	health_changed.emit(health)
+	if was_hurt or was_exposed:
+		dawn_healed.emit()
 
 
 func _physics_process(dt: float) -> void:

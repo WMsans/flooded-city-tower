@@ -15,6 +15,8 @@ func _ready() -> void:
 	clock.city = city
 	_start_at = Start.find(city.generator)
 	city.ready_box = AABB(_start_at + Vector3(-8, -14, -8), Vector3(16, 16, 16)) # the pad can be out of the player's sight
+	var relic_at := Start.aim_target(city.generator)
+	city.visible_ready_box = AABB(Vector3(-4, -2, -4), Vector3(8, 8, 8)).expand(relic_at).grow(4.0)
 	player.position = _start_at + Vector3(0, 1.2, 0)
 	player.city = city
 	var weather := Weather.new()
@@ -32,6 +34,7 @@ func _ready() -> void:
 
 func _start() -> void:
 	wreck = Start.wreck(city, _start_at)
+	player.look_at_point(Start.aim_target(city.generator))
 	player.active = true
 	var loot := Loot.new()
 	loot.city = city

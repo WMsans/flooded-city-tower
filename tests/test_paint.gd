@@ -65,11 +65,11 @@ func _run() -> void:
 	check(deep2 == Mat.CONCRETE, "inside_material 1 m deep (raw) is Mat.CONCRETE (%d)" % deep2)
 
 	print("foundation skipped")
-	var found_pos := Vector3(4.0, 2.0, 5.0)
+	var found_pos := Vector3(0.0, 2.0, 1.5)
 	var found_res: Dictionary = world.paint_sphere(found_pos, 1.5, Mat.GLASS)
 	check(found_res.get("changed", true) == false and float(found_res.get("volume", 1.0)) == 0.0,
 		"painting the foundation changes nothing (%s)" % [found_res])
-	var found_hit := world.raycast(Vector3(4.0, 4.0, 5.0), Vector3.DOWN, 4.0)
+	var found_hit := world.raycast(Vector3(0.0, 4.0, 1.5), Vector3.DOWN, 4.0)
 	check(not found_hit.is_empty() and found_hit.material == Mat.FOUNDATION,
 		"foundation material unchanged (%s)" % [found_hit])
 

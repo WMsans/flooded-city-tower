@@ -23,7 +23,7 @@ func _run() -> void:
 	await wait(2.0)
 	check(player.is_on_floor() and player.floor_collider() == main.wreck, "standing on the wreck (%s)" % [player.floor_collider()])
 	check(player.is_in_group(&"player"), "in its group")
-	check(city.foundation_aabb().has_point(Vector3(0, 1, 0)) and not city.foundation_aabb().has_point(Vector3(9, 1, 0)), "the foundation's box")
+	check(city.foundation_aabb().has_point(Vector3(0, 1, 0)) and not city.foundation_aabb().has_point(Vector3(4, 1, 0)), "the foundation's box")
 	check(is_equal_approx(city.flood.level, 0.0) and is_equal_approx(city.world.flood_height, 0.0), "the flood starts at 0")
 
 	print("flood")
@@ -33,7 +33,7 @@ func _run() -> void:
 	origin_viewer.position = Vector3(0, 4, 0)
 	origin_viewer.chemistry_distance = 40.0
 	_root.add_child(origin_viewer)
-	var at := Vector3(-5, 3, 0)
+	var at := Vector3(-1.8, 3, 0)
 	city.world.build_box(Transform3D(Basis(), at), Vector3(1.5, 1.0, 1.5), Mat.TIMBER, true)
 	await settle(city.world)
 	var part: RigidBody3D = city.bodies.tear_box(Transform3D(Basis(), at), Vector3(0.5, 0.5, 0.5), 250)
@@ -67,7 +67,7 @@ func _run() -> void:
 	await settle(c.world)
 	var body := c.bodies.tear_box(Transform3D(Basis(), spot), Vector3(0.5, 0.25, 0.5), 250)
 	c.world.dig_box(Transform3D(Basis(), spot), Vector3(1, 1, 1), 250, true)
-	body.global_position = Vector3(-3, 2.3, -3)
+	body.global_position = Vector3(-1.5, 2.3, -1.5)
 	await rest([body])
 	await wait(0.5)
 	viewer.global_position = Vector3(300, 4, 0)
@@ -79,3 +79,27 @@ func _run() -> void:
 	await wait(1.0)
 	check(body.global_position.y > 1.5, "the body is still on the pad (%.1f)" % body.global_position.y)
 	check(not body.freeze, "and loose again")
+
+	print("visible_ready_box")
+	c.queue_free()
+	for n in _root.get_children():
+		if n is VoxelViewer:
+			n.queue_free()
+	await step(5)
+	var vc: CityWorld = load("res://game/world/city_world.tscn").instantiate()
+	vc.run_seed = 7
+	vc.visible_ready_box = AABB(vc.ready_box.position + Vector3(30.0, 0.0, 0.0), vc.ready_box.size)
+	var ready2 := [false]
+	vc.ready_to_play.connect(func() -> void: ready2[0] = true)
+	var viewer2 := VoxelViewer.new()
+	viewer2.view_distance = 64.0
+	viewer2.chemistry_distance = 40.0
+	viewer2.position = Vector3(0, 4, 0)
+	_root.add_child(viewer2)
+	_root.add_child(vc)
+	check(await until(60.0, func() -> bool: return ready2[0]),
+		"visible_ready_box 30 m from ready_box meshes without hanging")
+	check(vc.world.is_area_ready(vc.visible_ready_box, false), "visible_ready_box is meshed (mesh-only)")
+	vc.queue_free()
+	viewer2.queue_free()
+	await step(5)

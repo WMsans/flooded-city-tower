@@ -58,15 +58,19 @@ func _densities(box: AABB) -> PackedFloat32Array:
 
 func _run() -> void:
 	c = await city()
+	var yaw := c.generator.get_starter_pier_yaw()
+	var side := Vector3(-sin(yaw), 0.0, cos(yaw))
+	var along := Vector3(cos(yaw), 0.0, sin(yaw))
+	var stand := side * 3.0 + Vector3(0.0, 2.1, 0.0)
 
 	print("open-water buoyant spawn vs dense/liquid carriers")
-	var p := player(c, Vector3(6.8, 2.1, 0.0))
+	var p := player(c, stand)
 	await step(4)
 	var ch := p.sprayer.tank
 
 	# Spray foam onto open water -> spawns a new floating body.
 	ch.fill(Mat.FOAM, {}, 30)
-	p.look_at_point(Vector3(12.5, 0.0, 0.0))
+	p.look_at_point(side * 10.0)
 	await step(2)
 	var bodies0 := c.bodies.all().size()
 	check(p.sprayer.spray_once(), "sprayed foam toward open water")
@@ -99,7 +103,7 @@ func _run() -> void:
 	var frag := c.bodies.fragment_of(foam_raft)
 	var vol0 := frag.get_volume()
 	var count_before_grow := c.bodies.all().size()
-	p.global_position = Vector3(foam_raft.global_position.x - 4.0, 2.1, foam_raft.global_position.z)
+	p.global_position = Vector3(foam_raft.global_position.x - side.x * 4.0, 2.1, foam_raft.global_position.z - side.z * 4.0)
 	await step(2)
 	for _i in 10:
 		p.look_at_point(foam_raft.global_position + Vector3.UP * 0.2)
@@ -115,13 +119,13 @@ func _run() -> void:
 
 	# Rapid sweep across open water starting at the raft edge keeps fusing into the single raft.
 	await _clear_bodies()
-	p.global_position = Vector3(6.8, 2.5, 0.0)
+	p.global_position = side * 3.0 + Vector3(0.0, 2.5, 0.0)
 	p.velocity = Vector3.ZERO
 	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 30)
 	await step(2)
 	for step_i in 6:
-		p.look_at_point(Vector3(12.5, 0.0, float(step_i) * 0.55))
+		p.look_at_point(side * 10.0 + along * (float(step_i) * 0.55))
 		await step(2)
 		p.sprayer.spray_once()
 		await wait(0.09)
@@ -136,7 +140,7 @@ func _run() -> void:
 
 	# Every solid voxel material seeds a body on open water, buoyant or dense; only the liquids FUEL and WATER do not.
 	await _clear_bodies()
-	p.global_position = Vector3(6.8, 2.1, -4.0)
+	p.global_position = stand
 	await step(2)
 	var solid_mats: Array[int] = []
 	for m in range(Mat.set_().materials.size()):
@@ -156,7 +160,7 @@ func _run() -> void:
 	for m: int in [Mat.FUEL, Mat.WATER]:
 		ch.held.clear()
 		ch.fill(m, {}, 5)
-		p.look_at_point(Vector3(12.5, 0.0, 5.0))
+		p.look_at_point(side * 10.0 + along * 4.0)
 		await step(2)
 		var n0 := c.bodies.all().size()
 		p.sprayer.spray_once()
@@ -167,7 +171,7 @@ func _run() -> void:
 	p.sprayer.relics.add(&"jet")
 	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 5)
-	p.look_at_point(Vector3(12.5, 0.0, 5.0))
+	p.look_at_point(side * 10.0 + along * 4.0)
 	await step(2)
 	var n_jet0 := c.bodies.all().size()
 	p.sprayer.spray_once()
@@ -178,18 +182,18 @@ func _run() -> void:
 	await _clear_bodies()
 
 	print("steel load lowers a small foam raft")
-	p.global_position = Vector3(6.8, 2.1, 0.0)
+	p.global_position = stand
 	await step(2)
 	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 5)
-	p.look_at_point(Vector3(12.5, 0.0, 0.0))
+	p.look_at_point(side * 10.0)
 	await step(2)
 	p.sprayer.spray_once()
 	check(await until(2.0, func() -> bool: return c.bodies.all().size() == 1), "small foam raft spawned")
 	var small_raft := c.bodies.all()[0]
 	await wait(2.0)
 	var y_float := small_raft.global_position.y
-	p.global_position = Vector3(small_raft.global_position.x - 3.5, 2.1, small_raft.global_position.z)
+	p.global_position = Vector3(small_raft.global_position.x - side.x * 3.5, 2.1, small_raft.global_position.z - side.z * 3.5)
 	await step(2)
 	ch.held.clear()
 	ch.fill(Mat.STEEL, {}, 10)
@@ -239,19 +243,32 @@ func _run() -> void:
 	c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 4.0, 0.0)), Vector3(1.2, 0.7, 1.2), 250, true)
 	await settle(c.world)
 	_pin(seam_raft)
-	_place(seam_raft, Vector3(10.0, 0.6, 0.0))
+	var probe: Dictionary = c.world.raycast(side * 8.0 + Vector3(0.0, 0.6, 0.0), -side, 8.0)
+	var face_dist := 3.75
+	if not probe.is_empty():
+		face_dist = (probe.position as Vector3).dot(side)
+	_place(seam_raft, side * 10.0 + Vector3(0.0, 0.6, 0.0))
 	await step(2)
-	seam_raft.global_position.x += 8.0 - _bounds(seam_raft).position.x # left face against the foundation's x = 8 side
+	var seam_bounds := _bounds(seam_raft)
+	var min_proj := INF
+	for i in 8:
+		var corner := seam_bounds.position + Vector3(
+			seam_bounds.size.x if i & 1 else 0.0,
+			seam_bounds.size.y if i & 2 else 0.0,
+			seam_bounds.size.z if i & 4 else 0.0)
+		min_proj = minf(min_proj, corner.dot(side))
+	seam_raft.global_position -= side * (min_proj - face_dist)
 	await step(3)
 	check(_touching(seam_raft, c.world), "raft touches the foundation before the seam shot")
 	var seam_frag := c.bodies.fragment_of(seam_raft)
 	var seam_vol := seam_frag.get_volume()
-	var seam_box := AABB(Vector3(6.5, -0.5, -2.0), Vector3(2.0, 3.0, 4.0))
+	var face_center := side * (face_dist - 0.5)
+	var seam_box := AABB(Vector3(face_center.x - 1.0, -0.5, face_center.z - 2.0), Vector3(2.0, 3.0, 4.0))
 	var seam_terrain := _densities(seam_box)
-	p.global_position = Vector3(7.7, 2.1, 0.0)
+	p.global_position = side * (face_dist - 0.3) + Vector3(0.0, 2.1, 0.0)
 	p.velocity = Vector3.ZERO
 	await step(2)
-	p.look_at_point(Vector3(8.5, _top(seam_raft), 0.0))
+	p.look_at_point(side * (face_dist + 0.5) + Vector3(0.0, _top(seam_raft), 0.0))
 	await step(2)
 	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 10)
@@ -262,13 +279,13 @@ func _run() -> void:
 	check(_densities(seam_box) == seam_terrain, "seam shot left terrain density unchanged")
 	check(c.bodies.fragment_of(seam_raft) == seam_frag and _touching(seam_raft, c.world),
 		"raft keeps its own fragment and still touches the terrain")
-	var x_before_push := seam_raft.global_position.x
+	var along_before := seam_raft.global_position.dot(side)
 	seam_raft.freeze = false
 	seam_raft.sleeping = false
-	seam_raft.apply_central_impulse(Vector3(1000.0, 0.0, 0.0))
+	seam_raft.apply_central_impulse(side * 1000.0)
 	await wait(0.5)
-	check(seam_raft.global_position.x > x_before_push + 0.3,
-		"raft touching terrain still slides freely away (dx=%.2f m)" % (seam_raft.global_position.x - x_before_push))
+	check(seam_raft.global_position.dot(side) > along_before + 0.3,
+		"raft touching terrain still slides freely away (dx=%.2f m)" % (seam_raft.global_position.dot(side) - along_before))
 	await _clear_bodies()
 
 	print("two touching rafts: a shot at the seam grows only the targeted one")
@@ -318,12 +335,13 @@ func _run() -> void:
 	c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 5.0, 0.0)), Vector3(2.0, 0.6, 2.0), 250, true)
 	await settle(c.world)
 	_pin(awash)
-	_place(awash, Vector3(11.0, -0.6, 0.0))
+	var awash_at := side * 7.0
+	_place(awash, awash_at + Vector3(0.0, -0.6, 0.0))
 	await step(2)
 	awash.global_position.y += (c.flood.level - 0.4) - _top(awash)
 	await step(3)
 	var awash_frag := c.bodies.fragment_of(awash)
-	p.global_position = Vector3(7.7, 2.1, 0.0)
+	p.global_position = stand
 	p.velocity = Vector3.ZERO
 	await step(2)
 	# read once: after the foam shot, _top is the bump it built, not the deck
@@ -331,7 +349,7 @@ func _run() -> void:
 	var deck_y := _top(awash)
 	for m: int in [Mat.FOAM, Mat.STEEL]:
 		check(deck_y < c.flood.level, "deck is below water (%.2f)" % deck_y)
-		p.look_at_point(Vector3(11.0, deck_y, 0.0 if m == Mat.FOAM else 1.0)) # steel: bare deck beside the foam
+		p.look_at_point(Vector3(awash_at.x, deck_y, awash_at.z) + along * (0.0 if m == Mat.FOAM else 1.0)) # steel: bare deck beside the foam
 		await step(2)
 		ch.held.clear()
 		ch.fill(m, {}, 10)
@@ -388,12 +406,12 @@ func _run() -> void:
 	var max_raft := c.bodies.tear_box(Transform3D(Basis(), Vector3(0.0, 6.0, 0.0)), Vector3(5.2, 0.7, 6.2), 250)
 	c.world.dig_box(Transform3D(Basis(), Vector3(0.0, 6.0, 0.0)), Vector3(5.6, 1.0, 6.6), 250, true)
 	await settle(c.world)
-	max_raft.global_position = Vector3(22.0, 0.8, 0.0)
+	max_raft.global_position = side * 18.2 + Vector3(0.0, 0.8, 0.0)
 	await wait(0.5)
 	var max_frag := c.bodies.fragment_of(max_raft)
 	check(max_frag.get_volume() >= SiphonSprayer.MAX_RAFT_VOLUME,
 		"test raft is at/over MAX_RAFT_VOLUME (%.2f >= %.2f)" % [max_frag.get_volume(), SiphonSprayer.MAX_RAFT_VOLUME])
-	p.global_position = Vector3(6.8, 2.1, 0.0)
+	p.global_position = stand
 	p.velocity = Vector3.ZERO
 	await step(2)
 	p.look_at_point(max_raft.global_position + Vector3(0.0, 0.2, 0.0))
@@ -450,9 +468,9 @@ func _run() -> void:
 	print("state carried onto open water reaches the new raft's voxels")
 	for carried: Array in [[Mat.TIMBER, {"temperature": 700.0, "fire_strength": 1.0}, "temperature", 50.0],
 			[Mat.FOAM, {"temperature": -40.0, "frost": 1.0}, "frost", 0.3]]:
-		p.global_position = Vector3(6.8, 2.1, 0.0)
+		p.global_position = stand
 		p.velocity = Vector3.ZERO
-		p.look_at_point(Vector3(12.5, 0.0, 0.0))
+		p.look_at_point(side * 10.0)
 		await step(2)
 		ch.held.clear()
 		ch.fill(carried[0], carried[1], 5)
@@ -482,7 +500,7 @@ func _run() -> void:
 		await step(60) # the stamp outlives the raft; let it expire before the next one
 
 	print("raft cap: a spray that would make one raft too many is refunded")
-	p.global_position = Vector3(6.8, 2.1, 0.0)
+	p.global_position = stand
 	p.velocity = Vector3.ZERO
 	for i in Bodies.MAX_BODIES: # all within Bodies.ROOM of the player, so none is retired to make room
 		var b := c.bodies.spawn(Vector3(-24.0 + 2.0 * (i % 8), 20.0, -10.0 + 2.0 * floori(i / 8.0)), 0.5, Mat.FOAM)
@@ -491,7 +509,7 @@ func _run() -> void:
 	check(c.bodies.all().size() == Bodies.MAX_BODIES, "filled to the cap (%d)" % c.bodies.all().size())
 	ch.held.clear()
 	ch.fill(Mat.FOAM, {}, 5)
-	p.look_at_point(Vector3(12.5, 0.0, 0.0))
+	p.look_at_point(side * 10.0)
 	await step(2)
 	var amt_cap := ch.total()
 	check(p.sprayer.spray_once(), "fired at open water at the cap")

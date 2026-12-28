@@ -8,9 +8,11 @@ const MAX_PULL_SPEED := 12.0 ## m/s cap on magnetic pull speed
 const RADIUS := 0.25 ## visual and collision clearance radius
 const GRAVITY := 24.0 ## m/s^2 fall acceleration when unsupported
 const SUPPORT_REACH := RADIUS + 0.08 ## how far down a pickup looks for ground under it
-const WISP_RADIUS := 0.08 ## m
-const WISP_HEIGHT := 6.0 ## m
-const WISP_RANGE := 90.0 ## m the wisp stays visible across the water
+const WISP_BOTTOM_RADIUS := 0.24 ## m
+const WISP_TOP_RADIUS := 0.06 ## m
+const WISP_HEIGHT := 9.0 ## m
+const WISP_RANGE := 160.0 ## m the wisp stays visible across the water
+const WISP_FADE_MARGIN := 25.0 ## m smooth fade before WISP_RANGE
 const LOOK_RANGE := 6.0 ## m from the local camera the label appears
 const LOOK_ANGLE := deg_to_rad(15.0) ## aiming cone around the local camera
 const PROMPT_RANGE := 2.5 ## m the [E] prompt is appended
@@ -22,31 +24,90 @@ var pull := Vector3.ZERO ## m/s^2 acceleration applied this physics frame by mag
 
 var _velocity := Vector3.ZERO
 var _label: Label3D
+var _core: Node3D
+var _clock := 0.0
 var _title := ""
 var _blurb := ""
+
+
+## The shared relic artifact look: hovering faceted core, dark plinth ring, and a soft 160 m tapered wisp.
+static func make_visual(color: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = &"Visual"
+
+	var core := MeshInstance3D.new()
+	core.name = &"Core"
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 4
+	sphere.rings = 2
+	sphere.radius = 0.24
+	sphere.height = 0.48
+	core.mesh = sphere
+	core.position.y = 1.1
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = color
+	core_mat.emission_enabled = true
+	core_mat.emission = color
+	core.material_override = core_mat
+	_fade_range(core)
+	root.add_child(core)
+
+	var ring := MeshInstance3D.new()
+	ring.name = &"PlinthRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.38
+	torus.outer_radius = 0.55
+	torus.rings = 8
+	torus.ring_segments = 4
+	ring.mesh = torus
+	ring.position.y = 0.08
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_color = Color(0.14, 0.15, 0.16)
+	ring_mat.metallic = 0.6
+	ring_mat.roughness = 0.75
+	ring.material_override = ring_mat
+	_fade_range(ring)
+	root.add_child(ring)
+
+	var wisp := MeshInstance3D.new()
+	wisp.name = &"Wisp"
+	var cylinder := CylinderMesh.new()
+	cylinder.bottom_radius = WISP_BOTTOM_RADIUS
+	cylinder.top_radius = WISP_TOP_RADIUS
+	cylinder.height = WISP_HEIGHT
+	cylinder.radial_segments = 8
+	wisp.mesh = cylinder
+	wisp.position.y = WISP_HEIGHT * 0.5
+	var wisp_mat := StandardMaterial3D.new()
+	wisp_mat.albedo_color = Color(color.r, color.g, color.b, 0.35)
+	wisp_mat.emission_enabled = true # read at night and in the shade
+	wisp_mat.emission = color
+	wisp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wisp_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	wisp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wisp.material_override = wisp_mat
+	wisp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fade_range(wisp)
+	root.add_child(wisp)
+	return root
+
+
+static func _fade_range(mesh: MeshInstance3D) -> void:
+	mesh.visibility_range_end = WISP_RANGE
+	mesh.visibility_range_end_margin = WISP_FADE_MARGIN
+	mesh.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 
 func _ready() -> void:
 	add_to_group(&"pickup")
 	var relic := Relics.make(value)
-	var color: Color = Relics.TIER_COLOR.get(relic.tier(), Color.WHITE) if relic != null else Color.WHITE
+	var color: Color = relic.color() if relic != null else Color.WHITE
 	if relic != null:
 		_title = relic.title()
 		_blurb = relic.blurb()
-	var mesh := MeshInstance3D.new()
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = WISP_RADIUS
-	cylinder.bottom_radius = WISP_RADIUS
-	cylinder.height = WISP_HEIGHT
-	mesh.mesh = cylinder
-	mesh.position.y = WISP_HEIGHT * 0.5
-	mesh.visibility_range_end = WISP_RANGE
-	var look := StandardMaterial3D.new()
-	look.albedo_color = color
-	look.emission_enabled = true # read at night and in the shade
-	look.emission = color
-	mesh.material_override = look
-	add_child(mesh)
+	var visual := make_visual(color)
+	add_child(visual)
+	_core = visual.get_node(^"Core") as Node3D
 	_label = Label3D.new()
 	_label.text = "%s\n%s" % [_title, _blurb]
 	_label.modulate = color
@@ -94,6 +155,14 @@ func _update_label() -> void:
 	if _label.text != text:
 		_label.text = text
 	_label.visible = true
+
+
+func _process(dt: float) -> void:
+	if _core == null:
+		return
+	_clock += dt
+	_core.position.y = 1.1 + sin(_clock * 1.6) * 0.08
+	_core.rotation.y += dt * 0.8
 
 
 func _physics_process(dt: float) -> void:

@@ -1,6 +1,6 @@
 # Relics Catalog, Stacking & Dealing System
 
-Detailed systems specification for **Flooded City Tower**'s 37-relic starter catalog, 4-tier rarity system, opt-in in-world inspection, composable `Shot` geometry modifiers, stacking math, POI-weighted dealing, and solo-permadeath guardrails.
+Detailed systems specification for **Flooded City Tower**'s 38-relic starter catalog, 4-tier rarity system, opt-in in-world inspection, composable `Shot` geometry modifiers, stacking math, POI-weighted dealing, and solo-permadeath guardrails.
 
 **Parent GDD:** [flooded_city_tower_gdd.md](flooded_city_tower_gdd.md) (§8, §10)  
 **Chemistry & Weather Dependencies:** [elements-and-materials.md](elements-and-materials.md), [weather-and-nights.md](weather-and-nights.md)  
@@ -52,7 +52,13 @@ To keep 60 fps on M1 hardware even at 15+ stacks while letting HUD numbers still
 
 ---
 
-## 4. Complete 37-Relic Starter Catalog
+## 4. Complete 38-Relic Starter Catalog
+
+### 4.0 Starter Relic — Ember-Crimson (1 Relic, Starter Pier Only)
+
+| # | Relic ID | Title | One-Line Blurb | Effect & Stacking (`n` = stacks) | Curve | Key Hook(s) |
+|---:|---|---|---|---|---|---|
+| 0 | `bloody_burn` | **Bloody Burn** | *Restores 10 HP every minute.* | Starter Pier relic only. While injured, restores `+10 HP` every `60 s` (`HEAL_AMOUNT * stacks`) toward **Injury only**—never clears active Frost or Scorch exposure; timer resets at full HP or `DEAD`. Distinct ember-crimson color; `weight() = 0.0` (never randomly dealt). | Fixed | `on_tick` |
 
 ### 4.1 Common Tier — White (11 Relics)
 *Core excavation, tank scale, build cadence, and foundational traversal bridges.*
@@ -117,13 +123,24 @@ To keep 60 fps on M1 hardware even at 15+ stacks while letting HUD numbers still
 
 ---
 
-## 5. Seed Dealing, POI Weights & Co-op Scaling
+## 5. Seed Dealing, POI Quotas & Tier Weights
 
-### 5.1 Total Relics & Guaranteed `Intake` per Seed
-Relics are individual pickups in co-op, so total spawns and guaranteed `Intake` counts scale with squad size (`P` = player count, `1–4`):
-* **Total Relics Dealt:** `32 + 12 * (P - 1)` → **32** (1p), **44** (2p), **56** (3p), **68** (4p).
-* **Guaranteed `Intake` Relics:** `4 + 2 * (P - 1)` → **4** (1p), **6** (2p), **8** (3p), **10** (4p), distributed across low/mid/high spots (at least 2 reachable before Night 2 floods low sites) so solo can always reach H5 and co-op squads can organically specialize or elevate multiple excavators.
-* **Spot Density (`Pickups.PER_SPOT`):** `crate_low`: `1` relic, `crate_mid`: `2` relics, `crate_high`: `3` relics (scaled proportionally in co-op).
+### 5.1 Per-POI Guaranteed Relics & Guaranteed `Intake` per Seed
+Dealing no longer globally shuffles and truncates to `32`; each seed fills deterministic per-POI quotas on the generator's apex-first crate spots, plus the single Starter Pier relic:
+
+| POI Archetype | Crate Tier | Guaranteed Relics / POI | Spot Allocation (Apex-First) |
+|---|---|---:|---|
+| **Starter Pier** | Fixed | **1** | `Bloody Burn` on tip plinth |
+| **Sunken Island** | `crate_low` | **2** | 1 on apex crest + 1 pedestal/secondary spot |
+| **Ruin Cluster** | `crate_low` | **2** | 1 on highest roof + 1 pedestal/secondary spot |
+| **Smoldering Freighter (Ship)** | `crate_mid` | **3** | 2 on apex/upper deck + 1 secondary/pedestal spot |
+| **Fractured Seawall** | `crate_mid` | **3** | 2 on bastion crown + 1 secondary/pedestal spot |
+| **Floating Island** | `crate_high` | **3** | 3 on summit/crown spot(s) |
+| **Beacon Spire** | `crate_high` | **4** | 3 on primary crown + 1 secondary upper spot |
+
+* **Total Relics Dealt:** ~**60–72** per seed (solo baseline), guaranteeing every non-skyline POI has meaningful relic rewards—never an empty Ship or Island.
+* **Guaranteed `Intake` Relics:** `4` per seed, with at least `2` below `45 m` and `1` on the anchor Sunken Island directly behind the Starter Pier.
+* **Spot Density (`Pickups.PER_SPOT`):** `crate_low`: `1` relic, `crate_mid`: `2` relics, `crate_high`: `3` relics; multi-relic spots share the spot's rolled tier, offset horizontally in a `0.9 m` ring.
 
 ### 5.2 Tier Drop Weights by POI Danger Tier
 Higher-risk landmarks pull players aggressively by skewing heavily toward Rare and Chaotic pools:
@@ -134,7 +151,7 @@ Higher-risk landmarks pull players aggressively by skewing heavily toward Rare a
 | **`crate_mid`** | Smoldering Freighters, Seawalls, Mid Ruins *(drowns Nights 2–3)* | **50%** | **30%** | 14% | 6% |
 | **`crate_high`** | Floating Islands, Beacon Spire Crown *(survives all 5 nights)* | 25% | **30%** | **30%** | **15%** |
 
-*Within each tier, relics roll equally by default (`weight() = 1.0`), except `Intake` has `weight() = 0.5` in random rolls since guaranteed copies are already placed.*
+*Within each tier, relics roll equally by default (`weight() = 1.0`), except `Intake` has `weight() = 0.5` in random rolls since guaranteed copies are already placed, and `Bloody Burn` has `weight() = 0.0` (never randomly dealt).*
 
 ---
 

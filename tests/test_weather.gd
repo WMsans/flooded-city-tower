@@ -48,6 +48,8 @@ func reset_player() -> void:
 func _run() -> void:
 	_schedule()
 	c = await city()
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
+	await settle(c.world)
 	clock = RunClock.new()
 	clock.flood = c.flood
 	clock.night = 2

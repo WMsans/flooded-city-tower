@@ -22,17 +22,36 @@ func _run() -> void:
 		var g := CityTerrainGenerator.new()
 		g.seed = s
 		var at := Start.find(g)
-		check(not g.is_solid(at + Vector3(0, -0.5, 0)) and not g.is_solid(at + Vector3(0, 0.5, 0)), "seed %d: open water (%s)" % [s, at])
+		var open := true
+		for dx: float in [-2.5, 0.0, 2.5]:
+			for dz: float in [-2.5, 0.0, 2.5]:
+				for dy: float in [-0.5, 0.5]:
+					if g.is_solid(at + Vector3(dx, dy, dz)):
+						open = false
+		check(open, "seed %d: open water within 2.5 m / 0.5 m (%s)" % [s, at])
 		check(_nearest_poi_gap(g, at) <= 200.0, "seed %d: within 200 m of a place (%.0f m)" % [s, _nearest_poi_gap(g, at)])
+		var relic: Vector3 = g.get_spawn_points(&"starter_relic")[0]
+		check(at.length() >= 20.0 and at.length() <= 30.0, "seed %d: 20-30 m from the pier (%.1f m)" % [s, at.length()])
+		var start_xz := Vector2(at.x, at.z).normalized()
+		var relic_xz := Vector2(relic.x, relic.z).normalized()
+		check(start_xz.dot(relic_xz) < -0.95, "seed %d: opposite the Starter Pier relic (dot %.2f)" % [s, start_xz.dot(relic_xz)])
+		check(Start.aim_target(g).is_equal_approx(relic + Vector3.UP * 1.0), "seed %d: aim target on Bloody Burn" % s)
 		check(Start.find(g) == at, "seed %d: the same every time" % s)
 
 	print("on the wreck")
 	var main: Node = load("res://game/main.tscn").instantiate()
 	main.get_node("City").run_seed = 7
+	var ready := [false]
+	(main.get_node("City") as CityWorld).ready_to_play.connect(func() -> void: ready[0] = true)
 	_root.add_child(main)
 	var main_city: CityWorld = main.get_node("City")
-	await main_city.ready_to_play
+	check(await until(30.0, func() -> bool: return ready[0]), "ready_to_play within 30 s")
+	check(main_city.world.is_area_ready(main_city.visible_ready_box, false), "Starter Pier meshed at ready")
 	var p: Player = main.get_node("Player")
+	var forward := -p.camera.global_basis.z
+	var to_aim := (Start.aim_target(main_city.generator) - p.camera.global_position).normalized()
+	check(rad_to_deg(forward.angle_to(to_aim)) <= 5.0,
+		"the player faces Bloody Burn across the pier (%.1f deg)" % rad_to_deg(forward.angle_to(to_aim)))
 	var wreck: RigidBody3D = main.wreck
 	check(wreck != null, "a wreck")
 	check(main_city.debris.piece_count() == 6, "wreck spawns 6 debris shards (%d)" % main_city.debris.piece_count())
@@ -51,20 +70,21 @@ func _run() -> void:
 	await wait(3.0) # a wreck with a rider on it bobs, and never sleeps
 	check(is_instance_valid(wreck) and wreck.global_position.y > -0.5, "the wreck floats (%.2f)" % wreck.global_position.y)
 	p.is_local = false
-	p.rotation.y = 0.0
+	p.rotation.y = main_city.generator.get_starter_pier_yaw() + PI * 0.5
 	p.camera.rotation.x = 0.0
 	p.sprayer.tank.held.clear()
 	p.sprayer.tank.fill(Mat.WATER, {}, Tank.BASE_CAPACITY)
-	var wz0 := wreck.global_position.z
+	var w0 := Vector2(wreck.global_position.x, wreck.global_position.z)
 	p.intent = {"move": Vector2.ZERO, "spray": true}
 	await wait(2.0)
-	var wz_cruise := wreck.global_position.z
+	var w_cruise := Vector2(wreck.global_position.x, wreck.global_position.z)
 	await wait(2.0)
-	var wreck_speed := (wreck.global_position.z - wz_cruise) / 2.0
+	var w_now := Vector2(wreck.global_position.x, wreck.global_position.z)
+	var wreck_speed := (w_now - w_cruise).length() / 2.0
 	p.intent = {"move": Vector2.ZERO, "spray": false}
 	check(wreck_speed >= 6.5 and wreck_speed <= 8.0,
-		"the starting timber wreck sails by sea-water recoil at ~6.5-8.0 m/s (%.2f m/s, dz=%.1f m)" % [
-			wreck_speed, wreck.global_position.z - wz0])
+		"the starting timber wreck sails by sea-water recoil at ~6.5-8.0 m/s (%.2f m/s, d=%.1f m)" % [
+			wreck_speed, (w_now - w0).length()])
 	check(p.floor_collider() == wreck, "the sailor still stands on the wreck while sailing")
 	var float_ok := shards.size() == 6
 	for sh in shards:
