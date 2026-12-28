@@ -17,7 +17,6 @@ const TOAST_SCENE := preload("res://game/ui/toast.tscn")
 @export var player: Player
 
 @onready var vignette: Vignette = $Vignette
-@onready var _crosshair: Crosshair = $Crosshair
 @onready var _bar_stack: VBoxContainer = $BarStack
 @onready var _chem_row: HBoxContainer = $BarStack/ChemRow
 @onready var _storage_bar: Bar = $BarStack/StorageBar

@@ -58,6 +58,8 @@ func build(mats: Array, selected: int) -> void:
 func add_row(title: String, names: Array, toggle: bool, picked: Callable) -> void:
 	var label := Label.new()
 	label.text = title
+	label.add_theme_color_override(&"font_color", UiTheme.BROWN)
+	label.add_theme_font_size_override(&"font_size", 14)
 	_rows.add_child(label)
 	var grid := GridContainer.new()
 	grid.columns = 2
