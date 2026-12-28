@@ -44,6 +44,8 @@ class Landing extends Relic:
 
 func _run() -> void:
 	c = await city()
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
+	await settle(c.world)
 
 	print("pushing")
 	var foam := await piece(Mat.FOAM, Vector3(-4, 2.6, -6))

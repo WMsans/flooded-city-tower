@@ -24,6 +24,8 @@ func frag(p: RigidBody3D) -> VoxelFragment:
 
 func _run() -> void:
 	c = await city()
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
+	await settle(c.world)
 
 	print("sparks")
 	for row: Array in [[Mat.STEEL, -6.0], [Mat.TIMBER, 0.0]]:

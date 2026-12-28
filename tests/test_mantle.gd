@@ -15,6 +15,8 @@ func block(x: float, y0: float, y1: float, z0: float, z1: float, tilt := 0.0) ->
 
 func _run() -> void:
 	c = await city()
+	c.world.build_box(Transform3D(Basis(), Vector3(0, 1.0, 0)), Vector3(8, 1, 8), Mat.FOUNDATION, true)
+	await settle(c.world)
 	var blocked := {-6.4: "a thin wall with a floor behind it", -3.2: "a ledge under a balcony", 0.0: "a ledge under a low ceiling"}
 	var open := {3.2: "a plain ledge", 6.4: "a ledge sloping away"}
 	block(-6.4, 0.0, 5.0, 0.0, 0.6)
