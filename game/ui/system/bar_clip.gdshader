@@ -3,7 +3,7 @@ render_mode unshaded;
 
 uniform vec2 rect_size = vec2(280.0, 30.0);
 uniform float corner_radius = 15.0;
-uniform float specular_strength = 0.14;
+uniform float specular_strength = 0.0;
 uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform float flash_alpha = 0.0;
 

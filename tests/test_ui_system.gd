@@ -220,10 +220,13 @@ func _test_attach_button() -> void:
 func _test_bar() -> void:
 	print("bar")
 	UiTransitions.reset_for_tests()
-	var bar := Bar.new()
+	var bar: Bar = load("res://game/ui/system/bar.tscn").instantiate()
 	bar.size = Vector2(280, 30)
 	_root.add_child(bar)
 	var base_children := bar.get_child_count()
+	check(base_children == 2 and bar.get_node_or_null(^"FillLayer") != null
+		and bar.get_node_or_null(^"OverlayLayer") != null,
+		"bar.tscn authors its two static layers")
 	check(base_children == 2, "Bar builds two static internal layers (%d)" % base_children)
 	for i in 20:
 		var count := i % 4 + 1

@@ -1,35 +1,20 @@
 class_name Bar
 extends Control
-## Reusable Classic PEAK Tactile capsule bar: left/right compounding segments, spring chase,
-## diagonal stripes, capacity ticks, embedded icons and flash pulses, with zero per-update child churn.
+## Reusable PEAK field-guide bar: left/right compounding segments, spring chase, capacity ticks,
+## repeated icons and flash pulses, with zero per-update child churn.
 
-const SHADOW_COLOR := Color(0.04, 0.06, 0.09, 0.65)
-const SHADOW_OFFSET := Vector2(0.0, 3.0)
+const SHADOW_COLOR := Color(0, 0, 0, 0.30)
+const SHADOW_OFFSET := Vector2(0.0, 5.0)
+const SHADOW_SIZE := 10
 const SPRING_STIFFNESS := 520.0
 const SPRING_DAMPING := 42.0
-
-
-class _FillLayer extends Control:
-	var owner_bar: Control
-
-	func _draw() -> void:
-		if owner_bar != null and is_instance_valid(owner_bar):
-			owner_bar._draw_fill(self)
-
-
-class _OverlayLayer extends Control:
-	var owner_bar: Control
-
-	func _draw() -> void:
-		if owner_bar != null and is_instance_valid(owner_bar):
-			owner_bar._draw_overlay(self)
 
 
 @export var bar_height: float = 28.0:
 	set(value):
 		bar_height = maxf(0.0, value)
+		custom_minimum_size.y = bar_height
 		if _fill_layer != null:
-			custom_minimum_size.y = bar_height
 			_refresh()
 
 @export var corner_radius: float = -1.0:
@@ -37,7 +22,7 @@ class _OverlayLayer extends Control:
 		corner_radius = value
 		_refresh()
 
-@export var outline_width: float = 3.0:
+@export var outline_width: float = 4.0:
 	set(value):
 		outline_width = maxf(0.0, value)
 		_refresh()
@@ -52,8 +37,8 @@ class _OverlayLayer extends Control:
 		tick_count = maxi(0, value)
 		_refresh()
 
-var _fill_layer: Control = null
-var _overlay_layer: Control = null
+@onready var _fill_layer: Control = get_node_or_null(^"FillLayer")
+@onready var _overlay_layer: Control = get_node_or_null(^"OverlayLayer")
 var _fill_material: ShaderMaterial = null
 var _shadow_box: StyleBoxFlat = null
 var _outline_box: StyleBoxFlat = null
@@ -72,28 +57,17 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shadow_box = StyleBoxFlat.new()
 	_outline_box = StyleBoxFlat.new()
-
-	_fill_layer = _FillLayer.new()
-	_fill_layer.name = "FillLayer"
-	_fill_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_fill_layer.owner_bar = self
-	_fill_material = ShaderMaterial.new()
-	_fill_material.shader = preload("res://game/ui/system/bar_clip.gdshader")
-	_fill_layer.material = _fill_material
-	add_child(_fill_layer)
-	_fill_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	_overlay_layer = _OverlayLayer.new()
-	_overlay_layer.name = "OverlayLayer"
-	_overlay_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_overlay_layer.owner_bar = self
-	add_child(_overlay_layer)
-	_overlay_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
 	resized.connect(_on_resized)
 
 
 func _ready() -> void:
+	if _fill_layer != null:
+		_fill_layer.owner_bar = self
+		_fill_material = ShaderMaterial.new()
+		_fill_material.shader = preload("res://game/ui/system/bar_clip.gdshader")
+		_fill_layer.material = _fill_material
+	if _overlay_layer != null:
+		_overlay_layer.owner_bar = self
 	_refresh()
 
 
@@ -152,7 +126,7 @@ func set_segments(segments: Array[Dictionary]) -> void:
 			"side": StringName(raw.get("side", &"left")),
 			"striped": bool(raw.get("striped", false)),
 			"icon": StringName(raw.get("icon", &"")),
-			"icon_color": raw.get("icon_color", Color.WHITE),
+			"icon_color": raw.get("icon_color", UiTheme.CREAM),
 		})
 		next_targets[id] = fraction
 		if _springs.has(id):
@@ -225,15 +199,18 @@ func _sync_style() -> void:
 	var radius := maxi(0, int(round(_effective_radius())))
 	if _shadow_box == null:
 		_shadow_box = StyleBoxFlat.new()
-	_shadow_box.bg_color = SHADOW_COLOR
-	_shadow_box.draw_center = true
+	_shadow_box.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	_shadow_box.draw_center = false
+	_shadow_box.shadow_color = SHADOW_COLOR
+	_shadow_box.shadow_offset = SHADOW_OFFSET
+	_shadow_box.shadow_size = SHADOW_SIZE
 	_shadow_box.set_border_width_all(0)
 	_shadow_box.set_corner_radius_all(radius)
 	if _outline_box == null:
 		_outline_box = StyleBoxFlat.new()
 	_outline_box.bg_color = Color(0.0, 0.0, 0.0, 0.0)
 	_outline_box.draw_center = false
-	_outline_box.border_color = UiTheme.INK
+	_outline_box.border_color = UiTheme.CREAM
 	_outline_box.set_border_width_all(maxi(0, int(round(outline_width))))
 	_outline_box.set_corner_radius_all(radius)
 
@@ -262,18 +239,18 @@ func _redraw_layers() -> void:
 
 func _draw() -> void:
 	if _shadow_box != null:
-		draw_style_box(_shadow_box, Rect2(SHADOW_OFFSET, size))
+		draw_style_box(_shadow_box, Rect2(Vector2.ZERO, size))
 
 
 func _draw_fill(canvas: CanvasItem) -> void:
-	canvas.draw_rect(Rect2(Vector2.ZERO, size), UiTheme.TRACK)
+	canvas.draw_rect(Rect2(Vector2.ZERO, size), UiTheme.TEAL)
 	var rects := _compute_layout()
 	for seg in _segments:
 		var rect: Rect2 = rects.get(seg["id"], Rect2())
 		if rect.size.x > 0.01:
 			_draw_segment(canvas, rect, seg)
 	if tick_count > 1:
-		var tick_color := Color(UiTheme.TEXT, 0.22)
+		var tick_color := Color(UiTheme.CREAM, 0.22)
 		for i in range(1, tick_count):
 			var x := size.x * float(i) / float(tick_count)
 			canvas.draw_line(Vector2(x, 0.0), Vector2(x, size.y), tick_color, 1.0, true)
@@ -282,28 +259,7 @@ func _draw_fill(canvas: CanvasItem) -> void:
 
 func _draw_segment(canvas: CanvasItem, rect: Rect2, seg: Dictionary) -> void:
 	var top: Color = seg["color"]
-	var bottom: Color = seg["color_bottom"]
-	canvas.draw_polygon(
-		PackedVector2Array([
-			rect.position,
-			Vector2(rect.end.x, rect.position.y),
-			rect.end,
-			Vector2(rect.position.x, rect.end.y),
-		]),
-		PackedColorArray([top, top, bottom, bottom])
-	)
-	if bool(seg["striped"]):
-		var stripe_color := Color(0.0, 0.0, 0.0, 0.22)
-		var spacing := maxf(6.0, size.y * 0.32)
-		var stripe_width := maxf(2.0, size.y * 0.10)
-		var c := rect.position.x - rect.end.y
-		var c_end := rect.end.x - rect.position.y
-		while c <= c_end:
-			var y0 := maxf(rect.position.y, rect.position.x - c)
-			var y1 := minf(rect.end.y, rect.end.x - c)
-			if y1 > y0:
-				canvas.draw_line(Vector2(y0 + c, y0), Vector2(y1 + c, y1), stripe_color, stripe_width, true)
-			c += spacing
+	canvas.draw_rect(rect, top)
 
 
 func _draw_dividers(canvas: CanvasItem, rects: Dictionary) -> void:
@@ -320,7 +276,7 @@ func _draw_dividers(canvas: CanvasItem, rects: Dictionary) -> void:
 		if absf(prev_end - next_start) <= 0.75:
 			canvas.draw_rect(
 				Rect2(next_start - divider_width * 0.5, 0.0, divider_width, size.y),
-				UiTheme.INK
+				UiTheme.TEAL.darkened(0.2)
 			)
 
 
@@ -328,7 +284,7 @@ func _draw_overlay(canvas: CanvasItem) -> void:
 	if _outline_box != null:
 		canvas.draw_style_box(_outline_box, Rect2(Vector2.ZERO, size))
 	var rects := _compute_layout()
-	var min_icon_width := size.y * 0.95
+	var min_icon_width := size.y * 1.3
 	for seg in _segments:
 		var icon: StringName = seg["icon"]
 		if icon == &"":
@@ -336,9 +292,16 @@ func _draw_overlay(canvas: CanvasItem) -> void:
 		var rect: Rect2 = rects.get(seg["id"], Rect2())
 		if rect.size.x < min_icon_width or rect.size.x <= 0.0:
 			continue
-		var center := rect.position + rect.size * 0.5
-		var icon_size := maxf(6.0, size.y * 0.58)
-		UiTheme.draw_icon(canvas, icon, center, icon_size, seg["icon_color"])
+		var spacing := maxf(1.0, size.y * 1.45)
+		var count := maxi(1, int(rect.size.x / spacing))
+		var icon_size := size.y * 0.58
+		var color := Color(seg["icon_color"], 0.55)
+		for i in count:
+			var center := Vector2(
+				rect.position.x + rect.size.x * (float(i) + 0.5) / float(count),
+				rect.position.y + rect.size.y * 0.5
+			)
+			UiTheme.draw_icon(canvas, icon, center, icon_size, color)
 
 
 func _compute_layout() -> Dictionary:
