@@ -74,6 +74,8 @@ struct CityTerrain : Generator {
 	std::vector<CityPOI> pois; // non-skyline POIs; dense building-triangle ranges are hashed on demand
 
 	bool fair = false; // the layout passed its clearance rules
+	float starter_pier_yaw = 0.0f; // local +X aims from (0, 0, 0) toward the closest island
+	Vec3 starter_relic_point{10.5f, 4.0f, 0.0f}; // standing point atop the starter pier plinth
 
 	explicit CityTerrain(uint32_t seed);
 	void generate_block(const int origin[3], float cell, Voxel out[512]) const override;

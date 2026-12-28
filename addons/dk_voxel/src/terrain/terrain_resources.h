@@ -63,7 +63,9 @@ public:
 	bool is_solid(Vector3 pos) const;
 	bool is_solid_lod(Vector3 pos, float cell) const;
 	int get_material(Vector3 pos, float cell = 0.5f) const;
-	// Outdoor standing points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, backpack, player or core.
+	// Yaw (radians) of the Starter Pier: local +X points from (0, 0, 0) toward the closest island.
+	float get_starter_pier_yaw() const;
+	// Outdoor standing points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, backpack, player, core or starter_relic.
 	PackedVector3Array get_spawn_points(const StringName &kind) const;
 	// Placed feature voxels, not standing points: rubber_pocket (waterline fender) or rubber_high (high cache).
 	PackedVector3Array get_feature_points(const StringName &kind) const;
