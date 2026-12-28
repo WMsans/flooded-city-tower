@@ -120,7 +120,7 @@ func spawn_floating(at: Vector3, material_id: int, vel := Vector3.ZERO, parts :=
 
 	var count := clampi(parts if parts > 0 else _rng.randi_range(FLOAT_PARTS_MIN, FLOAT_PARTS_MAX), 1, 8)
 	var body := RigidBody3D.new()
-	body.collision_layer = DEBRIS_LAYER
+	body.collision_layer = 1 | DEBRIS_LAYER # solid enough to stand on, shoot and bump into
 	body.collision_mask = 1 | DEBRIS_LAYER
 	body.linear_velocity = vel
 	body.set_meta(&"terrain_piece", true)
@@ -147,8 +147,13 @@ func spawn_floating(at: Vector3, material_id: int, vel := Vector3.ZERO, parts :=
 		body.add_child(mesh_inst)
 
 		var col := CollisionShape3D.new()
-		col.shape = _shapes[variant]
-		col.transform = xf
+		var shape := _shapes[variant].duplicate() as ConvexPolygonShape3D
+		var points := PackedVector3Array()
+		for point: Vector3 in shape.points:
+			points.append(point * s)
+		shape.points = points
+		col.shape = shape
+		col.transform = Transform3D(Basis.from_euler(rot), pos)
 		body.add_child(col)
 
 	body.mass = maxf(0.5, volume * _material_density(material_id))

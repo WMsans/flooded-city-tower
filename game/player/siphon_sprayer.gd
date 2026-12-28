@@ -449,12 +449,25 @@ func _material_def(mat: int) -> VoxelMaterialDef:
 
 func _siphon_debris(piece: RigidBody3D, point: Vector3) -> int:
 	var mat := int(piece.get_meta(&"material_id", -1))
+	if _requires_second_siphon(piece):
+		piece.set_meta(&"siphoned_on_water", true)
+		_dug = true
+		return 0
 	var before := tank.total()
 	var gained := tank.fill(mat, player.city.world.get_chemistry(point), int(piece.get_meta(&"piece_value", 1)))
 	if gained <= 0:
 		return 0
 	piece.queue_free()
 	return _finish_pulse(&"shard", point, {}, {mat: gained}, maxi(before + gained - tank.total(), 0))
+
+
+## A piece floating on the water takes two clicks to collect; anything on dry land takes one.
+func _requires_second_siphon(piece: RigidBody3D) -> bool:
+	if not piece.has_meta(&"terrain_piece") or piece.get_meta(&"siphoned_on_water", false):
+		return false
+	if player.city == null or player.city.flood == null:
+		return false
+	return piece.global_position.y <= player.city.flood.level + 1.0
 
 
 func _siphon_fragment(frag: VoxelFragment, point: Vector3, normal: Vector3) -> int:
