@@ -1,6 +1,85 @@
-[gd_scene format=3 uid="uid://u27yp4omshsu"]
+[gd_scene format=3]
 
-[ext_resource type="Script" uid="uid://c7audjhri3nj2" path="res://game/ui/hud.gd" id="hud"]
+[ext_resource type="Script" path="res://game/ui/hud.gd" id="hud"]
+[ext_resource type="PackedScene" path="res://game/ui/vignette.tscn" id="vignette"]
+[ext_resource type="PackedScene" path="res://game/ui/crosshair.tscn" id="crosshair"]
+[ext_resource type="PackedScene" path="res://game/ui/system/bar.tscn" id="bar"]
+[ext_resource type="PackedScene" path="res://game/ui/chem_badge.tscn" id="chem_badge"]
 
 [node name="HUD" type="CanvasLayer"]
 script = ExtResource("hud")
+
+[node name="Vignette" parent="." instance=ExtResource("vignette")]
+
+[node name="Crosshair" parent="." instance=ExtResource("crosshair")]
+
+[node name="BarStack" type="VBoxContainer" parent="."]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 28.0
+offset_top = -28.0
+offset_right = 388.0
+offset_bottom = -28.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="ChemRow" type="HBoxContainer" parent="BarStack"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="fire" parent="BarStack/ChemRow" instance=ExtResource("chem_badge")]
+layout_mode = 2
+kind = &"fire"
+
+[node name="wet" parent="BarStack/ChemRow" instance=ExtResource("chem_badge")]
+layout_mode = 2
+kind = &"wet"
+
+[node name="oil" parent="BarStack/ChemRow" instance=ExtResource("chem_badge")]
+layout_mode = 2
+kind = &"oil"
+
+[node name="frost" parent="BarStack/ChemRow" instance=ExtResource("chem_badge")]
+layout_mode = 2
+kind = &"frost"
+
+[node name="charge" parent="BarStack/ChemRow" instance=ExtResource("chem_badge")]
+layout_mode = 2
+kind = &"charge"
+
+[node name="StorageBar" parent="BarStack" instance=ExtResource("bar")]
+custom_minimum_size = Vector2(360, 26)
+layout_mode = 2
+bar_height = 26.0
+tick_count = 3
+
+[node name="HealthBar" parent="BarStack" instance=ExtResource("bar")]
+custom_minimum_size = Vector2(360, 38)
+layout_mode = 2
+bar_height = 38.0
+
+[node name="RelicRow" type="HFlowContainer" parent="."]
+custom_minimum_size = Vector2(420, 0)
+anchors_preset = 0
+offset_left = 28.0
+offset_top = 28.0
+offset_right = 448.0
+offset_bottom = 28.0
+mouse_filter = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
+
+[node name="Toasts" type="VBoxContainer" parent="."]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -150.0
+offset_top = 32.0
+offset_right = 150.0
+offset_bottom = 32.0
+grow_horizontal = 2
+grow_vertical = 1
+mouse_filter = 2

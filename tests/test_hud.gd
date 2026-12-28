@@ -20,14 +20,18 @@ func _run() -> void:
 	var vignette := hud.get_node_or_null(^"Vignette") as ColorRect
 	check(vignette != null and vignette.material is ShaderMaterial, "Vignette ColorRect with ShaderMaterial present")
 	check(hud.get_node_or_null(^"Crosshair") is Control, "Crosshair Control present")
+	check(hud.get_node_or_null(^"Crosshair") is Crosshair, "Crosshair is the authored scene node")
 	var bar_stack := hud.get_node_or_null(^"BarStack") as VBoxContainer
 	check(bar_stack != null, "BarStack VBoxContainer present")
 	if bar_stack != null:
-		check(bar_stack.offset_left == 24.0 and bar_stack.offset_bottom == -24.0
-			and bar_stack.get_theme_constant(&"separation") == 6,
-			"BarStack sits bottom-left at 24/-24 with separation 6")
+		check(bar_stack.offset_left == 28.0 and bar_stack.offset_bottom == -28.0
+			and bar_stack.get_theme_constant(&"separation") == 8,
+			"BarStack sits bottom-left at 28/-28 with separation 8")
 	var chem_row := hud.get_node_or_null(^"BarStack/ChemRow") as Control
 	check(chem_row != null, "BarStack/ChemRow present")
+	check(hud.get_node_or_null(^"BarStack/ChemRow/fire") is ChemBadge
+		and (hud.get_node(^"BarStack/ChemRow/fire") as Control).custom_minimum_size == Vector2(34, 34),
+		"ChemRow holds scene-authored 34x34 ChemBadge instances")
 	var storage_bar := hud.get_node_or_null(^"BarStack/StorageBar") as Bar
 	check(storage_bar != null, "BarStack/StorageBar Bar present")
 	var health_bar := hud.get_node_or_null(^"BarStack/HealthBar") as Bar
@@ -37,13 +41,13 @@ func _run() -> void:
 	check(_numeric_label_texts(hud).is_empty(),
 		"zero numeric tank labels anywhere in HUD (%s)" % [_numeric_label_texts(hud)])
 	if storage_bar != null:
-		check(is_equal_approx(storage_bar.bar_height, 20.0)
-			and is_equal_approx(storage_bar.custom_minimum_size.x, 280.0),
-			"StorageBar is 280 x 20 px (%s, %.1f)" % [storage_bar.custom_minimum_size, storage_bar.bar_height])
+		check(is_equal_approx(storage_bar.bar_height, 26.0)
+			and is_equal_approx(storage_bar.custom_minimum_size.x, 360.0),
+			"StorageBar is 360 x 26 px (%s, %.1f)" % [storage_bar.custom_minimum_size, storage_bar.bar_height])
 	if health_bar != null:
-		check(is_equal_approx(health_bar.bar_height, 30.0)
-			and is_equal_approx(health_bar.custom_minimum_size.x, 280.0),
-			"HealthBar is 280 x 30 px (%s, %.1f)" % [health_bar.custom_minimum_size, health_bar.bar_height])
+		check(is_equal_approx(health_bar.bar_height, 38.0)
+			and is_equal_approx(health_bar.custom_minimum_size.x, 360.0),
+			"HealthBar is 360 x 38 px (%s, %.1f)" % [health_bar.custom_minimum_size, health_bar.bar_height])
 
 	print("compounding health bar")
 	if health_bar != null:

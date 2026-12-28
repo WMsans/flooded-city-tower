@@ -15,10 +15,11 @@ The game strictly forbids tutorials, popup tips, recipe compendiums, countdown c
 ### 1.1 Minimal HUD (`hud.gd`)
 | Element | Screen Placement | Behavior & Visibility |
 |---|---|---|
-| **Health Bar** | Bottom-left | Compounding capsule bar with zero numbers: green remaining effective health on the left, right-side segments for striped crimson **Injury** (`MAX_HEALTH - health`), icy-cyan **Frost** (`cold * 100`), and fiery-orange **Scorch** (`heat * 100`); pulses red below `25` effective HP and flashes white as Dawn clears all three. |
-| **Storage Bar & Chemistry Badges** | Bottom-left (badges row directly above the bar) | Zero-number capsule bar showing sorted material segments (`amount / capacity`), capacity tick marks (`3–11` with `Deep Tank`), and a pooled row of live chemistry badges (`fire`, `wet`, `oil`, `frost`, `charge`) across held materials. |
-| **Relic Row & Pickup Toast** | Top-left (`×N` icons/titles) & Top-center (`3.0 s` toast) | Tier-colored relic entries (White/Green/Gold/Purple) + one-line toast on pickup. |
+| **Health Bar** | Bottom-left | Cream-rimmed deep-teal bar with zero numbers: flat lime remaining effective health on the left, flat right-side affliction segments with repeated icons for crimson **Injury** (`MAX_HEALTH - health`), icy-cyan **Frost** (`cold * 100`), and fiery-orange **Scorch** (`heat * 100`); pulses red below `25` effective HP and flashes white as Dawn clears all three. |
+| **Storage Bar & Chemistry Badges** | Bottom-left (badges row directly above the bar) | Cream-rimmed deep-teal bar with flat sorted material fills (`amount / capacity`), cream capacity tick marks (`3–11` with `Deep Tank`), and a pooled row of cream rounded-square chemistry tiles (`fire`, `wet`, `oil`, `frost`, `charge`) across held materials. |
+| **Relic Row & Pickup Toast** | Top-left (`×N` tags) & Top-center (`3.0 s` paper toast) | Tier-colored paper relic tags + a banded paper toast on pickup, all set in Daruma Drop One. |
 | **Exposure & Hazard Vignettes** | Screen edges | Crystalline blue frost rim (Cold Snap Frost), rippling ochre shimmer (Heatwave Scorch), dark caustic pulse (Harmful Night Water), fiery edge flicker (Burning body), electric blue flash (Shock). |
+| **End Card** | Full-screen overlay | Paper scouting-report card with dark-brown text and an outcome-tinted ribbon over a dark scrim, set in Daruma Drop One. |
 
 ### 1.2 Strictly Forbidden on HUD
 * No numeric Day/Dusk/Night countdown clock (sun arc, sky warmth, Dusk siren, and horizon fronts communicate time).
