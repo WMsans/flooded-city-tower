@@ -84,7 +84,7 @@ func _dawn() -> void:
 		rescued.emit()
 
 
-## Buoyant shards on open water round each player, while there is room for them: nothing is evicted.
+## Large buoyant chunks on open water round each player, while there is room for them: nothing is evicted.
 func _wash_up() -> void:
 	var rng := RandomNumberGenerator.new() # the seed's: the same dawn washes up the same
 	rng.seed = hash(["flotsam", city.run_seed, night])
@@ -97,7 +97,7 @@ func _wash_up() -> void:
 			at.y = city.flood.level + 0.25
 			if city.generator.is_solid(at) or city.world.get_density(at) > 0.0:
 				continue
-			city.debris.spawn_piece(at, FLOTSAM_MATS[rng.randi() % FLOTSAM_MATS.size()])
+			city.debris.spawn_floating(at, FLOTSAM_MATS[rng.randi() % FLOTSAM_MATS.size()])
 			left -= 1
 
 

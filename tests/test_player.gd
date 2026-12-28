@@ -116,6 +116,21 @@ func _run() -> void:
 	p.queue_free()
 	c.flood.level = 0.0
 
+	print("boarding a floating raft")
+	for material: int in [Mat.FOAM, Mat.TIMBER]:
+		var float_raft := c.bodies.spawn(Vector3(14.0, 0.3, 0.0), 0.5, material)
+		await wait(3.0)
+		p = await fresh(Vector3(11.5, 0.5, 0.0))
+		p.rotation.y = -PI * 0.5
+		await wait(1.5)
+		check(p.state == Player.SWIM, "a swimmer starts in the water beside the %s raft" % ["foam" if material == Mat.FOAM else "timber"])
+		p.intent = {"move": Vector2(0, -1), "jump": true}
+		check(await until(6.0, func() -> bool: return p.floor_collider() == float_raft and p.is_on_floor()),
+			"a swimmer climbs up onto a floating %s raft (at %s)" % ["foam" if material == Mat.FOAM else "timber", p.global_position])
+		p.queue_free()
+		float_raft.queue_free()
+		await step(3)
+
 	print("falls")
 	check(Fall.hurt(5.0, 1.6, false) == 0.0 and Fall.hurt(10.0, 1.6, false) == 40.0 and Fall.hurt(25.0, 1.0, false) == 100.0 and Fall.hurt(15.0, 0.15, false) == 7.5, "fall formula (balancing §3.2)")
 	check(Fall.hurt(60.0, 1.6, true) == 0.0, "deep water breaks any fall")

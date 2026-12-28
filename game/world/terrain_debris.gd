@@ -6,6 +6,12 @@ const DEBRIS_LAYER := 8
 const MAX_PIECES := 240
 const DESPAWN_SECONDS := 45.0
 const SHARD_VARIANTS := 4
+const FLOAT_DESPAWN_SECONDS := 90.0 ## larger floating chunks linger long enough to sail over and harvest
+const FLOAT_PARTS_MIN := 2 ## shards in one floating chunk
+const FLOAT_PARTS_MAX := 4
+const FLOAT_SCALE_MIN := 1.55 ## per-shard size multiplier on the base shard mesh
+const FLOAT_SCALE_MAX := 2.05
+const SHARD_VOLUME := 0.05 ## m3 of one unscaled shard, for sizing a floating chunk's mass from material density
 
 @export var world: VoxelWorld
 
@@ -99,6 +105,75 @@ func spawn_piece(at: Vector3, material_id: int, vel := Vector3.ZERO) -> RigidBod
 	body.rotation = Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU)
 	_pieces.append(body)
 	return body
+
+
+## A larger multi-shard buoyant chunk for open water: a compound body of 2-4 scaled shards. Its material value is
+## the number of shards in it, so harvesting one pays for a bigger piece. Mass follows the material's density.
+func spawn_floating(at: Vector3, material_id: int, vel := Vector3.ZERO, parts := 0,
+		despawn := FLOAT_DESPAWN_SECONDS) -> RigidBody3D:
+	_ensure_variants()
+	_prune_pieces()
+	while _pieces.size() >= MAX_PIECES:
+		var oldest: RigidBody3D = _pieces.pop_front()
+		if is_instance_valid(oldest) and not oldest.is_queued_for_deletion():
+			oldest.queue_free()
+
+	var count := clampi(parts if parts > 0 else _rng.randi_range(FLOAT_PARTS_MIN, FLOAT_PARTS_MAX), 1, 8)
+	var body := RigidBody3D.new()
+	body.collision_layer = DEBRIS_LAYER
+	body.collision_mask = 1 | DEBRIS_LAYER
+	body.linear_velocity = vel
+	body.set_meta(&"terrain_piece", true)
+	body.set_meta(&"material_id", material_id)
+	body.set_meta(&"piece_value", count)
+	body.set_meta(&"floating_chunk", true)
+
+	var volume := 0.0
+	var spin := _rng.randf() * TAU
+	for i in count:
+		var variant := _rng.randi() % _meshes.size()
+		var s := _rng.randf_range(FLOAT_SCALE_MIN, FLOAT_SCALE_MAX)
+		volume += SHARD_VOLUME * s * s * s
+		var angle := spin + TAU * float(i) / float(count) + _rng.randf_range(-0.22, 0.22)
+		var spread := 0.0 if count == 1 else _rng.randf_range(0.32, 0.48)
+		var pos := Vector3(cos(angle) * spread, _rng.randf_range(-0.16, 0.16), sin(angle) * spread)
+		var rot := Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU)
+		var xf := Transform3D(Basis.from_euler(rot) * Basis.from_scale(Vector3.ONE * s), pos)
+
+		var mesh_inst := MeshInstance3D.new()
+		mesh_inst.mesh = _meshes[variant]
+		mesh_inst.material_override = shard_material(material_id)
+		mesh_inst.transform = xf
+		body.add_child(mesh_inst)
+
+		var col := CollisionShape3D.new()
+		col.shape = _shapes[variant]
+		col.transform = xf
+		body.add_child(col)
+
+	body.mass = maxf(0.5, volume * _material_density(material_id))
+	if despawn > 0.0:
+		var timer := Timer.new()
+		timer.wait_time = despawn
+		timer.one_shot = true
+		timer.autostart = true
+		timer.timeout.connect(body.queue_free)
+		body.add_child(timer)
+
+	add_child(body)
+	body.global_position = at
+	body.rotation = Vector3(0.0, _rng.randf() * TAU, 0.0)
+	_pieces.append(body)
+	return body
+
+
+func _material_density(material_id: int) -> float:
+	var mat_set := world.material_set if world else null
+	if mat_set != null and material_id >= 0 and material_id < mat_set.materials.size():
+		var def: VoxelMaterialDef = mat_set.materials[material_id]
+		if def != null and def.density > 0.0:
+			return def.density
+	return 600.0
 
 
 func burst(result: Dictionary, at: Vector3, force: float, radius: float) -> Array[RigidBody3D]:

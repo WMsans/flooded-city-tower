@@ -30,7 +30,7 @@ static func find(g: CityTerrainGenerator) -> Vector3:
 	return Vector3(at.x, 0.0, at.y)
 
 
-## A timber wreck floating at `at`, with 6 floating buoyant shards within 6 m.
+## A timber wreck floating at `at`, with 6 large floating buoyant chunks within 6 m.
 static func wreck(city: CityWorld, at: Vector3) -> RigidBody3D:
 	var xf := Transform3D(Basis(), at + Vector3(0, 0.4, 0))
 	city.world.build_box(xf, WRECK, Mat.TIMBER, true)
@@ -42,5 +42,5 @@ static func wreck(city: CityWorld, at: Vector3) -> RigidBody3D:
 			var dist := lerpf(SHARD_MIN_R, SHARD_MAX_R, float(i % 2))
 			var shard_at := Vector3(at.x + cos(angle) * dist, water_y + 0.25, at.z + sin(angle) * dist)
 			var mat := Mat.FOAM if i % 2 == 0 else Mat.TIMBER
-			city.debris.spawn_piece(shard_at, mat)
+			city.debris.spawn_floating(shard_at, mat)
 	return body

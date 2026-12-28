@@ -29,6 +29,8 @@ const LOOK := 0.0025
 const MANTLE := 1.5 ## the highest ledge pulled up onto from standing
 const REACH := 0.8 ## how far ahead a wall is felt for
 const CHEST := 1.0 ## above the feet: where walls are felt and water is deep enough to swim
+const TOUCH: Array[float] = [0.4, CHEST, 1.5, 1.7] ## feet to head: a swimmer feels a raft higher than its chest
+const LEDGE_LOOKS: Array[float] = [REACH + 0.6, REACH + 0.2, 0.55] ## forward looks for a ledge top; a narrow raft is missed by the far one
 const SWIM_DEPTH := 0.20 ## water this far above the chest floats the body (below 0.30 surface equilibrium so swimming never flickers to WALK)
 const MAX_HEALTH := 100.0
 const DEEP := 1.5 ## water this deep breaks a fall
@@ -357,15 +359,41 @@ func _wall_ahead(dir: Vector3, height := CHEST, reach := REACH) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(_ray)
 
 
+## The nearest wall ahead anywhere along the body: {collider, shape, position, normal}, or empty.
+func _wall_in_front(dir: Vector3, reach := REACH) -> Dictionary:
+	var best := {}
+	var nearest := INF
+	for h: float in TOUCH:
+		var hit := _wall_ahead(dir, h, reach)
+		if hit.is_empty():
+			continue
+		var d := Vector2(hit.position.x - global_position.x, hit.position.z - global_position.z).length_squared()
+		if d < nearest:
+			nearest = d
+			best = hit
+	return best
+
+
+## Forward into the wall held, level with the water: a slanted or round face still leads into itself.
+func _wall_into() -> Vector3:
+	var into := Vector3(-_wall_normal.x, 0.0, -_wall_normal.z)
+	return into.normalized() if into.length_squared() > 0.0001 else _forward()
+
+
 ## Pulls up onto a ledge ahead no higher than `limit` above the feet, if there is room to stand on it.
 func _try_mantle(limit: float) -> bool:
-	var fwd := _forward() if state != CLIMB else -_wall_normal
-	if state != CLIMB and _wall_ahead(fwd, 0.4).is_empty():
+	var fwd := _forward() if state != CLIMB else _wall_into()
+	if state != CLIMB and _wall_in_front(fwd).is_empty():
 		return false
-	_ray.from = global_position + fwd * (REACH + 0.6) + Vector3.UP * (limit + 0.3)
-	_ray.to = _ray.from + Vector3.DOWN * (limit + 0.3)
-	var top := get_world_3d().direct_space_state.intersect_ray(_ray)
-	if top.is_empty() or top.normal.y < 0.7 or top.position.y - global_position.y < 0.3:
+	var top := {}
+	for ahead: float in LEDGE_LOOKS:
+		_ray.from = global_position + fwd * ahead + Vector3.UP * (limit + 0.3)
+		_ray.to = _ray.from + Vector3.DOWN * (limit + 0.3)
+		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+		if not hit.is_empty() and hit.normal.y >= 0.7 and hit.position.y - global_position.y >= 0.3:
+			top = hit
+			break
+	if top.is_empty():
 		return false
 	# The body itself goes up, then over: the rays see neither what is overhead nor a wall between here and the ledge.
 	var over := Vector3(top.position.x - global_position.x, 0.0, top.position.z - global_position.z)
@@ -391,7 +419,7 @@ func _pull_to(at: Vector3) -> void:
 
 
 func _try_climb() -> bool:
-	var wall := _wall_ahead(_forward())
+	var wall := _wall_in_front(_forward())
 	if wall.is_empty() or absf(wall.normal.y) > 0.6 or not city:
 		return false
 	if Surface.is_slick(Surface.read(city, wall.collider, wall.shape, wall.position)):
@@ -414,7 +442,8 @@ func _climb() -> void:
 	if not intent.get("jump", false):
 		state = WALK
 		return
-	var wall := _wall_ahead(-_wall_normal, CHEST, REACH + 0.3)
+	var into := _wall_into()
+	var wall := _wall_in_front(into, REACH + 0.3)
 	if wall.is_empty():
 		if not _try_mantle(CHEST + MANTLE):
 			state = WALK # over an edge with nothing to stand on: drop
@@ -425,7 +454,7 @@ func _climb() -> void:
 		return
 	var m: Vector2 = intent.get("move", Vector2.ZERO)
 	var right := global_basis.x # the body's right, as in walking: it stays right whichever way the head is turned
-	velocity = Vector3.UP * CLIMB_SPEED * clampf(-m.y, 0.0, 1.0) + right * m.x * CLIMB_SPEED - _wall_normal * 0.5
+	velocity = Vector3.UP * CLIMB_SPEED * clampf(-m.y, 0.0, 1.0) + right * m.x * CLIMB_SPEED + into * 0.5
 	velocity += _carry(wall)
 	move_and_slide()
 
