@@ -5,7 +5,7 @@ class_name UiTransitions
 
 const ENTER_DROP_PX := 40.0
 const ENTER_SCALE := 0.86
-const SCRIM_ALPHA := 0.48
+const SCRIM_ALPHA := 0.90
 
 static var force_enabled: Variant = null
 
@@ -23,7 +23,7 @@ static func reset_for_tests() -> void:
 
 
 ## Drops a panel in from 40 px above its resting position, popping its scale 0.86 -> 1.0 and fading
-## it in; an optional scrim fades its alpha 0 -> 0.48. With transitions off (headless), snaps the
+## it in; an optional scrim fades its alpha 0 -> 0.90. With transitions off (headless), snaps the
 ## panel to its resting state and returns null.
 static func tween_enter_panel(panel: Control, scrim: ColorRect = null, duration := 0.26) -> Tween:
 	if not is_enabled(panel):

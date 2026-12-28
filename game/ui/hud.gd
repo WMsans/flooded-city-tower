@@ -7,27 +7,25 @@ const HOT := 100.0 ## degrees C: fire badge threshold
 const TOAST := 3.0 ## seconds a pickup is announced
 const TOAST_FADE := 0.25 ## seconds the pickup toast fades out
 const LOW_HEALTH := 25.0 ## effective HP threshold below which the HealthBar turns low-health red
-const STORAGE_WIDTH := 280.0
-const STORAGE_HEIGHT := 20.0
-const HEALTH_WIDTH := 280.0
-const HEALTH_HEIGHT := 30.0
 const SIPHON_BEAT_CD := 0.25 ## seconds between siphon feedback beats
 const SPRAY_BEAT_CD := 0.25 ## seconds between spray feedback beats
 const HURT_BEAT_CD := 0.28 ## seconds between hurt feedback beats
-const CHEM_KINDS: Array[StringName] = [&"fire", &"wet", &"oil", &"frost", &"charge"]
+
+const RELIC_CHIP_SCENE := preload("res://game/ui/relic_chip.tscn")
+const TOAST_SCENE := preload("res://game/ui/toast.tscn")
 
 @export var player: Player
 
-var vignette: Vignette
+@onready var vignette: Vignette = $Vignette
+@onready var _bar_stack: VBoxContainer = $BarStack
+@onready var _chem_row: HBoxContainer = $BarStack/ChemRow
+@onready var _storage_bar: Bar = $BarStack/StorageBar
+@onready var _health_bar: Bar = $BarStack/HealthBar
+@onready var _relic_row: HFlowContainer = $RelicRow
+@onready var _toasts: VBoxContainer = $Toasts
 
 var _materials := Mat.set_().materials
-var _bar_stack: VBoxContainer
-var _chem_row: HBoxContainer
-var _storage_bar: Bar
-var _health_bar: Bar
 var _chem_badges := {}
-var _relic_row: HFlowContainer
-var _toasts: VBoxContainer
 var _stacks := {} ## relic id -> stacks, as last drawn
 var _last_health := Player.MAX_HEALTH
 var _last_exposure := 0.0
@@ -42,95 +40,15 @@ var _fire_active := false
 var _shock_active := false
 
 
-## Screen-edge vignette overlay driven by exposure and hazard states via shader uniforms.
-class Vignette extends ColorRect:
-	const MAX_EDGE_ALPHA := 0.65
-	const KINDS: Array[StringName] = [&"hurt", &"night_water", &"cold", &"heat", &"fire", &"shock"]
-
-	var _tints := {}
-
-	func _init() -> void:
-		name = &"Vignette"
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		set_anchors_preset(Control.PRESET_FULL_RECT)
-		var shader := Shader.new()
-		shader.code = """shader_type canvas_item;
-uniform float hurt = 0.0;
-uniform float night_water = 0.0;
-uniform float cold = 0.0;
-uniform float heat = 0.0;
-uniform float fire = 0.0;
-uniform float shock = 0.0;
-void fragment() {
-	float d = distance(UV, vec2(0.5)) * 1.41;
-	float edge = smoothstep(0.45, 1.0, d);
-	float nw = night_water * (0.75 + 0.25 * sin(TIME * 4.0 + UV.x * 8.0));
-	float ht = heat * (0.80 + 0.20 * sin(TIME * 6.0 + UV.y * 12.0));
-	float fr = fire * (0.75 + 0.25 * sin(TIME * 14.0 + UV.x * 10.0));
-	float sk = shock * (0.70 + 0.30 * sin(TIME * 24.0));
-	vec3 rgb = vec3(0.55, 0.0, 0.0) * hurt
-		+ vec3(0.08, 0.14, 0.38) * nw
-		+ vec3(0.55, 0.85, 1.0) * cold
-		+ vec3(0.95, 0.55, 0.18) * ht
-		+ vec3(1.0, 0.38, 0.08) * fr
-		+ vec3(0.35, 0.75, 1.0) * sk;
-	float wsum = hurt + nw + cold + ht + fr + sk;
-	float max_w = max(max(max(hurt, nw), max(cold, ht)), max(fr, sk));
-	vec3 out_col = vec3(0.0);
-	if (wsum > 0.0001) {
-		out_col = rgb / wsum;
-	}
-	COLOR = vec4(out_col, clamp(max_w, 0.0, %.2f) * edge);
-}""" % MAX_EDGE_ALPHA
-		var m := ShaderMaterial.new()
-		m.shader = shader
-		material = m
-
-	func set_tint(kind: StringName, amount: float) -> void:
-		if not kind in KINDS:
-			return
-		var v := clampf(amount, 0.0, 1.0)
-		_tints[kind] = v
-		var mat := material as ShaderMaterial
-		if mat:
-			mat.set_shader_parameter(kind, v)
-
-	func get_tint(kind: StringName) -> float:
-		return float(_tints.get(kind, 0.0))
-
-
-class Crosshair extends Control:
-	func _init() -> void:
-		name = &"Crosshair"
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var c := size * 0.5
-		draw_circle(c, 3.5, UiTheme.INK)
-		draw_circle(c, 1.5, Color.WHITE)
-
-
-class ChemBadge extends Control:
-	var kind: StringName
-
-	func _init(k: StringName) -> void:
-		kind = k
-		name = String(k)
-		custom_minimum_size = Vector2(22, 22)
-		size = Vector2(22, 22)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		visible = false
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var r := minf(size.x, size.y) * 0.5
-		draw_circle(c, r, UiTheme.INK)
-		draw_circle(c, maxf(r - 3.0, 0.0), Color(UiTheme.TRACK, 0.95))
-		UiTheme.draw_icon(self, kind, c, maxf(r * 1.3, 8.0), UiTheme.CHEM_COLORS.get(kind, Color.WHITE))
-
-
 func _ready() -> void:
-	_build_ui()
+	_bar_stack.theme = UiTheme.theme()
+	_relic_row.theme = UiTheme.theme()
+	_toasts.theme = UiTheme.theme()
+	for child in _chem_row.get_children():
+		if child is ChemBadge:
+			_chem_badges[(child as ChemBadge).kind] = child
+	UiJuice.attach(_storage_bar)
+	UiJuice.attach(_health_bar)
 	if player == null:
 		return
 	_last_health = player.health
@@ -148,80 +66,6 @@ func _ready() -> void:
 	player.dawn_healed.connect(_on_dawn_healed)
 	player.sprayer.changed.connect(_on_sprayer_changed)
 	player.sprayer.relics.changed.connect(_update_relics)
-
-
-func _build_ui() -> void:
-	vignette = Vignette.new()
-	add_child(vignette)
-	move_child(vignette, 0)
-
-	var crosshair := Crosshair.new()
-	add_child(crosshair)
-	crosshair.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	_bar_stack = VBoxContainer.new()
-	_bar_stack.name = &"BarStack"
-	_bar_stack.theme = UiTheme.theme()
-	_bar_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bar_stack.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_bar_stack.offset_left = 24.0
-	_bar_stack.offset_right = 24.0 + STORAGE_WIDTH
-	_bar_stack.offset_top = -24.0
-	_bar_stack.offset_bottom = -24.0
-	_bar_stack.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_bar_stack.add_theme_constant_override(&"separation", 6)
-	add_child(_bar_stack)
-
-	_chem_row = HBoxContainer.new()
-	_chem_row.name = &"ChemRow"
-	_chem_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_chem_row.add_theme_constant_override(&"separation", 4)
-	_bar_stack.add_child(_chem_row)
-	for kind in CHEM_KINDS:
-		var badge := ChemBadge.new(kind)
-		_chem_badges[kind] = badge
-		_chem_row.add_child(badge)
-
-	_storage_bar = Bar.new()
-	_storage_bar.name = &"StorageBar"
-	_storage_bar.bar_height = STORAGE_HEIGHT
-	_storage_bar.custom_minimum_size = Vector2(STORAGE_WIDTH, STORAGE_HEIGHT)
-	_storage_bar.size = Vector2(STORAGE_WIDTH, STORAGE_HEIGHT)
-	UiJuice.attach(_storage_bar)
-	_bar_stack.add_child(_storage_bar)
-
-	_health_bar = Bar.new()
-	_health_bar.name = &"HealthBar"
-	_health_bar.bar_height = HEALTH_HEIGHT
-	_health_bar.custom_minimum_size = Vector2(HEALTH_WIDTH, HEALTH_HEIGHT)
-	_health_bar.size = Vector2(HEALTH_WIDTH, HEALTH_HEIGHT)
-	UiJuice.attach(_health_bar)
-	_bar_stack.add_child(_health_bar)
-
-	_relic_row = HFlowContainer.new()
-	_relic_row.name = &"RelicRow"
-	_relic_row.theme = UiTheme.theme()
-	_relic_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_relic_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	_relic_row.offset_left = 24.0
-	_relic_row.offset_top = 24.0
-	_relic_row.custom_minimum_size = Vector2(420.0, 0.0)
-	_relic_row.size = Vector2(420.0, 0.0)
-	_relic_row.add_theme_constant_override(&"h_separation", 8)
-	_relic_row.add_theme_constant_override(&"v_separation", 6)
-	add_child(_relic_row)
-
-	_toasts = VBoxContainer.new()
-	_toasts.name = &"Toasts"
-	_toasts.theme = UiTheme.theme()
-	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toasts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_toasts.offset_left = -150.0
-	_toasts.offset_right = 150.0
-	_toasts.offset_top = 28.0
-	_toasts.offset_bottom = 28.0
-	_toasts.grow_vertical = Control.GROW_DIRECTION_END
-	add_child(_toasts)
 
 
 func _process(dt: float) -> void:
@@ -287,25 +131,20 @@ func _update_health_bar() -> void:
 	room -= scorch
 	var alive := maxf(room, 0.0)
 	var low := player.effective_health() < LOW_HEALTH
-	var alive_top := UiTheme.HEALTH_OK_TOP
-	var alive_bot := UiTheme.HEALTH_OK_BOT
+	var alive_color := UiTheme.HEALTH_OK_TOP
 	if low:
 		# 50 ms buckets limit updates while keeping the low-health red visibly pulsing.
 		var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec() / 50) * 0.5)
-		alive_top = UiTheme.HEALTH_LOW_TOP.lerp(UiTheme.HEALTH_LOW_BOT, pulse)
-		alive_bot = UiTheme.HEALTH_LOW_BOT
-	var sig := "%s|%.4f|%.4f|%.4f|%.4f" % [alive_top.to_html(), alive, injury, frost, scorch]
+		alive_color = UiTheme.HEALTH_LOW_TOP.lerp(UiTheme.HEALTH_LOW_BOT, pulse)
+	var sig := "%s|%.4f|%.4f|%.4f|%.4f" % [alive_color.to_html(), alive, injury, frost, scorch]
 	if sig == _health_sig:
 		return
 	_health_sig = sig
 	_health_bar.set_segments([
-		{"id": &"alive", "fraction": alive, "color": alive_top, "color_bottom": alive_bot, "side": &"left"},
-		{"id": &"injury", "fraction": injury, "color": UiTheme.INJURY_A, "color_bottom": UiTheme.INJURY_B,
-			"side": &"right", "striped": true, "icon": &"injury"},
-		{"id": &"frost", "fraction": frost, "color": UiTheme.FROST_TOP, "color_bottom": UiTheme.FROST_BOT,
-			"side": &"right", "icon": &"frost"},
-		{"id": &"scorch", "fraction": scorch, "color": UiTheme.SCORCH_TOP, "color_bottom": UiTheme.SCORCH_BOT,
-			"side": &"right", "icon": &"scorch"},
+		{"id": &"alive", "fraction": alive, "color": alive_color, "side": &"left"},
+		{"id": &"injury", "fraction": injury, "color": UiTheme.INJURY_A, "side": &"right", "icon": &"injury"},
+		{"id": &"frost", "fraction": frost, "color": UiTheme.FROST_TOP, "side": &"right", "icon": &"frost"},
+		{"id": &"scorch", "fraction": scorch, "color": UiTheme.SCORCH_TOP, "side": &"right", "icon": &"scorch"},
 	])
 
 
@@ -338,7 +177,6 @@ func _update_storage() -> void:
 			"id": StringName("mat_%d" % m),
 			"fraction": frac,
 			"color": color,
-			"color_bottom": color.darkened(0.18),
 			"side": &"left",
 		})
 		sig_parts.append("%d:%d" % [m, amount])
@@ -438,44 +276,15 @@ func _update_relics() -> void:
 	_stacks = now
 
 
-func _make_chip(r: Relic) -> PanelContainer:
-	var chip := PanelContainer.new()
-	chip.add_theme_stylebox_override(&"panel", UiTheme.chip())
-	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", 6)
-	var dot := ColorRect.new()
-	dot.color = r.color()
-	dot.custom_minimum_size = Vector2(8, 8)
-	dot.size = Vector2(8, 8)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(dot)
-	var label := Label.new()
-	label.text = r.title() if r.stacks == 1 else "%s \u00d7%d" % [r.title(), r.stacks]
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(label)
-	chip.add_child(row)
+func _make_chip(r: Relic) -> RelicChip:
+	var chip: RelicChip = RELIC_CHIP_SCENE.instantiate()
+	chip.setup(r)
 	return chip
 
 
 func _spawn_toast(r: Relic) -> void:
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override(&"panel", UiTheme.toast(r.color()))
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var box := VBoxContainer.new()
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var title := Label.new()
-	title.text = r.title()
-	title.add_theme_color_override(&"font_color", r.color())
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(title)
-	var blurb := Label.new()
-	blurb.text = r.blurb()
-	blurb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(blurb)
-	panel.add_child(box)
+	var panel: RelicToast = TOAST_SCENE.instantiate()
+	panel.setup(r)
 	_toasts.add_child(panel)
 	UiJuice.attach(panel)
 	UiFeedback.play(&"relic_pickup", panel)

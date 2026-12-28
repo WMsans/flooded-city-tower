@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/ui/chem_badge.gd" id="1"]
+
+[node name="ChemBadge" type="Control"]
+custom_minimum_size = Vector2(34, 34)
+offset_right = 34.0
+offset_bottom = 34.0
+layout_mode = 3
+anchors_preset = 0
+mouse_filter = 2
+visible = false
+script = ExtResource("1")
+kind = &"fire"

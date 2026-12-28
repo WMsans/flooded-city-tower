@@ -6,16 +6,29 @@ extends CanvasLayer
 
 signal material_chosen(id: int)
 
+const PALETTE_BUTTON_SCENE := preload("res://game/debug/palette_button.tscn")
+
 var _group := ButtonGroup.new() ## one material is the pick
 var _on := false
 
 @onready var _palette: PanelContainer = $Palette
+@onready var _title: Label = $Palette/Margin/Scroll/VBox/Title
 @onready var _grid: GridContainer = $Palette/Margin/Scroll/VBox/Grid
 @onready var _rows: VBoxContainer = $Palette/Margin/Scroll/VBox/Rows
 @onready var _readout: Label = $Readout
 
 
 func _ready() -> void:
+	_palette.theme = UiTheme.theme()
+	_palette.add_theme_stylebox_override(&"panel", UiTheme.panel())
+	_title.add_theme_color_override(&"font_color", UiTheme.BROWN)
+	_title.add_theme_font_size_override(&"font_size", 18)
+	_readout.theme = UiTheme.theme()
+	_readout.add_theme_color_override(&"font_color", UiTheme.CREAM)
+	_readout.add_theme_font_size_override(&"font_size", 16)
+	_readout.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.6))
+	_readout.add_theme_constant_override(&"shadow_offset_x", 0)
+	_readout.add_theme_constant_override(&"shadow_offset_y", 2)
 	set_on(false)
 
 
@@ -26,7 +39,7 @@ func build(mats: Array, selected: int) -> void:
 		c.queue_free()
 	for i in mats.size():
 		var id := i
-		var b := Button.new()
+		var b: Button = PALETTE_BUTTON_SCENE.instantiate()
 		b.text = str(mats[i].name)
 		b.icon = swatch(mats[i].color_a)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -45,12 +58,14 @@ func build(mats: Array, selected: int) -> void:
 func add_row(title: String, names: Array, toggle: bool, picked: Callable) -> void:
 	var label := Label.new()
 	label.text = title
+	label.add_theme_color_override(&"font_color", UiTheme.BROWN)
+	label.add_theme_font_size_override(&"font_size", 14)
 	_rows.add_child(label)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	_rows.add_child(grid)
 	for n: String in names:
-		var b := Button.new()
+		var b: Button = PALETTE_BUTTON_SCENE.instantiate()
 		b.text = n
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = toggle
