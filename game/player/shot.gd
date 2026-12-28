@@ -6,10 +6,10 @@ const MAX_PROJECTILES := 18
 
 var material := -1
 var state := {}
-var radius := 0.5
+var radius := 0.75
 var speed := 26.0
 var gravity := 14.0
-var cost := 1 ## units it takes from the tank
+var cost := 1 ## units it takes from the tank; make_shot prices it from the ball volume
 var cost_scale := 1.0 ## fractional multiplier applied once in SiphonSprayer.make_shot
 var cooldown := 0.08 ## s before the next
 var recoil := 0.6

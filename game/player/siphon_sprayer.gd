@@ -6,7 +6,7 @@ extends Node
 signal changed
 
 const BASE_DIG_RADIUS := 1.0 ## m, of the ball a siphon pulse digs
-const BASE_SHOT_RADIUS := 0.5 ## m, radius of a base Stream shot
+const BASE_SHOT_RADIUS := 0.75 ## m, radius of a base Stream shot
 const BASE_DIG_RATE := 6.0 ## pulses a second
 const BASE_REACH := 4.0
 const BASE_HARDNESS := 1.0
@@ -90,6 +90,12 @@ func reach() -> float:
 func shot_efficiency(raw_radius := -1.0) -> float:
 	var raw := raw_radius if raw_radius >= 0.0 else stat(Stats.SHOT_RADIUS, BASE_SHOT_RADIUS)
 	return maxf(1.0, raw / SHOT_CAP)
+
+
+## Units a shot of `radius` takes from the tank: the volume of the ball it builds, in whole units.
+func shot_cost_for(radius: float) -> int:
+	var volume := 4.0 / 3.0 * PI * pow(radius, 3.0)
+	return maxi(1, roundi(volume / UNIT_VOLUME))
 
 
 ## Units of sea water one siphon pulse takes: those of its dig ball scaled by overflow yield.
@@ -198,15 +204,14 @@ func make_shot() -> Shot:
 		return null
 	var shot := Shot.stream(int(drawn.material), drawn.state)
 	relics.emit(&"on_shot", [shot])
-	if shot.cost > 0:
-		shot.cost = maxi(1, roundi(float(shot.cost) * shot.cost_scale))
-	if shot.cost <= 0:
+	var free := shot.cost <= 0
+	if free:
 		tank.fill(int(drawn.material), drawn.state, 1)
 		shot.cost = 0
 	var raw_radius := stat(Stats.SHOT_RADIUS, shot.radius)
 	shot.radius = minf(raw_radius, SHOT_CAP)
-	if shot.cost > 0:
-		shot.cost = maxi(1, roundi(float(shot.cost) / shot_efficiency(raw_radius)))
+	if not free:
+		shot.cost = maxi(1, roundi(float(shot_cost_for(shot.radius)) * shot.cost_scale / shot_efficiency(raw_radius)))
 	shot.speed = stat(Stats.SHOT_SPEED, shot.speed)
 	shot.recoil = stat(Stats.RECOIL, shot.recoil)
 	shot.cooldown = shot.cooldown / maxf(stat(Stats.FIRE_RATE, 1.0), 0.01)
@@ -551,7 +556,7 @@ func _extrude_ribbon(proj: Dictionary, target_pos: Vector3, trailing: float) -> 
 		if _overlaps_player_capsule(from, shot.radius):
 			continue
 		if not free:
-			if tank.take_any(1, shot.material, _rng) <= 0:
+			if tank.take_any(shot_cost_for(shot.radius), shot.material, _rng) <= 0:
 				spent = shot.ribbon_len
 				break
 			charged = true

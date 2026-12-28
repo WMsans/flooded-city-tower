@@ -21,7 +21,6 @@ func tier() -> StringName:
 
 func on_shot(shot: Shot) -> void:
 	shot.radius *= 2.0 + 0.35 * (stacks - 1)
-	shot.cost *= 4
 	shot.cooldown = 0.55
 	if shot.trajectory == &"jet":
 		shot.trajectory = &"cannonball"

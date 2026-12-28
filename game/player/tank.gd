@@ -3,7 +3,7 @@ extends RefCounted
 ## The Siphon-Sprayer's one tank: a mix of materials, each with its own blended chemistry state, under one shared
 ## capacity. Nothing is organised: a shot is drawn from the mix in proportion to what is held.
 
-const BASE_CAPACITY := 300
+const BASE_CAPACITY := 100
 const UNIT_VOLUME := 0.52 ## m3 of one unit
 const FIELDS: Array[StringName] = [&"temperature", &"wetness", &"oil", &"fire_strength", &"frost", &"charge"]
 
