@@ -23,7 +23,7 @@ var _proxy_clock := 0.0
 
 
 func _ready() -> void:
-	_ensure_proxy_root() # the city lays these out, once its seed is set
+	pass # the city lays these out, once its seed is set
 
 
 func _ensure_proxy_root() -> void:
