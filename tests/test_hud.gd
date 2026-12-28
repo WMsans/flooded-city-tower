@@ -118,6 +118,27 @@ func _run() -> void:
 			"below 25 effective HP alive segment pulses between red tones (%d colors)"
 			% pulse_colors.size())
 
+	print("heal pulse")
+	if health_bar != null:
+		p.heal_full()
+		await step(2)
+		p.hurt(30.0)
+		await step(2)
+		p.exposure.cold = 0.2
+		p.heal(10.0)
+		await step(2)
+		check(is_equal_approx(p.health, 80.0)
+			and is_equal_approx(health_bar.get_segment_fraction(&"injury"), 0.2)
+			and is_equal_approx(health_bar.get_segment_fraction(&"frost"), 0.2)
+			and is_equal_approx(health_bar.get_segment_fraction(&"alive"), 0.6),
+			"hurt 30 then heal 10 updates HealthBar injury 0.2 / frost 0.2 / alive 0.6")
+		p.heal(20.0)
+		await step(2)
+		check(is_equal_approx(p.health, Player.MAX_HEALTH) and is_equal_approx(p.exposure.cold, 0.2),
+			"heal to MAX_HEALTH leaves active cold exposure intact")
+		p.heal_full()
+		await step(2)
+
 	print("zero-number storage bar and chemistry row")
 	if storage_bar != null and chem_row != null:
 		check(chem_row.get_child_count() == 5, "ChemRow pre-allocates 5 pooled badges (%d)" % chem_row.get_child_count())

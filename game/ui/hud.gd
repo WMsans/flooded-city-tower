@@ -145,6 +145,7 @@ func _ready() -> void:
 	_update_relics()
 
 	player.health_changed.connect(_on_health_changed)
+	player.dawn_healed.connect(_on_dawn_healed)
 	player.sprayer.changed.connect(_on_sprayer_changed)
 	player.sprayer.relics.changed.connect(_update_relics)
 
@@ -245,18 +246,22 @@ func _exposure_sum() -> float:
 
 func _on_health_changed(h: float) -> void:
 	var prev_h := _last_health
-	var prev_exp := _last_exposure
 	_last_health = h
 	_last_exposure = _exposure_sum()
-	var was_full := prev_h >= Player.MAX_HEALTH and is_zero_approx(prev_exp)
 	_update_health_bar()
 	_update_vignettes(0.0)
 	if h < prev_h:
 		if _hurt_cd <= 0.0:
 			UiFeedback.play(&"hurt", _health_bar)
 			_hurt_cd = HURT_BEAT_CD
-	elif h >= Player.MAX_HEALTH and not was_full:
-		UiFeedback.play(&"dawn_heal", _health_bar)
+	elif h > prev_h:
+		var juice := UiJuice.of(_health_bar)
+		if juice != null:
+			juice.juice_up(0.08, 0.0)
+
+
+func _on_dawn_healed() -> void:
+	UiFeedback.play(&"dawn_heal", _health_bar)
 
 
 func _on_sprayer_changed() -> void:

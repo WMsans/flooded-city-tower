@@ -46,6 +46,7 @@ const ALL: Array[Script] = [
 	preload("res://game/relics/skyhook_recoil_relic.gd"),
 	preload("res://game/relics/compactor_core_relic.gd"),
 	preload("res://game/relics/blast_core_relic.gd"),
+	preload("res://game/relics/bloody_burn_relic.gd"),
 ]
 
 static var _by_id := {}
