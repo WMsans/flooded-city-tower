@@ -321,6 +321,7 @@ func _test_end_screen() -> void:
 	for path: NodePath in [^"Panel/Box/Title", ^"Panel/Box/Seed", ^"Panel/Box/Same", ^"Panel/Box/New"]:
 		check(screen.get_node_or_null(path) != null, "%s preserved" % path)
 	var panel := screen.get_node_or_null(^"Panel") as PanelContainer
+	var ribbon := screen.get_node_or_null(^"Panel/Box/Ribbon") as TextureRect
 	var title := screen.get_node_or_null(^"Panel/Box/Title") as Label
 	var seed_label := screen.get_node_or_null(^"Panel/Box/Seed") as Label
 	var same := screen.get_node_or_null(^"Panel/Box/Same") as Button
@@ -328,6 +329,10 @@ func _test_end_screen() -> void:
 	var scrim := screen.get_node_or_null(^"Scrim") as ColorRect
 	check(panel != null and panel.theme == UiTheme.theme(),
 		"Panel uses the shared UiTheme.theme()")
+	check(ribbon != null and ribbon.texture != null,
+		"Ribbon is a TextureRect with the placeholder sprite")
+	check(panel != null and panel.get_theme_stylebox(&"panel").bg_color.is_equal_approx(UiTheme.PAPER),
+		"Panel uses the paper card stylebox")
 	check(scrim != null, "Scrim ColorRect present")
 	if scrim != null and panel != null:
 		check(scrim.get_parent() == screen and scrim.get_index() < panel.get_index(),
@@ -336,8 +341,8 @@ func _test_end_screen() -> void:
 			"Scrim ignores mouse input")
 		check(is_equal_approx(scrim.anchor_right, 1.0) and is_equal_approx(scrim.anchor_bottom, 1.0),
 			"Scrim fills the viewport (%s, %s)" % [scrim.anchor_right, scrim.anchor_bottom])
-		check(scrim.color.is_equal_approx(Color(UiTheme.INK, 0.48)),
-			"Scrim uses ink at 0.48 alpha (%s)" % scrim.color)
+		check(scrim.color.is_equal_approx(Color(0, 0, 0, 0.90)),
+			"Scrim uses black at 0.90 alpha (%s)" % scrim.color)
 	check(same != null and UiJuice.of(same) != null, "Same has Juice attached")
 	check(new_btn != null and UiJuice.of(new_btn) != null, "New has Juice attached")
 
@@ -345,6 +350,8 @@ func _test_end_screen() -> void:
 	await step(2)
 	check(title != null and title.text == "You died.", "died title says You died.")
 	check(seed_label != null and seed_label.text == "seed 42", "seed label says seed 42")
+	check(ribbon != null and ribbon.modulate == UiTheme.ORANGE,
+		"died tint tints the Ribbon orange (%s)" % (ribbon.modulate if ribbon else Color.BLACK))
 	check(screen.visible, "show_end makes the screen visible")
 	if panel != null:
 		check(is_equal_approx(panel.modulate.a, 1.0) and panel.scale.is_equal_approx(Vector2.ONE),
@@ -360,6 +367,8 @@ func _test_end_screen() -> void:
 		check(events == [true] and title != null and title.text == "Dawn. The rescue came."
 			and seed_label != null and seed_label.text == "seed 7",
 			"repeated show_end updates text and Same emits again(true) exactly once (%s)" % [events])
+	check(ribbon != null and ribbon.modulate == UiTheme.GOLD,
+		"won tint tints the Ribbon gold (%s)" % (ribbon.modulate if ribbon else Color.BLACK))
 
 	if scrim != null:
 		UiTransitions.force_enabled = true
