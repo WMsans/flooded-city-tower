@@ -26,7 +26,7 @@ func _run() -> void:
 		"float_count": [], "spire_count": [], "float_top": [], "spire_top": [],
 		"landmark": [], "capacity": [], "bay": [], "near": [],
 		"rubber_island": [], "rubber_ship": [], "rubber_high": [], "fuel": [], "glass": [],
-		"ped_low": [], "ped_mid": [],
+		"ped_low": [], "ped_mid": [], "starter_relic": [], "poi_relics": [],
 	}
 	for s in range(1, SEEDS + 1):
 		var g := CityTerrainGenerator.new()
@@ -69,6 +69,21 @@ func _run() -> void:
 			fails["spire_count"].append("seed %d: %d" % [s, count[&"spire"]])
 		if not near_island or not near_ruin:
 			fails["near"].append("seed %d: island %s ruin %s" % [s, near_island, near_ruin])
+
+		var starter := g.get_spawn_points(&"starter_relic")
+		if starter.size() != 1:
+			fails["starter_relic"].append("seed %d: %d points" % [s, starter.size()])
+		var dealt := Pickups.deal(g)
+		for poi: Dictionary in pois:
+			if poi.kind == &"skyline":
+				continue
+			var relic_box := (poi.aabb as AABB).grow(2.5)
+			var dealt_n := 0
+			for e: Dictionary in dealt:
+				if relic_box.has_point(e.at):
+					dealt_n += 1
+			if dealt_n < 1:
+				fails["poi_relics"].append("seed %d %s" % [s, poi.kind])
 
 		var kinds := Landmarks.pick(pois).map(func(e: Dictionary) -> StringName: return e.kind)
 		for need: StringName in [&"boiler", &"cryo", &"mast"]:
@@ -144,6 +159,8 @@ func _run() -> void:
 	check(fails["glass"].is_empty(), "spire facade voxels include Glass (%s)" % [fails["glass"]])
 	check(fails["ped_low"].is_empty(), "crate_low spots on thin Timber/Rubble pedestals, about one in three (%s)" % [fails["ped_low"]])
 	check(fails["ped_mid"].is_empty(), "crate_mid spots on thin Timber/Rubble pedestals, about one in three (%s)" % [fails["ped_mid"]])
+	check(fails["starter_relic"].is_empty(), "every seed has a starter_relic spawn point (%s)" % [fails["starter_relic"]])
+	check(fails["poi_relics"].is_empty(), "every non-skyline POI gets >= 1 dealt relic (%s)" % [fails["poi_relics"]])
 
 
 ## Whether `pt` stands on a thin 1 m Timber or Rubble support column.

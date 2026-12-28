@@ -43,6 +43,34 @@ class ChaoticFixture extends TierFixture:
 var c: CityWorld
 
 
+## A script property on `obj`, or null when it does not exist yet.
+func _member(obj: Object, pname: StringName) -> Variant:
+	for p: Dictionary in obj.get_property_list():
+		if StringName(p.name) == pname:
+			return obj.get(pname)
+	return null
+
+
+func _live_pickups_at(city: CityWorld, at: Vector3, radius := 0.5) -> Array[Pickup]:
+	var out: Array[Pickup] = []
+	for node in city.pickups.get_children():
+		if node is Pickup:
+			var pp := node as Pickup
+			if pp.is_inside_tree() and pp.global_position.distance_to(at) <= radius:
+				out.append(pp)
+	return out
+
+
+func _visuals_at(city: CityWorld, at: Vector3, radius := 0.5) -> int:
+	var n := 0
+	var root: Variant = _member(city.pickups, &"_proxy_root")
+	if root is Node3D:
+		for child in (root as Node3D).get_children():
+			if child is Node3D and (child as Node3D).global_position.distance_to(at) <= radius:
+				n += 1
+	return n + _live_pickups_at(city, at, radius).size()
+
+
 ## A pickup of `what` standing `off` from the middle of `p`'s body.
 func _put(p: Player, what: StringName, value: Variant, off := Vector3(0, 0, -1)) -> Pickup:
 	c.pickups._spawn({"what": what, "value": value, "at": p.global_position + Vector3.UP * Player.CHEST + off})
@@ -51,6 +79,11 @@ func _put(p: Player, what: StringName, value: Variant, off := Vector3(0, 0, -1))
 
 func _run() -> void:
 	print("the deal")
+	var pickups_script: Script = load("res://game/world/pickups.gd")
+	var quotas: Dictionary = pickups_script.get_script_constant_map().get(&"POI_QUOTAS", {})
+	var expected_quotas := {&"island": 2, &"ruin_cluster": 2, &"ship": 3, &"wall": 3, &"floating_island": 3, &"spire": 4}
+	check(quotas == expected_quotas and Pickups.GUARANTEED_COUNT == 4,
+		"per-POI quotas and 4 guaranteed Intake match the spec (%s)" % [quotas])
 	var g := CityTerrainGenerator.new()
 	var bad: Array[String] = []
 	var sizes: Array[int] = []
@@ -58,6 +91,10 @@ func _run() -> void:
 		g.seed = s
 		var plan := Pickups.deal(g)
 		sizes.append(plan.size())
+		var starter_pts := g.get_spawn_points(&"starter_relic")
+		if starter_pts.is_empty() or plan.is_empty() or plan[0].what != &"relic" or plan[0].value != &"bloody_burn" \
+			or (plan[0].at as Vector3).distance_to(starter_pts[0]) > 0.001:
+			bad.append("seed %d: entry 0 is not bloody_burn at starter_relic" % s)
 		var ids := plan.map(func(e: Dictionary) -> StringName: return e.value)
 		if not plan.all(func(e: Dictionary) -> bool: return e.what == &"relic" and Relics.ids().has(e.value)):
 			bad.append("seed %d: an entry is not a known relic" % s)
@@ -66,20 +103,45 @@ func _run() -> void:
 		var low_intakes := plan.filter(func(e: Dictionary) -> bool: return e.value == &"intake" and (e.at as Vector3).y < 45.0).size()
 		if low_intakes < 2:
 			bad.append("seed %d: %d intakes below 45 m" % [s, low_intakes])
-		if plan.size() != Pickups.SOLO_TOTAL:
-			bad.append("seed %d: %d relics" % [s, plan.size()])
+		var pois := g.get_pois()
+		var anchor: Dictionary = {}
+		var anchor_d := 1e9
+		for poi: Dictionary in pois:
+			var kind: StringName = poi.kind
+			var ctr: Vector3 = poi.center
+			var dist := Vector2(ctr.x, ctr.z).length()
+			if kind == &"island" and dist < anchor_d:
+				anchor_d = dist
+				anchor = poi
+			if kind == &"skyline":
+				continue
+			var need := int(quotas.get(kind, 0))
+			var box := (poi.aabb as AABB).grow(2.5)
+			var got := plan.filter(func(e: Dictionary) -> bool: return box.has_point(e.at)).size()
+			if got < need:
+				bad.append("seed %d %s: %d/%d relics" % [s, kind, got, need])
+			if (kind == &"ship" or kind == &"island") and got == 0:
+				bad.append("seed %d: empty %s" % [s, kind])
+		if anchor.is_empty():
+			bad.append("seed %d: no anchor island" % s)
+		else:
+			var anchor_box := (anchor.aabb as AABB).grow(2.5)
+			var anchor_intakes := plan.filter(func(e: Dictionary) -> bool: return e.value == &"intake" and anchor_box.has_point(e.at)).size()
+			if anchor_intakes < 1:
+				bad.append("seed %d: no intake on anchor island" % s)
 		var spots := {}
 		for e in plan:
+			if e.value == &"bloody_burn":
+				continue
 			spots[(e.at as Vector3).snapped(Vector3(2, 2, 2))] = spots.get((e.at as Vector3).snapped(Vector3(2, 2, 2)), 0) + 1
 		if spots.values().any(func(n: int) -> bool: return n > 3):
 			bad.append("seed %d: more than 3 on a spot" % s)
-	check(Pickups.SOLO_TOTAL == 32 and Pickups.GUARANTEED_COUNT == 4, "solo deals 32 relics with 4 guaranteed Intake")
-	check(bad.is_empty(), "seeds 1..20: known relics, 32 each, 4 intakes (2 below 45 m), at most 3 a spot (%s)" % [bad])
+	check(bad.is_empty(), "seeds 1..20: starter Bloody Burn, per-POI quotas, 4 intakes (2 below 45 m, 1 anchor island) (%s)" % [bad.slice(0, 5)])
 	check(sizes.min() >= 8, "every seed deals at least 8 relics (%s)" % [sizes])
 	g.seed = 503
 	var cut := Pickups.deal(g)
-	check(cut.size() == Pickups.SOLO_TOTAL and cut.filter(func(e: Dictionary) -> bool: return e.value == &"intake").size() >= Pickups.GUARANTEED_COUNT,
-		"guaranteed Intakes are chosen inside the dealt 32 (seed 503)")
+	check(cut.size() > Pickups.GUARANTEED_COUNT and cut.filter(func(e: Dictionary) -> bool: return e.value == &"intake").size() >= Pickups.GUARANTEED_COUNT,
+		"guaranteed Intakes are dealt for seed 503")
 	g.seed = 1139
 	var cut_low := Pickups.deal(g).filter(func(e: Dictionary) -> bool: return e.value == &"intake" and (e.at as Vector3).y < 45.0).size()
 	check(cut_low >= 2, "at least 2 dealt Intakes stay below 45 m (seed 1139 has %d)" % cut_low)
@@ -95,7 +157,7 @@ func _run() -> void:
 		var plan := Pickups.deal(g)
 		var spot_tiers := {}
 		for e in plan:
-			if e.value == &"intake":
+			if e.value == &"intake" or e.value == &"bloody_burn":
 				continue
 			var at: Vector3 = e.at
 			var spot := Vector3.ZERO
@@ -130,8 +192,17 @@ func _run() -> void:
 	check(Pickups.deal(g) != Pickups.deal(other), "another seed, another deal")
 
 	c = await city()
-	check(c.pickups.plan == Pickups.deal(c.generator) and c.pickups.pending() == c.pickups.plan.size(),
-		"the city lays out its seed's pickups")
+	var base_plan := Pickups.deal(c.generator)
+	var laid_ok := c.pickups.plan.size() == base_plan.size() and c.pickups.pending() == c.pickups.plan.size()
+	if laid_ok:
+		for i in base_plan.size():
+			var e: Dictionary = c.pickups.plan[i]
+			var b: Dictionary = base_plan[i]
+			if e.what != b.what or e.value != b.value or int(e.get("idx", -1)) != i \
+				or (e.at as Vector3).distance_to(b.at) > 0.001:
+				laid_ok = false
+				break
+	check(laid_ok, "the city lays out its seed's pickups with plan indices")
 
 	print("taking")
 	var p := player(c, Vector3(0, 2.1, 2))
@@ -177,18 +248,62 @@ func _run() -> void:
 	var probe := _put(p, &"relic", &"deep_tank", Vector3(0, -Player.CHEST, -4))
 	await step(2)
 	var deep := Relics.make(&"deep_tank")
-	var wisp: MeshInstance3D = null
-	for m: MeshInstance3D in probe.find_children("*", "MeshInstance3D", true, false):
-		wisp = m
-		break
+	var pickup_script: Script = load("res://game/world/pickup.gd")
+	var pick_consts: Dictionary = pickup_script.get_script_constant_map()
+	check(pick_consts.get(&"WISP_RANGE") == 160.0 and pick_consts.get(&"WISP_HEIGHT") == 9.0
+		and pick_consts.get(&"WISP_BOTTOM_RADIUS") == 0.24 and pick_consts.get(&"WISP_TOP_RADIUS") == 0.06,
+		"Pickup exposes the 160 m wisp shape constants")
+	var wisp := probe.find_child("Wisp", true, false) as MeshInstance3D
 	var cyl := wisp.mesh as CylinderMesh if wisp != null else null
-	var tier_col: Color = Relics.TIER_COLOR[deep.tier()]
-	check(cyl != null and is_equal_approx(cyl.top_radius, 0.08) and is_equal_approx(cyl.bottom_radius, 0.08)
-		and is_equal_approx(cyl.height, 6.0), "a pickup is a tall thin 0.08 x 6 m wisp")
-	check(wisp != null and is_equal_approx(wisp.visibility_range_end, 90.0), "the wisp is visible to 90 m")
+	var tier_col: Color = deep.color()
+	check(cyl != null and is_equal_approx(cyl.bottom_radius, 0.24) and is_equal_approx(cyl.top_radius, 0.06)
+		and is_equal_approx(cyl.height, 9.0), "a pickup is a tapered 0.24->0.06 x 9 m wisp")
+	check(wisp != null and is_equal_approx(wisp.visibility_range_end, 160.0)
+		and is_equal_approx(wisp.visibility_range_end_margin, 25.0)
+		and wisp.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		and wisp.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"the wisp fades by 160 m and casts no shadow")
 	var look := wisp.material_override as StandardMaterial3D if wisp != null else null
-	check(look != null and look.emission_enabled and look.emission.is_equal_approx(tier_col) and look.albedo_color.is_equal_approx(tier_col),
-		"the wisp glows in its tier colour")
+	check(look != null and look.emission_enabled and look.emission.is_equal_approx(tier_col),
+		"the wisp glows in its relic colour")
+	var core := probe.find_child("Core", true, false) as MeshInstance3D
+	var core_mesh := core.mesh as SphereMesh if core != null else null
+	check(core_mesh != null and core_mesh.radial_segments == 4 and core_mesh.rings == 2
+		and is_equal_approx(core_mesh.radius, 0.24), "the core is a low-poly 0.24 m octahedron")
+	var core_look := core.material_override as StandardMaterial3D if core != null else null
+	check(core_look != null and core_look.emission_enabled and core_look.emission.is_equal_approx(tier_col),
+		"the core glows in its relic colour")
+	var ring := probe.find_child("PlinthRing", true, false) as MeshInstance3D
+	var torus := ring.mesh as TorusMesh if ring != null else null
+	check(torus != null and is_equal_approx(torus.inner_radius, 0.38) and is_equal_approx(torus.outer_radius, 0.55),
+		"a dark plinth ring grounds the artifact")
+	var burn := Relics.make(&"bloody_burn")
+	check(burn != null and burn.color().is_equal_approx(BloodyBurnRelic.COLOR)
+		and not BloodyBurnRelic.COLOR.is_equal_approx(Relics.TIER_COLOR[&"common"]),
+		"bloody_burn has its own ember-crimson colour")
+	var has_make := pickup_script.get_script_method_list().any(
+		func(m: Dictionary) -> bool: return StringName(m.name) == &"make_visual")
+	var burn_visual: Node3D = null
+	if has_make:
+		var made: Variant = pickup_script.call(&"make_visual", burn.color())
+		if made is Node3D:
+			burn_visual = made
+	check(burn_visual != null, "Pickup.make_visual builds the shared visual")
+	if burn_visual != null:
+		var burn_wisp := burn_visual.find_child("Wisp", true, false) as MeshInstance3D
+		var burn_look := burn_wisp.material_override as StandardMaterial3D if burn_wisp != null else null
+		check(burn_look != null and burn_look.emission_enabled and burn_look.emission.is_equal_approx(BloodyBurnRelic.COLOR),
+			"the shared visual glows in bloody_burn's ember-crimson")
+		burn_visual.free()
+	var burn_pickup := Pickup.new()
+	burn_pickup.value = &"bloody_burn"
+	_root.add_child(burn_pickup)
+	var burn_live_wisp := burn_pickup.find_child("Wisp", true, false) as MeshInstance3D
+	var burn_live_look := burn_live_wisp.material_override as StandardMaterial3D if burn_live_wisp != null else null
+	check(burn_live_look != null and burn_live_look.emission_enabled
+		and burn_live_look.emission.is_equal_approx(BloodyBurnRelic.COLOR),
+		"a live bloody_burn pickup glows in its ember-crimson colour")
+	burn_pickup.free()
 	var labels := probe.find_children("*", "Label3D", true, false)
 	var label := labels[0] as Label3D if not labels.is_empty() else null
 	check(label != null and label.text.contains(deep.title()) and label.text.contains(deep.blurb()),
@@ -210,24 +325,89 @@ func _run() -> void:
 	await step(2)
 	check(label != null and not label.visible, "the label is hidden at 10 m")
 	for n in c.pickups.get_children():
-		n.free()
+		if n is Pickup:
+			n.free()
+	await step(1)
 
-	print("pickups appear as their ground loads")
-	var at := Vector3.ZERO
-	for entry in c.pickups.plan:
-		if (entry.at as Vector3).length() > at.length():
-			at = entry.at
-	var waiting := c.pickups.pending()
+	print("visual proxies and 40 m handoff")
 	p.active = false
 	p.set_physics_process(false)
-	p.get_node(^"Viewer").free()
-	p.global_position = at + Vector3.UP
+	p.remove_from_group(&"player")
+	var pv := p.get_node_or_null(^"Viewer")
+	if pv != null:
+		pv.free()
+	c.pickups.lay()
+	var plan_count := c.pickups.plan.size()
+	var proxy_dict: Dictionary = _member(c.pickups, &"_proxies") as Dictionary if _member(c.pickups, &"_proxies") is Dictionary else {}
+	var proxy_root: Variant = _member(c.pickups, &"_proxy_root")
+	check(proxy_dict.size() == plan_count and plan_count > 0, "lay creates one visual proxy per plan entry (%d)" % [proxy_dict.size()])
+	var all_parented := proxy_root is Node3D and (proxy_root as Node3D).get_parent() == c.pickups
+	if all_parented:
+		for i in plan_count:
+			var px: Variant = proxy_dict.get(i)
+			if not (px is Node3D) or (px as Node3D).get_parent() != proxy_root \
+				or (px as Node3D).position.distance_to(c.pickups.plan[i].at) > 0.001:
+				all_parented = false
+				break
+	check(all_parented, "every proxy sits at its pending plan entry under Pickups")
+	check(c.get_tree().get_nodes_in_group(&"pickup").is_empty(), "no live Pickup exists before a player is within 40 m")
+	var far_idx := -1
+	var far_len := 0.0
+	for i in plan_count:
+		var d := (c.pickups.plan[i].at as Vector3).length()
+		if d > far_len:
+			far_len = d
+			far_idx = i
+	check(far_idx >= 0 and far_len > 40.0, "the seed has a pending relic beyond 40 m (idx %d at %.1f m)" % [far_idx, far_len])
+	c.pickups.lay()
+	var proxies2: Variant = _member(c.pickups, &"_proxies")
+	var proxy_dict2: Dictionary = proxies2 if proxies2 is Dictionary else {}
+	var proxy_root2: Variant = _member(c.pickups, &"_proxy_root")
+	check(proxy_root2 is Node3D and (proxy_root2 as Node3D).get_child_count() == c.pickups.plan.size()
+		and proxy_dict2.size() == c.pickups.plan.size() and c.pickups.get_child_count() == 1,
+		"calling lay again does not leak or duplicate proxies")
+	var target_at: Vector3 = c.pickups.plan[far_idx].at
+	var target_proxy: Variant = proxy_dict2.get(far_idx)
+	var waiting_before := c.pickups.pending()
+	p.add_to_group(&"player")
+	p.global_position = target_at + Vector3.UP
 	await wait(1.5)
-	check(c.pickups.get_child_count() == 0 and c.pickups.pending() == waiting, "none before the ground is there")
+	check(is_instance_valid(target_proxy) and _live_pickups_at(c, target_at).is_empty()
+		and c.pickups.pending() == waiting_before, "the proxy waits and no live pickup spawns before the target ground loads")
 	var viewer := VoxelViewer.new()
 	viewer.view_distance = 64.0
-	viewer.position = at
+	viewer.position = target_at
 	_root.add_child(viewer)
-	check(await until(120.0, func() -> bool: return c.pickups.get_child_count() > 0), "one appears at %s" % [at])
-	check(c.pickups.pending() < waiting and c.world.is_area_ready(AABB(at - Vector3(2, 2, 2), Vector3(4, 4, 4)), true),
-		"off the waiting list, on ground with collision")
+	var spawned_ok := await until(120.0, func() -> bool: return not proxy_dict2.has(far_idx) and _live_pickups_at(c, target_at).size() == 1)
+	check(spawned_ok, "the proxy is freed and exactly one live Pickup spawns at the target")
+	var proxies_now: Dictionary = _member(c.pickups, &"_proxies") as Dictionary if _member(c.pickups, &"_proxies") is Dictionary else {}
+	check(not is_instance_valid(target_proxy) and not proxies_now.has(far_idx)
+		and _visuals_at(c, target_at) == 1,
+		"zero proxy survives the 40 m handoff (no double visuals)")
+	var live: Pickup = _live_pickups_at(c, target_at).front()
+	live.take(p)
+	await step(3)
+	check(not is_instance_valid(live) and _live_pickups_at(c, target_at).is_empty()
+		and _visuals_at(c, target_at) == 0,
+		"taking the pickup leaves zero relic visuals at the spot")
+
+	print("drowned proxy cleanup")
+	var drown_idx := -1
+	var drown_proxy: Variant = null
+	var remaining_proxies: Dictionary = _member(c.pickups, &"_proxies") as Dictionary if _member(c.pickups, &"_proxies") is Dictionary else {}
+	for k in remaining_proxies:
+		if int(k) != far_idx:
+			drown_idx = int(k)
+			drown_proxy = remaining_proxies[k]
+			break
+	check(drown_idx >= 0 and drown_proxy is Node3D, "a pending proxy remains to test drowning")
+	if drown_idx >= 0 and drown_proxy is Node3D:
+		var drown_pos: Vector3 = (drown_proxy as Node3D).position
+		c.flood.level = drown_pos.y + 3.0
+		var drowned := await until(1.0, func() -> bool:
+			var now: Variant = _member(c.pickups, &"_proxies")
+			return now is Dictionary and not (now as Dictionary).has(drown_idx))
+		check(drowned, "a proxy submerged above at.y + 2.0 is freed within 1 s")
+		check(not is_instance_valid(drown_proxy) and not c.pickups._waiting.has(drown_idx),
+			"the drowned proxy is gone and off the waiting list")
+		c.flood.level = 0.0
