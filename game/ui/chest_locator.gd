@@ -147,7 +147,7 @@ func _draw() -> void:
 	var arc_width := 4.8 * s
 	var beat_push := _beat_phase * 2.5 * s
 	var arc_radii := [14.0, 22.0, 30.0]
-	var arc_colors: Array[Color] = [UiTheme.GOLD, UiTheme.GOLD, UiTheme.ORANGE] if _pinpoint \
+	var arc_colors: Array = [UiTheme.GOLD, UiTheme.GOLD, UiTheme.ORANGE] if _pinpoint \
 			else [UiTheme.CREAM, UiTheme.LIME, UiTheme.LIME_ACCENT]
 	for i in mini(_arcs, 3):
 		var r := float(arc_radii[i]) * s + beat_push * (0.6 + 0.25 * float(i))
