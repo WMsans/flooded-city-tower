@@ -21,6 +21,8 @@ varying float v_fade;
 void vertex() {
 	vec3 fall = normalize(wind_dir);
 	vec3 center = MODEL_MATRIX[3].xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
 	vec3 to_cam = cam_pos - center;
 	if (length(to_cam) < 0.001) {
 		to_cam = vec3(0.0, 0.0, 1.0);
@@ -35,14 +37,16 @@ void vertex() {
 	vec3 normal = normalize(cross(right, fall));
 
 	// Camera-facing billboard stretched along the slanted fall axis.
+	float w = streak_width * sx;
+	float l = streak_length * sy;
 	mat4 billboard = mat4(
-		vec4(right * streak_width, 0.0),
-		vec4(fall * streak_length, 0.0),
+		vec4(right * w, 0.0),
+		vec4(fall * l, 0.0),
 		vec4(normal, 0.0),
 		vec4(center, 1.0));
 	MODELVIEW_MATRIX = VIEW_MATRIX * billboard;
 
-	world_pos = center + right * (VERTEX.x * streak_width) + fall * (VERTEX.y * streak_length);
+	world_pos = center + right * (VERTEX.x * w) + fall * (VERTEX.y * l);
 	v_fade = smoothstep(0.8, 2.2, distance(cam_pos, world_pos));
 }
 
@@ -56,7 +60,7 @@ float roof_height_at(vec2 wxz) {
 
 void fragment() {
 	float roof_y = roof_height_at(world_pos.xz);
-	if (world_pos.y < roof_y || world_pos.y < flood_y) {
+	if ((roof_y < 5000.0 && world_pos.y < roof_y) || world_pos.y < flood_y) {
 		discard;
 	}
 

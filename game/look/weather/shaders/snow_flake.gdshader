@@ -22,6 +22,8 @@ varying float v_fade;
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
 	float phase = dot(center, vec3(0.73, 0.31, 0.57));
 	center.x += sin(TIME * 1.15 + phase) * swirl_amp;
 	center.z += cos(TIME * 0.95 + phase * 1.4) * swirl_amp;
@@ -40,13 +42,13 @@ void vertex() {
 	vec3 across = normalize(cross(to_cam, axis));
 
 	mat4 bb = mat4(
-		vec4(across, 0.0),
-		vec4(axis, 0.0),
+		vec4(across * sx, 0.0),
+		vec4(axis * sy, 0.0),
 		vec4(to_cam, 0.0),
 		vec4(center, 1.0));
 	MODELVIEW_MATRIX = VIEW_MATRIX * bb;
 
-	world_pos = center + across * VERTEX.x + axis * VERTEX.y;
+	world_pos = center + across * (VERTEX.x * sx) + axis * (VERTEX.y * sy);
 	v_fade = smoothstep(0.6, 1.8, distance(cam_pos, world_pos));
 }
 
@@ -60,7 +62,7 @@ float roof_height_at(vec2 wxz) {
 
 void fragment() {
 	float roof_y = roof_height_at(world_pos.xz);
-	if (world_pos.y < roof_y || world_pos.y < flood_y) {
+	if ((roof_y < 5000.0 && world_pos.y < roof_y) || world_pos.y < flood_y) {
 		discard;
 	}
 	vec2 p = UV * 2.0 - 1.0;
@@ -69,13 +71,14 @@ void fragment() {
 
 	if (veil_mix > 0.5) {
 		// Translucent directional frost-veil sheet with crisp cel streak bands.
-		float sheet = (1.0 - smoothstep(0.55, 0.95, abs(p.x))) * (1.0 - smoothstep(0.65, 1.0, abs(p.y)));
-		float bands = step(0.42, fract(p.x * 2.5 + p.y * 1.4 + TIME * 0.35));
-		float mask = step(0.32, sheet * (0.68 + 0.32 * bands));
+		float sheet = (1.0 - smoothstep(0.45, 0.92, abs(p.x))) * (1.0 - smoothstep(0.55, 0.98, abs(p.y)));
+		float stripes = step(0.48, fract(p.x * 2.2 + p.y * 1.3 + TIME * 0.35));
+		float mask = step(0.30, sheet * stripes);
 		if (mask < 0.5) {
 			discard;
 		}
-		alpha = clamp(opacity, 0.0, 1.0) * sheet * 0.55;
+		float veil_fade = smoothstep(2.6, 6.0, distance(cam_pos, world_pos));
+		alpha = clamp(opacity, 0.0, 1.0) * sheet * 0.34 * veil_fade;
 		col = mix(veil_color, flake_color, 0.35);
 	} else {
 		// Crisp stylized hexagonal/diamond cel snowflake.
@@ -95,7 +98,7 @@ void fragment() {
 	if (alpha < 0.02) {
 		discard;
 	}
-	col *= max(sky_luminance, 0.16);
+	col *= max(sky_luminance, 0.42);
 	ALBEDO = mix(col, fog_color, clamp(fog_blend, 0.0, 1.0));
 	ALPHA = clamp(alpha, 0.0, 1.0);
 }

@@ -55,7 +55,7 @@ func _build() -> void:
 			mat = mat,
 			lateral = lerpf(-0.30, 0.30, float(i) / float(CLOUD_COUNT - 1)),
 			radius = SLOT_RADIUS * rng.randf_range(0.95, 1.06),
-			height = rng.randf_range(420.0, 740.0),
+			height = rng.randf_range(480.0, 760.0),
 			scale_wide = rng.randf_range(1.5, 1.9),
 			scale_flat = rng.randf_range(0.46, 0.64),
 			scale_depth = rng.randf_range(0.72, 0.95),
@@ -121,7 +121,7 @@ func update_state(ctx: WeatherContext) -> void:
 	var dt := clampf(ctx.dt, 0.0, 0.1)
 
 	var approach := clampf(ctx.approach, 0.0, 1.0)
-	var sky_vis := clampf(approach / 0.15, 0.0, 1.0)
+	var sky_vis := smoothstep(0.0, 0.30, approach)
 	var ramp := clampf(ctx.ramp, 0.0, 1.0)
 	var alt := clampf(ctx.altitude_visual, 0.0, 1.0)
 	var squall := clampf(ctx.squall_intensity, 0.0, 1.0)
@@ -165,21 +165,11 @@ func update_state(ctx: WeatherContext) -> void:
 	_sky_ribbons.visible = sky_vis > 0.01
 	_sky_ribbons.update_state(ctx, 2.2 * sky_vis, 115.0, 0.95 * sky_vis, RIBBON_TINT, 1.05)
 
-	var rate := 10.0
-	var speed := 18.0
-	var local_opacity := 0.60
-	var curl := 0.55
-	match ctx.squall_phase:
-		&"telegraph":
-			rate = 24.0
-			speed = 28.0
-			local_opacity = 0.95
-			curl = 0.85
-		&"squall":
-			rate = 38.0
-			speed = 40.0
-			local_opacity = 1.0
-			curl = 1.25
+	var swell := clampf((squall - 0.35) / 0.65, 0.0, 1.0)
+	var rate := lerpf(10.0, 38.0, swell)
+	var speed := lerpf(18.0, 40.0, swell)
+	var local_opacity := lerpf(0.60, 1.0, swell)
+	var curl := lerpf(0.55, 1.25, swell)
 	_local_ribbons.update_state(ctx, rate * ramp * alt, speed * alt, local_opacity * ramp, RIBBON_TINT, curl)
 
 	var wind_fade := 1.0

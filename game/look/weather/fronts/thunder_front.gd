@@ -6,9 +6,9 @@ const THUNDER_SHADER := preload("res://game/look/weather/shaders/thunder_anvil.g
 const RAIN_CURTAIN_SHADER := preload("res://game/look/weather/shaders/rain_curtain.gdshader")
 
 const SLOT_RADIUS := 2500.0
-const OVERHEAD_RADIUS := 380.0
+const OVERHEAD_RADIUS := 700.0
 const ANVIL_UPRIGHT := 370.0
-const ANVIL_OVERHEAD := 560.0
+const ANVIL_OVERHEAD := 860.0
 const CURTAIN_HEIGHT := 420.0
 const CURTAIN_ARC := deg_to_rad(52.0)
 const CURTAIN_COLS := 32
@@ -102,8 +102,8 @@ func update_state(ctx: WeatherContext) -> void:
 	_anvil.position = radial * lerpf(SLOT_RADIUS, OVERHEAD_RADIUS, advance) \
 		+ Vector3.UP * lerpf(ANVIL_UPRIGHT, ANVIL_OVERHEAD, advance)
 	_anvil.rotation.y = slot_angle + advance * 0.35
-	var wide := lerpf(1.25, 2.55, advance)
-	_anvil.scale = Vector3(wide, lerpf(1.0, 0.78, advance), wide)
+	var wide := lerpf(1.25, 1.35, advance)
+	_anvil.scale = Vector3(wide, lerpf(1.0, 0.90, advance), wide)
 	var anvil_opacity := sky_vis * lerpf(0.86, 1.0, approach)
 	_anvil.visible = anvil_opacity >= 0.02
 	if _anvil.visible:

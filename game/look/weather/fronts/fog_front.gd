@@ -157,6 +157,7 @@ func _update_wisps(ctx: WeatherContext, ramp: float, alt: float, squall: float) 
 	_wisp_mat.set_shader_parameter(&"sky_luminance", ctx.sky_luminance)
 	_wisp_mat.set_shader_parameter(&"fog_color", ctx.fog_color)
 	_wisp_mat.set_shader_parameter(&"fog_blend", ctx.fog_blend)
+	_wisp_mat.set_shader_parameter(&"overcast", clampf(0.20 + 0.50 * clampf(ctx.approach, 0.0, 1.0), 0.0, 1.0))
 
 
 ## Effective fog strength matching Weather._world_wide: highest player above flood, else the context fallback.

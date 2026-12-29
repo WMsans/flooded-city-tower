@@ -218,11 +218,11 @@ func update_state(ctx: WeatherContext) -> void:
 	heading.y = 0.0
 	heading = heading.normalized() if heading.length_squared() > 1e-6 else Vector3.FORWARD
 
-	_update_spray(ctx, heading, ramp, alt, squall)
+	_update_spray(ctx, heading, ramp, alt, squall, overcast)
 	_update_steam(ctx, ramp)
 
 
-func _update_spray(ctx: WeatherContext, heading: Vector3, ramp: float, alt: float, squall: float) -> void:
+func _update_spray(ctx: WeatherContext, heading: Vector3, ramp: float, alt: float, squall: float, overcast: float) -> void:
 	var above := maxf(ctx.cam_pos.y - ctx.flood_level, 0.0)
 	var near_sea := 1.0 - smoothstep(8.0, 20.0, above)
 	var k := clampf(ramp * alt * near_sea * lerpf(0.55, 1.0, squall), 0.0, 1.0)
@@ -245,6 +245,7 @@ func _update_spray(ctx: WeatherContext, heading: Vector3, ramp: float, alt: floa
 	_spray_mat.set_shader_parameter(&"sky_luminance", ctx.sky_luminance)
 	_spray_mat.set_shader_parameter(&"fog_color", ctx.fog_color)
 	_spray_mat.set_shader_parameter(&"fog_blend", ctx.fog_blend)
+	_spray_mat.set_shader_parameter(&"overcast", overcast)
 
 
 func _update_steam(ctx: WeatherContext, ramp: float) -> void:

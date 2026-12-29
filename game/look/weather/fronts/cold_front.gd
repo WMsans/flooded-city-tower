@@ -154,7 +154,7 @@ func _build() -> void:
 	_veil_mat.set_shader_parameter(&"swirl_amp", 1.25)
 	_veil_mat.set_shader_parameter(&"veil_color", Color(0.86, 0.94, 1.0))
 	var veil_quad := QuadMesh.new()
-	veil_quad.size = Vector2(1.4, 3.2)
+	veil_quad.size = Vector2(1.0, 2.4)
 	veil_quad.material = _veil_mat
 	_veil_proc = ParticleProcessMaterial.new()
 	_veil_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX

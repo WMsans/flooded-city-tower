@@ -175,7 +175,9 @@ func _spawn(ctx: WeatherContext, heading: Vector3) -> bool:
 		return false
 
 	if sky_mode:
-		var angle := _rng.randf() * TAU
+		var upwind := -heading
+		var centre := atan2(upwind.x, upwind.z)
+		var angle := centre + _rng.randf_range(-deg_to_rad(52.0), deg_to_rad(52.0))
 		r.angle = angle
 		r.pos = Vector3(sin(angle) * _radius, _rng.randf_range(SKY_HEIGHT.x, SKY_HEIGHT.y), cos(angle) * _radius)
 		r.life = _rng.randf_range(SKY_LIFETIME.x, SKY_LIFETIME.y)

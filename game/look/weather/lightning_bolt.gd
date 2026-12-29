@@ -61,26 +61,26 @@ static func _can_spawn(parent: Node3D) -> bool:
 	return true
 
 
-static func _camera_pos(parent: Node3D, at: Vector3) -> Vector3:
-	var vp := parent.get_viewport()
-	var cam := vp.get_camera_3d() if vp != null else null
-	if cam != null and is_instance_valid(cam):
-		return cam.global_position
-	return at + Vector3(0.0, 1.5, 4.0)
+static func _flood_y(parent: Node3D) -> float:
+	if parent != null and is_instance_valid(parent):
+		var rig_node: Variant = parent.get(&"rig")
+		if rig_node is Object and is_instance_valid(rig_node):
+			var city_node: Variant = (rig_node as Object).get(&"city")
+			if city_node is CityWorld and is_instance_valid(city_node):
+				return (city_node as CityWorld).flood.level
+	return -1000000.0
 
 
 func _build_bolt(parent: Node3D, at: Vector3) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	_phase = rng.randf() * TAU
-	var cam_pos := _camera_pos(parent, at)
-	var view := cam_pos - at
-	if view.length_squared() < 1e-6:
-		view = Vector3(0.3, 0.1, 1.0)
-	view = view.normalized()
+	var flood := _flood_y(parent)
 
 	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var indices := PackedInt32Array()
 
 	var segs := rng.randi_range(10, 14)
@@ -96,7 +96,7 @@ func _build_bolt(parent: Node3D, at: Vector3) -> void:
 			x = sign_x * rng.randf_range(amp * 0.35, amp)
 			z = rng.randf_range(-amp, amp) * 0.55
 		trunk.append(Vector3(x, y, z))
-	_append_ribbon(verts, uvs, indices, trunk, view, 1.5, 1.1)
+	_append_ribbon(verts, normals, uvs, uv2s, indices, trunk, 1.5, 1.1)
 
 	for _b in rng.randi_range(2, 4):
 		var start_idx := rng.randi_range(maxi(2, int(float(segs) * 0.2)), maxi(2, segs - 2))
@@ -112,12 +112,14 @@ func _build_bolt(parent: Node3D, at: Vector3) -> void:
 				+ Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
 			p.y = maxf(p.y, 0.5)
 			branch.append(p)
-		_append_ribbon(verts, uvs, indices, branch, view, 0.75, 0.25)
+		_append_ribbon(verts, normals, uvs, uv2s, indices, branch, 0.75, 0.25)
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -126,6 +128,7 @@ func _build_bolt(parent: Node3D, at: Vector3) -> void:
 	mat.shader = BOLT_SHADER
 	mat.render_priority = BOLT_PRIORITY
 	mat.set_shader_parameter(&"fade", 1.0)
+	mat.set_shader_parameter(&"flood_y", flood)
 	_arc_mats.append(mat)
 
 	var node := MeshInstance3D.new()
@@ -140,14 +143,12 @@ func _build_telegraph(parent: Node3D, at: Vector3) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	_phase = rng.randf() * TAU
-	var cam_pos := _camera_pos(parent, at)
-	var view := cam_pos - at
-	if view.length_squared() < 1e-6:
-		view = Vector3(0.3, 0.1, 1.0)
-	view = view.normalized()
+	var flood := _flood_y(parent)
 
 	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var arc_count := rng.randi_range(3, 4)
 	for _a in arc_count:
@@ -162,12 +163,14 @@ func _build_telegraph(parent: Node3D, at: Vector3) -> void:
 			var x := 0.0 if j == 0 or j == segs else rng.randf_range(-jitter, jitter)
 			var z := 0.0 if j == 0 or j == segs else rng.randf_range(-jitter, jitter)
 			pts.append(base_off * (1.0 - t) + Vector3(x, y, z))
-		_append_ribbon(verts, uvs, indices, pts, view, 0.085, 0.05)
+		_append_ribbon(verts, normals, uvs, uv2s, indices, pts, 0.05, 0.02)
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -176,6 +179,8 @@ func _build_telegraph(parent: Node3D, at: Vector3) -> void:
 	mat.shader = BOLT_SHADER
 	mat.render_priority = TELEGRAPH_PRIORITY
 	mat.set_shader_parameter(&"fade", 0.35)
+	mat.set_shader_parameter(&"max_half_angle", 0.0035)
+	mat.set_shader_parameter(&"flood_y", flood)
 	mat.set_shader_parameter(&"core_color", Vector3(1.5, 2.1, 3.2))
 	mat.set_shader_parameter(&"edge_color", Color(0.22, 0.48, 1.0))
 	_arc_mats.append(mat)
@@ -192,7 +197,7 @@ func _build_telegraph(parent: Node3D, at: Vector3) -> void:
 	_spark_mat.render_priority = TELEGRAPH_PRIORITY
 	_spark_mat.set_shader_parameter(&"fade", 0.45)
 	_spark_mat.set_shader_parameter(&"billboard", 1.0)
-	_spark_mat.set_shader_parameter(&"cam_pos", cam_pos)
+	_spark_mat.set_shader_parameter(&"flood_y", flood)
 	_spark_mat.set_shader_parameter(&"core_color", Vector3(1.6, 2.2, 3.2))
 	_spark_mat.set_shader_parameter(&"edge_color", Color(0.22, 0.48, 1.0))
 
@@ -236,7 +241,7 @@ func _process(dt: float) -> void:
 		Mode.TELEGRAPH:
 			var progress := clampf(_age / maxf(_duration, 0.001), 0.0, 1.0)
 			var flicker := 0.55 + 0.45 * sin(_age * 38.0 + _phase)
-			var fade := lerpf(0.35, 1.05, progress) * flicker
+			var fade := lerpf(0.55, 1.05, progress) * flicker
 			for mat in _arc_mats:
 				if mat != null:
 					mat.set_shader_parameter(&"fade", fade)
@@ -244,18 +249,15 @@ func _process(dt: float) -> void:
 				_spark_node.amount_ratio = clampf(lerpf(0.25, 1.0, progress), 0.05, 1.0)
 			if _spark_mat != null:
 				_spark_mat.set_shader_parameter(&"fade", lerpf(0.45, 1.0, progress) * (0.75 + 0.25 * flicker))
-				var vp := get_viewport()
-				var cam := vp.get_camera_3d() if vp != null else null
-				if cam != null and is_instance_valid(cam):
-					_spark_mat.set_shader_parameter(&"cam_pos", cam.global_position)
 			if _age >= _duration:
 				if _spark_node != null:
 					_spark_node.emitting = false
 				queue_free()
 
 
-static func _append_ribbon(verts: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array,
-		pts: Array[Vector3], view: Vector3, half_w0: float, half_w1: float) -> void:
+static func _append_ribbon(verts: PackedVector3Array, normals: PackedVector3Array,
+		uvs: PackedVector2Array, uv2s: PackedVector2Array, indices: PackedInt32Array,
+		pts: Array[Vector3], half_w0: float, half_w1: float) -> void:
 	var n := pts.size() - 1
 	if n <= 0:
 		return
@@ -266,25 +268,28 @@ static func _append_ribbon(verts: PackedVector3Array, uvs: PackedVector2Array, i
 		if d.length_squared() < 1e-8:
 			continue
 		d = d.normalized()
-		var side := d.cross(view)
-		if side.length_squared() < 1e-6:
-			side = d.cross(Vector3.RIGHT)
-		if side.length_squared() < 1e-6:
-			side = Vector3.RIGHT
-		side = side.normalized()
 		var t0 := float(s) / float(n)
 		var t1 := float(s + 1) / float(n)
 		var w0 := lerpf(half_w0, half_w1, t0)
 		var w1 := lerpf(half_w0, half_w1, t1)
 		var base := verts.size()
-		verts.append(p0 - side * w0)
-		verts.append(p0 + side * w0)
-		verts.append(p1 - side * w1)
-		verts.append(p1 + side * w1)
+		# Centerline + tangent; the shader billboards the strip toward the live camera.
+		verts.append(p0)
+		verts.append(p0)
+		verts.append(p1)
+		verts.append(p1)
+		normals.append(d)
+		normals.append(d)
+		normals.append(d)
+		normals.append(d)
 		uvs.append(Vector2(0.0, t0))
 		uvs.append(Vector2(1.0, t0))
 		uvs.append(Vector2(0.0, t1))
 		uvs.append(Vector2(1.0, t1))
+		uv2s.append(Vector2(w0, 0.0))
+		uv2s.append(Vector2(w0, 0.0))
+		uv2s.append(Vector2(w1, 0.0))
+		uv2s.append(Vector2(w1, 0.0))
 		indices.append(base)
 		indices.append(base + 1)
 		indices.append(base + 2)

@@ -47,7 +47,8 @@ void fragment() {
 	float ring_fade = 1.0 - smoothstep(0.55, 1.15, radial);
 	float halos = ring_band * ring_fade * 0.55;
 
-	float body = horizon_band * (0.45 + 0.35 * over);
+	float appr = clamp(approach, 0.0, 1.0);
+	float body = horizon_band * (0.45 + 0.35 * over) * mix(0.82, 1.0, appr);
 	float edge = smoothstep(0.0, 0.18, UV.x) * smoothstep(0.0, 0.18, 1.0 - UV.x);
 	float shimmer = 0.85 + 0.15 * sin(UV.x * 34.0 + TIME * 1.4 * pulse);
 	float alpha = clamp(opacity, 0.0, 1.0) * edge * shimmer * clamp(body + lanes + halos, 0.0, 1.0);

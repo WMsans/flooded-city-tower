@@ -18,10 +18,12 @@ uniform float drift_speed = 0.25;
 
 varying vec3 world_pos;
 varying float v_phase;
+varying float v_cam_dist;
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
 	v_phase = dot(center, vec3(0.37, 0.21, 0.43));
+	v_cam_dist = distance(cam_pos, center);
 	vec3 world = center;
 	if (billboard_mode > 0.5) {
 		float sx = length(MODEL_MATRIX[0].xyz);
@@ -98,7 +100,7 @@ void fragment() {
 
 	float alpha = clamp(opacity, 0.0, 1.0) * edge * band;
 	if (billboard_mode > 0.5) {
-		alpha *= 0.30;
+		alpha *= 0.30 * smoothstep(1.0, 4.0, v_cam_dist);
 	} else {
 		alpha *= 0.72;
 	}

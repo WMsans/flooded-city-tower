@@ -14,6 +14,7 @@ uniform float fog_blend = 0.0;
 
 varying vec3 world_pos;
 varying float phase;
+varying float v_cam_dist;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -23,6 +24,7 @@ float hash21(vec2 p) {
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
+	v_cam_dist = distance(cam_pos, center);
 	float sx = length(MODEL_MATRIX[0].xyz);
 	float sy = length(MODEL_MATRIX[1].xyz);
 	phase = dot(center, vec3(0.73, 0.31, 0.57));
@@ -83,7 +85,7 @@ void fragment() {
 	float fleck_cut = step(0.18, rn) * (1.0 - smoothstep(0.94, 1.0, rn));
 	col += ember_color * fleck * fleck_cut * 1.4;
 
-	float alpha = clamp(opacity, 0.0, 1.0) * smoothstep(1.0, 0.86, rn);
+	float alpha = clamp(opacity, 0.0, 1.0) * smoothstep(1.0, 0.86, rn) * smoothstep(0.5, 2.2, v_cam_dist);
 	if (alpha < 0.10) {
 		discard;
 	}

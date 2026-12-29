@@ -119,6 +119,15 @@ func update_state(ctx: WeatherContext) -> void:
 		mat.set_shader_parameter(&"overcast", overcast)
 		mat.set_shader_parameter(&"opacity", opacity)
 
+	var storm := get_parent().get_node_or_null(^"StormDebris")
+	if storm != null:
+		for child in storm.get_children():
+			if child is MeshInstance3D and child.name == &"DebrisPiece":
+				var chunk_mat := child.material_override as ShaderMaterial
+				if chunk_mat != null:
+					apply_sky_common(chunk_mat, ctx)
+					chunk_mat.set_shader_parameter(&"overcast", overcast)
+
 	var curtain_opacity := sky_vis * (1.0 - advance) * lerpf(0.78, 1.0, squall)
 	_curtain.visible = curtain_opacity >= 0.02
 	if _curtain.visible:

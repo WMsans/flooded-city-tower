@@ -55,7 +55,7 @@ void fragment() {
 		discard;
 	}
 
-	vec3 shaft_color = rain_color * (0.80 + 0.20 * lit) * max(sky_luminance, 0.16);
+	vec3 shaft_color = rain_color * (0.80 + 0.20 * lit) * max(sky_luminance, 0.40);
 	ALBEDO = mix(shaft_color, fog_color, clamp(fog_blend, 0.0, 1.0));
 	ALPHA = clamp(alpha, 0.0, 0.85);
 }
