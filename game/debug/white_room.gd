@@ -19,7 +19,6 @@ func _ready() -> void:
 	player.position = SPAWN
 	city.ready_to_play.connect(_start)
 	_place_pedestals()
-	_add_hud()
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -68,21 +67,3 @@ func _place_row(ids: Array, z: float) -> void:
 		pedestal.value = id
 		pedestal.position = Vector3((i - (n - 1) * 0.5) * ROW_SPACING, PEDESTAL_Y, z)
 		add_child(pedestal)
-
-
-func _add_hud() -> void:
-	var hud: Node = load("res://game/ui/hud.tscn").instantiate()
-	hud.player = player
-	add_child(hud)
-
-
-func _add_help() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 60
-	add_child(layer)
-	var label := Label.new()
-	label.text = "WHITE ROOM   E: take relic   F1: creative   F5: reset"
-	label.position = Vector2(16, 14)
-	label.add_theme_color_override(&"font_color", Color(0.18, 0.18, 0.2))
-	label.add_theme_font_size_override(&"font_size", 16)
-	layer.add_child(label)

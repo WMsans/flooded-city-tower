@@ -1,11 +1,13 @@
 [gd_scene format=3 uid="uid://d2qvc36ith3v7"]
 
+[ext_resource type="Script" uid="uid://cikygxap5rgqn" path="res://game/world/loot.gd" id="3_itumj"]
+[ext_resource type="PackedScene" path="res://game/ui/hud.tscn" id="9_lx3aj"]
 [ext_resource type="PackedScene" uid="uid://dfab2b832b3uc" path="res://game/world/city_world.tscn" id="city"]
 [ext_resource type="Script" uid="uid://cw8iw8xfwrc6e" path="res://game/run/run_clock.gd" id="clock"]
-[ext_resource type="PackedScene" path="res://game/debug/creative.tscn" id="creative"]
+[ext_resource type="PackedScene" uid="uid://li4rq6g062v" path="res://game/debug/creative.tscn" id="creative"]
 [ext_resource type="Script" uid="uid://ddbo5j1d06igb" path="res://game/look/voxel_flames.gd" id="flames"]
 [ext_resource type="Script" uid="uid://v5bdofk5plt1" path="res://game/main.gd" id="main"]
-[ext_resource type="PackedScene" path="res://game/player/player.tscn" id="player"]
+[ext_resource type="PackedScene" uid="uid://bfskrg05h6bfi" path="res://game/player/player.tscn" id="player"]
 [ext_resource type="Script" uid="uid://bqikiuoem660t" path="res://game/look/sky.gd" id="sky"]
 [ext_resource type="Script" uid="uid://wb2kpjyx2d37" path="res://game/run/run_state.gd" id="state"]
 
@@ -53,6 +55,11 @@ script = ExtResource("main")
 [node name="City" parent="." unique_id=1320048111 instance=ExtResource("city")]
 run_seed = -1
 
+[node name="Loot" type="Node" parent="City" unique_id=1639625132 node_paths=PackedStringArray("city")]
+script = ExtResource("3_itumj")
+city = NodePath("..")
+metadata/_custom_type_script = "uid://cikygxap5rgqn"
+
 [node name="Player" parent="." unique_id=1980384377 instance=ExtResource("player")]
 
 [node name="Flames" type="GPUParticles3D" parent="." unique_id=681094420 node_paths=PackedStringArray("world", "camera")]
@@ -78,3 +85,6 @@ clock = NodePath("../RunClock")
 script = ExtResource("sky")
 city = NodePath("../City")
 clock = NodePath("../RunClock")
+
+[node name="HUD" parent="." unique_id=178628205 node_paths=PackedStringArray("player") instance=ExtResource("9_lx3aj")]
+player = NodePath("../Player")

@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://dfab2b832b3uc" path="res://game/world/city_world.tscn" id="2"]
 [ext_resource type="PackedScene" uid="uid://bfskrg05h6bfi" path="res://game/player/player.tscn" id="3"]
 [ext_resource type="PackedScene" uid="uid://li4rq6g062v" path="res://game/debug/creative.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://game/ui/hud.tscn" id="5_vkw17"]
 
 [node name="WhiteRoom" type="Node3D" unique_id=990558961]
 script = ExtResource("1")
@@ -14,3 +15,6 @@ flat_room = true
 [node name="Player" parent="." unique_id=730099687 instance=ExtResource("3")]
 
 [node name="Creative" parent="." unique_id=1399823680 instance=ExtResource("4")]
+
+[node name="HUD" parent="." unique_id=1337298032 node_paths=PackedStringArray("player") instance=ExtResource("5_vkw17")]
+player = NodePath("../Player")

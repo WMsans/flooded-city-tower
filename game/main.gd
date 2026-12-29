@@ -36,12 +36,6 @@ func _start() -> void:
 	wreck = Start.wreck(city, _start_at)
 	player.look_at_point(Start.aim_target(city.generator))
 	player.active = true
-	var loot := Loot.new()
-	loot.city = city
-	city.add_child(loot)
-	var hud: Node = load("res://game/ui/hud.tscn").instantiate()
-	hud.player = player
-	add_child(hud)
 	clock.start()
 
 
