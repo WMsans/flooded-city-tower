@@ -2248,7 +2248,8 @@ CityTerrain::CityTerrain(uint32_t p_seed) : seed(p_seed) {
 	for (uint32_t a = 0; a < ATTEMPTS && !fair; a++) fair = lay_out(a);
 	for (CityPOI &poi : pois) scatter_poi_props(poi, seed);
 	place_pedestals();
-	// Conservative global vertical bounds from the finished layout (props include scattered and pedestal props).
+	place_chests();
+	// Conservative global vertical bounds from the finished layout (props include scattered, pedestal and mound props).
 	float top = SKYLINE_TOP_Y;
 	for (const CityPOI &poi : pois) {
 		top = std::max(top, poi.bmax.y);
@@ -2960,6 +2961,10 @@ void CityTerrain::place_pedestals() {
 				const uint32_t h = hash3(t, 701 + k * 17, (int)poi.id, seed + 829u);
 				const float px = range(h, poi.bmin.x + 2.0f, poi.bmax.x - 2.0f);
 				const float pz = range(h >> 16, poi.bmin.z + 2.0f, poi.bmax.z - 2.0f);
+				if (t < 64) {
+					const float cdx = px - poi.center.x, cdz = pz - poi.center.z;
+					if (cdx * cdx + cdz * cdz < 100.0f) continue;
+				}
 				bool near_ped = false;
 				for (const Vec3 &prev : poi.pedestal_tops) {
 					const float dx = px - prev.x, dz = pz - prev.z;
@@ -2997,6 +3002,303 @@ void CityTerrain::place_pedestals() {
 					placed = true;
 					break;
 				}
+			}
+		}
+	}
+}
+
+void CityTerrain::place_chests() {
+	constexpr float VISIBLE_MIN_SPACING = 14.0f;
+	constexpr float VISIBLE_MIN_SQ = VISIBLE_MIN_SPACING * VISIBLE_MIN_SPACING;
+	constexpr float BURIED_MIN_SPACING = 5.0f;
+	constexpr float BURIED_MIN_SQ = BURIED_MIN_SPACING * BURIED_MIN_SPACING;
+	chest_spots.clear();
+
+	// 1. Starter Pier fixed chest (Bloody Burn), resting flush on the y = 3.0 plinth top.
+	CityChestSpot starter;
+	starter.pos = Vec3(starter_relic_point.x, 3.0f, starter_relic_point.z);
+	starter.tier = 0;
+	starter.buried = false;
+	starter.yaw = starter_pier_yaw + PI_F * 0.5f;
+	starter.poi_index = -1;
+	chest_spots.push_back(starter);
+
+	std::vector<Vec3> visible_positions;
+	visible_positions.push_back(starter.pos);
+
+	auto far_from_visible = [&](const Vec3 &p) {
+		for (const Vec3 &v : visible_positions) {
+			const float dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z;
+			if (dx * dx + dy * dy + dz * dz < VISIBLE_MIN_SQ) return false;
+		}
+		return true;
+	};
+	auto far_from_all = [&](const Vec3 &p) {
+		for (const CityChestSpot &s : chest_spots) {
+			const float dx = p.x - s.pos.x, dy = p.y - s.pos.y, dz = p.z - s.pos.z;
+			if (dx * dx + dy * dy + dz * dz < BURIED_MIN_SQ) return false;
+		}
+		return true;
+	};
+
+	// Identify anchor Sunken Island (closest ISLAND to spawn) so any buried chest there stays H1 diggable.
+	int anchor_idx = -1;
+	float anchor_d2 = 1e30f;
+	for (int i = 0; i < (int)pois.size(); i++) {
+		if (pois[i].kind != CityPOI::ISLAND) continue;
+		const float d2 = pois[i].center.x * pois[i].center.x + pois[i].center.z * pois[i].center.z;
+		if (d2 < anchor_d2) { anchor_d2 = d2; anchor_idx = i; }
+	}
+
+	for (int poi_idx = 0; poi_idx < (int)pois.size(); poi_idx++) {
+		CityPOI &poi = pois[poi_idx];
+		uint8_t tier = 0;
+		int target_visible = 0;
+		int target_buried = 0;
+		const uint32_t split_h = hash3(poi_idx, 911, (int)poi.id, seed + 1337u);
+		switch (poi.kind) {
+			case CityPOI::ISLAND:
+			case CityPOI::RUIN_CLUSTER:
+				tier = 1;
+				if (split_h % 3u == 0u) { target_visible = 1; target_buried = 1; }
+				else { target_visible = 2; target_buried = 0; }
+				break;
+			case CityPOI::SHIP:
+			case CityPOI::WALL:
+				tier = 2;
+				target_visible = 2;
+				target_buried = 1;
+				break;
+			case CityPOI::FLOATING_ISLAND:
+				tier = 3;
+				target_visible = 2;
+				target_buried = 1;
+				break;
+			case CityPOI::SPIRE:
+				tier = 3;
+				target_visible = 3;
+				target_buried = 1;
+				break;
+			default:
+				continue;
+		}
+
+		const float lo[2] = {poi.bmin.x - 2.0f, poi.bmin.z - 2.0f};
+		const float hi[2] = {poi.bmax.x + 2.0f, poi.bmax.z + 2.0f};
+		std::vector<const CityPOI *> near;
+		std::vector<CityPOI> sky_buf;
+		near_pois_ptrs(lo, hi, near, sky_buf);
+		std::vector<ActivePOI> active;
+		size_t n_active = 0;
+
+		auto is_sol = [&](const Vec3 &p) {
+			Nearest nr;
+			add_ground(nr, p, seed, starter_pier_yaw);
+			for (size_t k = 0; k < n_active; k++) add_poi_active(nr, active[k], p);
+			return sdf_to_density(std::clamp(nr.sd / 0.5f, -2.0f, 2.0f)) >= 128;
+		};
+		auto refine_surface = [&](float px, float py_sol, float pz) {
+			float lo_y = py_sol, hi_y = py_sol + 0.5f;
+			for (int it = 0; it < 3; it++) {
+				const float mid = 0.5f * (lo_y + hi_y);
+				if (is_sol(Vec3(px, mid, pz))) lo_y = mid;
+				else hi_y = mid;
+			}
+			return lo_y;
+		};
+
+		const float x0 = poi.bmin.x + 1.5f, x1 = std::max(x0 + 1.0f, poi.bmax.x - 1.5f);
+		const float z0 = poi.bmin.z + 1.5f, z1 = std::max(z0 + 1.0f, poi.bmax.z - 1.5f);
+		const float y_hi = poi.bmax.y + 1.5f;
+		const float y_lo = (poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER) ? 2.0f
+				: (poi.kind == CityPOI::SHIP || poi.kind == CityPOI::WALL) ? 4.0f * S
+				: 20.0f * S;
+
+		int placed_visible = 0;
+		auto push_visible = [&](const Vec3 &surf, bool on_pedestal, uint32_t h) {
+			CityChestSpot spot;
+			spot.pos = surf;
+			spot.tier = tier;
+			spot.buried = false;
+			spot.poi_index = poi_idx;
+			const float dx = surf.x - poi.center.x, dz = surf.z - poi.center.z;
+			spot.yaw = (dx * dx + dz * dz > 1.0f) ? std::atan2(dx, dz) : range(h, 0.0f, 2.0f * PI_F);
+			if (!on_pedestal && (h & 3u) == 0u) {
+				spot.pos.y -= 0.14f;
+				spot.tilt_x = range(h >> 8, -0.12f, 0.12f);
+				spot.tilt_z = range(h >> 16, -0.12f, 0.12f);
+			}
+			chest_spots.push_back(spot);
+			visible_positions.push_back(spot.pos);
+			placed_visible++;
+		};
+
+		// Visible Pass 1: POI visual apex surface.
+		if (placed_visible < target_visible) {
+			float apex_lo = 0.50f * std::max(1.0f, poi.roof_y);
+			float apex_hi = y_hi;
+			if (poi.kind == CityPOI::WALL) apex_lo = 0.65f * std::max(1.0f, poi.roof_y);
+			else if (poi.kind == CityPOI::FLOATING_ISLAND) apex_lo = 0.65f * std::max(1.0f, poi.roof_y);
+			else if (poi.kind == CityPOI::SPIRE) {
+				apex_lo = poi.roof_y - 24.0f * S;
+				apex_hi = poi.roof_y - 12.0f * S;
+			}
+			apex_lo = std::max(apex_lo, 1.5f);
+			if (apex_hi >= apex_lo) {
+				const float step = 3.0f;
+				std::vector<std::pair<float, float>> cols;
+				for (float px = x0; px <= x1 + 1e-3f; px += step)
+					for (float pz = z0; pz <= z1 + 1e-3f; pz += step)
+						cols.emplace_back(px, pz);
+				std::sort(cols.begin(), cols.end(), [&](const auto &a, const auto &b) {
+					const float da = (a.first - poi.center.x) * (a.first - poi.center.x) +
+							(a.second - poi.center.z) * (a.second - poi.center.z);
+					const float db = (b.first - poi.center.x) * (b.first - poi.center.x) +
+							(b.second - poi.center.z) * (b.second - poi.center.z);
+					return da != db ? da < db : a < b;
+				});
+				bool found = false;
+				Vec3 best;
+				for (const auto &col : cols) {
+					const float px = col.first, pz = col.second;
+					if (poi.kind == CityPOI::SHIP) {
+						const float dx = px - poi.center.x, dz = pz - poi.center.z;
+						if (dx * dx + dz * dz < 16.0f) continue;
+					}
+					n_active = gather_active(near, px - 0.6f, apex_lo - 2.0f, pz - 0.6f,
+							px + 0.6f, apex_hi + 2.5f, pz + 0.6f, active);
+					for (float py = apex_hi; py >= apex_lo; py -= 0.5f) {
+						if (found && py + 0.5f <= best.y) break;
+						if (!is_sol(Vec3(px, py, pz))) continue;
+						const float sy = refine_surface(px, py, pz);
+						const Vec3 surf(px, sy, pz);
+						if (!is_sol(Vec3(px, sy + 0.6f, pz)) && !is_sol(Vec3(px, sy + 1.5f, pz)) &&
+								far_from_visible(surf)) {
+							best = surf;
+							found = true;
+						}
+						break;
+					}
+				}
+				if (found) push_visible(best, false, hash3(poi_idx, 101, (int)poi.id, seed));
+			}
+		}
+
+		// Visible Pass 2: pedestal tops that satisfy VISIBLE_MIN_SPACING.
+		for (size_t p_i = 0; p_i < poi.pedestal_tops.size() && placed_visible < target_visible; p_i++) {
+			const Vec3 &stand = poi.pedestal_tops[p_i];
+			const Vec3 surf(stand.x, stand.y - 1.0f, stand.z);
+			if (far_from_visible(surf)) {
+				push_visible(surf, true, hash3(poi_idx, 202 + (int)p_i, (int)poi.id, seed));
+			}
+		}
+
+		// Visible Pass 3: additional well-spaced visible spots across the POI footprint.
+		for (int t = 0; t < (int)(160 * WORLD_SCALE) && placed_visible < target_visible; t++) {
+			const uint32_t h = hash3(t, 303, (int)poi.id, seed + 601u);
+			const float px = range(h, x0, x1);
+			const float pz = range(h >> 16, z0, z1);
+			if (poi.kind == CityPOI::SHIP) {
+				const float dx = px - poi.center.x, dz = pz - poi.center.z;
+				if (dx * dx + dz * dz < 16.0f) continue;
+			}
+			n_active = gather_active(near, px - 0.6f, y_lo - 2.0f, pz - 0.6f,
+					px + 0.6f, y_hi + 2.5f, pz + 0.6f, active);
+			for (float py = y_hi; py >= y_lo; py -= 0.5f) {
+				if (!is_sol(Vec3(px, py, pz))) continue;
+				const float sy = refine_surface(px, py, pz);
+				const Vec3 surf(px, sy, pz);
+				if (!is_sol(Vec3(px, sy + 0.6f, pz)) && !is_sol(Vec3(px, sy + 1.5f, pz)) &&
+						far_from_visible(surf)) {
+					push_visible(surf, false, h);
+				}
+				break;
+			}
+		}
+
+		// Automatic burial fallback: never crowd visible chests; convert overflow slots to buried caches.
+		target_buried += std::max(0, target_visible - placed_visible);
+
+		// Buried Pass: recess chest into walkable ground and bake a natural diggable SDF mound into poi.props.
+		int placed_buried = 0;
+		for (int t = 0; t < (int)(180 * WORLD_SCALE) && placed_buried < target_buried; t++) {
+			const uint32_t h = hash3(t, 505 + placed_buried * 31, (int)poi.id, seed + 997u);
+			const float bx0 = std::min(x1, x0 + 1.5f), bx1 = std::max(bx0, x1 - 1.5f);
+			const float bz0 = std::min(z1, z0 + 1.5f), bz1 = std::max(bz0, z1 - 1.5f);
+			const float px = range(h, bx0, bx1);
+			const float pz = range(h >> 16, bz0, bz1);
+			if (poi.kind == CityPOI::SHIP) {
+				const float dx = px - poi.center.x, dz = pz - poi.center.z;
+				if (dx * dx + dz * dz < 20.25f) continue;
+			}
+			n_active = gather_active(near, px - 2.0f, y_lo - 2.5f, pz - 2.0f,
+					px + 2.0f, y_hi + 2.5f, pz + 2.0f, active);
+			for (float py = y_hi; py >= y_lo; py -= 0.5f) {
+				if (!is_sol(Vec3(px, py, pz))) continue;
+				const float sy = refine_surface(px, py, pz);
+				const Vec3 base(px, sy - 0.15f, pz);
+				// Require clear headroom above and solid footing around the mound footprint so it doesn't float off a ledge.
+				const bool headroom = !is_sol(Vec3(px, sy + 0.8f, pz)) && !is_sol(Vec3(px, sy + 1.8f, pz));
+				const bool footing = is_sol(Vec3(px + 1.3f, sy - 0.7f, pz)) &&
+						is_sol(Vec3(px - 1.3f, sy - 0.7f, pz)) &&
+						is_sol(Vec3(px, sy - 0.7f, pz + 1.3f)) &&
+						is_sol(Vec3(px, sy - 0.7f, pz - 1.3f));
+				if (!headroom || !footing || !far_from_all(base)) break;
+
+				uint8_t mound_mat = CITY_RUBBLE;
+				const uint32_t mh = hash3(poi_idx, 777 + placed_buried, (int)poi.id, seed);
+				switch (poi.kind) {
+					case CityPOI::ISLAND:
+						mound_mat = (mh & 1u) ? CITY_SAND : CITY_RUBBLE;
+						break;
+					case CityPOI::RUIN_CLUSTER:
+						mound_mat = (poi_idx == anchor_idx || (mh % 10u) < 7u) ? CITY_RUBBLE : CITY_TIMBER;
+						break;
+					case CityPOI::SHIP:
+						mound_mat = (mh & 1u) ? CITY_TIMBER : CITY_RUBBLE;
+						break;
+					case CityPOI::WALL:
+						mound_mat = (mh & 1u) ? CITY_SNOW : CITY_ICE;
+						break;
+					case CityPOI::FLOATING_ISLAND:
+						mound_mat = (mh & 1u) ? CITY_SNOW : CITY_RUBBLE;
+						break;
+					case CityPOI::SPIRE:
+						mound_mat = (mh & 1u) ? CITY_RUBBLE : CITY_ICE;
+						break;
+					default:
+						mound_mat = CITY_RUBBLE;
+						break;
+				}
+				if (poi_idx == anchor_idx) mound_mat = (mh & 1u) ? CITY_SAND : CITY_RUBBLE;
+
+				CityProp mound;
+				mound.shape = CityProp::ROCK_BLOB;
+				mound.pos = Vec3(px, sy + 0.35f, pz);
+				mound.half_extents = Vec3(1.55f, 0.95f, 1.55f);
+				mound.material = mound_mat;
+				mound.noise_amp = 0.22f;
+				mound.blend_k = 0.35f;
+				finalize_prop_bounds(mound);
+				poi.props.push_back(mound);
+				poi.bmin.x = std::min(poi.bmin.x, mound.bmin.x);
+				poi.bmin.y = std::min(poi.bmin.y, mound.bmin.y);
+				poi.bmin.z = std::min(poi.bmin.z, mound.bmin.z);
+				poi.bmax.x = std::max(poi.bmax.x, mound.bmax.x);
+				poi.bmax.y = std::max(poi.bmax.y, mound.bmax.y);
+				poi.bmax.z = std::max(poi.bmax.z, mound.bmax.z);
+
+				CityChestSpot spot;
+				spot.pos = base;
+				spot.tier = tier;
+				spot.buried = true;
+				spot.yaw = range(h >> 4, 0.0f, 2.0f * PI_F);
+				spot.tilt_x = range(h >> 12, -0.10f, 0.10f);
+				spot.tilt_z = range(h >> 20, -0.10f, 0.10f);
+				spot.poi_index = poi_idx;
+				chest_spots.push_back(spot);
+				placed_buried++;
+				break;
 			}
 		}
 	}
@@ -3067,110 +3369,27 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 			}
 		}
 	};
-	// Highest clear standing surface in the POI's upper footprint, graded by its visual apex band.
-	auto place_apex_on_poi = [&](const CityPOI &poi, float min_y, float max_y, uint32_t salt,
-									std::vector<Vec3> &dst) -> int {
-		const int before = (int)dst.size();
-		const float lo[2] = {poi.bmin.x - 1.0f, poi.bmin.z - 1.0f};
-		const float hi[2] = {poi.bmax.x + 1.0f, poi.bmax.z + 1.0f};
-		std::vector<const CityPOI *> near;
-		std::vector<CityPOI> sky_buf;
-		near_pois_ptrs(lo, hi, near, sky_buf);
-		std::vector<ActivePOI> active;
-		size_t n_active = 0;
-		auto is_sol = [&](const Vec3 &p) {
-			Nearest nr;
-			add_ground(nr, p, seed, starter_pier_yaw);
-			for (size_t k = 0; k < n_active; k++) add_poi_active(nr, active[k], p);
-			return sdf_to_density(std::clamp(nr.sd / 0.5f, -2.0f, 2.0f)) >= 128;
-		};
-		const float x0 = poi.bmin.x + 1.5f, x1 = std::max(x0 + 1.0f, poi.bmax.x - 1.5f);
-		const float z0 = poi.bmin.z + 1.5f, z1 = std::max(z0 + 1.0f, poi.bmax.z - 1.5f);
-		const float y_hi = std::min(max_y, poi.bmax.y + 1.5f);
-		const float y_lo = std::max(min_y, 1.5f);
-		if (y_hi < y_lo) return 0;
-		const float step = 3.0f;
-		std::vector<float> xs, zs;
-		for (float px = x0; px <= x1 + 1e-3f; px += step) xs.push_back(px);
-		if (x1 > xs.back() + 1e-3f) xs.push_back(x1);
-		for (float pz = z0; pz <= z1 + 1e-3f; pz += step) zs.push_back(pz);
-		if (z1 > zs.back() + 1e-3f) zs.push_back(z1);
-		std::vector<std::pair<float, float>> cols;
-		cols.reserve(xs.size() * zs.size());
-		for (float px : xs)
-			for (float pz : zs) cols.emplace_back(px, pz);
-		const float cxp = poi.center.x, czp = poi.center.z;
-		std::sort(cols.begin(), cols.end(), [&](const std::pair<float, float> &a, const std::pair<float, float> &b) {
-			const float da = (a.first - cxp) * (a.first - cxp) + (a.second - czp) * (a.second - czp);
-			const float db = (b.first - cxp) * (b.first - cxp) + (b.second - czp) * (b.second - czp);
-			if (da != db) return da < db;
-			return a < b;
-		});
-		bool found = false;
-		float best_y = -1e30f;
-		Vec3 best;
-		for (const auto &col : cols) {
-			const float px = col.first, pz = col.second;
-			if (poi.kind == CityPOI::SHIP) {
-				const float dx = px - poi.center.x, dz = pz - poi.center.z;
-				if (dx * dx + dz * dz < 16.0f) continue;
-			}
-			n_active = gather_active(near, px - 0.5f, y_lo - 2.0f, pz - 0.5f, px + 0.5f, y_hi + 2.0f, pz + 0.5f, active);
-			for (float py = y_hi; py >= y_lo; py -= 0.5f) {
-				if (found && py + 1.0f <= best_y) break;
-				const Vec3 p(px, py, pz);
-				if (!is_sol(p)) continue;
-				const Vec3 stand(px, py + 1.0f, pz);
-				bool clear = !is_sol(Vec3(stand.x, stand.y + 0.8f, stand.z)) &&
-						!is_sol(Vec3(stand.x, stand.y + 2.0f, stand.z)) &&
-						is_sol(Vec3(stand.x, stand.y - 1.2f, stand.z));
-				for (const Vec3 &prev : dst) {
-					const float dx = stand.x - prev.x, dy = stand.y - prev.y, dz = stand.z - prev.z;
-					if (dx * dx + dy * dy + dz * dz < 9.0f) clear = false;
-				}
-				if (clear) { best = stand; best_y = stand.y; found = true; }
-				break;
-			}
-		}
-		if (found) dst.push_back(best);
-		if ((int)dst.size() == before)
-			place_on_poi(poi, 1, min_y, max_y, salt, dst, 0, false, poi.kind == CityPOI::SHIP ? 4.0f : 0.0f);
-		return (int)dst.size() - before;
-	};
-
 	// Distance-scaled rewards: POIs farther from spawn grant richer high-tier loot.
 	auto dist_of = [](const CityPOI &p) { return std::sqrt(p.center.x * p.center.x + p.center.z * p.center.z); };
-	auto add_tier = [&](const std::string &tier_kind, std::vector<Vec3> &dst) {
-		for (const CityPOI &p : pois) {
-			const float d = dist_of(p);
-			if (tier_kind == "crate_low" && (p.kind == CityPOI::ISLAND || p.kind == CityPOI::RUIN_CLUSTER)) {
-				const int want = 2;
-				const int apex_n = place_apex_on_poi(p, 0.50f * std::max(1.0f, p.roof_y), p.bmax.y + 1.5f, 11u, dst);
-				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
-				place_on_poi(p, std::max(0, want - apex_n - (int)p.pedestal_tops.size()), 2.0f, p.bmax.y + 1.5f, 11u, dst);
-			} else if (tier_kind == "crate_mid" && (p.kind == CityPOI::SHIP || p.kind == CityPOI::WALL)) {
-				const int want = d > 280.0f * S ? 4 : 3;
-				const float frac = p.kind == CityPOI::WALL ? 0.65f : 0.50f;
-				const int apex_n = place_apex_on_poi(p, frac * std::max(1.0f, p.roof_y), p.bmax.y + 1.5f, 23u, dst);
-				for (const Vec3 &pt : p.pedestal_tops) dst.push_back(pt);
-				place_on_poi(p, std::max(0, want - apex_n - (int)p.pedestal_tops.size()),
-						4.0f * S, p.bmax.y + 1.5f, 23u, dst);
-			} else if (tier_kind == "crate_high" && (p.kind == CityPOI::FLOATING_ISLAND || p.kind == CityPOI::SPIRE)) {
-				const int want = (p.kind == CityPOI::SPIRE) ? (d > 360.0f * S ? 5 : 3) : (d > 280.0f * S ? 3 : 2);
-				const float min_y = (p.kind == CityPOI::SPIRE) ? p.roof_y - 24.0f * S : 0.65f * std::max(1.0f, p.roof_y);
-				const float max_y = (p.kind == CityPOI::SPIRE) ? p.roof_y - 12.0f * S : p.bmax.y + 1.5f;
-				const int apex_n = place_apex_on_poi(p, min_y, max_y, 37u, dst);
-				place_on_poi(p, std::max(0, want - apex_n), 20.0f * S, p.bmax.y + 1.5f, 37u, dst);
+	auto emit_chest_tier = [&](uint8_t want_tier, std::vector<Vec3> &dst) {
+		for (const CityChestSpot &s : chest_spots) {
+			if (want_tier == 0 || s.tier == want_tier) {
+				if (s.tier == 0) continue;
+				dst.push_back(s.pos + Vec3(0.0f, 1.0f, 0.0f));
 			}
 		}
 	};
 
-	if (kind == "crate_low" || kind == "crate_mid" || kind == "crate_high") {
-		add_tier(kind, out);
+	if (kind == "crate_low") {
+		emit_chest_tier(1, out);
+	} else if (kind == "crate_mid") {
+		emit_chest_tier(2, out);
+	} else if (kind == "crate_high") {
+		emit_chest_tier(3, out);
 	} else if (kind == "crate") {
-		add_tier("crate_low", out);
-		add_tier("crate_mid", out);
-		add_tier("crate_high", out);
+		emit_chest_tier(1, out);
+		emit_chest_tier(2, out);
+		emit_chest_tier(3, out);
 	} else if (kind == "drum") {
 		for (const CityPOI &p : pois) {
 			if (p.kind == CityPOI::SHIP) place_on_poi(p, 2, 4.0f * S, p.bmax.y + 1.5f, 51u, out, 1);

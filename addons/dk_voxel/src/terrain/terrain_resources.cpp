@@ -86,6 +86,30 @@ PackedVector3Array CityTerrainGenerator::get_spawn_points(const StringName &kind
 	return out;
 }
 
+static StringName chest_tier_name(uint8_t tier) {
+	switch (tier) {
+		case 0: return StringName("starter_relic");
+		case 1: return StringName("crate_low");
+		case 2: return StringName("crate_mid");
+		default: return StringName("crate_high");
+	}
+}
+
+Array CityTerrainGenerator::get_chest_spots() const {
+	Array out;
+	for (const dkv::CityChestSpot &s : get_city().chest_spots) {
+		Dictionary d;
+		d["at"] = Vector3(s.pos.x, s.pos.y, s.pos.z);
+		d["tier"] = chest_tier_name(s.tier);
+		d["buried"] = s.buried;
+		d["yaw"] = s.yaw;
+		d["tilt"] = Vector2(s.tilt_x, s.tilt_z);
+		d["poi_index"] = s.poi_index;
+		out.push_back(d);
+	}
+	return out;
+}
+
 PackedVector3Array CityTerrainGenerator::get_feature_points(const StringName &kind) const {
 	PackedVector3Array out;
 	for (const dkv::Vec3 &p : get_city().feature_points(String(kind).utf8().get_data())) out.push_back(Vector3(p.x, p.y, p.z));
@@ -143,6 +167,7 @@ void CityTerrainGenerator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_material", "pos", "cell"), &CityTerrainGenerator::get_material, DEFVAL(0.5));
 	ClassDB::bind_method(D_METHOD("get_starter_pier_yaw"), &CityTerrainGenerator::get_starter_pier_yaw);
 	ClassDB::bind_method(D_METHOD("get_spawn_points", "kind"), &CityTerrainGenerator::get_spawn_points);
+	ClassDB::bind_method(D_METHOD("get_chest_spots"), &CityTerrainGenerator::get_chest_spots);
 	ClassDB::bind_method(D_METHOD("get_feature_points", "kind"), &CityTerrainGenerator::get_feature_points);
 	ClassDB::bind_method(D_METHOD("get_pois"), &CityTerrainGenerator::get_pois);
 	ClassDB::bind_method(D_METHOD("get_towers"), &CityTerrainGenerator::get_towers);

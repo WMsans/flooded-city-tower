@@ -68,10 +68,21 @@ struct CityPOI {
 	std::vector<Vec3> pedestal_tops; // crate spot standing points atop this POI's thin support columns
 };
 
+struct CityChestSpot {
+	Vec3 pos{0, 0, 0}; // resting surface base (visible) or recessed base inside SDF mound (buried)
+	uint8_t tier = 0; // 0 = starter_relic, 1 = crate_low, 2 = crate_mid, 3 = crate_high
+	bool buried = false;
+	float yaw = 0.0f;
+	float tilt_x = 0.0f;
+	float tilt_z = 0.0f;
+	int poi_index = -1; // index into CityTerrain::pois (-1 for starter pier)
+};
+
 struct CityTerrain : Generator {
 	uint32_t seed = 0;
 	uint64_t instance_id = 0;
 	std::vector<CityPOI> pois; // non-skyline POIs; dense building-triangle ranges are hashed on demand
+	std::vector<CityChestSpot> chest_spots; // deterministic chest spots (starter + spaced visible + SDF buried)
 
 	bool fair = false; // the layout passed its clearance rules
 	float starter_pier_yaw = 0.0f; // local +X aims from (0, 0, 0) toward the closest island
@@ -98,6 +109,7 @@ private:
 	struct Sampler;
 	bool lay_out(uint32_t attempt);
 	void place_pedestals();
+	void place_chests();
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;
 	void near_pois_ptrs(const float lo[2], const float hi[2], std::vector<const CityPOI *> &out,
 			std::vector<CityPOI> &sky_buf) const;
