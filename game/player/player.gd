@@ -48,9 +48,11 @@ var _probe := PhysicsTestMotionParameters3D.new()
 var _probe_result := PhysicsTestMotionResult3D.new()
 var climb: ClimbController
 var _look_pitch := 0.0
+var _wind_phase := 0.0
 
 @onready var camera: Camera3D = $Camera
 @onready var sprayer: SiphonSprayer = $Sprayer
+@onready var camera_feel: CameraFeel = get_node_or_null(^"CameraFeel") as CameraFeel
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
 var exposure: Exposure ## Cold Snap and Heatwave meters
 var _blown := Vector3.ZERO ## m/s^2 something blows it at
@@ -82,6 +84,20 @@ func _ready() -> void:
 func _on_bounced(source: StringName) -> void:
 	if sprayer != null:
 		sprayer.relics.emit(&"on_bounce", [source])
+	if camera_feel == null:
+		return
+	match source:
+		&"rubber":
+			camera_feel.add_trauma(0.18, &"rubber")
+			camera_feel.add_kick(Vector3.UP * 0.8, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3.ZERO, 2.5)
+		&"charged_rubber":
+			camera_feel.add_trauma(0.38, &"charged_rubber")
+			camera_feel.add_kick(Vector3.UP * 1.8, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3.ZERO, 5.0)
+		&"steam":
+			camera_feel.add_trauma(0.44, &"steam")
+			camera_feel.add_kick(Vector3.UP * 1.6, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3.ZERO, 4.0)
+		&"blast":
+			camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3.ZERO, 3.0)
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -111,14 +127,20 @@ func look_at_point(p: Vector3) -> void:
 	_apply_camera()
 
 
-## Composes the head's base pose with ClimbController's camera feel offsets.
+## Composes the head's base pose with CameraFeel's offsets.
 func _apply_camera() -> void:
-	if camera == null or climb == null:
+	if camera == null:
 		return
-	camera.position = Vector3(0.0, EYE_HEIGHT, 0.0) + climb.cam_pos_offset
-	camera.rotation.x = _look_pitch
-	camera.rotation.z = climb.cam_roll
-	camera.fov = BASE_FOV + climb.cam_fov_offset
+	var pos := camera_feel.pos_offset if camera_feel != null else Vector3.ZERO
+	var rot := camera_feel.rot_offset if camera_feel != null else Vector3.ZERO
+	var fov := camera_feel.fov_offset if camera_feel != null else 0.0
+	camera.position = Vector3(0.0, EYE_HEIGHT, 0.0) + pos
+	camera.rotation = Vector3(_look_pitch + rot.x, rot.y, rot.z)
+	camera.fov = BASE_FOV + fov
+
+
+func look_pitch() -> float:
+	return _look_pitch
 
 
 ## What the body stands on, hangs from or sits on; null in the air or in water.
@@ -174,6 +196,8 @@ func die() -> void:
 	velocity = Vector3.ZERO
 	if climb != null:
 		climb.reset_on_death()
+	if camera_feel != null:
+		camera_feel.reset()
 	_apply_camera()
 	died.emit(self)
 
@@ -184,6 +208,13 @@ func hurt(amount: float) -> void:
 		return
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health)
+	if camera_feel != null:
+		if amount >= 2.0:
+			camera_feel.add_trauma(clampf(0.18 + amount * 0.012, 0.22, 0.65), &"hurt", 0.85, 0.18)
+			var roll_sign := 1.0 if randf() < 0.5 else -1.0
+			camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3(deg_to_rad(1.2), 0.0, roll_sign * deg_to_rad(2.4)))
+		else:
+			camera_feel.add_trauma(0.09, &"dot", 0.16, 0.45)
 	check_vitality()
 
 
@@ -212,6 +243,9 @@ func heal_full() -> void:
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
 		peak_y = global_position.y
+		if camera_feel != null:
+			camera_feel.reset()
+		_apply_camera()
 		return
 	if is_local:
 		var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -245,9 +279,17 @@ func _physics_process(dt: float) -> void:
 			_swim(dt)
 		else:
 			_walk(dt)
-	if climb != null:
-		climb.step_camera_feel(dt)
-		_apply_camera()
+	if camera_feel != null:
+		var wind := _active_wind()
+		var wind_len := wind.length()
+		if wind_len > 4.0:
+			_wind_phase += dt
+			var w := clampf((wind_len - 4.0) / 14.0, 0.0, 1.0)
+			camera_feel.set_channel(&"wind_buffet", Vector3(sin(_wind_phase * 2.7) * 0.012 * w, cos(_wind_phase * 2.1) * 0.008 * w, 0.0), Vector3(0.0, 0.0, sin(_wind_phase * 2.3) * deg_to_rad(0.65) * w))
+		else:
+			camera_feel.clear_channel(&"wind_buffet")
+		camera_feel.step(dt)
+	_apply_camera()
 	if sprayer != null and state != DEAD: # a landing may have killed
 		var free := state != CLIMB and not (climb != null and climb.is_mantling()) # both hands are on the wall
 		sprayer.step(dt, free and bool(intent.get("siphon", false)), free and bool(intent.get("spray", false)))
@@ -349,6 +391,13 @@ func _walk(dt: float) -> void:
 			else:
 				var mult := float(land_scale.call(mat, falling, built)) if land_scale.is_valid() else 1.0
 				hurt(float(info.damage) * mult)
+			if drop >= 1.5 and state != DEAD and camera_feel != null:
+				var t := clampf((drop - 1.5) / 10.5, 0.0, 1.0)
+				var cushion := 0.45 if (mat == Mat.FOAM or mat == Mat.RUBBER) else 1.0
+				camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0,
+					Vector3(0.0, -lerpf(0.035, 0.15, t) * cushion, 0.0),
+					Vector3(-deg_to_rad(lerpf(0.4, 1.6, t)) * cushion, 0.0, 0.0))
+				camera_feel.add_trauma(lerpf(0.10, 0.55, t) * cushion, &"land")
 			landed.emit(mat, drop, built)
 	if is_on_floor():
 		peak_y = global_position.y
