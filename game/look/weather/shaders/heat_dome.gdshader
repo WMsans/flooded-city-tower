@@ -30,7 +30,7 @@ void fragment() {
 	float over = clamp(flare + squall_intensity * 0.35, 0.0, 1.0);
 	float pulse = mix(1.0, 3.4, over);
 
-	// Wide burnt-orange / ochre mirago band strongest along the horizon.
+	// Wide burnt-orange / ochre mirage band strongest along the horizon.
 	float horizon_band = 1.0 - smoothstep(0.0, 0.72, UV.y);
 
 	// Wavy vertical distortion lines that shimmy faster during thermal flares.

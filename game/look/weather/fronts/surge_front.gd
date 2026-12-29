@@ -6,7 +6,6 @@ const WALL_SHADER := preload("res://game/look/weather/shaders/surge_wall.gdshade
 const STEAM_SHADER := preload("res://game/look/weather/shaders/surge_steam.gdshader")
 const SPRAY_SHADER := preload("res://game/look/weather/shaders/fog_bank.gdshader")
 
-const SLOT_RADIUS := 2520.0
 const SHELF_COUNT := 5
 const BILLOW_COUNT := 4
 const STEAM_AMOUNT := 48
@@ -133,7 +132,6 @@ func _build() -> void:
 	_spray_mat.set_shader_parameter(&"billboard_mode", 1.0)
 	_spray_mat.set_shader_parameter(&"mist_light", SPRAY_LIGHT)
 	_spray_mat.set_shader_parameter(&"mist_deep", SPRAY_DEEP)
-	_spray_mat.set_shader_parameter(&"drift_speed", 0.30)
 	var spray_quad := QuadMesh.new()
 	spray_quad.size = Vector2(1.0, 1.0)
 	spray_quad.material = _spray_mat

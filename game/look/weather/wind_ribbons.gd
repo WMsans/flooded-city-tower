@@ -77,7 +77,8 @@ func configure(max_count: int, length: float, width: float, radius: float, rende
 
 
 ## Advances active ribbons, spawns at `rate` per second, and pushes shader state.
-func update_state(ctx: WeatherContext, rate: float, speed: float, opacity: float, tint: Color, curl_strength: float) -> void:
+func update_state(ctx: WeatherContext, rate: float, speed: float, opacity: float, tint: Color, curl_strength: float,
+		slot_dir := Vector3.ZERO) -> void:
 	if ctx == null or _ribbons.is_empty():
 		return
 	var dt := clampf(ctx.dt, 0.0, 0.1)
@@ -104,7 +105,7 @@ func update_state(ctx: WeatherContext, rate: float, speed: float, opacity: float
 		var avg_life := (SKY_LIFETIME.x + SKY_LIFETIME.y) * 0.5 if sky_mode else (LOCAL_LIFETIME.x + LOCAL_LIFETIME.y) * 0.5
 		var initial := clampi(roundi(rate * avg_life), 0, _max_count)
 		for _i in range(initial):
-			if _spawn(ctx, heading):
+			if _spawn(ctx, heading, slot_dir):
 				var age_frac := _rng.randf_range(0.05, 0.85)
 				for r in _ribbons:
 					if r.active and r.age == 0.0:
@@ -114,7 +115,7 @@ func update_state(ctx: WeatherContext, rate: float, speed: float, opacity: float
 	_spawn_accum += maxf(rate, 0.0) * dt
 	while _spawn_accum >= 1.0:
 		_spawn_accum -= 1.0
-		if not _spawn(ctx, heading):
+		if not _spawn(ctx, heading, slot_dir):
 			_spawn_accum = minf(_spawn_accum, 1.0)
 			break
 
@@ -165,7 +166,7 @@ func update_state(ctx: WeatherContext, rate: float, speed: float, opacity: float
 		mat.set_shader_parameter(&"fog_blend", fog_blend)
 
 
-func _spawn(ctx: WeatherContext, heading: Vector3) -> bool:
+func _spawn(ctx: WeatherContext, heading: Vector3, slot_dir := Vector3.ZERO) -> bool:
 	var r: Dictionary = {}
 	for entry in _ribbons:
 		if not entry.active:
@@ -175,7 +176,10 @@ func _spawn(ctx: WeatherContext, heading: Vector3) -> bool:
 		return false
 
 	if sky_mode:
-		var upwind := -heading
+		var upwind := slot_dir if slot_dir.length_squared() > 1e-6 else -heading
+		upwind.y = 0.0
+		if upwind.length_squared() < 1e-6:
+			upwind = Vector3.BACK
 		var centre := atan2(upwind.x, upwind.z)
 		var angle := centre + _rng.randf_range(-deg_to_rad(52.0), deg_to_rad(52.0))
 		r.angle = angle

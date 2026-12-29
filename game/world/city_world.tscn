@@ -24,7 +24,7 @@
 [ext_resource type="Script" uid="uid://brrcqw2huongj" path="res://game/look/underwater.gd" id="under"]
 [ext_resource type="Script" uid="uid://gjy57t31lqj0" path="res://addons/dk_voxel/water/underwater_effect.gd" id="under_fx"]
 [ext_resource type="Material" path="res://game/look/flood_material.tres" id="water"]
-[ext_resource type="Shader" path="res://game/look/sky_backdrop.gdshader" id="sky_shader"]
+[ext_resource type="Shader" uid="uid://diprhprdqi4cd" path="res://game/look/sky_backdrop.gdshader" id="sky_shader"]
 
 [sub_resource type="ShaderMaterial" id="skymat"]
 shader = ExtResource("sky_shader")

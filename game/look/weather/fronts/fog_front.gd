@@ -4,7 +4,6 @@ extends WeatherFrontPiece
 
 const BANK_SHADER := preload("res://game/look/weather/shaders/fog_bank.gdshader")
 
-const SLOT_RADIUS := 2480.0
 const STRATA_COUNT := 2
 const WISP_AMOUNT := 56
 const WISP_PRIORITY := 1
@@ -186,6 +185,13 @@ func lighting_offset(ctx: WeatherContext) -> WeatherLightingOffset:
 	off.fog_density_add = Weather.FOG * eff
 	off.fog_sky_affect = clampf(eff * 1.15, 0.0, 0.85)
 	var k := ramp * (0.35 + 0.65 * clampf(ctx.approach, 0.0, 1.0))
+	off.dir_energy_scale = lerpf(1.0, 0.86, ramp)
+	off.ambient_tint = Color(0.74, 0.80, 0.88)
+	off.ambient_tint_weight = 0.30 * k
+	off.ambient_energy_scale = lerpf(1.0, 0.92, ramp)
+	off.cel_shadow_tint = Color(0.70, 0.76, 0.86)
+	off.cel_highlight_tint = Color(0.86, 0.90, 0.96)
+	off.cel_tint_weight = 0.24 * k
 	off.fog_tint = Color(0.82, 0.86, 0.90)
 	off.fog_tint_weight = 0.42 * k
 	return off

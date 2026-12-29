@@ -10,7 +10,6 @@ uniform vec3 light_dir = vec3(0.35, 0.80, 0.45);
 uniform float sky_luminance = 1.0;
 uniform float overcast = 0.0;
 uniform float opacity = 1.0;
-uniform float approach = 0.0;
 uniform float squall_intensity = 0.35;
 uniform vec3 fog_color : source_color = vec3(0.70, 0.80, 0.92);
 uniform float fog_blend = 0.0;

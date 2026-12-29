@@ -24,7 +24,7 @@ var _spark_node: GPUParticles3D
 
 
 ## Jagged branching cel lightning bolt from `at + UP * 140` down to `at`.
-static func spawn_bolt(parent: Node3D, at: Vector3) -> void:
+static func spawn_bolt(parent: Node3D, at: Vector3, flood_y := 0.0) -> void:
 	if not _can_spawn(parent):
 		return
 	var bolt := LightningBolt.new()
@@ -34,11 +34,11 @@ static func spawn_bolt(parent: Node3D, at: Vector3) -> void:
 	parent.add_child(bolt)
 	bolt.top_level = true
 	bolt.global_position = at
-	bolt._build_bolt(parent, at)
+	bolt._build_bolt(at, flood_y)
 
 
 ## Rising electric-blue static arcs + crackle sparks marking the strike target.
-static func spawn_telegraph(parent: Node3D, at: Vector3, duration: float) -> void:
+static func spawn_telegraph(parent: Node3D, at: Vector3, duration: float, flood_y := 0.0) -> void:
 	if not _can_spawn(parent):
 		return
 	var telegraph := LightningBolt.new()
@@ -48,7 +48,7 @@ static func spawn_telegraph(parent: Node3D, at: Vector3, duration: float) -> voi
 	parent.add_child(telegraph)
 	telegraph.top_level = true
 	telegraph.global_position = at
-	telegraph._build_telegraph(parent, at)
+	telegraph._build_telegraph(at, flood_y)
 
 
 static func _can_spawn(parent: Node3D) -> bool:
@@ -61,21 +61,10 @@ static func _can_spawn(parent: Node3D) -> bool:
 	return true
 
 
-static func _flood_y(parent: Node3D) -> float:
-	if parent != null and is_instance_valid(parent):
-		var rig_node: Variant = parent.get(&"rig")
-		if rig_node is Object and is_instance_valid(rig_node):
-			var city_node: Variant = (rig_node as Object).get(&"city")
-			if city_node is CityWorld and is_instance_valid(city_node):
-				return (city_node as CityWorld).flood.level
-	return -1000000.0
-
-
-func _build_bolt(parent: Node3D, at: Vector3) -> void:
+func _build_bolt(at: Vector3, flood: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	_phase = rng.randf() * TAU
-	var flood := _flood_y(parent)
 
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -139,11 +128,10 @@ func _build_bolt(parent: Node3D, at: Vector3) -> void:
 	add_child(node)
 
 
-func _build_telegraph(parent: Node3D, at: Vector3) -> void:
+func _build_telegraph(at: Vector3, flood: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	_phase = rng.randf() * TAU
-	var flood := _flood_y(parent)
 
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()

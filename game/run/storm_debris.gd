@@ -30,6 +30,7 @@ var _pieces: Array[Dictionary] = [] ## pieces in telegraph or falling
 var _acc := {} ## player instance id -> pieces owed
 var _ray := PhysicsRayQueryParameters3D.new()
 var _rng := RandomNumberGenerator.new()
+var _visual_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -37,6 +38,7 @@ func _ready() -> void:
 	_ray.hit_back_faces = false
 	if city:
 		_rng.seed = hash(["debris", city.run_seed])
+		_visual_rng.seed = hash(["debris_visual", city.run_seed])
 
 
 ## Forces a piece to land at the sky-facing point `at` after its telegraph.
@@ -59,7 +61,7 @@ func _physics_process(dt: float) -> void:
 				var shadow: MeshInstance3D = piece.shadow
 				if is_instance_valid(shadow):
 					DebrisFront.update_telegraph_ring(shadow,
-						1.0 - clampf(float(piece.left) / TELEGRAPH, 0.0, 1.0))
+						1.0 - clampf(float(piece.left) / TELEGRAPH, 0.0, 1.0), _flood_level())
 			continue
 		piece.dist = float(piece.dist) - FALL_SPEED * dt
 		var mesh: MeshInstance3D = piece.mesh
@@ -129,18 +131,25 @@ func _begin_fall(piece: Dictionary) -> void:
 	var shadow: Node = piece.shadow
 	if is_instance_valid(shadow):
 		shadow.queue_free()
-	var mesh := DebrisFront.make_debris_chunk(_rng)
+	var mesh := DebrisFront.make_debris_chunk(_visual_rng)
+	var chunk_mat := mesh.material_override as ShaderMaterial
+	if chunk_mat != null:
+		chunk_mat.set_shader_parameter(&"flood_y", _flood_level())
 	add_child(mesh)
 	mesh.global_position = piece.at + piece.normal * FALL_HEIGHT
-	var spin := Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0))
+	var spin := Vector3(_visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0))
 	piece.spin_axis = spin.normalized() if spin.length_squared() > 0.001 else Vector3.RIGHT
-	piece.spin_speed = _rng.randf_range(3.5, 8.5)
+	piece.spin_speed = _visual_rng.randf_range(3.5, 8.5)
 	piece.mesh = mesh
 	piece.dist = FALL_HEIGHT
 
 
+func _flood_level() -> float:
+	return city.flood.level if city != null and city.flood != null else 0.0
+
+
 func _make_shadow(at: Vector3, normal: Vector3) -> MeshInstance3D:
-	var m := DebrisFront.make_telegraph_ring()
+	var m := DebrisFront.make_telegraph_ring(_flood_level())
 	add_child(m)
 	var n := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
 	DebrisFront.orient_to_normal(m, n)

@@ -6,7 +6,6 @@ const FROST_SHADER := preload("res://game/look/weather/shaders/frost_cloud.gdsha
 const RAIN_CURTAIN_SHADER := preload("res://game/look/weather/shaders/rain_curtain.gdshader")
 const SNOW_SHADER := preload("res://game/look/weather/shaders/snow_flake.gdshader")
 
-const SLOT_RADIUS := 2500.0
 const CURTAIN_HEIGHT := 440.0
 const CURTAIN_ARC := deg_to_rad(56.0)
 const SNOW_AMOUNT := 380

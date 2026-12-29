@@ -5,7 +5,6 @@ uniform vec3 mist_light : source_color = vec3(0.94, 0.96, 0.99);
 uniform vec3 mist_deep : source_color = vec3(0.76, 0.82, 0.90);
 uniform vec3 fog_color : source_color = vec3(0.70, 0.80, 0.92);
 uniform float fog_blend = 0.0;
-uniform vec3 light_dir = vec3(0.35, 0.80, 0.45);
 uniform float sky_luminance = 1.0;
 uniform float overcast = 0.0;
 uniform float opacity = 1.0;

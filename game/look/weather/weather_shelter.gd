@@ -7,7 +7,7 @@ const CELL_STEP := 4.0
 const ROOF_RAY := 28.0
 const UPDATE_HZ := 12.0
 const OPEN_SKY := 100000.0
-const HALF := GRID_SIZE / 2
+const HALF := GRID_SIZE >> 1
 
 var roofed := false
 var roof_y := OPEN_SKY
@@ -54,7 +54,7 @@ func update(city: CityWorld, pos: Vector3, heading: Vector3, dt: float) -> void:
 		var idx := _scan
 		_scan = (_scan + 1) % (GRID_SIZE * GRID_SIZE)
 		var ix := idx % GRID_SIZE
-		var iz := idx / GRID_SIZE
+		var iz := floori(float(idx) / float(GRID_SIZE))
 		var wx := grid_origin_xz.x + (ix - HALF) * CELL_STEP
 		var wz := grid_origin_xz.y + (iz - HALF) * CELL_STEP
 		var hit := city.world.raycast(Vector3(wx, pos.y, wz) + Vector3.UP * 0.5, Vector3.UP, ROOF_RAY)
@@ -77,14 +77,13 @@ func _shift_grid(origin: Vector2) -> void:
 		var old := _heights.duplicate()
 		for iz in GRID_SIZE:
 			for ix in GRID_SIZE:
-				var ox := ix - dx
-				var oz := iz - dz
+				var ox := ix + dx
+				var oz := iz + dz
 				if ox >= 0 and ox < GRID_SIZE and oz >= 0 and oz < GRID_SIZE:
 					_heights[iz * GRID_SIZE + ix] = old[oz * GRID_SIZE + ox]
 				else:
 					_heights[iz * GRID_SIZE + ix] = OPEN_SKY
 	grid_origin_xz = origin
-	_scan = 0
 	_sync_image()
 	roof_height_tex.update(_img)
 

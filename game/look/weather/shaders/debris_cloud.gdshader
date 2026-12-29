@@ -11,8 +11,18 @@ uniform float overcast = 0.0;
 uniform float opacity = 1.0;
 uniform vec3 fog_color : source_color = vec3(0.70, 0.80, 0.92);
 uniform float fog_blend = 0.0;
+uniform float flood_y = 0.0;
+
+varying float world_y;
+
+void vertex() {
+	world_y = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+}
 
 void fragment() {
+	if (world_y < flood_y) {
+		discard;
+	}
 	vec3 n = normalize(NORMAL);
 	vec3 l = normalize((VIEW_MATRIX * vec4(normalize(light_dir), 0.0)).xyz);
 	float ndl = dot(n, l);

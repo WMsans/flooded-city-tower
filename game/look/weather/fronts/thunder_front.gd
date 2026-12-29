@@ -7,7 +7,7 @@ const RAIN_CURTAIN_SHADER := preload("res://game/look/weather/shaders/rain_curta
 
 const SLOT_RADIUS := 2500.0
 const OVERHEAD_RADIUS := 700.0
-const ANVIL_UPRIGHT := 370.0
+const ANVIL_UPRIGHT := 370.0 ## Horizon anvil crown height; the rain curtain reaches the waterline.
 const ANVIL_OVERHEAD := 860.0
 const CURTAIN_HEIGHT := 420.0
 const CURTAIN_ARC := deg_to_rad(52.0)
@@ -30,6 +30,7 @@ var _local: RainFront.LocalRain
 var _rng := RandomNumberGenerator.new()
 var _sheet_timer := 1.0
 var _sheet_flash := 0.0
+var _flood_level := 0.0
 
 
 func setup(ctx: WeatherContext) -> void:
@@ -84,6 +85,7 @@ func update_state(ctx: WeatherContext) -> void:
 	var advance := smoothstep(0.55, 1.0, approach)
 	var sky_vis := smoothstep(0.0, 0.30, approach)
 	var ramp := clampf(ctx.ramp, 0.0, 1.0)
+	_flood_level = ctx.flood_level
 	var alt := clampf(ctx.altitude_visual, 0.0, 1.0)
 	var squall := clampf(ctx.squall_intensity, 0.0, 1.0)
 
@@ -134,11 +136,11 @@ func update_state(ctx: WeatherContext) -> void:
 
 
 func on_strike_warned(at: Vector3) -> void:
-	LightningBolt.spawn_telegraph(self, at, Weather.STRIKE_TELEGRAPH)
+	LightningBolt.spawn_telegraph(self, at, Weather.STRIKE_TELEGRAPH, _flood_level)
 
 
 func on_strike_resolved(at: Vector3) -> void:
-	LightningBolt.spawn_bolt(self, at)
+	LightningBolt.spawn_bolt(self, at, _flood_level)
 	if rig != null and is_instance_valid(rig) and rig.has_method(&"pulse_flash"):
 		rig.call(&"pulse_flash", 0.95, Color(0.78, 0.86, 1.0))
 

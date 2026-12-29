@@ -147,6 +147,11 @@ func clear() -> void:
 	_sky_flash = 0.0
 	_sky_flash_color = Color(0.82, 0.90, 1.0)
 	_squall_intensity = 0.35
+	_approach = 0.0
+	_time = 0.0
+	_last_phase = -1
+	_dawn_elapsed = 0.0
+	_dawn_start = 0.0
 	_blended = WeatherLightingOffset.new()
 	_restore_fog()
 
@@ -240,7 +245,7 @@ func _build_context(dt: float, squall_phase: StringName) -> WeatherContext:
 	ctx.fog_blend = clampf(_blended.fog_density_add / maxf(Weather.FOG, 0.0001), 0.0, 1.0)
 
 	ctx.approach = _approach
-	ctx.ramp = weather.ramp()
+	ctx.ramp = clampf(_approach, 0.0, 1.0) if clock.phase == RunClock.DAWN else weather.ramp()
 	ctx.squall_phase = squall_phase
 	ctx.squall_intensity = _squall_intensity
 	ctx.altitude_visual = weather.body_strength_at(focus.y)

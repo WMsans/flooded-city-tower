@@ -163,7 +163,7 @@ func update_state(ctx: WeatherContext) -> void:
 		mat.set_shader_parameter(&"opacity", opacity)
 
 	_sky_ribbons.visible = sky_vis > 0.01
-	_sky_ribbons.update_state(ctx, 2.2 * sky_vis, 115.0, 0.95 * sky_vis, RIBBON_TINT, 1.05)
+	_sky_ribbons.update_state(ctx, 2.2 * sky_vis, 115.0, 0.95 * sky_vis, RIBBON_TINT, 1.05, upwind)
 
 	var swell := clampf((squall - 0.35) / 0.65, 0.0, 1.0)
 	var rate := lerpf(10.0, 38.0, swell)

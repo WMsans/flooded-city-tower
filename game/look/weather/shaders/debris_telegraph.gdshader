@@ -6,8 +6,18 @@ uniform vec3 outer_color : source_color = vec3(0.06, 0.05, 0.05);
 uniform vec3 ring_color : source_color = vec3(1.0, 0.34, 0.08);
 uniform vec3 inner_color : source_color = vec3(1.0, 0.76, 0.28);
 uniform float opacity = 1.0;
+uniform float flood_y = 0.0;
+
+varying float world_y;
+
+void vertex() {
+	world_y = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+}
 
 void fragment() {
+	if (world_y < flood_y) {
+		discard;
+	}
 	vec2 p = UV * 2.0 - 1.0;
 	float r = length(p);
 

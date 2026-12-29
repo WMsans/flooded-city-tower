@@ -6,7 +6,6 @@ const DEBRIS_SHADER := preload("res://game/look/weather/shaders/debris_cloud.gds
 const RAIN_CURTAIN_SHADER := preload("res://game/look/weather/shaders/rain_curtain.gdshader")
 const TELEGRAPH_SHADER := preload("res://game/look/weather/shaders/debris_telegraph.gdshader")
 
-const SLOT_RADIUS := 2500.0
 const CURTAIN_HEIGHT := 480.0
 const CURTAIN_ARC := deg_to_rad(54.0)
 const CURTAIN_COLS := 32
@@ -120,12 +119,14 @@ func update_state(ctx: WeatherContext) -> void:
 		mat.set_shader_parameter(&"rim_color", RIM_COLOR)
 		mat.set_shader_parameter(&"overcast", overcast)
 		mat.set_shader_parameter(&"opacity", opacity)
+		mat.set_shader_parameter(&"flood_y", ctx.flood_level)
 
 	var storm := _resolve_storm()
 	if storm != null:
 		for chunk_mat in _chunk_mats:
 			apply_sky_common(chunk_mat, ctx)
 			chunk_mat.set_shader_parameter(&"overcast", overcast)
+			chunk_mat.set_shader_parameter(&"flood_y", ctx.flood_level)
 
 	var curtain_opacity := sky_vis * (1.0 - advance) * lerpf(0.78, 1.0, squall)
 	_curtain.visible = curtain_opacity >= 0.02
@@ -247,7 +248,7 @@ static func make_debris_chunk(rng: RandomNumberGenerator) -> MeshInstance3D:
 
 
 ## Flat ground-hugging 1.5 x 1.5 m landing telegraph quad, ready to orient to a surface normal.
-static func make_telegraph_ring() -> MeshInstance3D:
+static func make_telegraph_ring(flood_y := 0.0) -> MeshInstance3D:
 	var ring := MeshInstance3D.new()
 	ring.name = &"DebrisTelegraph"
 	var quad := PlaneMesh.new()
@@ -256,18 +257,20 @@ static func make_telegraph_ring() -> MeshInstance3D:
 	mat.shader = TELEGRAPH_SHADER
 	mat.render_priority = 2
 	mat.set_shader_parameter(&"progress", 0.0)
+	mat.set_shader_parameter(&"flood_y", flood_y)
 	ring.mesh = quad
 	ring.material_override = mat
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return ring
 
 
-static func update_telegraph_ring(ring: MeshInstance3D, progress: float) -> void:
+static func update_telegraph_ring(ring: MeshInstance3D, progress: float, flood_y := 0.0) -> void:
 	if ring == null or not is_instance_valid(ring):
 		return
 	var mat := ring.material_override as ShaderMaterial
 	if mat != null:
 		mat.set_shader_parameter(&"progress", clampf(progress, 0.0, 1.0))
+		mat.set_shader_parameter(&"flood_y", flood_y)
 
 
 ## Orthonormal basis with local +Y aligned to the surface normal.
