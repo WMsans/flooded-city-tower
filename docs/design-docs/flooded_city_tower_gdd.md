@@ -37,7 +37,7 @@ Cutting all enemies, weapons, contraptions, and side-tools purifies the entire g
 
 ### Anti-Goals (Failure Modes to Prevent)
 * **AFK camping (bunker or barge):** Digging a static cave, spraying a closed dome, or sitting on a calm waterline raft to safely wait out a night without active building, chemistry, or movement.
-* **Free vertical traversal undermining building:** Climbing must stay the slow way up (`1.2 m/s`, both hands busy, no grip on glass, ice, wet or frosted faces), so building and launches remain worth their cost.
+* **Free vertical traversal undermining building:** Climbing must stay a tactile supporting traversal tool alongside building and launches—bounded by a light contextual grip pool, occupying both hands, and slipping on wet, frosted, oiled, ice, or glass faces—rather than an unlimited way up.
 * **Plain open-water sailing:** Flat empty seas dotted with unguarded crates where visiting a landmark feels like a chore rather than a visual pull and a tactical gamble.
 * **Additive feature creep:** Adding one-off gadgets or bespoke puzzle locks with a single "intended" key instead of systemic physical/chemical situations.
 * **Surprise weather:** Tonight's weather front must always be readable on the horizon from midday before dusk locks in.
@@ -50,7 +50,7 @@ Cutting all enemies, weapons, contraptions, and side-tools purifies the entire g
 
 ### 3.1 Movement & Vertical Routes (The Triangle Rule)
 
-Players can walk, sprint, jump (~1.7 m hop), surface-swim, mantle ledges up to `1.5 m`, and climb slowly: hold jump while pushing at a wall, let go of jump to drop. Glass, ice, and wet or frosted faces cannot be climbed, and a climber cannot siphon or spray. This is how a swimmer gets out of the water and onto an island.
+Players can walk, sprint, jump (~1.7 m hop), surface-swim, and climb: press `Space` while pushing at a wall to latch into sticky cling (hands-free afterward), `WASD` moves 4-way along the wall's surface tangents, `Shift` performs a directional lunge, `Space` kicks off the wall, and `Ctrl` drops cleanly. Proactive smooth lip mantling (up to `1.6 m`) flows into walking, and mid-air catches are speed-capped and cost grip. Wet, frosted, oiled, ice, and glass faces never hard-reject: slickness is continuous, causing rhythmic slips on wet/frosted/oiled surfaces and a continuous slide with dampened vertical lunges on glass/ice. A climber cannot siphon or spray, and a light contextual grip pool (with a short clutch-lunge grace window at zero grip) keeps climbing as a supporting way out of the water and up ruins rather than the fastest route.
 
 **The Triangle Rule — three competing ways up:**
 * **Build:** Spend tank stock spraying permanent stairs, shelves, ramps, bridges, or bounce-pads directly up any face, in any weather, leaving a route for teammates.
@@ -93,7 +93,7 @@ Every player carries one tool: the **Siphon-Sprayer**. There is no ability wheel
 
 * **Primary Hold:** Siphon / Carve into the tank (displacing existing mix proportionally when full)
 * **Secondary Hold:** Spray from the tank (**Tap:** close-range pulse)
-* **Movement:** Walk, sprint, jump, surface-swim; hold jump against a wall to climb or mantle
+* **Movement:** Walk, sprint, jump, surface-swim; `Space` + forward against a wall to sticky-cling latch/mantle, `WASD` 4-way climb, `Shift` directional lunge, `Space` wall kick-off, `Ctrl` drop
 * **Interact:** Pick up relics, revive downed teammates
 
 ---
