@@ -30,6 +30,11 @@ func set_air_fog_density(d: float) -> void:
 	_set_air(&"fog_density", d)
 
 
+## Updates above-water fog_sky_affect without clobbering underwater fog while submerged.
+func set_air_fog_sky_affect(v: float) -> void:
+	_set_air(&"fog_sky_affect", clampf(v, 0.0, 1.0))
+
+
 func _set_air(field: StringName, value: Variant) -> void:
 	if _under:
 		_saved[field] = value
