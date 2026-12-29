@@ -138,9 +138,9 @@ Dealing no longer globally shuffles and truncates to `32`; each seed fills deter
 | **Floating Island** | `crate_high` | **3** | 3 on summit/crown spot(s) |
 | **Beacon Spire** | `crate_high` | **4** | 3 on primary crown + 1 secondary upper spot |
 
-* **Total Relics Dealt:** ~**60–72** per seed (solo baseline), guaranteeing every non-skyline POI has meaningful relic rewards—never an empty Ship or Island.
-* **Guaranteed `Intake` Relics:** `4` per seed, with at least `2` below `45 m` and `1` on the anchor Sunken Island directly behind the Starter Pier.
-* **Spot Density (`Pickups.PER_SPOT`):** `crate_low`: `1` relic, `crate_mid`: `2` relics, `crate_high`: `3` relics; multi-relic spots share the spot's rolled tier, offset horizontally in a `0.9 m` ring.
+* **Total Relics Dealt:** ~**68–72** per seed (solo baseline), guaranteeing every non-skyline POI has meaningful relic rewards—never an empty Ship or Island.
+* **Guaranteed `Intake` Relics:** `4` per seed, with at least `2` below `45 m` and `1` on the anchor Sunken Island directly behind the Starter Pier (preferring a visible chest spot).
+* **Spot Density & Spacing (`CityTerrain::place_chests`, `Pickups`):** Strictly **`1` chest per spot** (no multi-relic clusters), enforcing `>= 14.0 m` minimum separation between any two visible chests (~2/3 visible across apexes, pedestals, and scenic ledges; ~1/3 physically buried inside POI-matched diggable SDF mounds unlocked via native voxel siphoning, with automatic burial fallback if a compact POI cannot fit another visible spot at `>= 14 m`).
 
 ### 5.2 Tier Drop Weights by POI Danger Tier
 Higher-risk landmarks pull players aggressively by skewing heavily toward Rare and Chaotic pools:

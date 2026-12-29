@@ -19,6 +19,7 @@ The game strictly forbids tutorials, popup tips, recipe compendiums, countdown c
 | **Storage Bar & Chemistry Badges** | Bottom-left (badges row directly above the bar) | Cream-rimmed deep-teal bar with flat sorted material fills (`amount / capacity`), cream capacity tick marks (`3–11` with `Deep Tank`), and a pooled row of cream rounded-square chemistry tiles (`fire`, `wet`, `oil`, `frost`, `charge`) across held materials. |
 | **Relic Row & Pickup Toast** | Top-left (`×N` tags) & Top-center (`3.0 s` paper toast) | Tier-colored paper relic tags + a banded paper toast on pickup, all set in Daruma Drop One. |
 | **Exposure & Hazard Vignettes** | Screen edges | Crystalline blue frost rim (Cold Snap Frost), rippling ochre shimmer (Heatwave Scorch), dark caustic pulse (Harmful Night Water), fiery edge flicker (Burning body), electric blue flash (Shock). |
+| **Chest Locator** | Bottom-right (contextual, hidden when quiet) | Borderless PEAK cream chest glyph + 1–3 chunky flat signal arcs driven by `UiJuice` / `UiFeedback` / `UiSpring` (visual only, no sound). Pings faster/stronger when moving or looking toward any unopened chest within `65 m`, shifts to warm gold/orange pinpoint within `8 m`, and vanishes when moving away or once opened. |
 | **End Card** | Full-screen overlay | Paper scouting-report card with dark-brown text and an outcome-tinted ribbon over a dark scrim, set in Daruma Drop One. |
 
 ### 1.2 Strictly Forbidden on HUD
@@ -100,18 +101,18 @@ Every physical hazard uses a distinct, non-overlapping visual and audio signatur
 ### 5.2 Scarce Resources & Relic Tier Tells
 * **Scarce `Rubber`:** Distinct deep matte charcoal with ribbed industrial tire/fender treads (visually pops against bright tan `Foam`, warm brown `Timber`, and gray `Concrete`); distinct muffled *boing-thud* when walked or jumped on.
 * **Scarce `Oil / Fuel`:** Bold weathered crimson-and-hazard-band cylinders (`Mat.FUEL` drums) and glossy black-iridescent open pools on Freighter decks.
-* **Relic World Pickups (`pickup.gd`, `pickups.gd`):**
-  * **Shared Artifact Silhouette:** A hovering faceted crystal core (`~0.45 m` diameter) at `y = 1.1 m` with gentle slow bob/rotation, grounded by a dark metallic/stone plinth ring (`~0.55 m` radius at `y = 0.08 m`), and a soft **tier-colored tapered wisp** (`bottom_radius = 0.24 m`, `top_radius = 0.06 m`, `height = 9.0 m`, `cast_shadow = OFF`).
-  * **Range (`160 m`):** Lightweight visual-only proxies spawn from `plan` decoupled from the `40 m` collision spawn, reading cleanly across bays out to `160 m` (`visibility_range_end = 160.0`, `+25 m` smooth fade margin, `VISIBILITY_RANGE_FADE_SELF`). Drowned relics (`flood.level > at.y + 2.0`) hide/free their proxy so submerged sites do not glow underwater.
-    * **Common:** Crisp **White** wisp.
-    * **Uncommon:** Vibrant **Emerald Green** wisp.
-    * **Rare:** Radiant **Gold** wisp + gentle harmonic chime when nearby.
-    * **Chaotic (Lunar):** **Pulsing Violet-Crimson** jagged wisp + low eerie resonant hum (unmistakably flagging double-edged bargains!).
-    * **Starter (`Bloody Burn`):** Distinct warm **ember-crimson** artifact/wisp on the Starter Pier tip plinth.
-  * **Opt-In Inspection:** Aiming near a relic within **`~6.0 m`** smoothly fades in a crisp world-space label (**Title** in tier color + **one-line blurb** + `[E]` prompt within `2.5 m`).
+* **Relic World Chests (`chest_visual.gd`, `pickup.gd`, `pickups.gd`):**
+  * **Physical Cel-Shaded Chests (No Glow Pillars or Floor Rings):** Imported opaque low-poly chests (`ChestV1/V2/V3.fbx` + `PolyPack_Main1.png`, `roughness = 0.85` to stay below the `0.91` leaf-scallop mask) inheriting the city's `CelEffect` color bands cleanly—with tier-distinct models and finishes:
+    * **Common:** `ChestV1` warm weathered timber/iron.
+    * **Uncommon:** `ChestV2` cool emerald-tinted chest.
+    * **Rare:** `ChestV3` tall gilded chest + subtle close-range metallic glint (`<= 18 m`, no sky beam).
+    * **Chaotic (Lunar):** `ChestV3` dark obsidian-violet chest + subtle violet-crimson emissive lock accent.
+    * **Starter (`Bloody Burn`):** `ChestV2` warm ember-crimson chest resting openly on the Starter Pier tip plinth.
+  * **Spaced Visible vs. Native-Dig Buried Mix (~2/3 Visible, ~1/3 Buried):** Visible chests enforce `>= 14 m` minimum separation (`1` chest per spot—no tight multi-relic clusters) and render lightweight static distant proxies out to `110 m` (`+20 m` fade margin, hidden when drowned). Buried chests sit physically inside POI-matched diggable SDF mounds (Sand/Rubble/Timber/Snow/Ice) with **zero** distant proxies and unlock as soon as the player siphons away the covering voxels.
+  * **Two-Step Open & Opt-In Inspection:** Looking at an uncovered closed chest within `2.6 m` shows `[E] Open`. Pressing `E` springs the hinged lid open (`~108°`), stops locator pings for that chest, and pops out a hovering relic emblem with its world-space **Title + one-line blurb** (`<= 6.0 m`, `+ [E]` within `2.6 m`). Pressing `E` again claims the relic and leaves the empty chest open in the world; walking away leaves a Chaotic bargain safely untouched.
 
 ### 5.3 POI Pull Hierarchy — BotW "Gravity by Size" & Natural Tells
-Guidance follows *Breath of the Wild*'s **Gravity by Size**: macro skyline/silhouette → natural `~550 m` dark Freighter smoke columns → recognizable POI shapes → mid-range `160 m` relic artifacts → close-up material tells. **No artificial glowing/shining VFX beacons** are placed on POIs (no frost-glow pillars, no neon island beacons, no Spire VFX overhaul).
+Guidance follows *Breath of the Wild*'s **Gravity by Size**: macro skyline/silhouette → natural `~550 m` dark Freighter smoke columns → recognizable POI shapes → mid-range `110 m` physical chest silhouettes & `65 m` contextual PEAK chest locator → close-up material tells. **No artificial glowing/shining VFX beacons** are placed on POIs (no frost-glow pillars, no neon island beacons, no Spire VFX overhaul).
 * **Beacon Spire:** Towering `215–290 m` needle visible from Dawn 1 anywhere on the map; its existing live lightning mast arcs are an elemental hazard tell, not an artificial guidance beacon, and its upper-crown apex relics reveal at `160 m`.
 * **Floating Islands:** High sky silhouettes (`135–195 m`) ringed by drifting mist halos and gleaming glass/steel undersides, pulling via scale, silhouette, and summit apex relic reveals.
 * **Fractured Seawalls / Cryo-Vaults:** Monumental horizontal barrier wall spilling natural shimmering pale-cyan frost plumes downward, with upper-bastion apex relics visible at `160 m`.
