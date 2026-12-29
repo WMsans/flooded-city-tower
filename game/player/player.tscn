@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://blce8hpxlskr5" path="res://game/player/player.gd" id="player"]
 [ext_resource type="Script" path="res://game/player/siphon_sprayer.gd" id="sprayer"]
 [ext_resource type="Script" path="res://game/player/camera_feel.gd" id="camera_feel"]
+[ext_resource type="Script" path="res://game/look/siphon_vfx.gd" id="siphon_vfx"]
 
 [sub_resource type="CapsuleShape3D" id="shape"]
 radius = 0.35
@@ -34,3 +35,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
 
 [node name="Sprayer" type="Node" parent="." unique_id=1942761994]
 script = ExtResource("sprayer")
+
+[node name="SiphonVfx" type="Node3D" parent="."]
+script = ExtResource("siphon_vfx")
