@@ -62,7 +62,7 @@ metadata/_custom_type_script = "uid://cikygxap5rgqn"
 
 [node name="Player" parent="." unique_id=1980384377 instance=ExtResource("player")]
 
-[node name="Flames" type="GPUParticles3D" parent="." unique_id=681094420 node_paths=PackedStringArray("world", "camera")]
+[node name="Flames" type="GPUParticles3D" parent="." unique_id=681094420 node_paths=PackedStringArray("world", "camera", "atmosphere")]
 emitting = false
 amount = 576
 lifetime = 0.6
@@ -71,6 +71,7 @@ draw_pass_1 = SubResource("QuadMesh_flame")
 script = ExtResource("flames")
 world = NodePath("../City/World")
 camera = NodePath("../Player/Camera")
+atmosphere = NodePath("../Atmosphere")
 
 [node name="Creative" parent="." unique_id=1739613208 instance=ExtResource("creative")]
 
