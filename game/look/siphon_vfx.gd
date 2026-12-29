@@ -12,9 +12,9 @@ const INTAKE_LOCAL := Vector3(0.32, -0.26, -0.62)
 
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
 const WATER_GLOB_SHADER := preload("res://game/look/siphon/water_glob.gdshader")
-const SMOKE_TEX := preload("res://game/look/atmosphere/textures/smoke_puff_a.png")
-const MIST_TEX := preload("res://game/look/atmosphere/textures/mist_puff_a.png")
-const NOISE_TEX := preload("res://game/look/atmosphere/textures/cloud_noise_a.png")
+const BILLOW_TEX := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
+const WISP_TEX := preload("res://game/look/atmosphere/textures/wisp_noise_a.png")
+const CURL_TEX := preload("res://game/look/atmosphere/textures/smoke_curl_normal.png")
 
 var _player: Player
 var _headless := false
@@ -149,37 +149,40 @@ static func _make_water_glob_mesh(variant: int) -> ArrayMesh:
 
 
 func _build_fx() -> void:
-	_dust_mat = _make_mist_material(SMOKE_TEX, Color(0.84, 0.83, 0.80), Color(1.0, 1.0, 1.0),
-		Color(1.0, 0.98, 0.94), 0.72, 1.0, 0.14, 0.15, 0.45, 0.65)
+	_dust_mat = _make_mist_material(Color(0.78, 0.77, 0.74), Color(1.0, 0.99, 0.96),
+		Color(1.0, 0.98, 0.94), 0.48, 0.18, 0.15, 0.45, 0.55)
 	_dust_mm = _make_quad_multimesh(_dust_mat, MAX_DUST)
 	_dust_node = _make_multimesh_node(&"SiphonDustPuffs", _dust_mm)
 	_dust_puffs = _init_puff_pool(MAX_DUST, _dust_mm)
 
-	_splash_mat = _make_mist_material(MIST_TEX, Color(0.56, 0.84, 0.94), Color(0.94, 0.99, 1.0),
-		Color(0.96, 1.0, 1.0), 0.78, 0.0, 0.12, 0.12, 0.38, 1.1)
+	_splash_mat = _make_mist_material(Color(0.56, 0.84, 0.94), Color(0.94, 0.99, 1.0),
+		Color(0.96, 1.0, 1.0), 0.56, 0.16, 0.12, 0.38, 0.85)
 	_splash_mm = _make_quad_multimesh(_splash_mat, MAX_SPLASH)
 	_splash_node = _make_multimesh_node(&"SiphonSplashPuffs", _splash_mm)
 	_splash_puffs = _init_puff_pool(MAX_SPLASH, _splash_mm)
 
-func _make_mist_material(puff_tex: Texture2D, base_col: Color, lit_col: Color, rim_col: Color,
-		opacity: float, use_puff_rgb: float, soft_fade: float, near_start: float, near_end: float,
+func _make_mist_material(base_col: Color, lit_col: Color, rim_col: Color,
+		opacity: float, soft_fade: float, near_start: float, near_end: float,
 		spin: float) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = MIST_SHADER
 	mat.render_priority = 2
-	mat.set_shader_parameter(&"puff_tex", puff_tex)
-	mat.set_shader_parameter(&"noise_tex", NOISE_TEX)
+	mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
+	mat.set_shader_parameter(&"envelope_power", 2.35)
+	mat.set_shader_parameter(&"noise_tex", BILLOW_TEX)
+	mat.set_shader_parameter(&"detail_tex", WISP_TEX)
+	mat.set_shader_parameter(&"curl_tex", CURL_TEX)
+	mat.set_shader_parameter(&"warp_strength", 0.065)
 	mat.set_shader_parameter(&"use_instance_custom", 1.0)
 	mat.set_shader_parameter(&"use_shelter", 0.0)
-	mat.set_shader_parameter(&"use_puff_rgb", use_puff_rgb)
 	mat.set_shader_parameter(&"base_color", base_col)
 	mat.set_shader_parameter(&"lit_color", lit_col)
 	mat.set_shader_parameter(&"rim_color", rim_col)
 	mat.set_shader_parameter(&"rim_strength", 0.24)
 	mat.set_shader_parameter(&"opacity", opacity)
 	mat.set_shader_parameter(&"erode_amount", 0.04)
-	mat.set_shader_parameter(&"erode_strength", 0.58)
-	mat.set_shader_parameter(&"erode_softness", 0.32)
+	mat.set_shader_parameter(&"erode_strength", 0.46)
+	mat.set_shader_parameter(&"erode_softness", 0.50)
 	mat.set_shader_parameter(&"rotate_by_phase", TAU)
 	mat.set_shader_parameter(&"spin_speed", spin)
 	mat.set_shader_parameter(&"soft_fade_dist", soft_fade)

@@ -1,13 +1,14 @@
 class_name DebrisVfx
 extends RefCounted
 ## Lightweight shared falling-debris visuals consumed by StormDebris.
-## Uses soft feathered shadow_disc.png telegraphs, scene-lit rubble shards, and smoke_puff_a.png impact bursts.
+## Uses soft feathered shadow_disc.png telegraphs, scene-lit rubble shards, and BotW-style airy dust impact bursts.
 
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
 const STREAK_SHADER := preload("res://game/look/atmosphere/shaders/soft_streak.gdshader")
 const SHADOW_TEX := preload("res://game/look/atmosphere/textures/shadow_disc.png")
-const SMOKE_TEX := preload("res://game/look/atmosphere/textures/smoke_puff_a.png")
-const NOISE_TEX := preload("res://game/look/atmosphere/textures/cloud_noise_a.png")
+const BILLOW_TEX := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
+const WISP_TEX_NOISE := preload("res://game/look/atmosphere/textures/wisp_noise_a.png")
+const CURL_TEX := preload("res://game/look/atmosphere/textures/smoke_curl_normal.png")
 const DUST_TEX := preload("res://game/look/atmosphere/textures/dust_mote.png")
 const WISP_TEX := preload("res://game/look/atmosphere/textures/wind_wisp.png")
 
@@ -51,6 +52,7 @@ void fragment() {
 
 static var _shadow_shader: Shader
 static var _smoke_ramp: GradientTexture1D
+static var _smoke_scale: CurveTexture
 static var _spark_ramp: GradientTexture1D
 
 
@@ -151,7 +153,7 @@ static func make_debris_chunk(rng: RandomNumberGenerator) -> MeshInstance3D:
 	return chunk
 
 
-## Self-freeing soft smoke_puff_a.png dust cloud + warm spark burst on impact.
+## Self-freeing BotW-style airy dust cloud + warm spark burst on impact.
 static func spawn_impact_burst(parent: Node3D, at: Vector3, normal: Vector3) -> void:
 	if parent == null or not is_instance_valid(parent):
 		return
@@ -166,25 +168,29 @@ static func spawn_impact_burst(parent: Node3D, at: Vector3, normal: Vector3) -> 
 	parent.add_child(root)
 	root.global_position = at + n * 0.12
 
-	# Soft volumetric dust/smoke puffs.
+	# Soft airy dust/smoke cloud.
 	var smoke_mat := ShaderMaterial.new()
 	smoke_mat.shader = MIST_SHADER
 	smoke_mat.render_priority = 2
-	smoke_mat.set_shader_parameter(&"puff_tex", SMOKE_TEX)
-	smoke_mat.set_shader_parameter(&"noise_tex", NOISE_TEX)
-	smoke_mat.set_shader_parameter(&"use_puff_rgb", 1.0)
+	smoke_mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
+	smoke_mat.set_shader_parameter(&"envelope_power", 2.35)
+	smoke_mat.set_shader_parameter(&"noise_tex", BILLOW_TEX)
+	smoke_mat.set_shader_parameter(&"detail_tex", WISP_TEX_NOISE)
+	smoke_mat.set_shader_parameter(&"curl_tex", CURL_TEX)
+	smoke_mat.set_shader_parameter(&"warp_strength", 0.07)
 	smoke_mat.set_shader_parameter(&"use_instance_custom", 0.0)
 	smoke_mat.set_shader_parameter(&"use_shelter", 0.0)
-	smoke_mat.set_shader_parameter(&"base_color", Color(0.32, 0.28, 0.24))
-	smoke_mat.set_shader_parameter(&"lit_color", Color(0.68, 0.60, 0.49))
-	smoke_mat.set_shader_parameter(&"rim_color", Color(0.84, 0.72, 0.56))
-	smoke_mat.set_shader_parameter(&"rim_strength", 0.25)
-	smoke_mat.set_shader_parameter(&"opacity", 0.78)
+	smoke_mat.set_shader_parameter(&"base_color", Color(0.38, 0.34, 0.29))
+	smoke_mat.set_shader_parameter(&"lit_color", Color(0.72, 0.65, 0.54))
+	smoke_mat.set_shader_parameter(&"rim_color", Color(0.86, 0.76, 0.60))
+	smoke_mat.set_shader_parameter(&"rim_strength", 0.24)
+	smoke_mat.set_shader_parameter(&"opacity", 0.44)
 	smoke_mat.set_shader_parameter(&"erode_amount", 0.04)
-	smoke_mat.set_shader_parameter(&"erode_strength", 0.58)
-	smoke_mat.set_shader_parameter(&"soft_fade_dist", 1.2)
+	smoke_mat.set_shader_parameter(&"erode_strength", 0.46)
+	smoke_mat.set_shader_parameter(&"erode_softness", 0.52)
+	smoke_mat.set_shader_parameter(&"soft_fade_dist", 1.5)
 	smoke_mat.set_shader_parameter(&"near_fade_start", 0.4)
-	smoke_mat.set_shader_parameter(&"near_fade_end", 1.3)
+	smoke_mat.set_shader_parameter(&"near_fade_end", 1.4)
 
 	var smoke_quad := QuadMesh.new()
 	smoke_quad.size = Vector2(1.0, 1.0)
@@ -200,14 +206,18 @@ static func spawn_impact_burst(parent: Node3D, at: Vector3, normal: Vector3) -> 
 	smoke_proc.gravity = Vector3(0.0, 0.8, 0.0)
 	smoke_proc.damping_min = 3.0
 	smoke_proc.damping_max = 5.0
-	smoke_proc.scale_min = 0.85
+	smoke_proc.scale_min = 0.95
 	smoke_proc.scale_max = 1.65
+	smoke_proc.scale_curve = _get_smoke_scale()
 	smoke_proc.color_ramp = _get_smoke_ramp()
+	smoke_proc.turbulence_enabled = true
+	smoke_proc.turbulence_noise_strength = 0.55
+	smoke_proc.turbulence_noise_scale = 2.6
 
 	var smoke := GPUParticles3D.new()
 	smoke.name = &"SmokePuffs"
-	smoke.amount = 10
-	smoke.lifetime = 0.72
+	smoke.amount = 14
+	smoke.lifetime = 0.78
 	smoke.one_shot = true
 	smoke.explosiveness = 0.95
 	smoke.local_coords = false
@@ -286,6 +296,19 @@ static func _get_smoke_ramp() -> GradientTexture1D:
 		_smoke_ramp = GradientTexture1D.new()
 		_smoke_ramp.gradient = g
 	return _smoke_ramp
+
+
+static func _get_smoke_scale() -> CurveTexture:
+	if _smoke_scale == null:
+		var c := Curve.new()
+		c.min_value = 0.0
+		c.max_value = 2.3
+		c.add_point(Vector2(0.0, 0.70))
+		c.add_point(Vector2(0.45, 1.50))
+		c.add_point(Vector2(1.0, 2.10))
+		_smoke_scale = CurveTexture.new()
+		_smoke_scale.curve = c
+	return _smoke_scale
 
 
 static func _get_spark_ramp() -> GradientTexture1D:

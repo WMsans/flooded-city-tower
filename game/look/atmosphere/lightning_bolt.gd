@@ -6,8 +6,9 @@ extends Node3D
 const BOLT_SHADER := preload("res://game/look/atmosphere/shaders/lightning_bolt.gdshader")
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
 const TRAIL_TEX := preload("res://game/look/atmosphere/textures/lightning_trail.png")
-const MIST_TEX := preload("res://game/look/atmosphere/textures/mist_puff_a.png")
-const NOISE_TEX := preload("res://game/look/atmosphere/textures/cloud_noise_a.png")
+const BILLOW_TEX := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
+const WISP_TEX := preload("res://game/look/atmosphere/textures/wisp_noise_a.png")
+const CURL_TEX := preload("res://game/look/atmosphere/textures/smoke_curl_normal.png")
 
 const BOLT_HEIGHT := 140.0
 const BOLT_LIFETIME := 0.28
@@ -148,12 +149,16 @@ func _build_bolt(at: Vector3, flood: float) -> void:
 	_bolt_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_bolt_node)
 
-	# Brief soft illuminated impact mist puff hugging the strike point.
+	# Brief soft illuminated impact mist bloom hugging the strike point.
 	_mist_mat = ShaderMaterial.new()
 	_mist_mat.shader = MIST_SHADER
 	_mist_mat.render_priority = BOLT_PRIORITY - 1
-	_mist_mat.set_shader_parameter(&"puff_tex", MIST_TEX)
-	_mist_mat.set_shader_parameter(&"noise_tex", NOISE_TEX)
+	_mist_mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
+	_mist_mat.set_shader_parameter(&"envelope_power", 2.3)
+	_mist_mat.set_shader_parameter(&"noise_tex", BILLOW_TEX)
+	_mist_mat.set_shader_parameter(&"detail_tex", WISP_TEX)
+	_mist_mat.set_shader_parameter(&"curl_tex", CURL_TEX)
+	_mist_mat.set_shader_parameter(&"warp_strength", 0.07)
 	_mist_mat.set_shader_parameter(&"base_color", Color(0.54, 0.62, 0.96))
 	_mist_mat.set_shader_parameter(&"lit_color", Color(1.0, 0.97, 0.86))
 	_mist_mat.set_shader_parameter(&"rim_color", Color(1.0, 0.98, 0.88))
@@ -168,7 +173,8 @@ func _build_bolt(at: Vector3, flood: float) -> void:
 	_mist_mat.set_shader_parameter(&"flood_y", flood - 0.1)
 	_mist_mat.set_shader_parameter(&"water_fade_dist", 0.6)
 	_mist_mat.set_shader_parameter(&"erode_amount", 0.05)
-	_mist_mat.set_shader_parameter(&"erode_strength", 0.52)
+	_mist_mat.set_shader_parameter(&"erode_strength", 0.46)
+	_mist_mat.set_shader_parameter(&"erode_softness", 0.52)
 
 	var puff_quad := QuadMesh.new()
 	puff_quad.size = Vector2(1.0, 1.0)
