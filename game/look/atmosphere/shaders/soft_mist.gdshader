@@ -143,7 +143,7 @@ void fragment() {
 	if (use_gaussian_envelope > 0.5) {
 		vec2 p = UV * 2.0 - 1.0;
 		float r2 = dot(p, p);
-		env = exp(-r2 * max(envelope_power, 0.5)) * smoothstep(1.0, 0.10, sqrt(r2));
+		env = exp(-r2 * max(envelope_power, 0.5)) * (1.0 - smoothstep(0.10, 1.0, sqrt(r2)));
 	} else {
 		env = texture(puff_tex, UV).a;
 	}
@@ -183,6 +183,11 @@ void fragment() {
 	}
 
 	// World-space soft-wrap dome lighting locked to sun & sky (never spins with rotating quads).
+	// Attenuate sun direction & backscatter below the horizon so night mist falls back cleanly to sky-up wrap.
+	float sun_len = length(atmo_sun_dir);
+	vec3 sdir = sun_len > 1e-4 ? (atmo_sun_dir / sun_len) : vec3(0.0, 1.0, 0.0);
+	float sun_above = smoothstep(-0.05, 0.15, sdir.y);
+
 	vec3 n_cam = normalize(vec3(
 		v_dome_xy.x + (n1 - 0.5) * 0.24,
 		v_dome_xy.y + (n2 - 0.5) * 0.24,
@@ -190,15 +195,13 @@ void fragment() {
 	));
 	float sun_wrap = clamp(dot(n_cam, v_sun_local) * 0.5 + 0.5, 0.0, 1.0);
 	float sky_wrap = clamp(dot(n_cam, v_up_local) * 0.5 + 0.5, 0.0, 1.0);
-	float lit_k = clamp(mix(sky_wrap, sun_wrap, clamp(sun_lit_weight, 0.0, 1.0)) * 0.78 + v_tint_mix * 0.22, 0.0, 1.0);
+	float lit_k = clamp(mix(sky_wrap, sun_wrap, clamp(sun_lit_weight, 0.0, 1.0) * sun_above) * 0.78 + v_tint_mix * 0.22, 0.0, 1.0);
 	vec3 col = mix(base_color, lit_color, smoothstep(0.08, 0.92, lit_k));
 
 	float edge = clamp(1.0 - mask * 0.70, 0.0, 1.0);
-	float sun_len = length(atmo_sun_dir);
-	vec3 sdir = sun_len > 1e-4 ? (atmo_sun_dir / sun_len) : vec3(0.0, 1.0, 0.0);
 	vec3 ray_dir = normalize(v_world_pos - CAMERA_POSITION_WORLD);
 	float cos_sun = clamp(dot(ray_dir, sdir), 0.0, 1.0);
-	float backscatter = pow(cos_sun, 3.0) * backscatter_strength * (1.0 - mask * 0.45);
+	float backscatter = pow(cos_sun, 3.0) * backscatter_strength * sun_above * (1.0 - mask * 0.45);
 	col += rim_color * (rim_strength * edge * (0.35 + 0.65 * lit_k) + backscatter);
 
 	col *= COLOR.rgb * max(emissive_gain, 0.0);

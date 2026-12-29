@@ -209,6 +209,8 @@ func _ensure_built() -> void:
 	var rain_mist_proc := _make_box_proc(Vector3(19.0, 1.6, 19.0), Vector3.RIGHT, 0.8, 2.2, 6.5, 11.5, mist_ramp)
 	rain_mist_proc.spread = 42.0
 	rain_mist_proc.gravity = Vector3(0.0, 0.14, 0.0)
+	rain_mist_proc.angle_min = -180.0
+	rain_mist_proc.angle_max = 180.0
 	rain_mist_proc.scale_curve = _make_scale_curve(0.70, 1.15, 1.45)
 	rain_mist_proc.turbulence_enabled = true
 	rain_mist_proc.turbulence_noise_strength = 0.45
@@ -256,6 +258,8 @@ func _ensure_built() -> void:
 	_spindrift_proc = _make_box_proc(Vector3(20.0, 2.4, 20.0), Vector3.RIGHT, 5.5, 11.5, 5.0, 9.5, mist_ramp)
 	_spindrift_proc.spread = 24.0
 	_spindrift_proc.gravity = Vector3(0.0, -0.25, 0.0)
+	_spindrift_proc.angle_min = -180.0
+	_spindrift_proc.angle_max = 180.0
 	_spindrift_proc.scale_curve = _make_scale_curve(0.65, 1.10, 1.45)
 	_spindrift_proc.turbulence_enabled = true
 	_spindrift_proc.turbulence_noise_strength = 0.65
@@ -276,6 +280,8 @@ func _ensure_built() -> void:
 	# Fog parallax wisps
 	_fog_proc = _make_box_proc(Vector3(26.0, 9.0, 26.0), Vector3.RIGHT, 0.45, 1.15, 14.0, 24.0, mist_ramp)
 	_fog_proc.spread = 48.0
+	_fog_proc.angle_min = -180.0
+	_fog_proc.angle_max = 180.0
 	_fog_proc.scale_curve = _make_scale_curve(0.75, 1.15, 1.40)
 	_fog_proc.turbulence_enabled = true
 	_fog_proc.turbulence_noise_strength = 0.30
@@ -294,6 +300,8 @@ func _ensure_built() -> void:
 	_surge_proc = _make_box_proc(Vector3(20.0, 1.8, 20.0), Vector3.UP, 1.6, 3.4, 5.5, 10.5, mist_ramp)
 	_surge_proc.spread = 32.0
 	_surge_proc.gravity = Vector3(0.0, 0.55, 0.0)
+	_surge_proc.angle_min = -180.0
+	_surge_proc.angle_max = 180.0
 	_surge_proc.scale_curve = _make_scale_curve(0.65, 1.20, 1.55)
 	_surge_proc.turbulence_enabled = true
 	_surge_proc.turbulence_noise_strength = 0.75
@@ -346,6 +354,10 @@ func _update_rain(s: AtmosphereState, dt: float, wdir: Vector3, wind_speed: floa
 		_rain_mist.amount_ratio = clampf(k, 0.08, 1.0)
 		var mist_y := maxf(s.flood_level + 1.1, s.cam_pos.y - 1.2)
 		_set_world_pos(_rain_mist, Vector3(s.cam_pos.x, mist_y, s.cam_pos.z))
+		var rain_day := _daylight_mul(s)
+		_rain_mist_mat.set_shader_parameter(&"base_color", Color(0.74, 0.82, 0.90).lerp(s.fog_world_color, 0.35) * rain_day)
+		_rain_mist_mat.set_shader_parameter(&"lit_color", Color(0.94, 0.96, 0.99).lerp(s.fog_world_color, 0.25) * rain_day)
+		_rain_mist_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(Color(1.0, 0.99, 0.96), 0.35) * rain_day)
 		_rain_mist_mat.set_shader_parameter(&"scroll_speed", Vector2(0.03 + clampf(wind_speed * 0.003, 0.0, 0.08), -0.025))
 		_rain_mist_mat.set_shader_parameter(&"opacity", clampf(0.13 * k, 0.0, 0.22))
 		_rain_mist_mat.set_shader_parameter(&"flood_y", s.flood_level)
@@ -391,6 +403,10 @@ func _update_snow(s: AtmosphereState, wdir: Vector3, squall: float, wind_atten: 
 		_spindrift.speed_scale = lerpf(0.8, 1.65, squall)
 		_spindrift_proc.direction = wdir
 		_set_world_pos(_spindrift, Vector3(s.cam_pos.x, maxf(s.flood_level + 1.4, s.cam_pos.y - 0.6), s.cam_pos.z))
+		var spin_day := _daylight_mul(s)
+		_spindrift_mat.set_shader_parameter(&"base_color", Color(0.76, 0.86, 0.96).lerp(s.fog_world_color, 0.30) * spin_day)
+		_spindrift_mat.set_shader_parameter(&"lit_color", Color(0.96, 0.98, 1.0).lerp(s.fog_world_color, 0.20) * spin_day)
+		_spindrift_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(Color(0.94, 0.98, 1.0), 0.35) * spin_day)
 		_spindrift_mat.set_shader_parameter(&"scroll_speed", Vector2(lerpf(0.07, 0.16, squall), -0.02))
 		_spindrift_mat.set_shader_parameter(&"opacity", clampf(0.22 * spk, 0.0, 0.38))
 		_spindrift_mat.set_shader_parameter(&"flood_y", s.flood_level)
@@ -426,8 +442,10 @@ func _update_fog_wisps(s: AtmosphereState, wdir: Vector3, w: float) -> void:
 	_fog_proc.direction = wdir
 	_set_world_pos(_fog_wisps, s.cam_pos)
 	var mist_tint := s.fog_world_color
+	var fog_day := _daylight_mul(s)
 	_fog_mat.set_shader_parameter(&"base_color", mist_tint * 0.88)
-	_fog_mat.set_shader_parameter(&"lit_color", mist_tint.lerp(Color.WHITE, 0.25))
+	_fog_mat.set_shader_parameter(&"lit_color", mist_tint.lerp(Color.WHITE * fog_day, 0.25))
+	_fog_mat.set_shader_parameter(&"rim_color", mist_tint.lerp(s.cloud0_rim, 0.35) * fog_day)
 	_fog_mat.set_shader_parameter(&"opacity", clampf(0.12 * k, 0.0, 0.22))
 	_fog_mat.set_shader_parameter(&"flood_y", s.flood_level)
 
@@ -633,6 +651,12 @@ func _make_mist_mat(noise: Texture2D, detail: Texture2D, scroll_a: Vector2, scro
 	mat.set_shader_parameter(&"near_fade_start", 2.2)
 	mat.set_shader_parameter(&"near_fade_end", 6.2)
 	return mat
+
+
+static func _daylight_mul(s: AtmosphereState) -> float:
+	var sun_up := clampf(s.sun_dir.y * 2.5 + 0.18, 0.0, 1.0)
+	var dl := clampf(s.ambient_energy * 0.42 + s.sun_energy * 0.45 * sun_up, 0.12, 1.15)
+	return lerpf(0.28, 1.02, clampf(dl, 0.0, 1.0))
 
 
 static func _make_scale_curve(start_s: float, mid_s: float, end_s: float) -> CurveTexture:

@@ -206,6 +206,8 @@ static func spawn_impact_burst(parent: Node3D, at: Vector3, normal: Vector3) -> 
 	smoke_proc.gravity = Vector3(0.0, 0.8, 0.0)
 	smoke_proc.damping_min = 3.0
 	smoke_proc.damping_max = 5.0
+	smoke_proc.angle_min = -180.0
+	smoke_proc.angle_max = 180.0
 	smoke_proc.scale_min = 0.95
 	smoke_proc.scale_max = 1.65
 	smoke_proc.scale_curve = _get_smoke_scale()

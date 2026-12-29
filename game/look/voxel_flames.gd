@@ -11,10 +11,10 @@ const SAMPLE_SECONDS := 0.1 ## ten samples a second for flames
 const REACH := 24.0 ## metres around the camera to look for fire
 const MAX_POINTS := 96 ## burning cells sampled per tick; the node's `amount` covers a few ticks of them
 
-const SMOKE_SAMPLE_SECONDS := 0.22 ## smoke emission cadence (reuses the flame query)
+const SMOKE_SAMPLE_SECONDS := 0.30 ## smoke emission cadence (3x flame tick; bounded within SMOKE_AMOUNT)
 const SMOKE_CELL := 1.2 ## metres per deduplication cell
 const SMOKE_MAX_PER_TICK := 12 ## hard cap per tick so dense fires stay translucent
-const SMOKE_AMOUNT := 144
+const SMOKE_AMOUNT := 160
 const SMOKE_LIFETIME := 3.4
 
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
@@ -101,6 +101,8 @@ func _build_smoke_pool() -> void:
 	proc.gravity = Vector3(0.0, 0.35, 0.0)
 	proc.damping_min = 0.35
 	proc.damping_max = 0.70
+	proc.angle_min = -180.0
+	proc.angle_max = 180.0
 	proc.scale_min = 1.05
 	proc.scale_max = 1.55
 	proc.scale_curve = _make_smoke_scale_curve()

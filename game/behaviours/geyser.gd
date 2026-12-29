@@ -182,6 +182,8 @@ func _build_column_particles() -> void:
 	proc.damping_max = 1.2
 	proc.initial_velocity_min = HEIGHT / 1.35
 	proc.initial_velocity_max = HEIGHT / 0.95
+	proc.angle_min = -180.0
+	proc.angle_max = 180.0
 	proc.scale_min = 1.1
 	proc.scale_max = 1.65
 	proc.scale_curve = _get_steam_scale()
