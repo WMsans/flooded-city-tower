@@ -5,6 +5,8 @@ extends Node3D
 static var FRONT_BUILDERS := { ## front id -> Callable returning a new WeatherFrontPiece
 	&"rain": func() -> WeatherFrontPiece: return RainFront.new(),
 	&"wind": func() -> WeatherFrontPiece: return WindFront.new(),
+	&"thunder": func() -> WeatherFrontPiece: return ThunderFront.new(),
+	&"cold": func() -> WeatherFrontPiece: return ColdFront.new(),
 }
 
 const FLASH_DECAY := 10.0
