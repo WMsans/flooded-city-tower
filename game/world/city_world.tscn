@@ -24,14 +24,14 @@
 [ext_resource type="Script" uid="uid://brrcqw2huongj" path="res://game/look/underwater.gd" id="under"]
 [ext_resource type="Script" uid="uid://gjy57t31lqj0" path="res://addons/dk_voxel/water/underwater_effect.gd" id="under_fx"]
 [ext_resource type="Material" path="res://game/look/flood_material.tres" id="water"]
+[ext_resource type="Shader" uid="uid://diprhprdqi4cd" path="res://game/look/sky_backdrop.gdshader" id="sky_shader"]
 
-[sub_resource type="ProceduralSkyMaterial" id="skymat"]
-sky_top_color = Color(0.36, 0.5, 0.72, 1)
-sky_horizon_color = Color(0.78, 0.82, 0.86, 1)
-ground_bottom_color = Color(0.55, 0.66, 0.78, 1)
-ground_horizon_color = Color(0.72, 0.82, 0.92, 1)
-sun_angle_max = 12.0
-sun_curve = 0.12
+[sub_resource type="ShaderMaterial" id="skymat"]
+shader = ExtResource("sky_shader")
+shader_parameter/sky_top_color = Color(0.36, 0.5, 0.72, 1)
+shader_parameter/sky_horizon_color = Color(0.78, 0.82, 0.86, 1)
+shader_parameter/ground_bottom_color = Color(0.55, 0.66, 0.78, 1)
+shader_parameter/ground_horizon_color = Color(0.72, 0.82, 0.92, 1)
 
 [sub_resource type="Sky" id="sky"]
 sky_material = SubResource("skymat")

@@ -5,7 +5,7 @@
 [ext_resource type="Texture2D" uid="uid://cj1yda5omghkm" path="res://addons/dk_voxel/water/water_height.tres" id="3_height"]
 
 [resource]
-render_priority = 0
+render_priority = -14
 shader = ExtResource("1_shader")
 shader_parameter/wave_speed = 1.0
 shader_parameter/wave_strength = 1.0

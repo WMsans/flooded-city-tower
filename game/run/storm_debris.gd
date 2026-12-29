@@ -1,5 +1,5 @@
 class_name StormDebris
-extends Node
+extends Node3D
 ## Falling wreckage during Storm Debris nights: a dark shadow marks each landing spot for TELEGRAPH seconds, then a
 ## fast piece falls and hits the roof (or players in the open) around the players.
 
@@ -30,6 +30,7 @@ var _pieces: Array[Dictionary] = [] ## pieces in telegraph or falling
 var _acc := {} ## player instance id -> pieces owed
 var _ray := PhysicsRayQueryParameters3D.new()
 var _rng := RandomNumberGenerator.new()
+var _visual_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -37,6 +38,7 @@ func _ready() -> void:
 	_ray.hit_back_faces = false
 	if city:
 		_rng.seed = hash(["debris", city.run_seed])
+		_visual_rng.seed = hash(["debris_visual", city.run_seed])
 
 
 ## Forces a piece to land at the sky-facing point `at` after its telegraph.
@@ -55,11 +57,17 @@ func _physics_process(dt: float) -> void:
 			piece.left = float(piece.left) - dt
 			if float(piece.left) <= 0.0:
 				_begin_fall(piece)
+			else:
+				var shadow: MeshInstance3D = piece.shadow
+				if is_instance_valid(shadow):
+					DebrisFront.update_telegraph_ring(shadow,
+						1.0 - clampf(float(piece.left) / TELEGRAPH, 0.0, 1.0), _flood_level())
 			continue
 		piece.dist = float(piece.dist) - FALL_SPEED * dt
 		var mesh: MeshInstance3D = piece.mesh
 		if is_instance_valid(mesh):
 			mesh.global_position = piece.at + piece.normal * maxf(float(piece.dist), 0.0)
+			mesh.rotate_object_local(piece.spin_axis, float(piece.spin_speed) * dt)
 		if float(piece.dist) <= 0.0:
 			if is_instance_valid(mesh):
 				mesh.queue_free()
@@ -123,36 +131,29 @@ func _begin_fall(piece: Dictionary) -> void:
 	var shadow: Node = piece.shadow
 	if is_instance_valid(shadow):
 		shadow.queue_free()
-	var mesh := MeshInstance3D.new()
-	mesh.name = &"DebrisPiece"
-	var box := BoxMesh.new()
-	box.size = Vector3(0.6, 0.5, 0.6)
-	var look := StandardMaterial3D.new()
-	look.albedo_color = Color(0.22, 0.2, 0.18)
-	box.material = look
-	mesh.mesh = box
+	var mesh := DebrisFront.make_debris_chunk(_visual_rng)
+	var chunk_mat := mesh.material_override as ShaderMaterial
+	if chunk_mat != null:
+		chunk_mat.set_shader_parameter(&"flood_y", _flood_level())
 	add_child(mesh)
 	mesh.global_position = piece.at + piece.normal * FALL_HEIGHT
+	var spin := Vector3(_visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0))
+	piece.spin_axis = spin.normalized() if spin.length_squared() > 0.001 else Vector3.RIGHT
+	piece.spin_speed = _visual_rng.randf_range(3.5, 8.5)
 	piece.mesh = mesh
 	piece.dist = FALL_HEIGHT
 
 
+func _flood_level() -> float:
+	return city.flood.level if city != null and city.flood != null else 0.0
+
+
 func _make_shadow(at: Vector3, normal: Vector3) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	m.name = &"DebrisShadow"
-	var disc := CylinderMesh.new()
-	disc.top_radius = 0.55
-	disc.bottom_radius = 0.55
-	disc.height = 0.04
-	disc.radial_segments = 16
-	var look := StandardMaterial3D.new()
-	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	look.albedo_color = Color(0.0, 0.0, 0.0, 0.55)
-	disc.material = look
-	m.mesh = disc
+	var m := DebrisFront.make_telegraph_ring(_flood_level())
 	add_child(m)
-	m.global_position = at + normal * 0.03
+	var n := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
+	DebrisFront.orient_to_normal(m, n)
+	m.global_position = at + n * 0.04
 	return m
 
 
@@ -170,6 +171,8 @@ func _impact(at: Vector3, normal: Vector3) -> void:
 			city.world.build_sphere(core, BALL, Mat.BROKEN_CONCRETE)
 		elif hits >= 3:
 			city.world.dig_sphere(core, BALL, HARD_POWER)
+	if DisplayServer.get_name() != "headless":
+		DebrisFront.spawn_impact_burst(self, at, normal)
 	_hit_players(at)
 	impacted.emit(at)
 

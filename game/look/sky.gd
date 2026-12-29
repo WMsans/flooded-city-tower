@@ -12,7 +12,6 @@ const ORBIT_TILT := deg_to_rad(27.0)
 ## Horizon fade band on sky direction Y: energy reaches 0 strictly above the horizon for pop-free shadow handoffs.
 const HORIZON_OFF := 0.015
 const HORIZON_FULL := 0.14
-const FRONT_TINT := 0.35 ## how far each front on the horizon pulls its colour
 
 ## Keyframes along normalized cycle u in [0.0, 3.0]:
 ##   DAY: 0.0..1.0 | DUSK: 1.0..2.0 (horizon crossing at 1.5) | NIGHT: 2.0..3.0 (pre-dawn crossing at 2.917) | DAWN: 3.0
@@ -158,6 +157,14 @@ func apply_cycle(phase: int, progress: float) -> void:
 	var sun_dir := body_direction(sun_angle)
 	var moon_dir := body_direction(sun_angle - PI)
 	var k := _sample_keys(u)
+	var off := _lighting_offset()
+
+	var overcast := clampf(float(off.overcast), 0.0, 1.0)
+	var dir_scale := maxf(float(off.dir_energy_scale), 0.0)
+	var flash := maxf(float(off.sky_flash), 0.0)
+	var flash_color: Color = off.sky_flash_color
+	var horizon_tint: Color = off.horizon_tint
+	var horizon_weight := clampf(float(off.horizon_tint_weight), 0.0, 1.0)
 
 	var sun_vis := smoothstep(HORIZON_OFF, HORIZON_FULL, sun_dir.y)
 	var moon_vis := smoothstep(HORIZON_OFF, HORIZON_FULL, moon_dir.y)
@@ -166,39 +173,49 @@ func apply_cycle(phase: int, progress: float) -> void:
 	if city.sun:
 		city.sun.global_basis = Basis.looking_at(-sun_dir, Vector3.UP)
 		city.sun.light_color = k.sun_c
-		city.sun.light_energy = float(k.sun_e) * sun_vis
+		city.sun.light_energy = float(k.sun_e) * sun_vis * dir_scale
 		city.sun.shadow_enabled = sun_active
 	if city.moon:
 		city.moon.global_basis = Basis.looking_at(-moon_dir, Vector3.UP)
 		city.moon.light_color = k.moon_c
-		city.moon.light_energy = float(k.moon_e) * moon_vis
+		city.moon.light_energy = float(k.moon_e) * moon_vis * dir_scale
 		city.moon.shadow_enabled = not sun_active
 
 	var env := city.environment
 	if env:
-		env.ambient_light_color = k.amb_c
-		env.ambient_light_energy = float(k.amb_e)
-		if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
-			var sky := env.sky.sky_material as ProceduralSkyMaterial
-			sky.sky_top_color = k.sky_top
-			var horizon: Color = k.sky_hor
-			if weather and weather.visible():
-				for f in weather.tonight:
-					horizon = horizon.lerp(FrontSky.TINT[f] * horizon.get_luminance() * 1.5, FRONT_TINT)
-				horizon.a = 1.0
-			sky.sky_horizon_color = horizon
-			sky.ground_bottom_color = k.gnd_bot
-			sky.ground_horizon_color = k.gnd_hor
+		var amb_c: Color = (k.amb_c as Color).lerp(off.ambient_tint, clampf(float(off.ambient_tint_weight), 0.0, 1.0))
+		env.ambient_light_color = amb_c
+		env.ambient_light_energy = minf(float(k.amb_e) * maxf(float(off.ambient_energy_scale), 0.0) + flash * 0.8, 2.0)
+		if env.sky and env.sky.sky_material is ShaderMaterial:
+			var sky := env.sky.sky_material as ShaderMaterial
+			sky.set_shader_parameter(&"sky_top_color", k.sky_top)
+			sky.set_shader_parameter(&"sky_horizon_color", k.sky_hor)
+			sky.set_shader_parameter(&"ground_bottom_color", k.gnd_bot)
+			sky.set_shader_parameter(&"ground_horizon_color", k.gnd_hor)
+			sky.set_shader_parameter(&"sun_color", k.sun_c)
+			sky.set_shader_parameter(&"sun_energy", float(k.sun_e) * sun_vis)
+			sky.set_shader_parameter(&"moon_color", k.moon_c)
+			sky.set_shader_parameter(&"moon_energy", float(k.moon_e) * moon_vis)
+			sky.set_shader_parameter(&"overcast", overcast)
+			sky.set_shader_parameter(&"star_visibility", smoothstep(1.35, 1.95, u) * (1.0 - smoothstep(2.85, 2.98, u)))
+			sky.set_shader_parameter(&"sky_flash", flash)
+			sky.set_shader_parameter(&"sky_flash_color", flash_color)
+			sky.set_shader_parameter(&"horizon_tint", horizon_tint)
+			sky.set_shader_parameter(&"horizon_tint_weight", horizon_weight)
+			sky.set_shader_parameter(&"upwind_dir", -weather.heading if weather != null else Vector3.FORWARD)
 
+	var fog_color: Color = (k.fog_c as Color).lerp(off.fog_tint, clampf(float(off.fog_tint_weight), 0.0, 1.0))
 	if city.underwater:
-		city.underwater.set_air_fog_color(k.fog_c)
+		city.underwater.set_air_fog_color(fog_color)
 	elif env:
-		env.fog_light_color = k.fog_c
+		env.fog_light_color = fog_color
 
 	if city.flood and city.flood.material:
 		var wm := city.flood.material
-		wm.set_shader_parameter(&"sky_color", k.sky_top)
-		wm.set_shader_parameter(&"sky_horizon_color", k.sky_hor)
+		var refl_top := _overcast_color(k.sky_top, overcast)
+		var refl_hor := _overcast_color((k.sky_hor as Color).lerp(horizon_tint, horizon_weight), overcast)
+		wm.set_shader_parameter(&"sky_color", _with_flash(refl_top, flash_color, flash))
+		wm.set_shader_parameter(&"sky_horizon_color", _with_flash(refl_hor, flash_color, flash))
 		city.flood.set_base_water_color(k.water_c)
 		wm.set_shader_parameter(&"caustic_strength", float(k.caustics))
 		wm.set_shader_parameter(&"wave_strength", float(k.waves))
@@ -206,7 +223,73 @@ func apply_cycle(phase: int, progress: float) -> void:
 	if _cel == null:
 		_cel = _find_cel()
 	if _cel:
-		_cel.set_look(float(k.cel_gain), float(k.cel_scale), k.cel_sh, k.cel_hi)
+		var cel_w := clampf(float(off.cel_tint_weight), 0.0, 1.0)
+		var cel_sh: Color = (k.cel_sh as Color).lerp(off.cel_shadow_tint, cel_w)
+		var cel_hi: Color = (k.cel_hi as Color).lerp(off.cel_highlight_tint, cel_w)
+		var cel_gain := clampf(float(k.cel_gain) * float(off.cel_lum_gain_mul), 0.8, 3.6)
+		var cel_scale := clampf(float(k.cel_scale) * float(off.cel_output_scale_mul), 0.28, 1.25)
+		_cel.set_look(cel_gain, cel_scale, cel_sh, cel_hi)
+
+
+## Storm lighting state from the optional WeatherRig, neutral when it is absent.
+func _lighting_offset() -> Dictionary:
+	var off := {
+		overcast = 0.0,
+		dir_energy_scale = 1.0,
+		ambient_tint = Color.WHITE,
+		ambient_tint_weight = 0.0,
+		ambient_energy_scale = 1.0,
+		sky_flash = 0.0,
+		sky_flash_color = Color(0.82, 0.90, 1.0),
+		horizon_tint = Color.WHITE,
+		horizon_tint_weight = 0.0,
+		fog_tint = Color.WHITE,
+		fog_tint_weight = 0.0,
+		cel_shadow_tint = Color.WHITE,
+		cel_highlight_tint = Color.WHITE,
+		cel_tint_weight = 0.0,
+		cel_lum_gain_mul = 1.0,
+		cel_output_scale_mul = 1.0,
+	}
+	if weather == null:
+		return off
+	var rig: Variant = weather.get(&"rig")
+	if rig == null:
+		return off
+	var src: Variant = rig
+	if rig is Object and (rig as Object).has_method(&"lighting_offset"):
+		src = (rig as Object).call(&"lighting_offset")
+	if src == null:
+		return off
+	for key: String in off:
+		var v: Variant = _offset_field(src, StringName(key))
+		if v != null:
+			off[key] = v
+	return off
+
+
+static func _offset_field(src: Variant, key: StringName) -> Variant:
+	if src is Dictionary:
+		var d := src as Dictionary
+		if d.has(key):
+			return d[key]
+		return d.get(String(key))
+	if src is Object:
+		return (src as Object).get(key)
+	return null
+
+
+static func _overcast_color(c: Color, overcast: float) -> Color:
+	var lum := c.get_luminance()
+	var storm := Color(lum, lum, lum).lerp(c, 0.3)
+	storm = Color(storm.r * 0.62, storm.g * 0.62, storm.b * 0.62, 1.0)
+	var out := c.lerp(storm, clampf(overcast, 0.0, 1.0))
+	out.a = 1.0
+	return out
+
+
+static func _with_flash(c: Color, flash_color: Color, flash: float) -> Color:
+	return Color(c.r + flash_color.r * flash, c.g + flash_color.g * flash, c.b + flash_color.b * flash, 1.0)
 
 
 static func _cycle_u(phase: int, p: float) -> float:

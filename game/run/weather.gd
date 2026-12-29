@@ -4,6 +4,7 @@ extends Node
 ## is stronger the higher above the flood. It works on the world round every player.
 
 signal strike_warned(at: Vector3) ## a bolt has picked its spot and will land after STRIKE_TELEGRAPH seconds
+signal strike_resolved(at: Vector3) ## the bolt has landed at `at`
 
 const SHELTER: Array[StringName] = [&"cold", &"debris", &"wind"] ## primaries answered by fortifying
 const RELOCATE: Array[StringName] = [&"surge", &"thunder", &"heat"] ## primaries answered by moving
@@ -55,6 +56,7 @@ static var _spots: PackedVector2Array ## every place round a player lightning lo
 
 var city: CityWorld
 var clock: RunClock
+var rig: WeatherRig
 var heading := Vector3.FORWARD ## the way tonight's front travels: it comes from the other side
 var tonight: Array[StringName] = []:
 	set(v):
@@ -66,8 +68,6 @@ var tonight: Array[StringName] = []:
 var _plan: Array = []
 var _night := 0
 var _cycle: Array[float] = [] ## seconds of each lull, squall, lull, ... tonight
-var _streaks := {} ## {player: CPUParticles3D}, the wind's white streaks round them
-var _steam_puffs := {} ## {player: CPUParticles3D}, the Surge steam round them
 var _cone := WindCone.new()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _fog := 0.0
@@ -150,10 +150,12 @@ func _ready() -> void:
 	_cone.length = BOX
 	_cone.strength = GUST
 	add_child(_cone)
-	var sky := FrontSky.new()
-	sky.name = &"FrontSky"
-	sky.weather = self
-	add_child(sky)
+	rig = WeatherRig.new()
+	rig.name = &"WeatherRig"
+	rig.weather = self
+	rig.city = city
+	rig.clock = clock
+	add_child(rig)
 	if _spots.is_empty():
 		var reach := int(STRIKE_REACH / STRIKE_STEP)
 		for x in range(-reach, reach + 1):
@@ -168,6 +170,7 @@ func _exit_tree() -> void:
 	clear()
 	if is_instance_valid(city):
 		city.underwater.set_air_fog_density(_fog)
+		city.underwater.set_air_fog_sky_affect(0.0)
 		clock.rise_scale = 1.0
 	_debris = null
 
@@ -181,8 +184,11 @@ func clear() -> void:
 	_scanned = 0
 	_strike_in = STRIKE_EVERY
 	Sight.reach = INF
+	if is_instance_valid(rig):
+		rig.clear()
 	if is_instance_valid(city):
 		city.underwater.set_air_fog_density(_fog)
+		city.underwater.set_air_fog_sky_affect(0.0)
 
 
 ## Storm Debris exists as a child only while tonight has that front.
@@ -293,8 +299,7 @@ func _physics_process(dt: float) -> void:
 	var power := gust() * ramp()
 	var players := get_tree().get_nodes_in_group(&"player")
 	_world_wide(on, players)
-	_tell_wind(players, on)
-	_surge_steam(players, on, dt)
+	_surge_steam(players, dt)
 	_cone.blowing = on and tonight.has(&"wind")
 	_cone.force_scale = power
 	if _cone.blowing:
@@ -327,7 +332,6 @@ func _world_wide(on: bool, players: Array) -> void:
 		high = maxf(high, p.global_position.y)
 	var s := strength_at(high)
 	var fog := on and tonight.has(&"fog")
-	city.underwater.set_air_fog_density(_fog + (FOG * s if fog else 0.0))
 	Sight.reach = FOG_SIGHT / s if fog else INF
 
 
@@ -381,102 +385,19 @@ func _chill(hit: Dictionary, s: float, power: float) -> void:
 				{"temperature": COLD}, LIFE, COLD_RATE * s * power, -1) # chills; never warms what is colder
 
 
-## White streaks round each player while the wind front telegraphs or blows.
-func _tell_wind(players: Array, on: bool) -> void:
-	var phase := squall()
-	var show := on and tonight.has(&"wind") and (phase == &"telegraph" or phase == &"squall")
-	var seen := {}
-	for p: Player in players:
-		seen[p] = true
-		var s: CPUParticles3D = _streaks.get(p)
-		if s == null or not is_instance_valid(s):
-			s = _make_streaks()
-			_streaks[p] = s
-		s.global_transform = Transform3D(Basis.looking_at(heading), p.global_position + Vector3.UP)
-		s.emitting = show
-	for p in _streaks.keys():
-		if seen.has(p) and is_instance_valid(p):
-			continue
-		var s: CPUParticles3D = _streaks[p]
-		if is_instance_valid(s):
-			s.queue_free()
-		_streaks.erase(p)
+## Whether the Surge squall scalds `p` under a low roof within SURGE_BAND of the flood.
+func is_surge_scalding(p: Player) -> bool:
+	var above := p.global_position.y - city.flood.level
+	return active() and tonight.has(&"surge") and squall() == &"squall" \
+		and above >= 0.0 and above <= SURGE_BAND \
+		and not city.world.raycast(p.global_position, Vector3.UP, SURGE_ROOF).is_empty()
 
 
-## During a Surge squall, scalding steam fills roofed hollows within SURGE_BAND of the flood: it hurts the player there
-## and marks them with dark red-orange steam.
-func _surge_steam(players: Array, on: bool, dt: float) -> void:
-	var scalding := on and tonight.has(&"surge") and squall() == &"squall"
-	var seen := {}
+## During a Surge squall, scalding steam fills roofed hollows within SURGE_BAND of the flood: it hurts the player there.
+func _surge_steam(players: Array, dt: float) -> void:
 	for p: Player in players:
-		seen[p] = true
-		var above := p.global_position.y - city.flood.level
-		var scalded := scalding and above >= 0.0 and above <= SURGE_BAND \
-			and not city.world.raycast(p.global_position, Vector3.UP, SURGE_ROOF).is_empty()
-		var ps: CPUParticles3D = _steam_puffs.get(p)
-		if ps == null or not is_instance_valid(ps):
-			ps = _make_steam()
-			_steam_puffs[p] = ps
-		ps.global_position = p.global_position + Vector3.UP
-		ps.emitting = scalded
-		if scalded:
+		if is_surge_scalding(p):
 			p.hurt(SURGE_STEAM * body_strength_at(p.global_position.y) * dt)
-	for p in _steam_puffs.keys():
-		if seen.has(p) and is_instance_valid(p):
-			continue
-		var ps: CPUParticles3D = _steam_puffs[p]
-		if is_instance_valid(ps):
-			ps.queue_free()
-		_steam_puffs.erase(p)
-
-
-func _make_steam() -> CPUParticles3D:
-	var ps := CPUParticles3D.new()
-	ps.name = &"SurgeSteam"
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.25, 0.25, 0.25)
-	var look := StandardMaterial3D.new()
-	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	look.albedo_color = Color(0.7, 0.18, 0.04, 0.75)
-	mesh.material = look
-	ps.mesh = mesh
-	ps.amount = 16
-	ps.lifetime = 0.8
-	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	ps.emission_box_extents = Vector3(0.8, 0.9, 0.8)
-	ps.direction = Vector3.UP
-	ps.spread = 25.0
-	ps.gravity = Vector3.ZERO
-	ps.initial_velocity_min = 0.5
-	ps.initial_velocity_max = 1.5
-	ps.local_coords = false
-	add_child(ps)
-	return ps
-
-
-func _make_streaks() -> CPUParticles3D:
-	var ps := CPUParticles3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.05, 0.7, 0.05)
-	var look := StandardMaterial3D.new()
-	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	look.albedo_color = Color(1, 1, 1, 0.85)
-	mesh.material = look
-	ps.mesh = mesh
-	ps.amount = 24
-	ps.lifetime = 0.5
-	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	ps.emission_sphere_radius = 1.5
-	ps.direction = Vector3(0, 0, -1)
-	ps.spread = 10.0
-	ps.gravity = Vector3.ZERO
-	ps.initial_velocity_min = 6.0
-	ps.initial_velocity_max = 10.0
-	ps.particle_flag_align_y = true
-	ps.local_coords = false
-	add_child(ps)
-	return ps
 
 
 ## Looks at `n` more places for the highest steel or soaked surface within reach of a player.
@@ -518,7 +439,6 @@ func strike() -> void:
 	if at == Vector3.INF:
 		return
 	strike_warned.emit(at)
-	_crackle(at)
 	get_tree().create_timer(STRIKE_TELEGRAPH).timeout.connect(_resolve_strike.bind(at, hit))
 
 
@@ -542,7 +462,7 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 			city.world.add_element_sphere(spot, 1.5, {"charge": 1.0}, 0.5, 20.0) # spark: oil detonates in Task 12
 			city.world.explode(spot, CRATER, 4, 600)
 			cratered = true
-	_bolt(at)
+	strike_resolved.emit(at)
 	for node in get_tree().get_nodes_in_group(&"player"):
 		var p := node as Player
 		if p == null or p.state == Player.DEAD:
@@ -585,47 +505,6 @@ func _body_distance(p: Player, at: Vector3) -> float:
 	return Vector3(feet.x, closest_y, feet.z).distance_to(at)
 
 
-## Blue crackle marking a strike's target for STRIKE_TELEGRAPH seconds.
-func _crackle(at: Vector3) -> void:
-	var ps := CPUParticles3D.new()
-	ps.name = &"StrikeCrackle"
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.04, 0.35, 0.04)
-	var look := StandardMaterial3D.new()
-	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	look.albedo_color = Color(0.35, 0.65, 1.0, 0.9)
-	mesh.material = look
-	ps.mesh = mesh
-	ps.amount = 20
-	ps.lifetime = 0.25
-	ps.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	ps.emission_sphere_radius = 0.6
-	ps.direction = Vector3.UP
-	ps.spread = 180.0
-	ps.gravity = Vector3.ZERO
-	ps.initial_velocity_min = 0.5
-	ps.initial_velocity_max = 2.5
-	ps.local_coords = false
-	add_child(ps)
-	ps.global_position = at
-	get_tree().create_timer(STRIKE_TELEGRAPH).timeout.connect(ps.queue_free)
-
-
 func _near(at: Vector3, players: Array) -> bool:
 	return players.any(func(p: Player) -> bool:
 		return Vector2(at.x - p.global_position.x, at.z - p.global_position.z).length() <= STRIKE_REACH)
-
-
-## The flash of a strike.
-func _bolt(at: Vector3) -> void:
-	var m := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.15, 60.0, 0.15)
-	var look := StandardMaterial3D.new()
-	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	look.albedo_color = Color(0.85, 0.9, 1.0)
-	mesh.material = look
-	m.mesh = mesh
-	m.position = at + Vector3.UP * 30.0
-	city.add_child(m)
-	get_tree().create_timer(0.15).timeout.connect(m.queue_free)
