@@ -674,9 +674,10 @@ static func blend_profiles(
 			var v := clampf(float(p_layers[key]) * layer_w, 0.0, 1.0)
 			layers[key] = maxf(float(layers.get(key, 0.0)), v)
 
-	# Clear sky slightly when heatwave acts alone; if paired with a storm front, storm overcast wins.
-	if cloud_clear > 0.0 and overcast < 0.25:
-		cloud_cover = maxf(0.10, cloud_cover * (1.0 - cloud_clear * 0.82))
+	# Clear sky when heatwave acts alone; smoothly yield as paired storm overcast rises.
+	if cloud_clear > 0.0:
+		var clear_gate := 1.0 - smoothstep(0.05, 0.35, overcast)
+		cloud_cover = maxf(0.10, cloud_cover * (1.0 - cloud_clear * clear_gate * 0.82))
 
 	# Clamp HDR YFog color per channel so paired bright fronts never blow out bloom.
 	if yfog_w_sum > 0.0:
