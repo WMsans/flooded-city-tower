@@ -25,5 +25,9 @@ func _ready() -> void:
 	add_child(plinth)
 
 
+func _physics_process(_dt: float) -> void:
+	_update_label()
+
+
 func take(p: Player) -> void:
 	p.sprayer.relics.add(value)
