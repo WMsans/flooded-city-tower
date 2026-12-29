@@ -17,23 +17,15 @@ var _under := false
 var _saved := {}
 
 
+func _ready() -> void:
+	if effect:
+		effect.enabled = false
+	if atmosphere_effect:
+		atmosphere_effect.enabled = true
+
+
 func is_underwater() -> bool:
 	return _under
-
-
-## Legacy no-op kept until Task 7 removes callers from sky.gd / weather_rig.gd / run/weather.gd.
-func set_air_fog_color(_c: Color) -> void:
-	pass
-
-
-## Legacy no-op kept until Task 7 removes callers from sky.gd / weather_rig.gd / run/weather.gd.
-func set_air_fog_density(_d: float) -> void:
-	pass
-
-
-## Legacy no-op kept until Task 7 removes callers from sky.gd / weather_rig.gd / run/weather.gd.
-func set_air_fog_sky_affect(_v: float) -> void:
-	pass
 
 
 func _exit_tree() -> void:

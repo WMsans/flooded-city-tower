@@ -8,7 +8,7 @@
 [ext_resource type="Script" uid="uid://ddbo5j1d06igb" path="res://game/look/voxel_flames.gd" id="flames"]
 [ext_resource type="Script" uid="uid://v5bdofk5plt1" path="res://game/main.gd" id="main"]
 [ext_resource type="PackedScene" uid="uid://bfskrg05h6bfi" path="res://game/player/player.tscn" id="player"]
-[ext_resource type="Script" uid="uid://bqikiuoem660t" path="res://game/look/sky.gd" id="sky"]
+[ext_resource type="Script" path="res://game/look/atmosphere/atmosphere_director.gd" id="atmo"]
 [ext_resource type="Script" uid="uid://wb2kpjyx2d37" path="res://game/run/run_state.gd" id="state"]
 
 [sub_resource type="Gradient" id="Gradient_flame"]
@@ -81,8 +81,8 @@ script = ExtResource("clock")
 script = ExtResource("state")
 clock = NodePath("../RunClock")
 
-[node name="Sky" type="Node" parent="." unique_id=1210022379 node_paths=PackedStringArray("city", "clock")]
-script = ExtResource("sky")
+[node name="Atmosphere" type="Node3D" parent="." unique_id=1210022379 node_paths=PackedStringArray("city", "clock")]
+script = ExtResource("atmo")
 city = NodePath("../City")
 clock = NodePath("../RunClock")
 

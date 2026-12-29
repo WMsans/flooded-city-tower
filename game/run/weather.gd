@@ -56,7 +56,6 @@ static var _spots: PackedVector2Array ## every place round a player lightning lo
 
 var city: CityWorld
 var clock: RunClock
-var rig: WeatherRig
 var heading := Vector3.FORWARD ## the way tonight's front travels: it comes from the other side
 var tonight: Array[StringName] = []:
 	set(v):
@@ -70,7 +69,6 @@ var _night := 0
 var _cycle: Array[float] = [] ## seconds of each lull, squall, lull, ... tonight
 var _cone := WindCone.new()
 var _ray := PhysicsRayQueryParameters3D.new()
-var _fog := 0.0
 var _due := 0.0
 var _spot := 0
 var _strike_in := STRIKE_EVERY
@@ -143,19 +141,12 @@ static func _mods_for(primary: StringName) -> Array:
 
 func _ready() -> void:
 	_plan = schedule(city.run_seed)
-	_fog = city.environment.fog_density
 	_ray.collision_mask = 1
 	_ray.hit_back_faces = false
 	_cone.gust = strength_at
 	_cone.length = BOX
 	_cone.strength = GUST
 	add_child(_cone)
-	rig = WeatherRig.new()
-	rig.name = &"WeatherRig"
-	rig.weather = self
-	rig.city = city
-	rig.clock = clock
-	add_child(rig)
 	if _spots.is_empty():
 		var reach := int(STRIKE_REACH / STRIKE_STEP)
 		for x in range(-reach, reach + 1):
@@ -169,13 +160,11 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	clear()
 	if is_instance_valid(city):
-		city.underwater.set_air_fog_density(_fog)
-		city.underwater.set_air_fog_sky_affect(0.0)
 		clock.rise_scale = 1.0
 	_debris = null
 
 
-## Puts out tonight's fronts, squall cycle and fog: a restart starts in a calm lull.
+## Puts out tonight's fronts, squall cycle and sight reach: a restart starts in a calm lull.
 func clear() -> void:
 	var none: Array[StringName] = []
 	tonight = none
@@ -184,11 +173,6 @@ func clear() -> void:
 	_scanned = 0
 	_strike_in = STRIKE_EVERY
 	Sight.reach = INF
-	if is_instance_valid(rig):
-		rig.clear()
-	if is_instance_valid(city):
-		city.underwater.set_air_fog_density(_fog)
-		city.underwater.set_air_fog_sky_affect(0.0)
 
 
 ## Storm Debris exists as a child only while tonight has that front.

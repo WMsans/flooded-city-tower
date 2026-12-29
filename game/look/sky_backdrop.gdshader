@@ -104,28 +104,29 @@ float stars(vec3 dir) {
 
 vec2 shear_uv(vec2 uv, vec2 wdir, vec2 wperp, float shear) {
 	float s = clamp(shear, 0.0, 1.0);
-	float along = dot(uv, wdir) * mix(1.0, 0.42, s);
-	float across = dot(uv, wperp) * mix(1.0, 1.38, s);
+	float along = dot(uv, wdir) * mix(1.0, 0.56, s);
+	float across = dot(uv, wperp) * mix(1.0, 1.24, s);
 	return wdir * along + wperp * across;
 }
 
-void apply_forecast_slot(
+float apply_forecast_slot(
 	inout vec3 col,
 	inout float extra_cloud,
 	vec3 dir,
 	int kind,
 	vec3 slot_dir,
 	float weight,
-	vec3 tint
+	vec3 tint,
+	bool paired
 ) {
 	float w = clamp(weight, 0.0, 1.0);
 	if (kind <= 0 || w <= 0.001) {
-		return;
+		return 0.0;
 	}
 
 	float dir_xz_len = length(dir.xz);
 	if (dir_xz_len <= 0.0001) {
-		return;
+		return 0.0;
 	}
 	vec2 slot_raw = slot_dir.xz;
 	float slot_len = length(slot_raw);
@@ -133,11 +134,11 @@ void apply_forecast_slot(
 	vec2 dir_h = dir.xz / dir_xz_len;
 
 	float az_dot = dot(dir_h, slot_h);
-	float az_mask = smoothstep(0.45, 0.96, az_dot);
+	float az_mask = paired ? smoothstep(0.74, 0.97, az_dot) : smoothstep(0.55, 0.96, az_dot);
 	float above = smoothstep(-0.02, 0.015, dir.y);
 	float m = az_mask * above * w;
 	if (m <= 0.001) {
-		return;
+		return 0.0;
 	}
 
 	float y = max(dir.y, 0.0);
@@ -240,6 +241,7 @@ void apply_forecast_slot(
 		col = mix(col, vapor_rim, crest * 0.48 * m);
 		extra_cloud = max(extra_cloud, wall * 0.82 * m);
 	}
+	return m;
 }
 
 void sky() {
@@ -307,8 +309,8 @@ void sky() {
 		float base_n = texture(cloud_noise_a, uv0 + drift0).r;
 		float det_n = texture(cloud_noise_b, uv0 * 2.08 + drift0 * 1.35 + vec2(0.17, 0.31)).r;
 		float field0 = base_n * 0.72 + det_n * 0.28;
-		float thresh0 = mix(0.84, 0.24, cover);
-		float edge0 = mix(0.16, 0.22, clamp(over + cloud_shear * 0.4, 0.0, 1.0));
+		float thresh0 = mix(0.86, 0.28, cover);
+		float edge0 = mix(0.11, 0.19, clamp(over + cloud_shear * 0.4, 0.0, 1.0));
 		float d0 = smoothstep(thresh0 - edge0 * 0.5, thresh0 + edge0, field0);
 
 		// Cloud1: high wispy veil
@@ -387,10 +389,26 @@ void sky() {
 		col += sun_contrib + moon_contrib;
 	}
 
-	// 5. 2-slot Midday upwind forecast banks
+	// 5. 2-slot Midday upwind forecast banks (tightened & order-independent when paired at +/-22 deg)
 	float extra_cloud = 0.0;
-	apply_forecast_slot(col, extra_cloud, dir, slot0_kind, slot0_dir, slot0_weight, slot0_tint);
-	apply_forecast_slot(col, extra_cloud, dir, slot1_kind, slot1_dir, slot1_weight, slot1_tint);
+	bool paired_slots = (slot0_kind > 0 && slot0_weight > 0.001 && slot1_kind > 0 && slot1_weight > 0.001);
+	if (paired_slots) {
+		vec3 c0 = col;
+		vec3 c1 = col;
+		float e0 = 0.0;
+		float e1 = 0.0;
+		float w0 = apply_forecast_slot(c0, e0, dir, slot0_kind, slot0_dir, slot0_weight, slot0_tint, true);
+		float w1 = apply_forecast_slot(c1, e1, dir, slot1_kind, slot1_dir, slot1_weight, slot1_tint, true);
+		float w_sum = w0 + w1;
+		if (w_sum > 0.0001) {
+			float blend_scale = max(w0, w1) / w_sum;
+			col += ((c0 - col) + (c1 - col)) * blend_scale;
+		}
+		extra_cloud = max(e0, e1);
+	} else {
+		apply_forecast_slot(col, extra_cloud, dir, slot0_kind, slot0_dir, slot0_weight, slot0_tint, false);
+		apply_forecast_slot(col, extra_cloud, dir, slot1_kind, slot1_dir, slot1_weight, slot1_tint, false);
+	}
 
 	// 6. Twinkling stars occluded by both cloud canopy and forecast fronts
 	if (!AT_CUBEMAP_PASS && star_visibility > 0.001 && y > 0.01) {

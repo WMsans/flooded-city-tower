@@ -24,7 +24,7 @@ func _ready() -> void:
 	weather.city = city
 	weather.clock = clock
 	add_child(weather)
-	$Sky.weather = weather
+	$Atmosphere.weather = weather
 	state.watch_player(player)
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)
@@ -78,6 +78,9 @@ func _reset_run() -> void:
 	var weather := get_node_or_null(^"Weather") as Weather
 	if weather != null:
 		weather.clear()
+	var atmo := get_node_or_null(^"Atmosphere") as AtmosphereDirector
+	if atmo != null:
+		atmo.clear()
 	Sight.reach = INF
 	clock.rise_scale = 1.0
 

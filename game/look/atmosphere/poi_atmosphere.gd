@@ -409,7 +409,7 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 
 func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 		wind_speed: float, sky_lit: Color, sky_base: Color, fog_tint: Color, daylight: float) -> void:
-	var frost_col := Color(0.76, 0.91, 1.0).lerp(sky_lit, 0.28)
+	var frost_col := Color(0.68, 0.90, 1.0).lerp(sky_lit, 0.22)
 	var halo_col := sky_lit.lerp(Color.WHITE, 0.25)
 	var surf_col := Color(0.84, 0.92, 0.98).lerp(fog_tint, 0.35) * lerpf(0.65, 1.08, clampf(daylight, 0.0, 1.0))
 	var canyon_col := fog_tint.lerp(sky_base, 0.32)
@@ -452,7 +452,7 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 					var lat := Vector3(cos(radial_ang), 0.0, sin(radial_ang)) * (1.0 + spread * 0.65)
 					var drift := wind_xz * (pow(t, 1.35) * (3.5 + wind_speed * 0.95))
 					var pos := Vector3(origin.x, y, origin.z) + lat + drift
-					var sc := lerpf(4.5, 12.0, t) * float(p.scale_mul)
+					var sc := lerpf(6.5, 16.0, t) * float(p.scale_mul)
 					var col := frost_col
 					col.a = 1.0
 					_set_instance(_mist_mm, base_idx + i, pos, sc, Color(phase, t * 0.72, 0.65, alpha), col)
