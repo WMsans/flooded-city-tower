@@ -23,7 +23,7 @@ const TIER_TINT := {
 }
 
 
-## Builds a chest visual tree for `relic`. Returns `{root, lid_hinge, lock, loot, emblem, glint, closed_angle, open_angle, emblem_rest_y, emblem_pop_y}`.
+## Builds a chest visual tree for `relic`. Returns `{root, lid_hinge, lock, loot, emblem, glint, closed_angle, open_angle, emblem_rest_y, emblem_pop_y, collider_size}`.
 static func build(relic: Relic, proxy_only := false) -> Dictionary:
 	var root := Node3D.new()
 	root.name = &"ChestVisual"
@@ -68,6 +68,12 @@ static func build(relic: Relic, proxy_only := false) -> Dictionary:
 			glint = _make_rare_glint(rest_y + 0.32)
 			root.add_child(glint)
 
+	var collider_size := Vector3(1.00, 0.66, 0.71)
+	if scene == CHEST_V2:
+		collider_size = Vector3(1.00, 0.72, 0.69)
+	elif scene == CHEST_V3:
+		collider_size = Vector3(0.95, 0.86, 0.61)
+
 	return {
 		"root": root,
 		"lid_hinge": lid,
@@ -79,6 +85,7 @@ static func build(relic: Relic, proxy_only := false) -> Dictionary:
 		"open_angle": OPEN_ANGLE,
 		"emblem_rest_y": rest_y,
 		"emblem_pop_y": pop_y,
+		"collider_size": collider_size,
 	}
 
 

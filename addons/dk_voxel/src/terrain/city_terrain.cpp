@@ -3014,12 +3014,12 @@ void CityTerrain::place_chests() {
 	constexpr float BURIED_MIN_SQ = BURIED_MIN_SPACING * BURIED_MIN_SPACING;
 	chest_spots.clear();
 
-	// 1. Starter Pier fixed chest (Bloody Burn), resting flush on the y = 3.0 plinth top.
+	// 1. Starter Pier fixed chest (Bloody Burn), resting flush on the y = 3.0 plinth top, facing back down the pier.
 	CityChestSpot starter;
 	starter.pos = Vec3(starter_relic_point.x, 3.0f, starter_relic_point.z);
 	starter.tier = 0;
 	starter.buried = false;
-	starter.yaw = starter_pier_yaw + PI_F * 0.5f;
+	starter.yaw = std::atan2(-std::cos(starter_pier_yaw), -std::sin(starter_pier_yaw));
 	starter.poi_index = -1;
 	chest_spots.push_back(starter);
 
@@ -3115,7 +3115,7 @@ void CityTerrain::place_chests() {
 				: 20.0f * S;
 
 		int placed_visible = 0;
-		auto push_visible = [&](const Vec3 &surf, bool on_pedestal, uint32_t h) {
+		auto push_visible = [&](const Vec3 &surf, bool allow_sink, uint32_t h) {
 			CityChestSpot spot;
 			spot.pos = surf;
 			spot.tier = tier;
@@ -3123,7 +3123,7 @@ void CityTerrain::place_chests() {
 			spot.poi_index = poi_idx;
 			const float dx = surf.x - poi.center.x, dz = surf.z - poi.center.z;
 			spot.yaw = (dx * dx + dz * dz > 1.0f) ? std::atan2(dx, dz) : range(h, 0.0f, 2.0f * PI_F);
-			if (!on_pedestal && (h & 3u) == 0u) {
+			if (allow_sink && (h & 3u) == 0u) {
 				spot.pos.y -= 0.14f;
 				spot.tilt_x = range(h >> 8, -0.12f, 0.12f);
 				spot.tilt_z = range(h >> 16, -0.12f, 0.12f);
@@ -3189,7 +3189,7 @@ void CityTerrain::place_chests() {
 			const Vec3 &stand = poi.pedestal_tops[p_i];
 			const Vec3 surf(stand.x, stand.y - 1.0f, stand.z);
 			if (far_from_visible(surf)) {
-				push_visible(surf, true, hash3(poi_idx, 202 + (int)p_i, (int)poi.id, seed));
+				push_visible(surf, false, hash3(poi_idx, 202 + (int)p_i, (int)poi.id, seed));
 			}
 		}
 
@@ -3210,7 +3210,7 @@ void CityTerrain::place_chests() {
 				const Vec3 surf(px, sy, pz);
 				if (!is_sol(Vec3(px, sy + 0.6f, pz)) && !is_sol(Vec3(px, sy + 1.5f, pz)) &&
 						far_from_visible(surf)) {
-					push_visible(surf, false, h);
+					push_visible(surf, true, h);
 				}
 				break;
 			}
@@ -3373,8 +3373,8 @@ std::vector<Vec3> CityTerrain::spawn_points(const std::string &kind) const {
 	auto dist_of = [](const CityPOI &p) { return std::sqrt(p.center.x * p.center.x + p.center.z * p.center.z); };
 	auto emit_chest_tier = [&](uint8_t want_tier, std::vector<Vec3> &dst) {
 		for (const CityChestSpot &s : chest_spots) {
+			if (s.tier == 0 || s.buried) continue;
 			if (want_tier == 0 || s.tier == want_tier) {
-				if (s.tier == 0) continue;
 				dst.push_back(s.pos + Vec3(0.0f, 1.0f, 0.0f));
 			}
 		}

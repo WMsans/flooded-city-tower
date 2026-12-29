@@ -34,6 +34,7 @@ var state: State = State.CLOSED
 
 var _velocity := Vector3.ZERO
 var _covered := false
+var _uncovered := false
 var _cover_clock := 0.0
 var _label: Label3D
 var _pose: Node3D
@@ -91,9 +92,10 @@ func _ready() -> void:
 	solid_body.collision_mask = 0
 	_solid_shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(0.95, 0.70, 0.65)
+	var col_size: Vector3 = built.get("collider_size", Vector3(0.95, 0.72, 0.65))
+	box.size = col_size
 	_solid_shape.shape = box
-	_solid_shape.position = Vector3(0.0, 0.35, 0.0)
+	_solid_shape.position = Vector3(0.0, col_size.y * 0.5, 0.0)
 	solid_body.add_child(_solid_shape)
 	_pose.add_child(solid_body)
 
@@ -167,6 +169,10 @@ func _update_covered() -> void:
 		return
 	var base := global_position
 	var top_solid := city.world.get_density(base + Vector3(0.0, 0.95, 0.0)) >= 0.5
+	if _uncovered:
+		# Once dug free, never re-lock from side walls or ledges; only re-cover if voxels are sprayed directly over the lid.
+		_set_covered(top_solid and city.world.get_density(base + Vector3(0.0, 0.65, 0.0)) >= 0.5)
+		return
 	var upper_solid := 0
 	for offset: Vector3 in [
 		Vector3(0.0, 0.65, 0.0),
@@ -177,7 +183,10 @@ func _update_covered() -> void:
 	]:
 		if city.world.get_density(base + offset) >= 0.5:
 			upper_solid += 1
-	_set_covered(top_solid or upper_solid >= 2)
+	var now_covered := top_solid or upper_solid >= 2
+	if not now_covered:
+		_uncovered = true
+	_set_covered(now_covered)
 
 
 func _set_covered(v: bool) -> void:
@@ -241,9 +250,10 @@ func _update_label() -> void:
 func _process(dt: float) -> void:
 	_clock += dt
 	if _lid_hinge != null and (absf(_lid_angle - _lid_target) > 0.002 or absf(_lid_vel) > 0.002):
+		var step_dt := minf(dt, 0.05)
 		var acc := (_lid_target - _lid_angle) * LID_SPRING_K - _lid_vel * LID_SPRING_D
-		_lid_vel += acc * dt
-		_lid_angle += _lid_vel * dt
+		_lid_vel += acc * step_dt
+		_lid_angle += _lid_vel * step_dt
 		_lid_hinge.rotation.x = _lid_angle
 	if state == State.OPEN and _emblem != null and _emblem.visible:
 		_emblem_progress = minf(_emblem_progress + dt * 3.4, 1.0)
