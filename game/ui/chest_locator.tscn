@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/ui/chest_locator.gd" id="chest_locator"]
+
+[node name="ChestLocator" type="Control"]
+custom_minimum_size = Vector2(68, 64)
+mouse_filter = 2
+script = ExtResource("chest_locator")

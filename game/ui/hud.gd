@@ -24,6 +24,7 @@ const TOAST_SCENE := preload("res://game/ui/toast.tscn")
 @onready var _health_bar: Bar = $BarStack/HealthBar
 @onready var _relic_row: HFlowContainer = $RelicRow
 @onready var _toasts: VBoxContainer = $Toasts
+@onready var _locator: ChestLocator = $ChestLocator
 
 var _materials := Mat.set_().materials
 var _chem_badges := {}
@@ -83,6 +84,8 @@ func _process(dt: float) -> void:
 	_update_storage()
 	_update_chem_row()
 	_update_climb_arc()
+	if _locator != null:
+		_locator.step(dt, player)
 
 
 func _update_climb_arc() -> void:
