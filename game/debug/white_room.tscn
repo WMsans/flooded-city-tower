@@ -1,16 +1,16 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene format=3 uid="uid://dhvjdd7bv67n4"]
 
-[ext_resource type="Script" path="res://game/debug/white_room.gd" id="1"]
-[ext_resource type="PackedScene" path="res://game/world/city_world.tscn" id="2"]
-[ext_resource type="PackedScene" path="res://game/player/player.tscn" id="3"]
-[ext_resource type="PackedScene" path="res://game/debug/creative.tscn" id="4"]
+[ext_resource type="Script" uid="uid://dokstifdk5mh" path="res://game/debug/white_room.gd" id="1"]
+[ext_resource type="PackedScene" uid="uid://dfab2b832b3uc" path="res://game/world/city_world.tscn" id="2"]
+[ext_resource type="PackedScene" uid="uid://bfskrg05h6bfi" path="res://game/player/player.tscn" id="3"]
+[ext_resource type="PackedScene" uid="uid://li4rq6g062v" path="res://game/debug/creative.tscn" id="4"]
 
-[node name="WhiteRoom" type="Node3D"]
+[node name="WhiteRoom" type="Node3D" unique_id=990558961]
 script = ExtResource("1")
 
-[node name="City" parent="." instance=ExtResource("2")]
+[node name="City" parent="." unique_id=584712237 instance=ExtResource("2")]
 flat_room = true
 
-[node name="Player" parent="." instance=ExtResource("3")]
+[node name="Player" parent="." unique_id=730099687 instance=ExtResource("3")]
 
-[node name="Creative" parent="." instance=ExtResource("4")]
+[node name="Creative" parent="." unique_id=1399823680 instance=ExtResource("4")]

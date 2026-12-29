@@ -20,7 +20,6 @@ func _ready() -> void:
 	city.ready_to_play.connect(_start)
 	_place_pedestals()
 	_add_hud()
-	_add_help()
 
 
 func _unhandled_input(e: InputEvent) -> void:
