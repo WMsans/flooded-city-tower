@@ -73,6 +73,12 @@ func _ready_flat_room() -> void:
 	world.material_set = _flat_material_set()
 	world.cell_size = 0.5
 	world.reset()
+	# Endless worlds only edit loaded chunks: let the room's air chunks stream in before building it.
+	var room_box := AABB(Vector3(-60, -8, -60), Vector3(120, 32, 120))
+	while not world.is_area_ready(room_box, false):
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	_build_flat_room()
 	flood.level = -2.0
 	flood.harmful = false
@@ -94,8 +100,8 @@ func _flat_material_set() -> VoxelMaterialSet:
 		defs.append(d)
 	var white := defs[Mat.FOUNDATION].duplicate() as VoxelMaterialDef
 	white.name = "White Room"
-	white.color_a = Color.WHITE
-	white.color_b = Color.WHITE
+	white.color_a = Color(0.86, 0.86, 0.86)
+	white.color_b = Color(0.86, 0.86, 0.86)
 	white.hardness = 255
 	white.inner_material = -1
 	var img := Image.create_empty(2, 2, false, Image.FORMAT_RGBA8)

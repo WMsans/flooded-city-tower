@@ -36,13 +36,14 @@ func _start() -> void:
 func _style_room() -> void:
 	var env := city.environment
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.94, 0.96, 0.98)
+	env.background_color = Color(0.78, 0.80, 0.83)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color.WHITE
-	env.ambient_light_energy = 1.2
+	env.ambient_light_energy = 0.75
 	env.fog_enabled = false
+	env.glow_enabled = false
 	city.sun.light_color = Color.WHITE
-	city.sun.light_energy = 1.25
+	city.sun.light_energy = 0.95
 
 
 func _place_pedestals() -> void:
