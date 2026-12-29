@@ -218,6 +218,7 @@ var _flat_room := false
 var _cloud_time := 0.0
 var _sky_flash := 0.0
 var _sky_flash_color := Color(0.86, 0.92, 1.0)
+var _fog_lum := 1.0
 var _weather_connected: Weather
 
 
@@ -385,6 +386,7 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 
 	# 3-band BotW fog (weather tint brightness scaled by time-of-day fog_lum so night fronts stay moody, never milky)
 	var fog_lum := clampf(float(k.fog_lum), 0.15, 1.0)
+	_fog_lum = fog_lum
 	var fog_tint_tod := _scale_rgb(fog_tint, fog_lum)
 	var air_blend := clampf(approach * ramp, 0.0, 1.0)
 	var inner_a_base := float(k.fog_inner_a)
@@ -565,6 +567,7 @@ func _push_sky_uniforms(sky: ShaderMaterial, sun_vis: float, moon_vis: float) ->
 	sky.set_shader_parameter(&"cloud_rim_color", state.cloud0_rim)
 	sky.set_shader_parameter(&"horizon_fog_color", state.fog_world_color)
 
+	sky.set_shader_parameter(&"forecast_lum", _fog_lum)
 	sky.set_shader_parameter(&"slot0_kind", state.slot0_kind)
 	sky.set_shader_parameter(&"slot0_dir", state.slot0_dir)
 	sky.set_shader_parameter(&"slot0_weight", state.slot0_weight)

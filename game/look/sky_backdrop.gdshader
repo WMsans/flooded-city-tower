@@ -31,6 +31,7 @@ uniform vec3 cloud_rim_color : source_color = vec3(1.0, 0.93, 0.78);
 uniform vec3 horizon_fog_color : source_color = vec3(0.74, 0.82, 0.92);
 
 // 2-slot Midday upwind horizon forecast (codes match WeatherProfile.forecast_code(): 1..8)
+uniform float forecast_lum = 1.0;
 uniform int slot0_kind = 0;
 uniform vec3 slot0_dir = vec3(0.0, 0.0, -1.0);
 uniform float slot0_weight = 0.0;
@@ -145,6 +146,9 @@ float apply_forecast_slot(
 	vec2 slot_perp = vec2(-slot_h.y, slot_h.x);
 	float cross_u = dot(dir_h, slot_perp);
 	float billow = fbm2(vec2(cross_u * 4.2 + float(kind) * 3.7, y * 4.5));
+	float lum_srgb = clamp(forecast_lum, 0.0, 1.0);
+	float bank_lin = mix(0.028, 1.0, pow(lum_srgb, 2.4));
+	float flash_lin = mix(0.45, 1.0, lum_srgb);
 
 	if (kind == 1) {
 		// 1: rain — flat low dark slate cloud deck + soft vertical rain-curtain darkening touching dir.y = 0
@@ -152,8 +156,8 @@ float apply_forecast_slot(
 		float deck = smoothstep(0.08, 0.14, y) * (1.0 - smoothstep(deck_top - 0.05, deck_top + 0.05, y));
 		float streaks = 0.68 + 0.32 * vnoise2(vec2(cross_u * 26.0 + y * 2.4, y * 2.0 + TIME * 0.35));
 		float curtain = (1.0 - smoothstep(0.02, 0.18, y)) * smoothstep(0.55, 0.96, az_dot) * streaks;
-		vec3 deck_col = mix(vec3(0.20, 0.26, 0.34), tint * 0.78, 0.50);
-		vec3 cur_col = mix(vec3(0.14, 0.19, 0.27), tint * 0.56, 0.45);
+		vec3 deck_col = mix(vec3(0.20, 0.26, 0.34), tint * 0.78, 0.50) * bank_lin;
+		vec3 cur_col = mix(vec3(0.14, 0.19, 0.27), tint * 0.56, 0.45) * bank_lin;
 		col = mix(col, cur_col, curtain * 0.62 * m);
 		col = mix(col, deck_col, deck * 0.80 * m);
 		extra_cloud = max(extra_cloud, clamp(deck * 0.82 + curtain * 0.38, 0.0, 1.0) * m);
@@ -165,7 +169,7 @@ float apply_forecast_slot(
 		float trunk = (1.0 - smoothstep(top_h - 0.08, top_h + 0.05, y)) * (0.62 + 0.38 * anvil_core);
 		float anvil = clamp(max(trunk, flare * anvil_core), 0.0, 1.0);
 		float base_dark = (1.0 - smoothstep(0.0, 0.14, y)) * anvil;
-		vec3 bruised = mix(vec3(0.12, 0.14, 0.24), tint * 0.72, 0.45);
+		vec3 bruised = mix(vec3(0.12, 0.14, 0.24), tint * 0.72, 0.45) * bank_lin;
 		bruised *= mix(1.0, 0.68, base_dark);
 		float pulse_seed = hash11(floor(TIME * 0.45));
 		float pulse_env = smoothstep(0.76, 0.98, pulse_seed);
@@ -174,7 +178,7 @@ float apply_forecast_slot(
 		float glow_region = smoothstep(0.07, 0.18, y) * (1.0 - smoothstep(0.24, 0.35, y)) * anvil_core * anvil;
 		float sheet_glow = pulse_env * pulse_decay * glow_region * (0.55 + 0.45 * billow);
 		col = mix(col, bruised, anvil * 0.88 * m);
-		col += vec3(0.62, 0.72, 1.0) * sheet_glow * 0.95 * m;
+		col += vec3(0.62, 0.72, 1.0) * sheet_glow * 0.95 * flash_lin * m;
 		extra_cloud = max(extra_cloud, anvil * 0.92 * m);
 	} else if (kind == 3) {
 		// 3: cold — pale luminous glacial steel-blue cloud wall + bright crisp mist band hugging dir.y in [0.0, 0.10]
@@ -182,8 +186,8 @@ float apply_forecast_slot(
 		float wall = smoothstep(0.03, 0.09, y) * (1.0 - smoothstep(wall_top - 0.04, wall_top + 0.06, y));
 		float crest = smoothstep(wall_top - 0.09, wall_top - 0.01, y) * wall;
 		float mist_band = 1.0 - smoothstep(0.0, 0.10, y);
-		vec3 wall_col = mix(vec3(0.62, 0.76, 0.94), tint, 0.50);
-		vec3 mist_col = mix(vec3(0.84, 0.93, 1.0), tint * 1.08, 0.35);
+		vec3 wall_col = mix(vec3(0.62, 0.76, 0.94), tint, 0.50) * bank_lin;
+		vec3 mist_col = mix(vec3(0.84, 0.93, 1.0), tint * 1.08, 0.35) * bank_lin;
 		col = mix(col, wall_col, wall * 0.74 * m);
 		col = mix(col, wall_col * 1.18, crest * 0.38 * m);
 		col = mix(col, mist_col, mist_band * 0.72 * m);
@@ -195,7 +199,7 @@ float apply_forecast_slot(
 		float s2 = vnoise2(diag * vec2(1.9, 2.3) + vec2(7.3, -4.1));
 		float band_env = smoothstep(0.02, 0.10, y) * (1.0 - smoothstep(0.28, 0.46, y));
 		float streaks = smoothstep(0.42, 0.84, s1 * 0.65 + s2 * 0.35) * band_env;
-		vec3 streak_col = mix(vec3(0.88, 0.76, 0.56), tint, 0.48);
+		vec3 streak_col = mix(vec3(0.88, 0.76, 0.56), tint, 0.48) * bank_lin;
 		float dust_haze = (1.0 - smoothstep(0.0, 0.18, y)) * 0.38;
 		col = mix(col, streak_col * 0.92, dust_haze * m);
 		col = mix(col, streak_col, streaks * 0.76 * m);
@@ -206,8 +210,8 @@ float apply_forecast_slot(
 		float dome = 1.0 - smoothstep(0.0, dome_h, y);
 		float core_glow = (1.0 - smoothstep(0.0, 0.15, y)) * smoothstep(0.50, 0.96, az_dot);
 		float shimmer = 0.92 + 0.08 * sin(y * 95.0 - TIME * 3.2 + cross_u * 18.0);
-		vec3 amber = mix(vec3(1.0, 0.68, 0.28), tint, 0.50);
-		vec3 hot_rim = mix(vec3(1.18, 0.88, 0.44), amber * 1.2, 0.4);
+		vec3 amber = mix(vec3(1.0, 0.68, 0.28), tint, 0.50) * bank_lin;
+		vec3 hot_rim = mix(vec3(1.18, 0.88, 0.44), tint * 1.2, 0.4) * bank_lin;
 		col = mix(col, amber, dome * 0.62 * m);
 		col += hot_rim * core_glow * 0.34 * shimmer * m;
 	} else if (kind == 6) {
@@ -215,7 +219,7 @@ float apply_forecast_slot(
 		float top = 0.16 + (vnoise2(vec2(cross_u * 3.6 + TIME * 0.04, 1.9)) - 0.5) * 0.03;
 		float bank = 1.0 - smoothstep(max(top - 0.07, 0.02), top + 0.05, y);
 		float top_soft = smoothstep(0.06, 0.16, y) * bank;
-		vec3 fog_col = mix(vec3(0.84, 0.87, 0.90), tint, 0.45);
+		vec3 fog_col = mix(vec3(0.84, 0.87, 0.90), tint, 0.45) * bank_lin;
 		col = mix(col, mix(fog_col * 0.92, fog_col * 1.05, top_soft), bank * 0.88 * m);
 		extra_cloud = max(extra_cloud, bank * 0.86 * m);
 	} else if (kind == 7) {
@@ -224,8 +228,8 @@ float apply_forecast_slot(
 		float bank = smoothstep(0.05, 0.13, y) * (1.0 - smoothstep(ash_top - 0.06, ash_top + 0.06, y));
 		float fall_noise = vnoise2(vec2((cross_u - y * 0.55) * 24.0 + TIME * 0.14, y * 3.4));
 		float fall = (1.0 - smoothstep(0.0, 0.19, y)) * smoothstep(0.36, 0.82, fall_noise);
-		vec3 ash_col = mix(vec3(0.24, 0.19, 0.16), tint * 0.78, 0.48);
-		vec3 fall_col = mix(vec3(0.16, 0.13, 0.11), tint * 0.52, 0.40);
+		vec3 ash_col = mix(vec3(0.24, 0.19, 0.16), tint * 0.78, 0.48) * bank_lin;
+		vec3 fall_col = mix(vec3(0.16, 0.13, 0.11), tint * 0.52, 0.40) * bank_lin;
 		col = mix(col, fall_col, fall * 0.52 * m);
 		col = mix(col, ash_col, bank * 0.86 * m);
 		extra_cloud = max(extra_cloud, clamp(bank * 0.88 + fall * 0.34, 0.0, 1.0) * m);
@@ -235,8 +239,8 @@ float apply_forecast_slot(
 		float wall_top = 0.12 + (churn - 0.5) * 0.05;
 		float wall = 1.0 - smoothstep(max(wall_top - 0.05, 0.02), wall_top + 0.04, y);
 		float crest = smoothstep(wall_top - 0.06, wall_top - 0.005, y) * wall;
-		vec3 deep_teal = mix(vec3(0.08, 0.28, 0.32), tint * 0.76, 0.48);
-		vec3 vapor_rim = mix(vec3(0.22, 0.62, 0.62), tint * 1.25, 0.35);
+		vec3 deep_teal = mix(vec3(0.08, 0.28, 0.32), tint * 0.76, 0.48) * bank_lin;
+		vec3 vapor_rim = mix(vec3(0.22, 0.62, 0.62), tint * 1.25, 0.35) * bank_lin;
 		col = mix(col, deep_teal, wall * 0.86 * m);
 		col = mix(col, vapor_rim, crest * 0.48 * m);
 		extra_cloud = max(extra_cloud, wall * 0.82 * m);
