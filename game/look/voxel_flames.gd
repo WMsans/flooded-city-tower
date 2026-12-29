@@ -11,11 +11,11 @@ const SAMPLE_SECONDS := 0.1 ## ten samples a second for flames
 const REACH := 24.0 ## metres around the camera to look for fire
 const MAX_POINTS := 96 ## burning cells sampled per tick; the node's `amount` covers a few ticks of them
 
-const SMOKE_SAMPLE_SECONDS := 0.30 ## smoke emission cadence (3x flame tick; bounded within SMOKE_AMOUNT)
+const SMOKE_SAMPLE_SECONDS := 0.24 ## smoke emission cadence (reuses flame query; bounded within SMOKE_AMOUNT)
 const SMOKE_CELL := 1.2 ## metres per deduplication cell
 const SMOKE_MAX_PER_TICK := 12 ## hard cap per tick so dense fires stay translucent
-const SMOKE_AMOUNT := 160
-const SMOKE_LIFETIME := 3.4
+const SMOKE_AMOUNT := 192
+const SMOKE_LIFETIME := 3.8
 
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
 const TEX_BILLOW_SOFT := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
@@ -67,7 +67,7 @@ func _build_smoke_pool() -> void:
 	_smoke_mat.shader = MIST_SHADER
 	_smoke_mat.render_priority = 2
 	_smoke_mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
-	_smoke_mat.set_shader_parameter(&"envelope_power", 1.65)
+	_smoke_mat.set_shader_parameter(&"envelope_power", 1.40)
 	_smoke_mat.set_shader_parameter(&"noise_tex", TEX_BILLOW_SOFT)
 	_smoke_mat.set_shader_parameter(&"detail_tex", TEX_WISP_A)
 	_smoke_mat.set_shader_parameter(&"curl_tex", TEX_CURL)
@@ -77,18 +77,19 @@ func _build_smoke_pool() -> void:
 	_smoke_mat.set_shader_parameter(&"detail_scroll", Vector2(-0.015, -0.075))
 	_smoke_mat.set_shader_parameter(&"curl_scroll", Vector2(0.018, -0.055))
 	_smoke_mat.set_shader_parameter(&"warp_strength", 0.11)
-	_smoke_mat.set_shader_parameter(&"base_color", Color(0.68, 0.70, 0.62))
-	_smoke_mat.set_shader_parameter(&"lit_color", Color(0.90, 0.91, 0.82))
+	_smoke_mat.set_shader_parameter(&"base_color", Color(0.54, 0.56, 0.50))
+	_smoke_mat.set_shader_parameter(&"lit_color", Color(0.84, 0.85, 0.76))
 	_smoke_mat.set_shader_parameter(&"rim_color", Color(1.0, 0.95, 0.84))
 	_smoke_mat.set_shader_parameter(&"rim_strength", 0.24)
 	_smoke_mat.set_shader_parameter(&"sun_lit_weight", 0.62)
 	_smoke_mat.set_shader_parameter(&"backscatter_strength", 0.26)
-	_smoke_mat.set_shader_parameter(&"opacity", 0.50)
+	_smoke_mat.set_shader_parameter(&"opacity", 0.84)
+	_smoke_mat.set_shader_parameter(&"fog_strength", 0.72)
 	_smoke_mat.set_shader_parameter(&"use_instance_custom", 0.0)
 	_smoke_mat.set_shader_parameter(&"use_shelter", 0.0)
-	_smoke_mat.set_shader_parameter(&"erode_amount", 0.04)
-	_smoke_mat.set_shader_parameter(&"erode_strength", 0.46)
-	_smoke_mat.set_shader_parameter(&"erode_softness", 0.56)
+	_smoke_mat.set_shader_parameter(&"erode_amount", 0.02)
+	_smoke_mat.set_shader_parameter(&"erode_strength", 0.36)
+	_smoke_mat.set_shader_parameter(&"erode_softness", 0.40)
 	_smoke_mat.set_shader_parameter(&"soft_fade_dist", 1.2)
 	_smoke_mat.set_shader_parameter(&"near_fade_start", 0.6)
 	_smoke_mat.set_shader_parameter(&"near_fade_end", 2.0)
@@ -128,8 +129,8 @@ func _build_smoke_pool() -> void:
 func _emit_smoke_tick(pts: PackedVector3Array) -> void:
 	var wind_drift := Vector3.ZERO
 	var flood_y := -1000000.0
-	var base_col := Color(0.68, 0.70, 0.62)
-	var lit_col := Color(0.88, 0.89, 0.80)
+	var base_col := Color(0.54, 0.56, 0.50)
+	var lit_col := Color(0.84, 0.85, 0.76)
 	var rim_col := Color(1.0, 0.94, 0.82)
 
 	if atmosphere != null and atmosphere.state != null:
@@ -185,11 +186,11 @@ static func _make_smoke_scale_curve() -> CurveTexture:
 
 static func _make_smoke_color_ramp() -> GradientTexture1D:
 	var g := Gradient.new()
-	g.set_color(0, Color(0.32, 0.25, 0.20, 0.0))
-	g.add_point(0.12, Color(0.56, 0.51, 0.45, 0.88))
-	g.add_point(0.42, Color(0.84, 0.85, 0.76, 0.65))
-	g.add_point(0.78, Color(0.82, 0.84, 0.78, 0.28))
-	g.set_color(g.get_point_count() - 1, Color(0.80, 0.82, 0.78, 0.0))
+	g.set_color(0, Color(0.24, 0.20, 0.17, 0.0))
+	g.add_point(0.10, Color(0.32, 0.28, 0.25, 0.96))
+	g.add_point(0.40, Color(0.68, 0.69, 0.62, 0.84))
+	g.add_point(0.76, Color(0.74, 0.76, 0.70, 0.48))
+	g.set_color(g.get_point_count() - 1, Color(0.74, 0.76, 0.72, 0.0))
 	var tex := GradientTexture1D.new()
 	tex.gradient = g
 	return tex

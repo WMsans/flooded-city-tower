@@ -141,7 +141,7 @@ func _build_column_particles() -> void:
 	mat.shader = MIST_SHADER
 	mat.render_priority = 2
 	mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
-	mat.set_shader_parameter(&"envelope_power", 1.65)
+	mat.set_shader_parameter(&"envelope_power", 1.40)
 	mat.set_shader_parameter(&"noise_tex", TEX_BILLOW_SOFT)
 	mat.set_shader_parameter(&"detail_tex", TEX_WISP_B)
 	mat.set_shader_parameter(&"curl_tex", TEX_CURL)
@@ -157,12 +157,12 @@ func _build_column_particles() -> void:
 	mat.set_shader_parameter(&"rim_strength", 0.24)
 	mat.set_shader_parameter(&"sun_lit_weight", 0.60)
 	mat.set_shader_parameter(&"backscatter_strength", 0.26)
-	mat.set_shader_parameter(&"opacity", 0.44)
+	mat.set_shader_parameter(&"opacity", 0.76)
 	mat.set_shader_parameter(&"use_instance_custom", 0.0)
 	mat.set_shader_parameter(&"use_shelter", 0.0)
-	mat.set_shader_parameter(&"erode_amount", 0.04)
-	mat.set_shader_parameter(&"erode_strength", 0.44)
-	mat.set_shader_parameter(&"erode_softness", 0.52)
+	mat.set_shader_parameter(&"erode_amount", 0.02)
+	mat.set_shader_parameter(&"erode_strength", 0.36)
+	mat.set_shader_parameter(&"erode_softness", 0.38)
 	mat.set_shader_parameter(&"soft_fade_dist", 1.8)
 	mat.set_shader_parameter(&"near_fade_start", 0.5)
 	mat.set_shader_parameter(&"near_fade_end", 1.8)
@@ -194,7 +194,7 @@ func _build_column_particles() -> void:
 
 	var particles := GPUParticles3D.new()
 	particles.name = &"SteamColumn"
-	particles.amount = 48
+	particles.amount = 60
 	particles.lifetime = 1.25
 	particles.local_coords = false
 	particles.process_material = proc
@@ -210,8 +210,8 @@ static func _get_steam_ramp() -> GradientTexture1D:
 	if _steam_ramp == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1.0, 1.0, 1.0, 0.0))
-		g.add_point(0.14, Color(1.0, 1.0, 1.0, 0.95))
-		g.add_point(0.60, Color(0.98, 0.99, 1.0, 0.68))
+		g.add_point(0.12, Color(1.0, 1.0, 1.0, 1.0))
+		g.add_point(0.65, Color(0.98, 0.99, 1.0, 0.82))
 		g.set_color(g.get_point_count() - 1, Color(0.96, 0.98, 1.0, 0.0))
 		_steam_ramp = GradientTexture1D.new()
 		_steam_ramp.gradient = g

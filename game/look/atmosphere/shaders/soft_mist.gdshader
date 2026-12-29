@@ -14,7 +14,7 @@ render_mode blend_mix, unshaded, cull_disabled, depth_draw_never, fog_disabled;
 //   Particle COLOR carries fade-in/out alpha & tint; INSTANCE_CUSTOM.x = seed/phase, .y = normalized age.
 
 uniform float use_gaussian_envelope = 1.0;
-uniform float envelope_power = 1.65;
+uniform float envelope_power = 1.40;
 uniform sampler2D puff_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_disable;
 
 uniform sampler2D noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -30,6 +30,7 @@ uniform float sun_lit_weight = 0.60;
 uniform float backscatter_strength = 0.22;
 uniform float opacity = 0.42;
 uniform float emissive_gain = 1.0;
+uniform float fog_strength = 1.0;
 
 uniform float use_instance_custom = 1.0;
 uniform float noise_scale = 1.55;
@@ -143,7 +144,7 @@ void fragment() {
 	if (use_gaussian_envelope > 0.5) {
 		vec2 p = UV * 2.0 - 1.0;
 		float r2 = dot(p, p);
-		env = exp(-r2 * max(envelope_power, 0.5)) * (1.0 - smoothstep(0.10, 1.0, sqrt(r2)));
+		env = exp(-r2 * max(envelope_power, 0.5)) * (1.0 - smoothstep(0.38, 1.0, sqrt(r2)));
 	} else {
 		env = texture(puff_tex, UV).a;
 	}
@@ -155,13 +156,13 @@ void fragment() {
 	vec2 n2_uv = v_unrot_uv * detail_scale + detail_scroll * TIME + vec2(v_phase * 0.71, v_phase * 0.23) - warp * 0.55;
 	// Remap seamless noise maps so wisps carve genuine transparent gaps inside the Gaussian brush,
 	// breaking up any circular/oval silhouette even on close-up particles.
-	float n1 = smoothstep(0.14, 0.80, texture(noise_tex, n1_uv).r);
-	float n2 = smoothstep(0.16, 0.76, texture(detail_tex, n2_uv).r);
+	float n1 = smoothstep(0.12, 0.76, texture(noise_tex, n1_uv).r);
+	float n2 = smoothstep(0.14, 0.74, texture(detail_tex, n2_uv).r);
 
 	float cloud = mix(1.0, mix(0.06, 1.0, n1), clamp(noise_influence, 0.0, 1.0))
 		* mix(1.0, mix(0.22, 1.0, n2), clamp(detail_influence, 0.0, 1.0));
-	// Gently lift midtones after multiplying two layers so wispy ridges stay luminous without filling valleys.
-	cloud = pow(clamp(cloud, 0.0, 1.0), 0.72);
+	// Lift midtones after multiplying two layers so billow ridges reach full density while wispy valleys stay airy.
+	cloud = pow(clamp(cloud, 0.0, 1.0), 0.62);
 	float erode = clamp(erode_amount + v_erosion * erode_strength, 0.0, 0.88);
 	float softness = max(erode_softness, 0.12);
 	float mask = smoothstep(erode, erode + softness, env * cloud);
@@ -205,7 +206,11 @@ void fragment() {
 	col += rim_color * (rim_strength * edge * (0.35 + 0.65 * lit_k) + backscatter);
 
 	col *= COLOR.rgb * max(emissive_gain, 0.0);
-	col = atmo_apply_fog(col, v_world_pos, CAMERA_POSITION_WORLD);
+	vec4 fog_eval = atmo_eval_fog(v_world_pos, CAMERA_POSITION_WORLD);
+	// Preserve natural atmospheric perspective while letting distant landmark plumes stay readable
+	// through calm daytime haze; dense Fog Night (fog_eval.a -> 0.95) still obscures them cleanly.
+	float fog_k = mix(clamp(fog_strength, 0.0, 1.0), 1.0, smoothstep(0.70, 0.95, fog_eval.a));
+	col = mix(col, fog_eval.rgb, fog_eval.a * fog_k);
 
 	ALBEDO = col;
 	ALPHA = clamp(alpha, 0.0, 1.0);
