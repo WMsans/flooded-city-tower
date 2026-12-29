@@ -284,3 +284,63 @@ cel_lit_view_proj={
 "type": "mat4",
 "value": Projection(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 }
+atmo_fog_inner_color={
+"type": "color",
+"value": Color(0.76, 0.84, 0.94, 1)
+}
+atmo_fog_inner_params={
+"type": "vec4",
+"value": Vector4(5, 20, 0.03, 0)
+}
+atmo_fog_scatter_color={
+"type": "color",
+"value": Color(0.7, 0.84, 0.94, 1)
+}
+atmo_fog_scatter_params={
+"type": "vec4",
+"value": Vector4(-5, 300, 0.12, 0)
+}
+atmo_fog_world_color={
+"type": "color",
+"value": Color(0.74, 0.82, 0.92, 1)
+}
+atmo_fog_world_params={
+"type": "vec4",
+"value": Vector4(20, 380, 0.78, 0)
+}
+atmo_yfog_color={
+"type": "vec4",
+"value": Vector4(0.85, 0.92, 1.05, 0.28)
+}
+atmo_yfog_params={
+"type": "vec4",
+"value": Vector4(0, 20, 160, 42)
+}
+atmo_sun_dir={
+"type": "vec3",
+"value": Vector3(0, 0.891, 0.454)
+}
+atmo_sun_scatter_color={
+"type": "vec4",
+"value": Vector4(1.25, 1.05, 0.78, 0.18)
+}
+atmo_mie_g={
+"type": "float",
+"value": 0.8
+}
+atmo_rain_wetness={
+"type": "float",
+"value": 0.0
+}
+atmo_hemi_sky={
+"type": "color",
+"value": Color(0.84, 0.84, 0.96, 1)
+}
+atmo_hemi_ground={
+"type": "color",
+"value": Color(0.47, 0.35, 0.25, 1)
+}
+atmo_cloud_shadow_params={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0.35)
+}
