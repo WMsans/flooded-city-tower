@@ -2,7 +2,10 @@ class_name WeatherRig
 extends Node3D
 ## Orchestrates ambient clouds, breeze ribbons, shelter state, and active WeatherFrontPiece nodes.
 
-static var FRONT_BUILDERS := {} ## front id -> Callable returning a new WeatherFrontPiece
+static var FRONT_BUILDERS := { ## front id -> Callable returning a new WeatherFrontPiece
+	&"rain": func() -> WeatherFrontPiece: return RainFront.new(),
+	&"wind": func() -> WeatherFrontPiece: return WindFront.new(),
+}
 
 const FLASH_DECAY := 10.0
 const SQUALL_LERP := 3.0
