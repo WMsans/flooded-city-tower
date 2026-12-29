@@ -17,6 +17,7 @@ const TOAST_SCENE := preload("res://game/ui/toast.tscn")
 @export var player: Player
 
 @onready var vignette: Vignette = $Vignette
+@onready var _crosshair: Crosshair = $Crosshair
 @onready var _bar_stack: VBoxContainer = $BarStack
 @onready var _chem_row: HBoxContainer = $BarStack/ChemRow
 @onready var _storage_bar: Bar = $BarStack/StorageBar
@@ -49,6 +50,7 @@ func _ready() -> void:
 			_chem_badges[(child as ChemBadge).kind] = child
 	UiJuice.attach(_storage_bar)
 	UiJuice.attach(_health_bar)
+	_update_climb_arc()
 	if player == null:
 		return
 	_last_health = player.health
@@ -80,6 +82,14 @@ func _process(dt: float) -> void:
 	_update_vignettes(dt)
 	_update_storage()
 	_update_chem_row()
+	_update_climb_arc()
+
+
+func _update_climb_arc() -> void:
+	if _crosshair == null or player == null or player.climb == null:
+		return
+	var c := player.climb
+	_crosshair.set_grip_state(c.grip, c.is_climbing(), c.in_clutch(), c.is_slipping(), c.slip_factor)
 
 
 func _exposure_sum() -> float:

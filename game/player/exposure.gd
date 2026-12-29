@@ -136,7 +136,7 @@ static func _hot(chem: Dictionary) -> bool:
 
 ## Whether the player stands on something dry and not Ice or Snow.
 func _dry_footing(p: Player) -> bool:
-	if p.state != Player.WALK:
+	if p.state != Player.WALK and p.state != Player.CLIMB:
 		return false
 	var under := p.floor_contact()
 	if under.is_empty():

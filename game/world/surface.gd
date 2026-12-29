@@ -60,6 +60,24 @@ static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) ->
 	return out
 
 
-## Too slick to climb: glass, ice, and anything wet or frosted.
+## How slick a surface is, from 0.0 (dry) to 1.0 (glass or ice).
+static func slip_factor(s: Dictionary) -> float:
+	var mat := int(s.get("material", -1))
+	if mat == Mat.GLASS or mat == Mat.ICE:
+		return 1.0
+	var out := 0.0
+	var wet := float(s.get("wetness", 0.0))
+	if wet > 0.25:
+		out = maxf(out, lerpf(0.45, 0.70, clampf((wet - 0.25) / 0.75, 0.0, 1.0)))
+	var frost := float(s.get("frost", 0.0))
+	if frost > 0.35:
+		out = maxf(out, lerpf(0.45, 0.70, clampf((frost - 0.35) / 0.65, 0.0, 1.0)))
+	var oil := float(s.get("oil", 0.0))
+	if oil > 0.25:
+		out = maxf(out, lerpf(0.55, 0.75, clampf((oil - 0.25) / 0.75, 0.0, 1.0)))
+	return out
+
+
+## Too slick to climb without slipping: glass, ice, and anything wet, frosted or oiled.
 static func is_slick(s: Dictionary) -> bool:
-	return s.material == Mat.GLASS or s.material == Mat.ICE or s.wetness > 0.3 or s.frost > 0.5
+	return slip_factor(s) >= 0.35
