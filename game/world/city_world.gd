@@ -91,6 +91,9 @@ func _ready_flat_room() -> void:
 	visible_ready_box = AABB()
 	if DisplayServer.get_name() != "headless" and world_environment.compositor:
 		_build_look()
+		var atmo := find_atmosphere_effect()
+		if atmo:
+			atmo.set_state(AtmosphereState.new())
 	_wait_ready()
 
 
@@ -113,8 +116,18 @@ func _wait_ready() -> void:
 	ready_to_play.emit()
 
 
+## Returns the post-cel AtmosphereEffect in this scene's WorldEnvironment compositor, or null if absent.
+func find_atmosphere_effect() -> AtmosphereEffect:
+	if not world_environment or not world_environment.compositor:
+		return null
+	for effect in world_environment.compositor.compositor_effects:
+		if effect is AtmosphereEffect:
+			return effect
+	return null
+
+
 ## Lights the scene for the cel look placed in this scene's WorldEnvironment (its compositor holds the cel effect,
-## the flood's scene copy and the underwater effect, in the order they must run).
+## the atmosphere effect, the flood's scene copy and the underwater effect, in the order they must run).
 func _build_look() -> void:
 	if not world_environment.compositor:
 		return

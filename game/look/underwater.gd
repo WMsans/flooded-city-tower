@@ -3,7 +3,7 @@ extends Node
 ## The look under the flood, as VoxelUnderwater's is in voxel water: water fog, the tint and wobble effect, and the
 ## surface's unshaded variant. Everything is put back on surfacing.
 
-const SHADER := preload("res://addons/dk_voxel/water/voxel_water.gdshader")
+const SHADER := preload("res://game/look/atmosphere/flood_water.gdshader")
 const SHADER_UNDER := preload("res://addons/dk_voxel/water/voxel_water_under.gdshader")
 const FOG_COLOR := Color(0.06, 0.28, 0.36)
 const FOG_DENSITY := 1.0 / 16.0
@@ -12,6 +12,7 @@ const FOG_DENSITY := 1.0 / 16.0
 @export var environment: Environment
 
 @export var effect: VoxelUnderwaterEffect
+@export var atmosphere_effect: AtmosphereEffect
 var _under := false
 var _saved := {}
 
@@ -20,26 +21,19 @@ func is_underwater() -> bool:
 	return _under
 
 
-## Updates the above-water fog color without clobbering underwater fog while submerged.
-func set_air_fog_color(c: Color) -> void:
-	_set_air(&"fog_light_color", c)
+## Legacy no-op kept until Task 7 removes callers from sky.gd / weather_rig.gd / run/weather.gd.
+func set_air_fog_color(_c: Color) -> void:
+	pass
 
 
-## The same for how thick it is.
-func set_air_fog_density(d: float) -> void:
-	_set_air(&"fog_density", d)
+## Legacy no-op kept until Task 7 removes callers from sky.gd / weather_rig.gd / run/weather.gd.
+func set_air_fog_density(_d: float) -> void:
+	pass
 
 
-## Updates above-water fog_sky_affect without clobbering underwater fog while submerged.
-func set_air_fog_sky_affect(v: float) -> void:
-	_set_air(&"fog_sky_affect", clampf(v, 0.0, 1.0))
-
-
-func _set_air(field: StringName, value: Variant) -> void:
-	if _under:
-		_saved[field] = value
-	elif environment:
-		environment.set(field, value)
+## Legacy no-op kept until Task 7 removes callers from sky.gd / weather_rig.gd / run/weather.gd.
+func set_air_fog_sky_affect(_v: float) -> void:
+	pass
 
 
 func _exit_tree() -> void:
@@ -60,10 +54,15 @@ func _switch(on: bool) -> void:
 	if on == _under:
 		return
 	_under = on
-	flood.material.shader = SHADER_UNDER if on else SHADER
-	flood.material.set_shader_parameter(&"water_camera_in", on)
+	if flood and flood.material:
+		flood.material.shader = SHADER_UNDER if on else SHADER
+		flood.material.set_shader_parameter(&"water_camera_in", on)
 	if effect:
 		effect.enabled = on
+	if atmosphere_effect:
+		atmosphere_effect.enabled = not on
+	if not environment:
+		return
 	if on:
 		for f in VoxelUnderwater.FOG_FIELDS:
 			_saved[f] = environment.get(f)
@@ -79,3 +78,4 @@ func _switch(on: bool) -> void:
 	else:
 		for f: StringName in _saved:
 			environment.set(f, _saved[f])
+		environment.fog_enabled = false

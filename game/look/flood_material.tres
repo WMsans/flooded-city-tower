@@ -1,6 +1,6 @@
 [gd_resource type="ShaderMaterial" format=3 uid="uid://cwt7h68pyab21"]
 
-[ext_resource type="Shader" uid="uid://idn4dvp02a7l" path="res://addons/dk_voxel/water/voxel_water.gdshader" id="1_shader"]
+[ext_resource type="Shader" path="res://game/look/atmosphere/flood_water.gdshader" id="1_shader"]
 [ext_resource type="Texture2D" uid="uid://dp5uh6e8l57af" path="res://addons/dk_voxel/water/water_normal.tres" id="2_normal"]
 [ext_resource type="Texture2D" uid="uid://cj1yda5omghkm" path="res://addons/dk_voxel/water/water_height.tres" id="3_height"]
 

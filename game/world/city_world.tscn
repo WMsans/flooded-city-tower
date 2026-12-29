@@ -1,6 +1,7 @@
 [gd_scene format=4 uid="uid://dfab2b832b3uc"]
 
 [ext_resource type="Texture2D" uid="uid://cn2ljikl3pnic" path="res://game/look/cel/cel_ramp.tres" id="2_k6hpn"]
+[ext_resource type="Script" path="res://game/look/atmosphere/atmosphere_effect.gd" id="atmo_fx"]
 [ext_resource type="Script" path="res://game/behaviours/blast.gd" id="blast"]
 [ext_resource type="Script" uid="uid://bl08eaq7yr6ml" path="res://game/world/bodies.gd" id="bodies"]
 [ext_resource type="Script" path="res://game/world/built.gd" id="built"]
@@ -49,7 +50,7 @@ ssao_intensity = 1.1
 glow_enabled = true
 glow_intensity = 0.6
 glow_bloom = 0.05
-fog_enabled = true
+fog_enabled = false
 fog_light_color = Color(0.7, 0.8, 0.92, 1)
 fog_density = 0.0003
 fog_aerial_perspective = 0.6
@@ -79,7 +80,15 @@ script = ExtResource("cel_fx")
 outline_color = Color(0.219, 0.219, 0.3, 1)
 thickness = 0.0
 depth_threshold = 2.0
-scene_color = SubResource("copy")
+
+[sub_resource type="CompositorEffect" id="atmo"]
+resource_local_to_scene = false
+resource_name = ""
+enabled = true
+effect_callback_type = 4
+needs_motion_vectors = false
+needs_normal_roughness = false
+script = ExtResource("atmo_fx")
 
 [sub_resource type="CompositorEffect" id="under"]
 resource_local_to_scene = false
@@ -91,7 +100,7 @@ needs_normal_roughness = false
 script = ExtResource("under_fx")
 
 [sub_resource type="Compositor" id="compositor"]
-compositor_effects = Array[CompositorEffect]([SubResource("cel"), SubResource("copy"), SubResource("under")])
+compositor_effects = Array[CompositorEffect]([SubResource("cel"), SubResource("atmo"), SubResource("copy"), SubResource("under")])
 
 [sub_resource type="ShaderMaterial" id="terrain"]
 render_priority = 0
@@ -201,6 +210,7 @@ script = ExtResource("under")
 flood = NodePath("../Flood")
 environment = SubResource("env")
 effect = SubResource("under")
+atmosphere_effect = SubResource("atmo")
 
 [node name="DynamicResolution" type="Node" parent="." unique_id=1667278400]
 script = ExtResource("drs")

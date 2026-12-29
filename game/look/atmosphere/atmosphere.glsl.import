@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b16m2vjcpogpb"
+path="res://.godot/imported/atmosphere.glsl-48342674e30d7e835f8cbd7a806c12c6.res"
+
+[deps]
+
+source_file="res://game/look/atmosphere/atmosphere.glsl"
+dest_files=["res://.godot/imported/atmosphere.glsl-48342674e30d7e835f8cbd7a806c12c6.res"]
+
+[params]
+

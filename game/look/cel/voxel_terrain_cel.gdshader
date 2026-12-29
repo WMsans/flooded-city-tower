@@ -13,6 +13,9 @@ global uniform float leaf_bump_px;
 // with; CelEffect pushes both each frame. A zero matrix = no reflections of the scene, only the sky.
 global uniform sampler2D cel_lit : filter_linear, repeat_disable;
 global uniform mat4 cel_lit_view_proj;
+global uniform float atmo_rain_wetness;
+global uniform vec4 atmo_hemi_sky : source_color;
+global uniform vec4 atmo_hemi_ground : source_color;
 
 // leaf.gdshader lays its bumps around each clump's on-screen centre; a voxel canopy has no clumps, so
 // bumps sit on a world-space lattice instead: 1 on a lattice point, falling as a semicircle to 0. The
@@ -95,7 +98,12 @@ vec4 scene_reflection(vec3 p, vec3 r) {
 #define LEAF_ROUGHNESS_SPAN 0.08
 #define VOXEL_FRAGMENT_HOOK \
 	bool leaf = (t < 0.5 ? ia : ib) == leaf_material; \
-	ROUGHNESS = leaf ? LEAF_ROUGHNESS + LEAF_ROUGHNESS_SPAN * leaf_profile(vpos, -VERTEX.z, PROJECTION_MATRIX, VIEWPORT_SIZE) : min(ROUGHNESS, 0.9); \
+	vec3 wn = object_space ? normalize(mat3(MODEL_MATRIX) * n) : n; \
+	vec3 hemi_tint = mix(atmo_hemi_ground.rgb, atmo_hemi_sky.rgb, wn.y * 0.5 + 0.5); \
+	ALBEDO *= mix(vec3(1.0), hemi_tint, 0.14); \
+	float rain_wet = clamp(atmo_rain_wetness * smoothstep(0.25, 0.85, wn.y), 0.0, 1.0); \
+	ALBEDO *= mix(1.0, 0.72, rain_wet); \
+	ROUGHNESS = leaf ? LEAF_ROUGHNESS + LEAF_ROUGHNESS_SPAN * leaf_profile(vpos, -VERTEX.z, PROJECTION_MATRIX, VIEWPORT_SIZE) : min(mix(ROUGHNESS, min(ROUGHNESS, 0.22), rain_wet), 0.9); \
 	RIM = 0.0; \
 	/* Not marched where the reflection hardly shows: rough, or a dielectric seen head on. */ \
 	float ssr_f = mix(0.04, 1.0, METALLIC) + pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0); \
