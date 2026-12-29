@@ -32,6 +32,7 @@ static func spawn_bolt(parent: Node3D, at: Vector3) -> void:
 	bolt._mode = Mode.BOLT
 	bolt._duration = BOLT_LIFETIME
 	parent.add_child(bolt)
+	bolt.top_level = true
 	bolt.global_position = at
 	bolt._build_bolt(parent, at)
 
@@ -45,6 +46,7 @@ static func spawn_telegraph(parent: Node3D, at: Vector3, duration: float) -> voi
 	telegraph._mode = Mode.TELEGRAPH
 	telegraph._duration = maxf(duration, 0.05)
 	parent.add_child(telegraph)
+	telegraph.top_level = true
 	telegraph.global_position = at
 	telegraph._build_telegraph(parent, at)
 

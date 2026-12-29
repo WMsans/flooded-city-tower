@@ -149,7 +149,7 @@ func lighting_offset(ctx: WeatherContext) -> WeatherLightingOffset:
 	var k := ramp * (0.35 + 0.65 * clampf(ctx.approach, 0.0, 1.0))
 	off.overcast = 0.85 * ramp
 	off.dir_energy_scale = lerpf(1.0, 0.55, ramp)
-	off.cel_lum_gain_mul = 1.18
+	off.cel_lum_gain_mul = lerpf(1.0, 1.18, ramp)
 	off.ambient_tint = Color(0.54, 0.50, 0.76)
 	off.ambient_tint_weight = 0.42 * k
 	off.ambient_energy_scale = lerpf(1.0, 0.78, ramp)
