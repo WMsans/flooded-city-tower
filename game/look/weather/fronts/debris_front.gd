@@ -24,6 +24,8 @@ var _built := false
 var _shelves: Array[Dictionary] = []
 var _curtain: MeshInstance3D
 var _curtain_mat: ShaderMaterial
+var _storm: StormDebris
+var _chunk_mats: Array[ShaderMaterial] = []
 
 
 func setup(ctx: WeatherContext) -> void:
@@ -119,14 +121,11 @@ func update_state(ctx: WeatherContext) -> void:
 		mat.set_shader_parameter(&"overcast", overcast)
 		mat.set_shader_parameter(&"opacity", opacity)
 
-	var storm := get_parent().get_node_or_null(^"StormDebris")
+	var storm := _resolve_storm()
 	if storm != null:
-		for child in storm.get_children():
-			if child is MeshInstance3D and child.name == &"DebrisPiece":
-				var chunk_mat := child.material_override as ShaderMaterial
-				if chunk_mat != null:
-					apply_sky_common(chunk_mat, ctx)
-					chunk_mat.set_shader_parameter(&"overcast", overcast)
+		for chunk_mat in _chunk_mats:
+			apply_sky_common(chunk_mat, ctx)
+			chunk_mat.set_shader_parameter(&"overcast", overcast)
 
 	var curtain_opacity := sky_vis * (1.0 - advance) * lerpf(0.78, 1.0, squall)
 	_curtain.visible = curtain_opacity >= 0.02
@@ -138,6 +137,43 @@ func update_state(ctx: WeatherContext) -> void:
 		_curtain_mat.set_shader_parameter(&"flood_y", ctx.flood_level)
 		_curtain_mat.set_shader_parameter(&"slant", 0.42)
 		_curtain_mat.set_shader_parameter(&"column_count", 16.0)
+
+
+func _resolve_storm() -> StormDebris:
+	if is_instance_valid(_storm) and not _storm.is_queued_for_deletion():
+		return _storm
+	_storm = null
+	_chunk_mats.clear()
+	if rig == null or not is_instance_valid(rig):
+		return null
+	var weather_node: Variant = rig.get(&"weather")
+	if not (weather_node is Object and is_instance_valid(weather_node)):
+		return null
+	var storm_node := (weather_node as Node).get_node_or_null(^"StormDebris")
+	_storm = storm_node as StormDebris
+	if _storm == null:
+		return null
+	_storm.child_entered_tree.connect(_on_storm_child_entered)
+	_storm.child_exiting_tree.connect(_on_storm_child_exited)
+	for child in _storm.get_children():
+		_track_chunk(child)
+	return _storm
+
+
+func _on_storm_child_entered(node: Node) -> void:
+	_track_chunk(node)
+
+
+func _on_storm_child_exited(node: Node) -> void:
+	if node is MeshInstance3D and node.name == &"DebrisPiece":
+		_chunk_mats.erase((node as MeshInstance3D).material_override as ShaderMaterial)
+
+
+func _track_chunk(node: Node) -> void:
+	if node is MeshInstance3D and node.name == &"DebrisPiece":
+		var mat := (node as MeshInstance3D).material_override as ShaderMaterial
+		if mat != null and not _chunk_mats.has(mat):
+			_chunk_mats.append(mat)
 
 
 func lighting_offset(ctx: WeatherContext) -> WeatherLightingOffset:
