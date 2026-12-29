@@ -46,35 +46,8 @@ const CHEM_COLORS := {
 
 const FONT_PATH := "res://game/ui/fonts/DarumadropOne-Regular.ttf"
 
-## Curated readable swatch for every Mat id (0..24): textured materials like Rubble and Concrete
-## have white color_a/color_b in city_materials.tres, so the bar cannot read their colors directly.
-const MAT_COLORS := {
-	Mat.RUBBLE: Color("#8c857b"),
-	Mat.CONCRETE: Color("#9aa6b2"),
-	Mat.TIMBER: Color("#b57642"),
-	Mat.STEEL: Color("#6c8399"),
-	Mat.ICE: Color("#9fe8ff"),
-	Mat.FUEL: Color("#cf3a3a"),
-	Mat.WATER: Color("#399ce8"),
-	Mat.BROKEN_CONCRETE: Color("#79848f"),
-	Mat.RUBBER: Color("#434954"),
-	Mat.FOAM: Color("#ecd287"),
-	Mat.CHAR: Color("#2c282a"),
-	Mat.FOUNDATION: Color("#6b665e"),
-	Mat.SLUDGE: Color("#5a6345"),
-	Mat.PERMAFROST: Color("#7fa9bd"),
-	Mat.BRICK: Color("#b85741"),
-	Mat.OVERGROWTH: Color("#4fa359"),
-	Mat.ROCK: Color("#7f7a70"),
-	Mat.SAND: Color("#d9bc7a"),
-	Mat.RUSTED_STEEL: Color("#9e5b40"),
-	Mat.MOSS_STONE: Color("#6f7f68"),
-	Mat.CLIFF_ROCK: Color("#7d756a"),
-	Mat.FOLIAGE: Color("#3a7d44"),
-	Mat.SNOW: Color("#eef7fc"),
-	Mat.WEATHERED_STONE: Color("#a39b8b"),
-	Mat.GLASS: Color("#bceef5"),
-}
+## Curated readable swatch for every Mat id (0..24).
+const MAT_COLORS := Mat.COLORS
 
 const _ICON_KINDS: Array[StringName] = [
 	&"injury", &"frost", &"scorch", &"fire", &"wet", &"oil", &"charge",
@@ -182,11 +155,7 @@ static func _with_border(box: StyleBoxFlat, color: Color, width: int) -> StyleBo
 
 
 static func material_color(mat_id: int, fallback: VoxelMaterialDef = null) -> Color:
-	if MAT_COLORS.has(mat_id):
-		return MAT_COLORS[mat_id]
-	if fallback != null:
-		return fallback.color_a.lerp(fallback.color_b, 0.5)
-	return TEXT_MUTED
+	return Mat.color(mat_id, fallback, TEXT_MUTED)
 
 
 ## Draws a crisp procedural vector glyph centred at `center` with diameter `size`, from within a

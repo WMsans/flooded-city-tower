@@ -30,6 +30,44 @@ const GLASS := 24 ## brittle panes on walls, floating islands and the spire; als
 const REFINE_HEAT := 850.0 ## temperature in degrees C required to refine sand or rusted steel (matches chem.h REFINE_HEAT)
 const REFINE_TIME := 4.0 ## seconds at or above REFINE_HEAT needed to refine (matches chem.h REFINE_TIME)
 
+## Curated readable swatch for every Mat id (0..24): textured materials like Rubble and Concrete
+## have white color_a/color_b in city_materials.tres, so color cannot be read from the definitions.
+const COLORS := {
+	RUBBLE: Color("#8c857b"),
+	CONCRETE: Color("#9aa6b2"),
+	TIMBER: Color("#b57642"),
+	STEEL: Color("#6c8399"),
+	ICE: Color("#9fe8ff"),
+	FUEL: Color("#cf3a3a"),
+	WATER: Color("#399ce8"),
+	BROKEN_CONCRETE: Color("#79848f"),
+	RUBBER: Color("#434954"),
+	FOAM: Color("#ecd287"),
+	CHAR: Color("#2c282a"),
+	FOUNDATION: Color("#6b665e"),
+	SLUDGE: Color("#5a6345"),
+	PERMAFROST: Color("#7fa9bd"),
+	BRICK: Color("#b85741"),
+	OVERGROWTH: Color("#4fa359"),
+	ROCK: Color("#7f7a70"),
+	SAND: Color("#d9bc7a"),
+	RUSTED_STEEL: Color("#9e5b40"),
+	MOSS_STONE: Color("#6f7f68"),
+	CLIFF_ROCK: Color("#7d756a"),
+	FOLIAGE: Color("#3a7d44"),
+	SNOW: Color("#eef7fc"),
+	WEATHERED_STONE: Color("#a39b8b"),
+	GLASS: Color("#bceef5"),
+}
+
 
 static func set_() -> VoxelMaterialSet:
 	return load("res://game/materials/city_materials.tres")
+
+
+static func color(mat_id: int, fallback: VoxelMaterialDef = null, default_color := Color.WHITE) -> Color:
+	if COLORS.has(mat_id):
+		return COLORS[mat_id]
+	if fallback != null:
+		return fallback.color_a.lerp(fallback.color_b, 0.5)
+	return default_color
