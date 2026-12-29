@@ -7,6 +7,8 @@ static var FRONT_BUILDERS := { ## front id -> Callable returning a new WeatherFr
 	&"wind": func() -> WeatherFrontPiece: return WindFront.new(),
 	&"thunder": func() -> WeatherFrontPiece: return ThunderFront.new(),
 	&"cold": func() -> WeatherFrontPiece: return ColdFront.new(),
+	&"heat": func() -> WeatherFrontPiece: return HeatFront.new(),
+	&"debris": func() -> WeatherFrontPiece: return DebrisFront.new(),
 }
 
 const FLASH_DECAY := 10.0
