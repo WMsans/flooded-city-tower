@@ -60,7 +60,7 @@ func _physics_process(dt: float) -> void:
 			else:
 				var shadow: MeshInstance3D = piece.shadow
 				if is_instance_valid(shadow):
-					DebrisFront.update_telegraph_ring(shadow,
+					DebrisVfx.update_telegraph_ring(shadow,
 						1.0 - clampf(float(piece.left) / TELEGRAPH, 0.0, 1.0), _flood_level())
 			continue
 		piece.dist = float(piece.dist) - FALL_SPEED * dt
@@ -131,7 +131,7 @@ func _begin_fall(piece: Dictionary) -> void:
 	var shadow: Node = piece.shadow
 	if is_instance_valid(shadow):
 		shadow.queue_free()
-	var mesh := DebrisFront.make_debris_chunk(_visual_rng)
+	var mesh := DebrisVfx.make_debris_chunk(_visual_rng)
 	var chunk_mat := mesh.material_override as ShaderMaterial
 	if chunk_mat != null:
 		chunk_mat.set_shader_parameter(&"flood_y", _flood_level())
@@ -149,10 +149,10 @@ func _flood_level() -> float:
 
 
 func _make_shadow(at: Vector3, normal: Vector3) -> MeshInstance3D:
-	var m := DebrisFront.make_telegraph_ring(_flood_level())
+	var m := DebrisVfx.make_telegraph_ring(_flood_level())
 	add_child(m)
 	var n := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
-	DebrisFront.orient_to_normal(m, n)
+	DebrisVfx.orient_to_normal(m, n)
 	m.global_position = at + n * 0.04
 	return m
 
@@ -172,7 +172,7 @@ func _impact(at: Vector3, normal: Vector3) -> void:
 		elif hits >= 3:
 			city.world.dig_sphere(core, BALL, HARD_POWER)
 	if DisplayServer.get_name() != "headless":
-		DebrisFront.spawn_impact_burst(self, at, normal)
+		DebrisVfx.spawn_impact_burst(self, at, normal)
 	_hit_players(at)
 	impacted.emit(at)
 
