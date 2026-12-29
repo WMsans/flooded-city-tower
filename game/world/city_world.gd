@@ -70,7 +70,7 @@ func _ready_flat_room() -> void:
 	world.add_to_group(&"dk_world")
 	world.generator = null
 	world.far_levels = 0
-	world.material_set = _flat_material_set()
+	world.material_set = Mat.set_()
 	world.cell_size = 0.5
 	world.reset()
 	# Endless worlds only edit loaded chunks: let the room's air chunks stream in before building it.
@@ -94,34 +94,10 @@ func _ready_flat_room() -> void:
 	_wait_ready()
 
 
-func _flat_material_set() -> VoxelMaterialSet:
-	var defs: Array[VoxelMaterialDef] = []
-	for d: VoxelMaterialDef in Mat.set_().materials:
-		defs.append(d)
-	var white := defs[Mat.FOUNDATION].duplicate() as VoxelMaterialDef
-	white.name = "White Room"
-	white.color_a = Color(0.86, 0.86, 0.86)
-	white.color_b = Color(0.86, 0.86, 0.86)
-	white.hardness = 255
-	white.inner_material = -1
-	var img := Image.create_empty(2, 2, false, Image.FORMAT_RGBA8)
-	img.fill(Color.WHITE)
-	white.albedo = ImageTexture.create_from_image(img)
-	white.normal = null
-	white.roughness_map = null
-	white.ao_map = null
-	white.roughness = 1.0
-	white.pattern_scale = 0.01
-	defs[Mat.FOUNDATION] = white
-	var set_ := VoxelMaterialSet.new()
-	set_.materials = defs
-	return set_
-
-
 func _build_flat_room() -> void:
-	world.build_box(Transform3D(Basis(), Vector3(0, -4, 0)), Vector3(60, 4, 60), Mat.FOUNDATION, true)
-	world.build_box(Transform3D(Basis(), Vector3(0, 12, -47)), Vector3(50, 12, 1), Mat.FOUNDATION, true)
-	world.build_box(Transform3D(Basis(), Vector3(0, 12, 36)), Vector3(30, 12, 1), Mat.FOUNDATION, true)
+	world.build_box(Transform3D(Basis(), Vector3(0, -4, 0)), Vector3(60, 4, 60), Mat.CONCRETE, true)
+	world.build_box(Transform3D(Basis(), Vector3(0, 12, -47)), Vector3(50, 12, 1), Mat.CONCRETE, true)
+	world.build_box(Transform3D(Basis(), Vector3(0, 12, 36)), Vector3(30, 12, 1), Mat.CONCRETE, true)
 	world.dig_box(Transform3D(Basis(), Vector3(-35, -2.5, 15)), Vector3(10, 3.5, 10), 255, true)
 
 
