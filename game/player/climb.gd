@@ -401,6 +401,9 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 				_clutch_used = true
 				release(EXHAUST_RELATCH_CD)
 				return
+		elif _clutch_used:
+			release(EXHAUST_RELATCH_CD)
+			return
 	var center := _player.global_position + Vector3.UP * CHEST
 	var dist := (center - _wall_point).dot(_wall_normal)
 	var standoff_vel := (dist - STANDOFF) * 10.0 * into
@@ -519,8 +522,8 @@ func _enter_climb(probe: Dictionary, enter_clutch: bool) -> bool:
 	_slip_burst = 0.0
 	_surf_cd = 0.0
 	_step_dist = 0.0
-	_slip_timer = _slip_interval()
 	slip_factor = _read_slip(_wall_hit)
+	_slip_timer = _slip_interval()
 	if enter_clutch:
 		_start_clutch()
 	return true

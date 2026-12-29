@@ -72,7 +72,7 @@ func _draw() -> void:
 		center += Vector2(sin(_pulse_t * 48.0), cos(_pulse_t * 37.0)) * 1.6
 	draw_arc(center, ARC_RADIUS, 0.0, TAU, ARC_POINTS, Color(UiTheme.INK, 0.72 * _alpha), ARC_WIDTH + 2.0, true)
 	var grip := clampf(_grip_spring.value, 0.0, 1.0)
-	if grip <= 0.001:
+	if grip <= 0.001 and not _clutch:
 		return
 	var fill := UiTheme.LIME
 	if _clutch:
@@ -87,4 +87,7 @@ func _draw() -> void:
 		fill.a = clampf(_alpha * (0.55 + 0.45 * pulse), 0.0, 1.0)
 	else:
 		fill.a = _alpha
-	draw_arc(center, ARC_RADIUS, -PI * 0.5, -PI * 0.5 + TAU * grip, ARC_POINTS, fill, ARC_WIDTH, true)
+	var span := TAU * grip
+	if _clutch:
+		span = maxf(span, TAU * 0.08) # keep the pulsing red clutch signal visible at zero grip
+	draw_arc(center, ARC_RADIUS, -PI * 0.5, -PI * 0.5 + span, ARC_POINTS, fill, ARC_WIDTH, true)
