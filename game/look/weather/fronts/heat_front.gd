@@ -166,6 +166,7 @@ func update_state(ctx: WeatherContext) -> void:
 	var dome_opacity := sky_vis * lerpf(0.70, 1.0, approach) * lerpf(0.85, 1.0, flare)
 	_dome.visible = dome_opacity >= 0.02
 	if _dome.visible:
+		_dome.rotation.y = slot_angle
 		apply_sky_common(_dome_mat, ctx)
 		_dome_mat.set_shader_parameter(&"flare", flare)
 		_dome_mat.set_shader_parameter(&"flood_y", ctx.flood_level)
