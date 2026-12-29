@@ -191,8 +191,8 @@ void main() {
 				vec2 suv = clamp(uv + off_px * inv_size, inv_size * 0.5, 1.0 - inv_size * 0.5);
 				ivec2 sp = clamp(ivec2(suv * vec2(size)), ivec2(0), max_p);
 				float sd = texelFetch(depth_buf, sp, 0).r;
-				// Reverse-Z: reject shifted samples that hit closer foreground silhouettes.
-				if (sd <= raw_depth + 1e-5) {
+				// Reverse-Z: reject shifted samples that hit sky (0.0) or closer foreground silhouettes.
+				if (sd > 0.0 && sd <= raw_depth + 1e-5) {
 					col = textureLod(src, suv, 0.0);
 				}
 			}

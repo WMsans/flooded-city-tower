@@ -132,9 +132,11 @@ func _begin_fall(piece: Dictionary) -> void:
 	if is_instance_valid(shadow):
 		shadow.queue_free()
 	var mesh := DebrisVfx.make_debris_chunk(_visual_rng)
-	var chunk_mat := mesh.material_override as ShaderMaterial
-	if chunk_mat != null:
-		chunk_mat.set_shader_parameter(&"flood_y", _flood_level())
+	var tail := mesh.get_node_or_null(^"MotionTail") as MeshInstance3D
+	if tail != null:
+		var tail_mat := tail.material_override as ShaderMaterial
+		if tail_mat != null:
+			tail_mat.set_shader_parameter(&"flood_y", _flood_level())
 	add_child(mesh)
 	mesh.global_position = piece.at + piece.normal * FALL_HEIGHT
 	var spin := Vector3(_visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0))

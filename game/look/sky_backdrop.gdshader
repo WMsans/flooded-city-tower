@@ -29,6 +29,7 @@ uniform vec3 cloud_hi_color : source_color = vec3(1.0, 0.98, 0.93);
 uniform vec3 cloud_shadow_color : source_color = vec3(0.58, 0.65, 0.78);
 uniform vec3 cloud_rim_color : source_color = vec3(1.0, 0.93, 0.78);
 uniform vec3 horizon_fog_color : source_color = vec3(0.74, 0.82, 0.92);
+uniform float horizon_fog_strength = 0.0;
 
 // 2-slot Midday upwind horizon forecast (codes match WeatherProfile.forecast_code(): 1..8)
 uniform float forecast_lum = 1.0;
@@ -261,6 +262,9 @@ void sky() {
 	upper = mix(upper, storm, over);
 
 	vec3 ground = mix(ground_horizon_color, ground_bottom_color, smoothstep(0.0, 0.65, max(-y, 0.0)));
+	float h_fog_s = clamp(horizon_fog_strength, 0.0, 1.0);
+	upper = mix(upper, horizon_fog_color, (1.0 - smoothstep(0.0, 0.18, max(y, 0.0))) * h_fog_s);
+	ground = mix(ground, horizon_fog_color, (1.0 - smoothstep(0.0, 0.18, max(-y, 0.0))) * h_fog_s);
 	vec3 col = mix(ground, upper, smoothstep(-0.010, 0.010, y));
 
 	// 2. Mie forward-scattering halo around LIGHT0_DIRECTION (sun)

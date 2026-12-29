@@ -20,11 +20,11 @@ const FLOOD_CHECK_INTERVAL := 0.5
 # Puff counts per anchor
 const BOILER_PUFFS := 14
 const EMBERS_PUFFS := 7
-const CRYO_PUFFS := 12
-const FLOATING_PUFFS := 10
+const CRYO_PUFFS := 18
+const FLOATING_PUFFS := 12
 const SURF_PUFFS := 6
 const RUIN_PUFFS := 8
-const SPIRE_PUFFS := 12
+const SPIRE_PUFFS := 16
 
 # Archetype visibility ranges (meters)
 const BOILER_RANGE := 700.0
@@ -122,11 +122,12 @@ func lay(city: CityWorld) -> void:
 				})
 				smoke_count += EMBERS_PUFFS
 			&"cryo":
+				var wall_aabb := _find_wall_aabb(city.generator.get_pois(), at)
 				var puffs := _make_puff_seeds(CRYO_PUFFS)
 				_mist_anchors.append({
 					"kind": MistKind.CRYO,
 					"pos": at,
-					"aabb": AABB(at - Vector3(6.0, 2.0, 6.0), Vector3(12.0, 6.0, 12.0)),
+					"aabb": wall_aabb,
 					"offset": mist_count,
 					"count": CRYO_PUFFS,
 					"range": CRYO_RANGE,
@@ -213,7 +214,7 @@ func lay(city: CityWorld) -> void:
 		add_child(_mist_node)
 
 	if storm_count > 0:
-		_storm_mat = _make_mist_mat(TEX_SMOKE_B, TEX_NOISE_A, 0.0, 0.72, 0.04, 0.42, 0.36, 0.24, -0.05, 3)
+		_storm_mat = _make_mist_mat(TEX_SMOKE_B, TEX_NOISE_A, 0.0, 0.60, 0.03, 0.28, 0.38, 0.16, -0.05, 3)
 		_storm_mm = _make_multimesh(storm_count)
 		_storm_node = _make_pool_node(&"PoiStormCollar", _storm_mm, _storm_mat, _compute_pool_aabb(_storm_anchors, 80.0, 32.0, 55.0))
 		add_child(_storm_node)
@@ -228,6 +229,19 @@ func lay(city: CityWorld) -> void:
 ## Advances wind-bent animations, lighting tint, flood submergence checks, and Beacon Spire crown arcs.
 func update_state(s: AtmosphereState) -> void:
 	if not _laid or s == null or DisplayServer.get_name() == "headless":
+		return
+
+	var show_above := not s.underwater
+	if _smoke_node != null and is_instance_valid(_smoke_node):
+		_smoke_node.visible = show_above
+	if _mist_node != null and is_instance_valid(_mist_node):
+		_mist_node.visible = show_above
+	if _storm_node != null and is_instance_valid(_storm_node):
+		_storm_node.visible = show_above
+	if _arc_root != null and is_instance_valid(_arc_root):
+		_arc_root.visible = show_above
+	if s.underwater:
+		_last_usec = Time.get_ticks_usec()
 		return
 
 	var now := Time.get_ticks_usec()
@@ -253,8 +267,9 @@ func update_state(s: AtmosphereState) -> void:
 
 	# Derive coherent scene lighting multipliers from AtmosphereState.
 	var sun_up := clampf(s.sun_dir.y * 2.5 + 0.18, 0.0, 1.0)
+	var sun_white := _smoothstep(0.0, 0.25, s.sun_dir.y)
 	var day_tint := s.ambient_color.lerp(s.sun_color, sun_up * 0.55)
-	var daylight := clampf(s.ambient_energy * 0.42 + s.sun_energy * 0.45 * sun_up, 0.28, 1.25)
+	var daylight := clampf(s.ambient_energy * 0.42 + s.sun_energy * 0.45 * sun_up, 0.10, 1.25)
 	var sky_lit := s.cloud0_hi.lerp(s.fog_world_color, 0.22)
 	var sky_base := s.cloud0_base.lerp(s.cloud0_shadow, 0.35 + s.cloud_darkness * 0.35)
 	var fog_tint := s.fog_world_color
@@ -262,21 +277,22 @@ func update_state(s: AtmosphereState) -> void:
 
 	if _smoke_mm != null and _smoke_mat != null:
 		_smoke_mat.set_shader_parameter(&"flood_y", flood_clip)
-		_smoke_mat.set_shader_parameter(&"rim_color", s.sun_color.lerp(s.cloud0_rim, 0.5) * clampf(daylight, 0.35, 1.15))
+		_smoke_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(s.sun_color, 0.5 * sun_white) * clampf(daylight, 0.14, 1.15))
 		_update_smoke_pool(s, wind_xz, wind_perp, wind_speed, day_tint, daylight)
 
 	if _mist_mm != null and _mist_mat != null:
 		_mist_mat.set_shader_parameter(&"flood_y", flood_clip)
-		_mist_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(s.sun_color, 0.4) * clampf(daylight, 0.4, 1.2))
-		_update_mist_pool(s, wind_xz, wind_perp, wind_speed, sky_lit, sky_base, fog_tint, daylight)
+		_mist_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(s.sun_color, 0.4 * sun_white) * clampf(daylight, 0.12, 1.2))
+		_update_mist_pool(s, wind_xz, wind_perp, wind_speed, sky_lit, sky_base, fog_tint, daylight, sun_white)
 
 	if _storm_mm != null and _storm_mat != null:
 		_storm_mat.set_shader_parameter(&"flood_y", flood_clip)
-		var storm_base := Color(0.11, 0.12, 0.20).lerp(s.cloud0_shadow, 0.25) * clampf(0.45 + daylight * 0.45, 0.35, 1.0)
-		var storm_lit := Color(0.24, 0.26, 0.40).lerp(s.sky_top, 0.28) * clampf(0.50 + daylight * 0.45, 0.4, 1.05)
+		var storm_light := clampf(daylight, 0.10, 1.0)
+		var storm_base := Color(0.11, 0.12, 0.20).lerp(s.cloud0_shadow, 0.25) * lerpf(0.28, 1.0, storm_light)
+		var storm_lit := Color(0.24, 0.26, 0.40).lerp(s.sky_top, 0.28) * lerpf(0.26, 1.05, storm_light)
 		_storm_mat.set_shader_parameter(&"base_color", storm_base)
 		_storm_mat.set_shader_parameter(&"lit_color", storm_lit)
-		_storm_mat.set_shader_parameter(&"rim_color", Color(0.52, 0.62, 0.92).lerp(s.cloud0_rim, 0.22))
+		_storm_mat.set_shader_parameter(&"rim_color", Color(0.52, 0.62, 0.92).lerp(s.cloud0_rim, 0.22) * lerpf(0.14, 1.0, storm_light))
 		_update_storm_pool(s, wind_xz, wind_perp, wind_speed)
 		_update_crown_arcs(s, dt)
 
@@ -359,7 +375,7 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 		var kind: int = anchor.kind
 		if kind == SmokeKind.BOILER:
 			var cycle_rate := 0.085 + minf(wind_speed, 16.0) * 0.003
-			var bend_max := 14.0 + wind_speed * 2.4
+			var bend_max := 14.0 + minf(wind_speed, 32.0) * 2.4
 			for i in count:
 				var p: Dictionary = puffs[i]
 				var phase: float = p.phase
@@ -408,10 +424,10 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 
 
 func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
-		wind_speed: float, sky_lit: Color, sky_base: Color, fog_tint: Color, daylight: float) -> void:
-	var frost_col := Color(0.68, 0.90, 1.0).lerp(sky_lit, 0.22)
-	var halo_col := sky_lit.lerp(Color.WHITE, 0.25)
-	var surf_col := Color(0.84, 0.92, 0.98).lerp(fog_tint, 0.35) * lerpf(0.65, 1.08, clampf(daylight, 0.0, 1.0))
+		wind_speed: float, sky_lit: Color, sky_base: Color, fog_tint: Color, daylight: float, sun_white: float) -> void:
+	var frost_col := Color(0.68, 0.90, 1.0).lerp(sky_lit, 0.22) * lerpf(0.38, 1.0, sun_white)
+	var halo_col := sky_lit.lerp(Color.WHITE, 0.25 * sun_white) * lerpf(0.42, 1.0, sun_white)
+	var surf_col := Color(0.84, 0.92, 0.98).lerp(fog_tint, 0.35) * lerpf(0.55, 1.08, clampf(daylight, 0.0, 1.0))
 	var canyon_col := fog_tint.lerp(sky_base, 0.32)
 
 	for anchor: Dictionary in _mist_anchors:
@@ -433,29 +449,33 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 		var aabb: AABB = anchor.aabb
 		match kind:
 			MistKind.CRYO:
-				# Cascading pale-glacial frost vapor tumbling from cryo core to waterline and spreading laterally.
-				var water_y := maxf(s.flood_level, 0.0) + 0.9
+				# Cascading pale-glacial frost vapor pushed cleanly outside both seawall faces down to waterline.
+				var water_y := maxf(s.flood_level, 0.0) + 1.2
 				var cycle_rate := 0.14
+				var wall_n := Vector3.RIGHT if aabb.size.x <= aabb.size.z else Vector3.BACK
+				var wall_t := Vector3.BACK if aabb.size.x <= aabb.size.z else Vector3.RIGHT
+				var half_thick := (aabb.size.x if aabb.size.x <= aabb.size.z else aabb.size.z) * 0.5
+				var long_half := (aabb.size.z if aabb.size.x <= aabb.size.z else aabb.size.x) * 0.42
 				for i in count:
 					var p: Dictionary = puffs[i]
 					var phase: float = p.phase
 					var t := fposmod(_time * cycle_rate + float(p.slot) + float(p.jitter) * 0.03, 1.0)
-					var env := _smoothstep(0.0, 0.10, t) * (1.0 - _smoothstep(0.75, 1.0, t))
-					var alpha := env * dist_fade * 0.78
+					var env := _smoothstep(0.0, 0.08, t) * (1.0 - _smoothstep(0.76, 1.0, t))
+					var alpha := env * dist_fade * 0.90
 					if alpha <= 0.004:
 						_hide_instance(_mist_mm, base_idx + i, phase)
 						continue
 
-					var y := lerpf(origin.y + 1.0, water_y, pow(t, 0.78))
-					var spread := pow(t, 1.25) * (7.5 + minf(wind_speed, 14.0) * 0.8)
-					var radial_ang: float = float(p.angle) + _time * 0.08
-					var lat := Vector3(cos(radial_ang), 0.0, sin(radial_ang)) * (1.0 + spread * 0.65)
-					var drift := wind_xz * (pow(t, 1.35) * (3.5 + wind_speed * 0.95))
-					var pos := Vector3(origin.x, y, origin.z) + lat + drift
-					var sc := lerpf(6.5, 16.0, t) * float(p.scale_mul)
+					var side := 1.0 if (i % 2 == 0) else -1.0
+					var y := lerpf(origin.y + 1.5, water_y, pow(t, 0.78))
+					var outward := half_thick + 3.0 + pow(t, 0.85) * 11.0 + float(p.rad_t) * 3.0
+					var along := sin(float(p.angle) + _time * 0.07) * minf(lerpf(14.0, 26.0, t), maxf(long_half, 14.0))
+					var drift := wind_xz * (pow(t, 1.35) * (3.5 + minf(wind_speed, 16.0) * 0.95))
+					var pos := Vector3(origin.x, y, origin.z) + wall_n * (side * outward) + wall_t * along + drift
+					var sc := lerpf(8.5, 19.0, t) * float(p.scale_mul)
 					var col := frost_col
 					col.a = 1.0
-					_set_instance(_mist_mm, base_idx + i, pos, sc, Color(phase, t * 0.72, 0.65, alpha), col)
+					_set_instance(_mist_mm, base_idx + i, pos, sc, Color(phase, t * 0.62, 0.65, alpha), col)
 
 			MistKind.FLOATING:
 				# Wide sunlit cloud/mist halo orbiting/cradling the underside collar with wispy downwind tails.
@@ -474,8 +494,8 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 					var tail := wind_xz * (downwind_bias * tail_len * (0.45 + 0.55 * float(p.rad_t)))
 					var bob := sin(_time * 0.35 + phase) * 2.2 + (float(p.rad_t) - 0.5) * 4.5
 					var pos := origin + ring + tail + Vector3(0.0, bob, 0.0)
-					var sc := lerpf(10.0, 22.0, float(p.scale_t)) * float(p.scale_mul)
-					var alpha := dist_fade * flood_fade * lerpf(0.50, 0.80, 1.0 - downwind_bias * 0.35)
+					var sc := lerpf(14.0, 26.0, float(p.scale_t)) * float(p.scale_mul)
+					var alpha := dist_fade * flood_fade * lerpf(0.46, 0.72, 1.0 - downwind_bias * 0.35)
 					if alpha <= 0.004:
 						_hide_instance(_mist_mm, base_idx + i, phase)
 						continue
@@ -561,10 +581,10 @@ func _update_storm_pool(s: AtmosphereState, wind_xz: Vector3, _wind_perp: Vector
 			var ang := float(p.angle) + _time * swirl_speed * (0.78 + float(p.freq) * 0.35)
 			var h_t: float = float(p.height_t)
 			var y_off := lerpf(-12.0, 18.0, h_t) + sin(_time * 0.4 + phase) * 2.0
-			var ring_r := lerpf(9.0, 22.0, float(p.rad_t)) * (1.0 - absf(h_t - 0.45) * 0.38)
+			var ring_r := lerpf(2.0, 20.0, float(p.rad_t)) * (1.0 - absf(h_t - 0.45) * 0.35)
 			var pos := origin + Vector3(cos(ang) * ring_r, y_off, sin(ang) * ring_r) + lean * h_t
-			var sc := lerpf(11.0, 20.0, float(p.scale_t)) * float(p.scale_mul)
-			var alpha := dist_fade * lerpf(0.68, 0.92, 1.0 - h_t * 0.25)
+			var sc := lerpf(22.0, 36.0, float(p.scale_t)) * float(p.scale_mul)
+			var alpha := dist_fade * lerpf(0.54, 0.80, 1.0 - h_t * 0.25)
 			_set_instance(_storm_mm, base_idx + i, pos, sc, Color(phase, 0.16 + 0.18 * sin(_time * 0.3 + phase), 0.35, alpha), Color.WHITE)
 
 
@@ -695,6 +715,21 @@ func _hide_anchor(mm: MultiMesh, base_idx: int, puffs: Array) -> void:
 	for i in puffs.size():
 		var p: Dictionary = puffs[i]
 		_hide_instance(mm, base_idx + i, float(p.phase))
+
+
+static func _find_wall_aabb(pois: Array, at: Vector3) -> AABB:
+	var best_box := AABB(at - Vector3(12.0, 2.0, 12.0), Vector3(24.0, 6.0, 24.0))
+	var best_dist := INF
+	for poi_v in pois:
+		var poi: Dictionary = poi_v
+		if poi.get("kind", &"") != &"wall":
+			continue
+		var aabb: AABB = poi.get("aabb", AABB())
+		var d := aabb.get_center().distance_to(at)
+		if d < best_dist:
+			best_dist = d
+			best_box = aabb
+	return best_box
 
 
 static func _range_fade(dist: float, end_range: float) -> float:

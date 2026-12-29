@@ -27,29 +27,29 @@ var ambient_energy := 1.15
 var hemi_sky := Color(0.84, 0.84, 0.96, 1.0)
 var hemi_ground := Color(0.47, 0.35, 0.25, 1.0)
 
-# 3-band BotW fog (fog_inner, fog_scatter, fog_world)
-var fog_inner_color := Color(0.76, 0.84, 0.94, 1.0)
-var fog_inner_start := 5.0
-var fog_inner_end := 20.0
-var fog_inner_alpha := 0.03
+# 3-band BotW fog (fog_inner, fog_scatter, fog_world; synced to WeatherProfile.CALM_*)
+var fog_inner_color := Color(0.74, 0.84, 0.95, 1.0)
+var fog_inner_start := 8.0
+var fog_inner_end := 26.0
+var fog_inner_alpha := WeatherProfile.CALM_FOG_INNER_ALPHA
 
-var fog_scatter_color := Color(0.70, 0.84, 0.94, 1.0)
-var fog_scatter_start := -5.0
-var fog_scatter_end := 300.0
-var fog_scatter_alpha := 0.12
+var fog_scatter_color := Color(0.66, 0.82, 0.96, 1.0)
+var fog_scatter_start := 0.0
+var fog_scatter_end := 480.0
+var fog_scatter_alpha := WeatherProfile.CALM_FOG_SCATTER_ALPHA
 
-var fog_world_color := Color(0.74, 0.82, 0.92, 1.0)
-var fog_world_start := 20.0
-var fog_world_end := 380.0
-var fog_world_alpha := 0.78
+var fog_world_color := Color(0.68, 0.80, 0.93, 1.0)
+var fog_world_start := WeatherProfile.CALM_FOG_WORLD_START
+var fog_world_end := WeatherProfile.CALM_FOG_WORLD_END
+var fog_world_alpha := WeatherProfile.CALM_FOG_WORLD_ALPHA
 var fog_world_density_override := 0.0
 
 # HDR vertical height fog anchored to flood_level (RGB in linear space, may exceed 1.0 for bloom)
-var yfog_color := Vector3(0.85, 0.92, 1.05)
-var yfog_alpha := 0.28
-var yfog_start := 20.0
-var yfog_end := 160.0
-var yfog_falloff := 42.0
+var yfog_color := WeatherProfile.CALM_YFOG_COLOR
+var yfog_alpha := WeatherProfile.CALM_YFOG_ALPHA
+var yfog_start := WeatherProfile.CALM_YFOG_START
+var yfog_end := WeatherProfile.CALM_YFOG_END
+var yfog_falloff := WeatherProfile.CALM_YFOG_FALLOFF
 
 # Mie forward sun scattering (RGB in linear HDR space)
 var sun_scatter_color := Vector3(1.25, 1.05, 0.78)
@@ -57,7 +57,7 @@ var mie_strength := 0.18
 var mie_g := 0.8
 
 # 4-stop art-directed 2-layer clouds (cloud0: cumulus canopy, cloud1: high wispy veil)
-var cloud_cover := 0.42
+var cloud_cover := WeatherProfile.CALM_CLOUD_COVER
 var cloud_darkness := 0.0
 var cloud_shear := 0.0
 var cloud_time := 0.0
@@ -98,9 +98,9 @@ var water_caustics := 1.0
 
 # Wind, wetness, cloud shadows, shimmer, storm flashes
 var wind_dir := Vector3(1.0, 0.0, 0.0)
-var wind_speed := 4.0
+var wind_speed := WeatherProfile.CALM_WIND_SPEED
 var rain_wetness := 0.0
-var cloud_shadow_strength := 0.35
+var cloud_shadow_strength := WeatherProfile.CALM_CLOUD_SHADOW
 var heat_shimmer := 0.0
 var overcast := 0.0
 var sky_flash := 0.0
@@ -136,7 +136,8 @@ static func default_layers() -> Dictionary:
 
 
 ## Pushes all 15 `atmo_*` global shader parameters registered in project.godot.
-## `color` globals receive Color (sRGB->linear by Godot); `vec4` globals receive raw linear Vector4 (HDR safe).
+## RenderingServer.global_shader_parameter_set() does NOT convert sRGB->linear automatically,
+## so color fog globals are explicitly linearized here to match AtmosphereEffect and sky_backdrop.gdshader.
 func push_shader_globals() -> void:
 	var sdir := sun_dir.normalized() if sun_dir.length_squared() > 1e-6 else Vector3.UP
 	var wdir := Vector2(wind_dir.x, wind_dir.z)
@@ -145,17 +146,17 @@ func push_shader_globals() -> void:
 	else:
 		wdir = Vector2(1.0, 0.0)
 
-	RenderingServer.global_shader_parameter_set(&"atmo_fog_inner_color", fog_inner_color)
+	RenderingServer.global_shader_parameter_set(&"atmo_fog_inner_color", fog_inner_color.srgb_to_linear())
 	RenderingServer.global_shader_parameter_set(
 		&"atmo_fog_inner_params",
 		Vector4(fog_inner_start, maxf(fog_inner_end, fog_inner_start + 0.01), clampf(fog_inner_alpha, 0.0, 0.98), 0.0)
 	)
-	RenderingServer.global_shader_parameter_set(&"atmo_fog_scatter_color", fog_scatter_color)
+	RenderingServer.global_shader_parameter_set(&"atmo_fog_scatter_color", fog_scatter_color.srgb_to_linear())
 	RenderingServer.global_shader_parameter_set(
 		&"atmo_fog_scatter_params",
 		Vector4(fog_scatter_start, maxf(fog_scatter_end, fog_scatter_start + 0.01), clampf(fog_scatter_alpha, 0.0, 0.98), 0.0)
 	)
-	RenderingServer.global_shader_parameter_set(&"atmo_fog_world_color", fog_world_color)
+	RenderingServer.global_shader_parameter_set(&"atmo_fog_world_color", fog_world_color.srgb_to_linear())
 	RenderingServer.global_shader_parameter_set(
 		&"atmo_fog_world_params",
 		Vector4(fog_world_start, maxf(fog_world_end, fog_world_start + 1.0), clampf(fog_world_alpha, 0.0, 0.98), clampf(fog_world_density_override, 0.0, 1.0))

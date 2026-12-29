@@ -417,8 +417,8 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 	state.fog_world_alpha = maxf(world_a_base, lerpf(world_a_base, float(prof[&"fog_world_alpha"]), air_blend))
 	state.fog_world_density_override = float(prof[&"fog_world_density_override"])
 
-	# HDR vertical height fog anchored to flood level (scaled by fog_lum^1.6 in linear space)
-	var y_lum := pow(fog_lum, 1.6)
+	# HDR vertical height fog anchored to flood level (scaled by fog_lum^2.2 in linear space to match sRGB fog_world_color)
+	var y_lum := pow(fog_lum, 2.2)
 	var base_yfog_c: Vector3 = k.yfog_c
 	var prof_yfog_c: Vector3 = (prof[&"yfog_color"] as Vector3) * y_lum
 	var y_blend_c := base_yfog_c.lerp(prof_yfog_c, yfog_w * 0.82)
@@ -499,13 +499,13 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 		env.ambient_light_color = state.ambient_color
 		env.ambient_light_energy = state.ambient_energy
 		if not _headless and env.sky != null and env.sky.sky_material is ShaderMaterial:
-			_push_sky_uniforms(env.sky.sky_material as ShaderMaterial, sun_vis, moon_vis)
+			_push_sky_uniforms(env.sky.sky_material as ShaderMaterial, moon_vis)
 
 	# Flood water surface reflections, color, waves, caustics
 	if city.flood != null and city.flood.material != null:
 		var wm := city.flood.material
 		var refl_top := _overcast_color(state.sky_top, overcast)
-		var refl_hor := _overcast_color(state.sky_horizon.lerp(horizon_tint, horizon_w), overcast)
+		var refl_hor := _overcast_color(state.sky_horizon.lerp(horizon_tint_tod, horizon_w), overcast)
 		wm.set_shader_parameter(&"sky_color", _with_flash(refl_top, flash_color, flash))
 		wm.set_shader_parameter(&"sky_horizon_color", _with_flash(refl_hor, flash_color, flash))
 		city.flood.set_base_water_color(state.water_color)
@@ -535,7 +535,7 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 		poi_atmosphere.update_state(state)
 
 
-func _push_sky_uniforms(sky: ShaderMaterial, sun_vis: float, moon_vis: float) -> void:
+func _push_sky_uniforms(sky: ShaderMaterial, moon_vis: float) -> void:
 	if _sky_bound_mat != sky:
 		sky.set_shader_parameter(&"cloud_noise_a", CLOUD_NOISE_A)
 		sky.set_shader_parameter(&"cloud_noise_b", CLOUD_NOISE_B)
@@ -546,7 +546,7 @@ func _push_sky_uniforms(sky: ShaderMaterial, sun_vis: float, moon_vis: float) ->
 	sky.set_shader_parameter(&"ground_bottom_color", state.ground_bottom)
 	sky.set_shader_parameter(&"ground_horizon_color", state.ground_horizon)
 	sky.set_shader_parameter(&"sun_color", state.sun_color)
-	sky.set_shader_parameter(&"sun_energy", state.sun_energy if state.overcast < 0.99 else float(state.sun_energy) * 0.6)
+	sky.set_shader_parameter(&"sun_energy", state.sun_energy)
 	sky.set_shader_parameter(&"moon_color", state.moon_color)
 	sky.set_shader_parameter(&"moon_energy", state.moon_energy * (0.65 + 0.35 * moon_vis) if moon_vis > 0.0 else 0.0)
 	sky.set_shader_parameter(&"overcast", state.overcast)
@@ -566,6 +566,8 @@ func _push_sky_uniforms(sky: ShaderMaterial, sun_vis: float, moon_vis: float) ->
 	sky.set_shader_parameter(&"cloud_shadow_color", state.cloud0_shadow)
 	sky.set_shader_parameter(&"cloud_rim_color", state.cloud0_rim)
 	sky.set_shader_parameter(&"horizon_fog_color", state.fog_world_color)
+	var horizon_fog_strength := 1.0 - (1.0 - clampf(state.fog_world_alpha, 0.0, 0.98)) * (1.0 - clampf(state.yfog_alpha, 0.0, 0.98))
+	sky.set_shader_parameter(&"horizon_fog_strength", horizon_fog_strength)
 
 	sky.set_shader_parameter(&"forecast_lum", _fog_lum)
 	sky.set_shader_parameter(&"slot0_kind", state.slot0_kind)
@@ -576,9 +578,6 @@ func _push_sky_uniforms(sky: ShaderMaterial, sun_vis: float, moon_vis: float) ->
 	sky.set_shader_parameter(&"slot1_dir", state.slot1_dir)
 	sky.set_shader_parameter(&"slot1_weight", state.slot1_weight)
 	sky.set_shader_parameter(&"slot1_tint", state.slot1_tint)
-	# Suppress unused parameter warning cleanly
-	if sun_vis < 0.0:
-		sky.set_shader_parameter(&"sun_energy", 0.0)
 
 
 func _fill_forecast_slots(forecast_vis: bool, fronts: Array[StringName], wind_heading: Vector3, approach: float) -> void:
