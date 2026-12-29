@@ -608,13 +608,15 @@ func _make_mist_mat(noise: Texture2D, detail: Texture2D, scroll_a: Vector2, scro
 	mat.shader = MIST_SHADER
 	mat.render_priority = priority
 	mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
-	mat.set_shader_parameter(&"envelope_power", 2.4)
+	mat.set_shader_parameter(&"envelope_power", 1.65)
 	mat.set_shader_parameter(&"noise_tex", noise)
 	mat.set_shader_parameter(&"detail_tex", detail)
 	mat.set_shader_parameter(&"curl_tex", TEX_CURL)
+	mat.set_shader_parameter(&"noise_scale", 1.60)
+	mat.set_shader_parameter(&"detail_scale", 1.20)
 	mat.set_shader_parameter(&"scroll_speed", scroll_a)
 	mat.set_shader_parameter(&"detail_scroll", scroll_b)
-	mat.set_shader_parameter(&"warp_strength", warp_val)
+	mat.set_shader_parameter(&"warp_strength", maxf(warp_val, 0.10))
 	mat.set_shader_parameter(&"base_color", base_col)
 	mat.set_shader_parameter(&"lit_color", lit_col)
 	mat.set_shader_parameter(&"rim_color", rim_col)
@@ -624,10 +626,12 @@ func _make_mist_mat(noise: Texture2D, detail: Texture2D, scroll_a: Vector2, scro
 	mat.set_shader_parameter(&"opacity", opacity_val)
 	mat.set_shader_parameter(&"use_instance_custom", 0.0)
 	mat.set_shader_parameter(&"use_shelter", 0.0)
-	mat.set_shader_parameter(&"erode_amount", 0.03)
+	mat.set_shader_parameter(&"erode_amount", 0.05)
 	mat.set_shader_parameter(&"erode_strength", 0.42)
-	mat.set_shader_parameter(&"erode_softness", 0.56)
+	mat.set_shader_parameter(&"erode_softness", 0.52)
 	mat.set_shader_parameter(&"soft_fade_dist", soft_fade)
+	mat.set_shader_parameter(&"near_fade_start", 2.2)
+	mat.set_shader_parameter(&"near_fade_end", 6.2)
 	return mat
 
 

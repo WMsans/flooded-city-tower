@@ -15,7 +15,7 @@ const SMOKE_SAMPLE_SECONDS := 0.22 ## smoke emission cadence (reuses the flame q
 const SMOKE_CELL := 1.2 ## metres per deduplication cell
 const SMOKE_MAX_PER_TICK := 12 ## hard cap per tick so dense fires stay translucent
 const SMOKE_AMOUNT := 144
-const SMOKE_LIFETIME := 2.8
+const SMOKE_LIFETIME := 3.4
 
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
 const TEX_BILLOW_SOFT := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
@@ -67,23 +67,23 @@ func _build_smoke_pool() -> void:
 	_smoke_mat.shader = MIST_SHADER
 	_smoke_mat.render_priority = 2
 	_smoke_mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
-	_smoke_mat.set_shader_parameter(&"envelope_power", 2.35)
+	_smoke_mat.set_shader_parameter(&"envelope_power", 1.65)
 	_smoke_mat.set_shader_parameter(&"noise_tex", TEX_BILLOW_SOFT)
 	_smoke_mat.set_shader_parameter(&"detail_tex", TEX_WISP_A)
 	_smoke_mat.set_shader_parameter(&"curl_tex", TEX_CURL)
-	_smoke_mat.set_shader_parameter(&"noise_scale", 1.05)
-	_smoke_mat.set_shader_parameter(&"scroll_speed", Vector2(0.02, -0.11))
-	_smoke_mat.set_shader_parameter(&"detail_scale", 0.72)
-	_smoke_mat.set_shader_parameter(&"detail_scroll", Vector2(-0.015, -0.07))
-	_smoke_mat.set_shader_parameter(&"curl_scroll", Vector2(0.018, -0.05))
-	_smoke_mat.set_shader_parameter(&"warp_strength", 0.075)
+	_smoke_mat.set_shader_parameter(&"noise_scale", 1.45)
+	_smoke_mat.set_shader_parameter(&"scroll_speed", Vector2(0.02, -0.12))
+	_smoke_mat.set_shader_parameter(&"detail_scale", 1.10)
+	_smoke_mat.set_shader_parameter(&"detail_scroll", Vector2(-0.015, -0.075))
+	_smoke_mat.set_shader_parameter(&"curl_scroll", Vector2(0.018, -0.055))
+	_smoke_mat.set_shader_parameter(&"warp_strength", 0.11)
 	_smoke_mat.set_shader_parameter(&"base_color", Color(0.68, 0.70, 0.62))
-	_smoke_mat.set_shader_parameter(&"lit_color", Color(0.88, 0.89, 0.80))
-	_smoke_mat.set_shader_parameter(&"rim_color", Color(1.0, 0.94, 0.82))
-	_smoke_mat.set_shader_parameter(&"rim_strength", 0.22)
+	_smoke_mat.set_shader_parameter(&"lit_color", Color(0.90, 0.91, 0.82))
+	_smoke_mat.set_shader_parameter(&"rim_color", Color(1.0, 0.95, 0.84))
+	_smoke_mat.set_shader_parameter(&"rim_strength", 0.24)
 	_smoke_mat.set_shader_parameter(&"sun_lit_weight", 0.62)
-	_smoke_mat.set_shader_parameter(&"backscatter_strength", 0.24)
-	_smoke_mat.set_shader_parameter(&"opacity", 0.38)
+	_smoke_mat.set_shader_parameter(&"backscatter_strength", 0.26)
+	_smoke_mat.set_shader_parameter(&"opacity", 0.50)
 	_smoke_mat.set_shader_parameter(&"use_instance_custom", 0.0)
 	_smoke_mat.set_shader_parameter(&"use_shelter", 0.0)
 	_smoke_mat.set_shader_parameter(&"erode_amount", 0.04)
@@ -101,8 +101,8 @@ func _build_smoke_pool() -> void:
 	proc.gravity = Vector3(0.0, 0.35, 0.0)
 	proc.damping_min = 0.35
 	proc.damping_max = 0.70
-	proc.scale_min = 0.90
-	proc.scale_max = 1.35
+	proc.scale_min = 1.05
+	proc.scale_max = 1.55
 	proc.scale_curve = _make_smoke_scale_curve()
 	proc.color_ramp = _make_smoke_color_ramp()
 	proc.turbulence_enabled = true
@@ -161,7 +161,7 @@ func _emit_smoke_tick(pts: PackedVector3Array) -> void:
 			continue
 		seen_cells[cell] = true
 		var spawn_pos := p + Vector3(randf_range(-0.18, 0.18), 0.5, randf_range(-0.18, 0.18))
-		var vel := Vector3(randf_range(-0.28, 0.28), randf_range(1.6, 2.5), randf_range(-0.28, 0.28)) + wind_drift
+		var vel := Vector3(randf_range(-0.28, 0.28), randf_range(2.0, 3.2), randf_range(-0.28, 0.28)) + wind_drift
 		_smoke.emit_particle(Transform3D(Basis(), spawn_pos), vel, Color.WHITE, Color.WHITE,
 				EMIT_FLAG_POSITION | EMIT_FLAG_VELOCITY)
 		emitted += 1
