@@ -129,12 +129,15 @@ static func make_debris_chunk(rng: RandomNumberGenerator) -> MeshInstance3D:
 	tail.name = &"MotionTail"
 	var tail_quad := QuadMesh.new()
 	tail_quad.size = Vector2(1.0, 1.0)
+	# Shift vertices in billboard space [~0, +1] along +Y so the tail stays straight
+	# above the chunk origin even while StormDebris rotates the parent chunk locally.
+	tail_quad.center_offset = Vector3(0.0, 0.48, 0.0)
 	var tail_mat := ShaderMaterial.new()
 	tail_mat.shader = STREAK_SHADER
 	tail_mat.render_priority = 2
 	tail_mat.set_shader_parameter(&"streak_tex", WISP_TEX)
 	tail_mat.set_shader_parameter(&"swap_uv", 1.0)
-	tail_mat.set_shader_parameter(&"fall_dir", Vector3.DOWN)
+	tail_mat.set_shader_parameter(&"fall_dir", Vector3.UP)
 	tail_mat.set_shader_parameter(&"streak_width", 0.36)
 	tail_mat.set_shader_parameter(&"streak_length", 1.55)
 	tail_mat.set_shader_parameter(&"streak_color", Color(0.26, 0.22, 0.19))
@@ -142,7 +145,7 @@ static func make_debris_chunk(rng: RandomNumberGenerator) -> MeshInstance3D:
 	tail_mat.set_shader_parameter(&"use_shelter", 0.0)
 	tail.mesh = tail_quad
 	tail.material_override = tail_mat
-	tail.position = Vector3(0.0, 0.85, 0.0)
+	tail.position = Vector3.ZERO
 	tail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk.add_child(tail)
 	return chunk
