@@ -10,23 +10,22 @@ const TEX_RAIN := preload("res://game/look/atmosphere/textures/rain_streak.png")
 const TEX_SNOW := preload("res://game/look/atmosphere/textures/snow_soft.png")
 const TEX_WISP := preload("res://game/look/atmosphere/textures/wind_wisp.png")
 const TEX_DUST := preload("res://game/look/atmosphere/textures/dust_mote.png")
-const TEX_MIST_A := preload("res://game/look/atmosphere/textures/mist_puff_a.png")
-const TEX_MIST_B := preload("res://game/look/atmosphere/textures/mist_puff_b.png")
-const TEX_SMOKE_B := preload("res://game/look/atmosphere/textures/smoke_puff_b.png")
-const TEX_NOISE_A := preload("res://game/look/atmosphere/textures/cloud_noise_a.png")
-const TEX_NOISE_B := preload("res://game/look/atmosphere/textures/cloud_noise_b.png")
+const TEX_BILLOW_SOFT := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
+const TEX_WISP_A := preload("res://game/look/atmosphere/textures/wisp_noise_a.png")
+const TEX_WISP_B := preload("res://game/look/atmosphere/textures/wisp_noise_b.png")
+const TEX_CURL := preload("res://game/look/atmosphere/textures/smoke_curl_normal.png")
 
 const RAIN_AMOUNT := 500
-const RAIN_MIST_AMOUNT := 42
+const RAIN_MIST_AMOUNT := 56
 const SPLASH_COUNT := 64
 const SPLASH_RADIUS := 18.0
 const SPLASH_LIFE := 0.48
 const SPLASH_TICK := 0.045
 const SNOW_AMOUNT := 360
-const SPINDRIFT_AMOUNT := 72
+const SPINDRIFT_AMOUNT := 88
 const WIND_MOTE_AMOUNT := 110
-const FOG_WISP_AMOUNT := 28
-const SURGE_STEAM_AMOUNT := 64
+const FOG_WISP_AMOUNT := 38
+const SURGE_STEAM_AMOUNT := 84
 const HEAT_DUST_AMOUNT := 90
 const DEBRIS_ASH_AMOUNT := 110
 const ACTIVE_EPS := 0.01
@@ -207,11 +206,19 @@ func _ensure_built() -> void:
 	_rain_streaks = _make_particles(&"RainStreaks", RAIN_AMOUNT, 1.05, _rain_streak_proc, _rain_streak_mat)
 
 	# Rain low white ground/water mist
-	var rain_mist_proc := _make_box_proc(Vector3(18.0, 1.4, 18.0), Vector3.RIGHT, 0.8, 2.2, 4.2, 7.2, mist_ramp)
-	rain_mist_proc.spread = 38.0
-	rain_mist_proc.gravity = Vector3(0.0, 0.12, 0.0)
-	_rain_mist_mat = _make_mist_mat(TEX_MIST_A, TEX_NOISE_A, Color(0.76, 0.84, 0.92), Color(0.95, 0.97, 1.0), Color(1.0, 0.99, 0.96), 0.20, 0.24, 0)
-	_rain_mist = _make_particles(&"RainMist", RAIN_MIST_AMOUNT, 3.4, rain_mist_proc, _rain_mist_mat)
+	var rain_mist_proc := _make_box_proc(Vector3(19.0, 1.6, 19.0), Vector3.RIGHT, 0.8, 2.2, 6.5, 11.5, mist_ramp)
+	rain_mist_proc.spread = 42.0
+	rain_mist_proc.gravity = Vector3(0.0, 0.14, 0.0)
+	rain_mist_proc.scale_curve = _make_scale_curve(0.70, 1.15, 1.45)
+	rain_mist_proc.turbulence_enabled = true
+	rain_mist_proc.turbulence_noise_strength = 0.45
+	rain_mist_proc.turbulence_noise_scale = 3.2
+	_rain_mist_mat = _make_mist_mat(
+		TEX_BILLOW_SOFT, TEX_WISP_A, Vector2(0.04, -0.025), Vector2(-0.025, -0.015),
+		Color(0.74, 0.82, 0.90), Color(0.94, 0.96, 0.99), Color(1.0, 0.99, 0.96),
+		0.18, 0.13, 0.06, 2.8, 0
+	)
+	_rain_mist = _make_particles(&"RainMist", RAIN_MIST_AMOUNT, 3.8, rain_mist_proc, _rain_mist_mat)
 
 	# Rain splashes
 	var splash_shader := Shader.new()
@@ -246,11 +253,19 @@ func _ensure_built() -> void:
 	_snow_motes = _make_particles(&"SnowMotes", SNOW_AMOUNT, 4.2, _snow_proc, _snow_mat)
 
 	# Spindrift low-altitude blowing snow mist
-	_spindrift_proc = _make_box_proc(Vector3(19.0, 2.2, 19.0), Vector3.RIGHT, 5.5, 11.5, 3.2, 6.2, mist_ramp)
-	_spindrift_proc.spread = 22.0
-	_spindrift_proc.gravity = Vector3(0.0, -0.3, 0.0)
-	_spindrift_mat = _make_mist_mat(TEX_MIST_B, TEX_NOISE_B, Color(0.76, 0.86, 0.96), Color(0.96, 0.98, 1.0), Color(1.0, 1.0, 1.0), 0.28, 0.34, 1)
-	_spindrift = _make_particles(&"Spindrift", SPINDRIFT_AMOUNT, 2.2, _spindrift_proc, _spindrift_mat)
+	_spindrift_proc = _make_box_proc(Vector3(20.0, 2.4, 20.0), Vector3.RIGHT, 5.5, 11.5, 5.0, 9.5, mist_ramp)
+	_spindrift_proc.spread = 24.0
+	_spindrift_proc.gravity = Vector3(0.0, -0.25, 0.0)
+	_spindrift_proc.scale_curve = _make_scale_curve(0.65, 1.10, 1.45)
+	_spindrift_proc.turbulence_enabled = true
+	_spindrift_proc.turbulence_noise_strength = 0.65
+	_spindrift_proc.turbulence_noise_scale = 2.6
+	_spindrift_mat = _make_mist_mat(
+		TEX_BILLOW_SOFT, TEX_WISP_A, Vector2(0.09, -0.02), Vector2(0.05, 0.015),
+		Color(0.76, 0.86, 0.96), Color(0.96, 0.98, 1.0), Color(1.0, 1.0, 1.0),
+		0.24, 0.22, 0.07, 2.6, 1
+	)
+	_spindrift = _make_particles(&"Spindrift", SPINDRIFT_AMOUNT, 2.4, _spindrift_proc, _spindrift_mat)
 
 	# Wind motes / sea spray wisps
 	_wind_proc = _make_box_proc(Vector3(18.0, 9.0, 18.0), Vector3.RIGHT, 8.0, 16.0, 0.75, 1.45, streak_ramp)
@@ -259,25 +274,39 @@ func _ensure_built() -> void:
 	_wind_motes = _make_particles(&"WindMotes", WIND_MOTE_AMOUNT, 1.65, _wind_proc, _wind_mat)
 
 	# Fog parallax wisps
-	_fog_proc = _make_box_proc(Vector3(24.0, 8.0, 24.0), Vector3.RIGHT, 0.45, 1.15, 10.0, 18.0, mist_ramp)
-	_fog_proc.spread = 45.0
-	_fog_mat = _make_mist_mat(TEX_MIST_A, TEX_NOISE_A, Color(0.76, 0.82, 0.88), Color(0.92, 0.95, 0.98), Color(0.96, 0.97, 1.0), 0.12, 0.18, 0)
+	_fog_proc = _make_box_proc(Vector3(26.0, 9.0, 26.0), Vector3.RIGHT, 0.45, 1.15, 14.0, 24.0, mist_ramp)
+	_fog_proc.spread = 48.0
+	_fog_proc.scale_curve = _make_scale_curve(0.75, 1.15, 1.40)
+	_fog_proc.turbulence_enabled = true
+	_fog_proc.turbulence_noise_strength = 0.30
+	_fog_proc.turbulence_noise_scale = 4.5
+	_fog_mat = _make_mist_mat(
+		TEX_BILLOW_SOFT, TEX_WISP_A, Vector2(0.025, -0.01), Vector2(-0.018, 0.012),
+		Color(0.76, 0.82, 0.88), Color(0.92, 0.95, 0.98), Color(0.96, 0.97, 1.0),
+		0.12, 0.12, 0.055, 4.5, 0
+	)
 	_fog_mat.set_shader_parameter(&"use_shelter", 0.0)
-	_fog_mat.set_shader_parameter(&"near_fade_start", 1.8)
-	_fog_mat.set_shader_parameter(&"near_fade_end", 5.5)
-	_fog_wisps = _make_particles(&"FogWisps", FOG_WISP_AMOUNT, 6.5, _fog_proc, _fog_mat)
+	_fog_mat.set_shader_parameter(&"near_fade_start", 2.0)
+	_fog_mat.set_shader_parameter(&"near_fade_end", 6.5)
+	_fog_wisps = _make_particles(&"FogWisps", FOG_WISP_AMOUNT, 7.2, _fog_proc, _fog_mat)
 
 	# Surge boiling charcoal-crimson steam rising from flood_level up to Weather.SURGE_BAND (12 m)
-	_surge_proc = _make_box_proc(Vector3(19.0, 1.6, 19.0), Vector3.UP, 1.6, 3.4, 3.8, 7.2, mist_ramp)
-	_surge_proc.spread = 28.0
+	_surge_proc = _make_box_proc(Vector3(20.0, 1.8, 20.0), Vector3.UP, 1.6, 3.4, 5.5, 10.5, mist_ramp)
+	_surge_proc.spread = 32.0
 	_surge_proc.gravity = Vector3(0.0, 0.55, 0.0)
+	_surge_proc.scale_curve = _make_scale_curve(0.65, 1.20, 1.55)
 	_surge_proc.turbulence_enabled = true
-	_surge_proc.turbulence_noise_strength = 0.55
-	_surge_mat = _make_mist_mat(TEX_SMOKE_B, TEX_NOISE_B, Color(0.16, 0.10, 0.11), Color(0.36, 0.16, 0.14), Color(0.96, 0.36, 0.12), 0.52, 0.62, 1)
+	_surge_proc.turbulence_noise_strength = 0.75
+	_surge_proc.turbulence_noise_scale = 2.2
+	_surge_mat = _make_mist_mat(
+		TEX_BILLOW_SOFT, TEX_WISP_B, Vector2(0.02, -0.11), Vector2(-0.015, -0.07),
+		Color(0.16, 0.10, 0.11), Color(0.36, 0.16, 0.14), Color(0.96, 0.36, 0.12),
+		0.48, 0.38, 0.08, 3.2, 1
+	)
 	_surge_mat.set_shader_parameter(&"use_shelter", 0.0)
-	_surge_mat.set_shader_parameter(&"erode_amount", 0.08)
-	_surge_mat.set_shader_parameter(&"erode_strength", 0.58)
-	_surge_steam = _make_particles(&"SurgeSteam", SURGE_STEAM_AMOUNT, 3.6, _surge_proc, _surge_mat)
+	_surge_mat.set_shader_parameter(&"erode_amount", 0.05)
+	_surge_mat.set_shader_parameter(&"erode_strength", 0.48)
+	_surge_steam = _make_particles(&"SurgeSteam", SURGE_STEAM_AMOUNT, 3.8, _surge_proc, _surge_mat)
 
 	# Heat dust motes
 	var heat_proc := _make_box_proc(Vector3(16.0, 8.0, 16.0), Vector3(0.2, 1.0, 0.0).normalized(), 0.7, 1.8, 0.7, 1.3, streak_ramp)
@@ -317,7 +346,8 @@ func _update_rain(s: AtmosphereState, dt: float, wdir: Vector3, wind_speed: floa
 		_rain_mist.amount_ratio = clampf(k, 0.08, 1.0)
 		var mist_y := maxf(s.flood_level + 1.1, s.cam_pos.y - 1.2)
 		_set_world_pos(_rain_mist, Vector3(s.cam_pos.x, mist_y, s.cam_pos.z))
-		_rain_mist_mat.set_shader_parameter(&"opacity", clampf(0.24 * k, 0.0, 0.5))
+		_rain_mist_mat.set_shader_parameter(&"scroll_speed", Vector2(0.03 + clampf(wind_speed * 0.003, 0.0, 0.08), -0.025))
+		_rain_mist_mat.set_shader_parameter(&"opacity", clampf(0.13 * k, 0.0, 0.22))
 		_rain_mist_mat.set_shader_parameter(&"flood_y", s.flood_level)
 		_push_shelter(_rain_mist_mat, s.shelter)
 
@@ -361,7 +391,8 @@ func _update_snow(s: AtmosphereState, wdir: Vector3, squall: float, wind_atten: 
 		_spindrift.speed_scale = lerpf(0.8, 1.65, squall)
 		_spindrift_proc.direction = wdir
 		_set_world_pos(_spindrift, Vector3(s.cam_pos.x, maxf(s.flood_level + 1.4, s.cam_pos.y - 0.6), s.cam_pos.z))
-		_spindrift_mat.set_shader_parameter(&"opacity", clampf(0.36 * spk, 0.0, 0.72))
+		_spindrift_mat.set_shader_parameter(&"scroll_speed", Vector2(lerpf(0.07, 0.16, squall), -0.02))
+		_spindrift_mat.set_shader_parameter(&"opacity", clampf(0.22 * spk, 0.0, 0.38))
 		_spindrift_mat.set_shader_parameter(&"flood_y", s.flood_level)
 		_push_shelter(_spindrift_mat, s.shelter)
 
@@ -397,7 +428,7 @@ func _update_fog_wisps(s: AtmosphereState, wdir: Vector3, w: float) -> void:
 	var mist_tint := s.fog_world_color
 	_fog_mat.set_shader_parameter(&"base_color", mist_tint * 0.88)
 	_fog_mat.set_shader_parameter(&"lit_color", mist_tint.lerp(Color.WHITE, 0.25))
-	_fog_mat.set_shader_parameter(&"opacity", clampf(0.18 * k, 0.0, 0.34))
+	_fog_mat.set_shader_parameter(&"opacity", clampf(0.12 * k, 0.0, 0.22))
 	_fog_mat.set_shader_parameter(&"flood_y", s.flood_level)
 
 
@@ -414,7 +445,7 @@ func _update_surge_steam(s: AtmosphereState, wdir: Vector3, squall: float, w: fl
 	_surge_steam.speed_scale = lerpf(0.85, 1.45, squall)
 	_surge_proc.direction = (Vector3.UP + wdir * 0.28).normalized()
 	_set_world_pos(_surge_steam, Vector3(s.cam_pos.x, s.flood_level + 1.2, s.cam_pos.z))
-	_surge_mat.set_shader_parameter(&"opacity", clampf(0.62 * k, 0.0, 0.82))
+	_surge_mat.set_shader_parameter(&"opacity", clampf(0.38 * k, 0.0, 0.54))
 	_surge_mat.set_shader_parameter(&"flood_y", s.flood_level)
 
 
@@ -570,24 +601,46 @@ func _make_streak_mat(tex: Texture2D, col: Color, width: float, length: float,
 	return mat
 
 
-func _make_mist_mat(puff: Texture2D, noise: Texture2D, base_col: Color, lit_col: Color,
-		rim_col: Color, rim_str: float, opacity_val: float, priority: int) -> ShaderMaterial:
+func _make_mist_mat(noise: Texture2D, detail: Texture2D, scroll_a: Vector2, scroll_b: Vector2,
+		base_col: Color, lit_col: Color, rim_col: Color, rim_str: float, opacity_val: float,
+		warp_val: float, soft_fade: float, priority: int) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = MIST_SHADER
 	mat.render_priority = priority
-	mat.set_shader_parameter(&"puff_tex", puff)
+	mat.set_shader_parameter(&"use_gaussian_envelope", 1.0)
+	mat.set_shader_parameter(&"envelope_power", 2.4)
 	mat.set_shader_parameter(&"noise_tex", noise)
+	mat.set_shader_parameter(&"detail_tex", detail)
+	mat.set_shader_parameter(&"curl_tex", TEX_CURL)
+	mat.set_shader_parameter(&"scroll_speed", scroll_a)
+	mat.set_shader_parameter(&"detail_scroll", scroll_b)
+	mat.set_shader_parameter(&"warp_strength", warp_val)
 	mat.set_shader_parameter(&"base_color", base_col)
 	mat.set_shader_parameter(&"lit_color", lit_col)
 	mat.set_shader_parameter(&"rim_color", rim_col)
 	mat.set_shader_parameter(&"rim_strength", rim_str)
+	mat.set_shader_parameter(&"sun_lit_weight", 0.55)
+	mat.set_shader_parameter(&"backscatter_strength", 0.20)
 	mat.set_shader_parameter(&"opacity", opacity_val)
 	mat.set_shader_parameter(&"use_instance_custom", 0.0)
 	mat.set_shader_parameter(&"use_shelter", 0.0)
-	mat.set_shader_parameter(&"erode_amount", 0.04)
-	mat.set_shader_parameter(&"erode_strength", 0.48)
-	mat.set_shader_parameter(&"erode_softness", 0.36)
+	mat.set_shader_parameter(&"erode_amount", 0.03)
+	mat.set_shader_parameter(&"erode_strength", 0.42)
+	mat.set_shader_parameter(&"erode_softness", 0.56)
+	mat.set_shader_parameter(&"soft_fade_dist", soft_fade)
 	return mat
+
+
+static func _make_scale_curve(start_s: float, mid_s: float, end_s: float) -> CurveTexture:
+	var c := Curve.new()
+	c.min_value = 0.0
+	c.max_value = maxf(maxf(start_s, mid_s), end_s) + 0.1
+	c.add_point(Vector2(0.0, start_s))
+	c.add_point(Vector2(0.45, mid_s))
+	c.add_point(Vector2(1.0, end_s))
+	var tex := CurveTexture.new()
+	tex.curve = c
+	return tex
 
 
 static func _make_fade_ramp(fade_in_end: float, fade_out_start: float, peak_alpha: float) -> GradientTexture1D:
