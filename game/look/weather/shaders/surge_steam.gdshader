@@ -23,6 +23,8 @@ float hash21(vec2 p) {
 
 void vertex() {
 	vec3 center = MODEL_MATRIX[3].xyz;
+	float sx = length(MODEL_MATRIX[0].xyz);
+	float sy = length(MODEL_MATRIX[1].xyz);
 	phase = dot(center, vec3(0.73, 0.31, 0.57));
 	vec3 to_cam = cam_pos - center;
 	if (length(to_cam) < 0.001) {
@@ -40,12 +42,12 @@ void vertex() {
 	puffed.x *= 1.0 + 0.08 * sin(TIME * 2.6 + phase);
 	puffed.y *= 1.0 + 0.08 * cos(TIME * 2.2 + phase * 1.3);
 	mat4 bb = mat4(
-		vec4(right, 0.0),
-		vec4(up, 0.0),
+		vec4(right * sx, 0.0),
+		vec4(up * sy, 0.0),
 		vec4(to_cam, 0.0),
 		vec4(center, 1.0));
 	MODELVIEW_MATRIX = VIEW_MATRIX * bb;
-	world_pos = center + right * puffed.x + up * puffed.y;
+	world_pos = center + right * (puffed.x * sx) + up * (puffed.y * sy);
 }
 
 void fragment() {

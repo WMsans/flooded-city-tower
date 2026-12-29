@@ -24,6 +24,8 @@ void vertex() {
 	v_phase = dot(center, vec3(0.37, 0.21, 0.43));
 	vec3 world = center;
 	if (billboard_mode > 0.5) {
+		float sx = length(MODEL_MATRIX[0].xyz);
+		float sy = length(MODEL_MATRIX[1].xyz);
 		vec3 to_cam = cam_pos - center;
 		if (length(to_cam) < 0.001) {
 			to_cam = vec3(0.0, 0.0, 1.0);
@@ -37,12 +39,12 @@ void vertex() {
 		right = normalize(right);
 		up = normalize(cross(to_cam, right));
 		mat4 bb = mat4(
-			vec4(right, 0.0),
-			vec4(up, 0.0),
+			vec4(right * sx, 0.0),
+			vec4(up * sy, 0.0),
 			vec4(to_cam, 0.0),
 			vec4(center, 1.0));
 		MODELVIEW_MATRIX = VIEW_MATRIX * bb;
-		world = center + right * VERTEX.x + up * VERTEX.y;
+		world = center + right * (VERTEX.x * sx) + up * (VERTEX.y * sy);
 	} else {
 		// Gentle rolling top edge along the arc; base stays pinned at y = 0.
 		float advance = clamp(approach, 0.0, 1.0);
