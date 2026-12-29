@@ -175,6 +175,7 @@ func _impact(at: Vector3, normal: Vector3) -> void:
 			city.world.dig_sphere(core, BALL, HARD_POWER)
 	if DisplayServer.get_name() != "headless":
 		DebrisVfx.spawn_impact_burst(self, at, normal)
+	CameraFeel.shake_at(get_tree(), at, 24.0, 0.38, 0.025, &"storm_debris")
 	_hit_players(at)
 	impacted.emit(at)
 
@@ -208,8 +209,14 @@ func _hit_players(at: Vector3) -> void:
 		var away := Vector3(p.global_position.x - at.x, 0.0, p.global_position.z - at.z)
 		if away.length_squared() < 0.0001:
 			away = Vector3.FORWARD
+		away = away.normalized()
 		p.release_climb()
-		p.velocity += away.normalized() * KNOCKBACK
+		p.velocity += away * KNOCKBACK
+		if p.is_local and p.camera_feel != null:
+			p.camera_feel.add_trauma(0.45, &"storm_debris_hit", 0.95)
+			if p.camera != null:
+				var local_away := p.camera.global_basis.inverse() * away
+				p.camera_feel.add_kick(local_away * 1.4, Vector3.ZERO, 0.0, local_away * 0.03, Vector3(deg_to_rad(-1.5), 0.0, 0.0))
 
 
 ## Distance from `at` to the player's vertical capsule segment.

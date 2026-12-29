@@ -5,7 +5,7 @@ extends Node3D
 const DEBRIS_LAYER := 8
 const MAX_PIECES := 240
 const DESPAWN_SECONDS := 45.0
-const SHARD_VARIANTS := 4
+const SHARD_VARIANTS := 10
 const FLOAT_DESPAWN_SECONDS := 90.0 ## larger floating chunks linger long enough to sail over and harvest
 const FLOAT_PARTS_MIN := 2 ## shards in one floating chunk
 const FLOAT_PARTS_MAX := 4
@@ -35,6 +35,26 @@ func seed_for(run_seed: int) -> void:
 func shard_mesh(index: int) -> Mesh:
 	_ensure_variants()
 	return _meshes[posmod(index, _meshes.size())]
+
+
+func shard_shape(index: int) -> Shape3D:
+	_ensure_variants()
+	return _shapes[posmod(index, _shapes.size())]
+
+
+func material_color(material_id: int) -> Color:
+	var resolved_id := material_id
+	var resolved_def: VoxelMaterialDef = null
+	var mat_set := world.material_set if world else null
+	if mat_set and not mat_set.materials.is_empty():
+		var idx := material_id if material_id >= 0 and material_id < mat_set.materials.size() else 0
+		var d: VoxelMaterialDef = mat_set.materials[idx]
+		if d and d.inner_material >= 0 and d.inner_material < mat_set.materials.size():
+			resolved_id = d.inner_material
+			resolved_def = mat_set.materials[d.inner_material]
+		else:
+			resolved_def = d
+	return Mat.color(resolved_id, resolved_def, Color(0.75, 0.72, 0.68))
 
 
 func shard_material(material_id: int) -> Material:
@@ -237,49 +257,37 @@ func _ensure_variants() -> void:
 
 static func _build_shard_mesh(variant: int) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(["terrain_shard", variant])
-
-	# Regular icosahedron base vertices and triangle indices.
-	var t := (1.0 + sqrt(5.0)) * 0.5
-	var base := [
-		Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0),
-		Vector3(0, -1, t), Vector3(0, 1, t), Vector3(0, -1, -t), Vector3(0, 1, -t),
-		Vector3(t, 0, -1), Vector3(t, 0, 1), Vector3(-t, 0, -1), Vector3(-t, 0, 1),
-	]
-	var scale_axes := Vector3(
-		rng.randf_range(0.85, 1.2),
-		rng.randf_range(0.75, 1.15),
-		rng.randf_range(0.85, 1.2)
-	)
-	var verts: PackedVector3Array = []
-	for v: Vector3 in base:
-		var dir := (v * scale_axes).normalized()
-		var r := rng.randf_range(0.22, 0.32)
-		verts.append(dir * r)
-
-	var faces := [
-		[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
-		[1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-		[3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
-		[4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
-	]
-
+	rng.seed = hash(["terrain_shard_cut", variant])
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = rng.randi_range(5, 7)
+	sphere.rings = rng.randi_range(3, 4)
+	sphere.radius = 0.28
+	sphere.height = 0.56
+	var arrays := sphere.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var aspect := Vector3(rng.randf_range(0.8, 1.3), rng.randf_range(0.55, 1.0), rng.randf_range(0.8, 1.3))
+	var cuts: Array[Plane] = []
+	for _i in rng.randi_range(1, 3):
+		var n := Vector3(rng.randf() - 0.5, rng.randf() - 0.5, rng.randf() - 0.5).normalized()
+		cuts.append(Plane(n, rng.randf_range(0.08, 0.19)))
+	var moved := {}
+	for i in verts.size():
+		var key := verts[i].snapped(Vector3.ONE * 0.001)
+		if not moved.has(key):
+			var v := (verts[i] + Vector3(rng.randf() - 0.5, rng.randf() - 0.5, rng.randf() - 0.5) * 0.14) * aspect
+			for c in cuts:
+				v -= c.normal * maxf(c.distance_to(v), 0.0)
+			moved[key] = v
+		verts[i] = moved[key]
+	var max_len := 0.0
+	for v in verts:
+		max_len = maxf(max_len, v.length())
+	var target := rng.randf_range(0.24, 0.32)
+	var scale := target / maxf(max_len, 0.001)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for f: Array in faces:
-		var a: Vector3 = verts[f[0]]
-		var b: Vector3 = verts[f[1]]
-		var c: Vector3 = verts[f[2]]
-		var mid := (a + b + c) / 3.0
-		if (c - a).cross(b - a).dot(mid) < 0.0:
-			var tmp := b
-			b = c
-			c = tmp
-		var n := (c - a).cross(b - a).normalized()
-		st.set_normal(n)
-		st.add_vertex(a)
-		st.set_normal(n)
-		st.add_vertex(b)
-		st.set_normal(n)
-		st.add_vertex(c)
+	st.set_smooth_group(-1)
+	for i: int in arrays[Mesh.ARRAY_INDEX]:
+		st.add_vertex(verts[i] * scale)
+	st.generate_normals()
 	return st.commit()

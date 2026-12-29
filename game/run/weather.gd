@@ -447,6 +447,7 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 			city.world.explode(spot, CRATER, 4, 600)
 			cratered = true
 	strike_resolved.emit(at)
+	CameraFeel.shake_at(get_tree(), at, 42.0, 0.52, 0.03, &"lightning")
 	for node in get_tree().get_nodes_in_group(&"player"):
 		var p := node as Player
 		if p == null or p.state == Player.DEAD:
@@ -459,8 +460,16 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 		if d <= BOLT_REACH:
 			## The strike's own crater already chipped this player, so the bolt subtracts Blast.CHIP to keep the total BOLT.
 			p.hurt(BOLT * strength - (Blast.CHIP if cratered else 0.0))
+			if p.state != Player.DEAD and p.is_local and p.camera_feel != null:
+				p.camera_feel.add_trauma(0.55, &"lightning_hit", 1.0)
+				var side := 1.0 if randf() < 0.5 else -1.0
+				p.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3(deg_to_rad(1.4), 0.0, side * deg_to_rad(3.0)))
 		elif d <= PULSE_REACH and _conducts(floor_s):
 			p.hurt(PULSE * strength)
+			if p.state != Player.DEAD and p.is_local and p.camera_feel != null:
+				p.camera_feel.add_trauma(0.35, &"lightning_pulse", 0.85)
+				var side := 1.0 if randf() < 0.5 else -1.0
+				p.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3(deg_to_rad(0.8), 0.0, side * deg_to_rad(2.2)))
 
 
 ## The first surface straight below `at` within two metres.

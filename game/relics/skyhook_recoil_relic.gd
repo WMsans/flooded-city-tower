@@ -22,13 +22,12 @@ func tier() -> StringName:
 
 
 func on_shot(shot: Shot) -> void:
-	if sprayer == null or sprayer.player == null or sprayer.player.camera == null:
+	if sprayer == null or sprayer.player == null:
 		return
 	var player := sprayer.player
 	if player.state != Player.WALK or player.is_on_floor():
 		return
-	var aim := -player.camera.global_basis.z.normalized()
-	var pitch := rad_to_deg(asin(clampf(aim.y, -1.0, 1.0)))
+	var pitch := rad_to_deg(player.look_pitch())
 	if pitch >= DOWN_PITCH:
 		return
 	shot.recoil *= 4.0 + 1.5 * float(stacks - 1)

@@ -47,6 +47,7 @@ func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
 	if not is_instance_valid(city) or radius <= 0.0:
 		return
 	var r := radius * _radius_scale(center)
+	CameraFeel.shake_at(city.get_tree(), center, maxf(r * 6.0, 28.0), clampf(0.55 + r * 0.08, 0.55, 1.0), 0.045, &"blast")
 	var reach := r * REACH_SCALE
 	for node in city.get_tree().get_nodes_in_group(&"player"):
 		var p := node as Player
