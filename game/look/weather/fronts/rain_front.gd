@@ -146,6 +146,7 @@ class LocalRain extends Node3D:
 		_splash_node.name = &"RainSplashes"
 		_splash_node.multimesh = _splash_mm
 		_splash_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_splash_node.top_level = true
 		add_child(_splash_node)
 		for i in SPLASH_COUNT:
 			_rings.append({active = false, age = 0.0, pos = Vector3.ZERO})
@@ -301,7 +302,7 @@ func _build() -> void:
 			mat = mat,
 			lateral = lerpf(-0.16, 0.16, float(i) / float(DECK_COUNT - 1)),
 			overhead_angle = TAU * float(i) / float(DECK_COUNT) + 0.35,
-			radius_mul = rng.randf_range(0.86, 1.14),
+			radius_mul = rng.randf_range(0.94, 1.14),
 			height_offset = rng.randf_range(0.0, 150.0),
 			scale_wide = rng.randf_range(1.0, 1.35),
 			scale_flat = rng.randf_range(0.58, 0.74),

@@ -123,6 +123,7 @@ func update_state(ctx: WeatherContext) -> void:
 	var approach := clampf(ctx.approach, 0.0, 1.0)
 	var sky_vis := clampf(approach / 0.15, 0.0, 1.0)
 	var ramp := clampf(ctx.ramp, 0.0, 1.0)
+	var alt := clampf(ctx.altitude_visual, 0.0, 1.0)
 	var squall := clampf(ctx.squall_intensity, 0.0, 1.0)
 
 	var heading := ctx.heading
@@ -179,12 +180,12 @@ func update_state(ctx: WeatherContext) -> void:
 			speed = 40.0
 			local_opacity = 1.0
 			curl = 1.25
-	_local_ribbons.update_state(ctx, rate * ramp, speed, local_opacity * ramp, RIBBON_TINT, curl)
+	_local_ribbons.update_state(ctx, rate * ramp * alt, speed * alt, local_opacity * ramp, RIBBON_TINT, curl)
 
 	var wind_fade := 1.0
 	if ctx.shelter != null:
 		wind_fade = 1.0 - clampf(ctx.shelter.wind_cover, 0.0, 1.0) * 0.85
-	var dust := ramp * clampf(ctx.altitude_visual, 0.0, 1.0) \
+	var dust := ramp * alt \
 		* lerpf(0.60, 1.0, squall) * wind_fade
 	_update_motes(ctx, dust, heading)
 
