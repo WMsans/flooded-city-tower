@@ -53,6 +53,7 @@ var _wind_phase := 0.0
 @onready var camera: Camera3D = $Camera
 @onready var sprayer: SiphonSprayer = $Sprayer
 @onready var camera_feel: CameraFeel = get_node_or_null(^"CameraFeel") as CameraFeel
+@onready var siphon_vfx: SiphonVfx = get_node_or_null(^"SiphonVfx") as SiphonVfx
 var chem: ChemBody ## what is on the body: burning, wet, charged, frozen
 var exposure: Exposure ## Cold Snap and Heatwave meters
 var _blown := Vector3.ZERO ## m/s^2 something blows it at
@@ -279,7 +280,7 @@ func _physics_process(dt: float) -> void:
 			_swim(dt)
 		else:
 			_walk(dt)
-	if camera_feel != null:
+	if state != DEAD and camera_feel != null:
 		var wind := _active_wind()
 		var wind_len := wind.length()
 		if wind_len > 4.0:

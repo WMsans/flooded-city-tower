@@ -192,7 +192,8 @@ func siphon_once() -> int:
 		return _siphon_terrain(terrain)
 
 	if d_water <= span or (from.y <= city.flood.level and d_phys == INF and d_terr == INF):
-		return _siphon_flood()
+		var water_pt := from + dir * d_water if d_water <= span else from + dir * minf(2.5, span)
+		return _siphon_flood(water_pt)
 
 	return 0
 
@@ -237,6 +238,7 @@ func spray_once() -> bool:
 	var aim_basis := cam.global_basis
 	var aim := -aim_basis.z.normalized()
 	_apply_recoil(aim, shot.recoil * (1.0 if shot.material == Mat.WATER else 0.5))
+	_apply_spray_feel(shot, 1.0)
 
 	var raw_pellets := maxi(shot.pellets, 1)
 	var raw_echoes := maxi(shot.echoes, 0)
@@ -314,6 +316,7 @@ func _step_echoes(dt: float) -> void:
 			_pending_echoes.remove_at(i)
 			if _ready_to_act():
 				_fire_volley(player.camera.global_basis, player.camera.global_position, entry.shot as Shot, int(entry.count), true)
+				_apply_spray_feel(entry.shot as Shot, 0.3)
 		else:
 			entry.delay = delay
 		i -= 1
@@ -337,6 +340,9 @@ func close_blast() -> bool:
 		var dir := horiz.normalized() if horiz.length_squared() > 0.001 else aim
 		body.sleeping = false
 		body.apply_central_impulse(dir * CLOSE_PUSH * minf(body.mass, PLAYER_MASS))
+	if player.camera_feel != null:
+		player.camera_feel.add_trauma(0.28, &"close_blast", 0.45)
+		player.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3(0.0, 0.0, 0.03), Vector3(deg_to_rad(1.2), 0.0, 0.0))
 	relics.emit(&"on_close_blast", [targets])
 	return true
 
@@ -457,11 +463,21 @@ func _siphon_debris(piece: RigidBody3D, point: Vector3) -> int:
 	if _requires_second_siphon(piece):
 		piece.set_meta(&"siphoned_on_water", true)
 		_dug = true
+		if player.siphon_vfx != null:
+			player.siphon_vfx.emit_debris_loosen(point, mat)
+		if player.camera_feel != null:
+			player.camera_feel.add_trauma(0.08, &"siphon", 0.25, 0.07)
 		return 0
 	var before := tank.total()
-	var gained := tank.fill(mat, player.city.world.get_chemistry(point), int(piece.get_meta(&"piece_value", 1)))
+	var value := int(piece.get_meta(&"piece_value", 1))
+	var gained := tank.fill(mat, player.city.world.get_chemistry(point), value)
 	if gained <= 0:
 		return 0
+	if player.siphon_vfx != null:
+		player.siphon_vfx.emit_debris_collect(piece.global_position, mat, value)
+	if player.camera_feel != null:
+		player.camera_feel.add_trauma(0.12, &"siphon", 0.25, 0.07)
+		player.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3(0.0, 0.0, -0.008))
 	piece.queue_free()
 	return _finish_pulse(&"shard", point, {}, {mat: gained}, maxi(before + gained - tank.total(), 0))
 
@@ -482,7 +498,7 @@ func _siphon_fragment(frag: VoxelFragment, point: Vector3, normal: Vector3) -> i
 		mat = frag.get_material(point)
 	if mat < 0:
 		return 0
-	return _store_dig(&"fragment", point, frag.get_chemistry(inside), frag.dig_sphere(point, dig_radius(), 255))
+	return _store_dig(&"fragment", point, normal, frag.get_chemistry(inside), frag.dig_sphere(point, dig_radius(), 255))
 
 
 func _siphon_terrain(terrain: Dictionary) -> int:
@@ -491,26 +507,36 @@ func _siphon_terrain(terrain: Dictionary) -> int:
 	if def == null or def.hardness > carve_hardness():
 		return 0 # too hard: there is no infusing, the siphon only takes material
 	var point: Vector3 = terrain.position
-	var inside := point - (terrain.normal as Vector3) * 0.25
+	var normal: Vector3 = terrain.normal
+	var inside := point - normal * 0.25
 	var world := player.city.world
-	return _store_dig(&"terrain", point, world.get_chemistry(inside), world.dig_sphere(point, dig_radius(), carve_hardness()))
+	return _store_dig(&"terrain", point, normal, world.get_chemistry(inside), world.dig_sphere(point, dig_radius(), carve_hardness()))
 
 
-func _siphon_flood() -> int:
+func _siphon_flood(point: Vector3) -> int:
 	var before := tank.total()
 	var units := water_units()
 	var gained := tank.fill(Mat.WATER, {"temperature": player.city.world.get_ambient_temperature()}, units)
 	if gained <= 0:
 		return 0
-	return _finish_pulse(&"water", player.camera.global_position, {}, {Mat.WATER: gained}, maxi(before + gained - tank.total(), 0))
+	if player.siphon_vfx != null:
+		player.siphon_vfx.emit_water_siphon(point, dig_radius())
+	if player.camera_feel != null:
+		player.camera_feel.add_trauma(0.08, &"siphon_water", 0.16, 0.10)
+	return _finish_pulse(&"water", point, {}, {Mat.WATER: gained}, maxi(before + gained - tank.total(), 0))
 
 
 ## What a dig took goes into the tank by material; when room is short, held materials are displaced. Units gained.
-func _store_dig(source: StringName, point: Vector3, st: Dictionary, res: Dictionary) -> int:
+func _store_dig(source: StringName, point: Vector3, normal: Vector3, st: Dictionary, res: Dictionary) -> int:
 	if not res.get("changed", false) or float(res.get("volume", 0.0)) <= 0.0:
 		return 0
 	_dug = true
 	var removed: Dictionary = res.get("removed", {})
+	if player.siphon_vfx != null:
+		player.siphon_vfx.emit_carve(point, normal, removed, dig_radius())
+	if player.camera_feel != null:
+		player.camera_feel.add_trauma(0.13 + clampf((dig_radius() - 1.0) * 0.035, 0.0, 0.14), &"siphon", 0.34, 0.07)
+		player.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3(0.0, 0.0, -0.012))
 	var mult := dig_yield()
 	var gained := {}
 	var displaced := 0
@@ -850,6 +876,20 @@ func _try_fire_spray() -> void:
 		return
 	if spray_once():
 		_spray_cd = _last_cooldown
+
+
+func _apply_spray_feel(shot: Shot, scale := 1.0) -> void:
+	if player == null or player.camera_feel == null:
+		return
+	var power := clampf((shot.recoil / 0.6) * 0.55 + (shot.radius / 0.75) * 0.45, 0.5, 3.2)
+	player.camera_feel.add_trauma(clampf((0.10 + 0.10 * power) * scale, 0.04, 0.46),
+		&"spray", clampf(0.28 + 0.12 * power, 0.28, 0.68), 0.05)
+	var k := clampf((power - 0.5) / 2.7, 0.0, 1.0)
+	var z := lerpf(0.015, 0.055, k) * scale
+	var pitch := deg_to_rad(lerpf(0.5, 2.8, k)) * scale
+	var roll_sign := 1.0 if randf() < 0.5 else -1.0
+	var roll := roll_sign * deg_to_rad(randf_range(0.4, 1.4)) * scale
+	player.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3(0.0, 0.0, z), Vector3(pitch, 0.0, roll))
 
 
 func _apply_recoil(aim: Vector3, amount: float) -> void:
