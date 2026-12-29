@@ -294,22 +294,12 @@ static func _commit(verts: Array[Vector3], normals: Array[Vector3], uvs: Array[V
 		colors: Array[Color], indices: Array[int]) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	var pv := PackedVector3Array()
-	pv.assign(verts)
-	arrays[Mesh.ARRAY_VERTEX] = pv
-	var pn := PackedVector3Array()
-	pn.assign(normals)
-	arrays[Mesh.ARRAY_NORMAL] = pn
-	var puv := PackedVector2Array()
-	puv.assign(uvs)
-	arrays[Mesh.ARRAY_TEX_UV] = puv
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(verts)
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(normals)
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array(uvs)
 	if colors.size() == verts.size() and colors.size() > 0:
-		var pc := PackedColorArray()
-		pc.assign(colors)
-		arrays[Mesh.ARRAY_COLOR] = pc
-	var pi := PackedInt32Array()
-	pi.assign(indices)
-	arrays[Mesh.ARRAY_INDEX] = pi
+		arrays[Mesh.ARRAY_COLOR] = PackedColorArray(colors)
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array(indices)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
