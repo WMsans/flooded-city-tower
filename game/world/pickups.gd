@@ -1,15 +1,13 @@
 class_name Pickups
 extends Loot
-## Where a seed's relics lie: guaranteed per-POI quotas on the generator's crate spots (apex spot first), Bloody
-## Burn on the Starter Pier, four guaranteed Intake across the seed, and tier-weighted rolls by spot danger. Like
-## Loot, each appears only once its ground is loaded; distant proxies carry the artifact look out to 160 m.
+## Where a seed's relic chests lie: one chest per well-spaced spot from CityTerrainGenerator.get_chest_spots(),
+## Bloody Burn on the Starter Pier, four guaranteed Intake across the seed, and tier-weighted rolls by spot danger.
+## Visible chests spawn lightweight distant static chest proxies out to 110 m; buried chests spawn zero distant
+## proxies so they never leak through far LOD terrain. Exposes unopened_within() for the PEAK ChestLocator.
 
 const GUARANTEED := &"intake"
 const GUARANTEED_COUNT := 4
 const GUARANTEE_CEILING := 45.0 ## m: spots below this can hold a guaranteed Intake
-const POI_QUOTAS := {&"island": 2, &"ruin_cluster": 2, &"ship": 3, &"wall": 3, &"floating_island": 3, &"spire": 4}
-const PER_SPOT := {&"crate_low": 1, &"crate_mid": 2, &"crate_high": 3}
-const SPOT_OFFSET := 0.9 ## m horizontal ring for multi-relic spots
 const TIER_ORDER: Array[StringName] = [&"common", &"uncommon", &"rare", &"chaotic"]
 const TIER_WEIGHTS := {
 	&"crate_low": [72, 20, 5, 3],
@@ -17,7 +15,9 @@ const TIER_WEIGHTS := {
 	&"crate_high": [25, 30, 30, 15],
 }
 
-var _proxies := {} ## int plan index -> Node3D distant visual proxy
+var _proxies := {} ## int plan index -> Node3D distant visual proxy (visible chests only)
+var _live := {} ## int plan index -> Pickup live spawned chest
+var _opened := {} ## int plan index -> true once opened (stops locator pings even if relic left behind)
 var _proxy_root: Node3D
 var _proxy_clock := 0.0
 
@@ -38,48 +38,69 @@ func lay() -> void:
 	for child in _proxy_root.get_children():
 		child.free()
 	_proxies.clear()
+	_live.clear()
+	_opened.clear()
 	plan = deal(city.generator)
 	_waiting.assign(range(plan.size()))
 	for i in plan.size():
 		var e: Dictionary = plan[i]
 		e["idx"] = i
 		plan[i] = e
+		if bool(e.get("buried", false)):
+			continue
 		var relic := Relics.make(e.value)
-		var color: Color = relic.color() if relic != null else Color.WHITE
-		var proxy := Pickup.make_visual(color)
+		var proxy: Node3D = ChestVisual.build(relic, true).root
 		proxy.position = e.at
+		var tilt: Vector2 = e.get("tilt", Vector2.ZERO)
+		proxy.rotation = Vector3(tilt.x, float(e.get("yaw", 0.0)), tilt.y)
 		_proxy_root.add_child(proxy)
 		_proxies[i] = proxy
 
 
-## The layout for a city: [{what: &"relic", value: the relic's id, at: Vector3}].
+## Marks chest `idx` as opened so the locator immediately stops tracking it.
+func mark_opened(idx: int) -> void:
+	if idx >= 0:
+		_opened[idx] = true
+
+
+## All non-opened, non-drowned chests within `max_range` of `from`: [{idx, at, buried, dist}].
+func unopened_within(from: Vector3, max_range: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var max_sq := max_range * max_range
+	var flood_level := city.flood.level if city != null and city.flood != null else -1e9
+	for i in plan.size():
+		if _opened.has(i):
+			continue
+		var e: Dictionary = plan[i]
+		var pos: Vector3 = e.at
+		var live: Variant = _live.get(i)
+		if live is Pickup and is_instance_valid(live) and not (live as Node).is_queued_for_deletion():
+			var pk := live as Pickup
+			if pk.state != Pickup.State.CLOSED:
+				_opened[i] = true
+				continue
+			pos = pk.global_position
+		if flood_level > pos.y + 1.5:
+			continue
+		var d_sq := from.distance_squared_to(pos)
+		if d_sq <= max_sq:
+			out.append({
+				"idx": i,
+				"at": pos,
+				"buried": bool(e.get("buried", false)),
+				"dist": sqrt(d_sq),
+			})
+	return out
+
+
+## The layout for a city: [{what: &"relic", value: id, at: Vector3, buried: bool, yaw: float, tilt: Vector2}].
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = g.seed
 	var out: Array[Dictionary] = []
-	var starter := g.get_spawn_points(&"starter_relic")
-	if not starter.is_empty():
-		out.append({"what": &"relic", "value": &"bloody_burn", "at": starter[0]})
+	var spots: Array = g.get_chest_spots()
 	var pois := g.get_pois()
-	var spots_by_poi := {}
-	for tier: StringName in PER_SPOT:
-		for at: Vector3 in g.get_spawn_points(tier):
-			var owner := -1
-			var best := 1e9
-			for i in pois.size():
-				var poi: Dictionary = pois[i]
-				if not (poi.aabb as AABB).grow(2.5).has_point(at):
-					continue
-				var ctr: Vector3 = poi.center
-				var dist := at.distance_squared_to(ctr)
-				if dist < best:
-					best = dist
-					owner = i
-			if owner < 0:
-				continue
-			if not spots_by_poi.has(owner):
-				spots_by_poi[owner] = []
-			(spots_by_poi[owner] as Array).append({"at": at, "tier": tier})
+
 	var anchor_idx := -1
 	var anchor_dist := 1e9
 	for i in pois.size():
@@ -91,30 +112,40 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 		if d < anchor_dist:
 			anchor_dist = d
 			anchor_idx = i
+
 	var slots: Array[Dictionary] = []
-	for i in pois.size():
-		var poi: Dictionary = pois[i]
-		var remaining := int(POI_QUOTAS.get(poi.kind, 0))
-		if remaining <= 0 or not spots_by_poi.has(i):
+	for spot_v in spots:
+		var spot: Dictionary = spot_v
+		var tier_name: StringName = spot.tier
+		if tier_name == &"starter_relic":
+			out.append({
+				"what": &"relic",
+				"value": &"bloody_burn",
+				"at": spot.at,
+				"buried": false,
+				"yaw": float(spot.yaw),
+				"tilt": spot.tilt,
+			})
 			continue
-		for spot: Dictionary in (spots_by_poi[i] as Array):
-			if remaining <= 0:
-				break
-			var tier_name: StringName = spot.tier
-			var tier := roll_tier(tier_name, rng)
-			var take_n := mini(int(PER_SPOT.get(tier_name, 1)), remaining)
-			var base: Vector3 = spot.at
-			for k in take_n:
-				var offset := Vector3.ZERO
-				if take_n > 1:
-					offset = Vector3.RIGHT.rotated(Vector3.UP, TAU * float(k) / float(take_n)) * SPOT_OFFSET
-				slots.append({"at": base + offset, "tier": tier, "poi_index": i})
-			remaining -= take_n
+		slots.append({
+			"at": spot.at,
+			"tier": roll_tier(tier_name, rng),
+			"buried": bool(spot.buried),
+			"yaw": float(spot.yaw),
+			"tilt": spot.tilt,
+			"poi_index": int(spot.poi_index),
+		})
+
 	var guaranteed: Array[int] = []
+	# Prefer a visible spot on the anchor Sunken Island for the player's first guaranteed Intake.
 	if anchor_idx >= 0:
-		for i in slots.size():
-			if int(slots[i].poi_index) == anchor_idx:
-				guaranteed.append(i)
+		for pass_idx in 2:
+			var want_buried := pass_idx == 1
+			for i in slots.size():
+				if int(slots[i].poi_index) == anchor_idx and bool(slots[i].buried) == want_buried:
+					guaranteed.append(i)
+					break
+			if not guaranteed.is_empty():
 				break
 	var below_needed := 2
 	if not guaranteed.is_empty() and (slots[guaranteed[0]].at as Vector3).y < GUARANTEE_CEILING:
@@ -131,10 +162,18 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 			break
 		if not guaranteed.has(i):
 			guaranteed.append(i)
+
 	var by_tier := _pools()
 	for i in slots.size():
 		var id: StringName = GUARANTEED if guaranteed.has(i) else _roll_relic(by_tier, slots[i].tier, rng)
-		out.append({"what": &"relic", "value": id, "at": slots[i].at})
+		out.append({
+			"what": &"relic",
+			"value": id,
+			"at": slots[i].at,
+			"buried": bool(slots[i].buried),
+			"yaw": float(slots[i].yaw),
+			"tilt": slots[i].tilt,
+		})
 	return out
 
 
@@ -168,7 +207,7 @@ static func _pools() -> Dictionary:
 
 static func _roll_relic(by_tier: Dictionary, tier: StringName, rng: RandomNumberGenerator) -> StringName:
 	var entries: Array = by_tier.get(tier, [])
-	if entries.is_empty(): # defensive: all four shipped tiers have weighted relics, so this only guards an empty pool
+	if entries.is_empty():
 		entries = []
 		for t in by_tier:
 			entries.append_array(by_tier[t])
@@ -217,4 +256,10 @@ func _spawn(e: Dictionary) -> void:
 	p.what = e.what
 	p.value = e.value
 	p.position = e.at
+	p.buried = bool(e.get("buried", false))
+	p.plan_idx = idx
+	p.chest_yaw = float(e.get("yaw", 0.0))
+	p.chest_tilt = e.get("tilt", Vector2.ZERO)
+	p.city = city
+	_live[idx] = p
 	add_child(p)

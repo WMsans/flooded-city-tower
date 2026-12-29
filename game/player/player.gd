@@ -32,7 +32,7 @@ const SWIM_DEPTH := 0.20 ## water this far above the chest floats the body (belo
 const MAX_HEALTH := 100.0
 const DEEP := 1.5 ## water this deep breaks a fall
 const NIGHT_WATER := 14.0 ## HP/s lost while swimming in harmful night water
-const PICKUP_REACH := 2.0 ## metres from the chest a pickup can be taken from
+const PICKUP_REACH := 2.2 ## metres from the chest a chest/pickup can be interacted with
 
 @export var is_local := true ## driven by this machine's input
 
@@ -387,15 +387,17 @@ func _handle_sprayer_input(e: InputEvent) -> bool:
 	return false
 
 
-## Takes the nearest pickup within PICKUP_REACH, if there is one.
+## Opens or claims the nearest interactable chest/pickup within PICKUP_REACH, if there is one.
 func interact() -> void:
 	var chest := global_position + Vector3.UP * CHEST
 	var best: Pickup = null
 	var reach := PICKUP_REACH
 	for p: Pickup in get_tree().get_nodes_in_group(&"pickup"):
-		var d := chest.distance_to(p.global_position)
-		if d <= reach and not p.is_queued_for_deletion():
+		if p.is_queued_for_deletion() or not p.can_interact():
+			continue
+		var d := chest.distance_to(p.global_position + Vector3.UP * 0.45)
+		if d <= reach:
 			best = p
 			reach = d
 	if best:
-		best.take(self)
+		best.interact(self)
