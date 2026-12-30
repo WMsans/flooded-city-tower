@@ -31,6 +31,12 @@ const LEDGE_LOOKS: Array[float] = [0.45, 0.75, 1.05, 1.35]
 const MANTLE_INWARD_OFFSETS: Array[float] = [0.35, 0.18, 0.55, 0.0]
 const MANTLE_CARRY_SPEED := 2.5
 const MANTLE_STUCK_LIMIT := 0.14
+const DESCEND_LOOKS: Array[float] = [0.55, 0.85, 1.15]
+const DESCEND_DROP_MIN := 1.0
+const DESCEND_WALL_DEPTHS: Array[float] = [0.55, 0.95, 1.35]
+const DESCEND_WALL_RADII: Array[float] = [0.0, 0.10, 0.20]
+const DESCEND_RISE_FRAC := 0.40
+const DESCEND_DURATION := 0.28
 const CAPSULE_RADIUS := 0.35
 const CAPSULE_HEIGHT := 1.8
 
@@ -103,6 +109,7 @@ var _jump_just := false
 var _lunge_just := false
 var _drop_just := false
 var _jump_armed := true
+var _drop_armed := true
 var _clutch_used := false
 var _clutch_timer := 0.0
 var _lunge_timer := 0.0
@@ -122,6 +129,10 @@ var _mantle_stuck_t := 0.0
 var _mantle_collider: Object
 var _mantle_end_local := Vector3.ZERO
 var _mantle_point := Vector3.ZERO
+var _mantle_to_climb := false
+var _mantle_wall_hit := {}
+var _mantle_wall_local_pos := Vector3.ZERO
+var _mantle_wall_local_normal := Vector3.ZERO
 
 var _step_dist := 0.0
 var _lunge_feel := 0.0
@@ -158,6 +169,8 @@ func begin_frame(dt: float, intent: Dictionary) -> void:
 		_jump_buffer = maxf(_jump_buffer - dt, 0.0)
 	if not jump_now:
 		_jump_armed = true
+	if not dive_now:
+		_drop_armed = true
 	_prev_jump = jump_now
 	_prev_sprint = sprint_now
 	_prev_dive = dive_now
@@ -233,6 +246,8 @@ func release(cooldown := RELATCH_CD) -> void:
 		return
 	var was_mantle := _mantle_active
 	_mantle_active = false
+	_mantle_to_climb = false
+	_mantle_wall_hit = {}
 	_mantle_collider = null
 	_mantle_stuck_t = 0.0
 	if _player.state == Player.CLIMB or was_mantle:
@@ -254,6 +269,8 @@ func release(cooldown := RELATCH_CD) -> void:
 
 func reset_on_death() -> void:
 	_mantle_active = false
+	_mantle_to_climb = false
+	_mantle_wall_hit = {}
 	_mantle_collider = null
 	_mantle_stuck_t = 0.0
 	_wall = null
@@ -281,10 +298,16 @@ func try_wall(intent: Dictionary, look_pitch: float, from_water: bool) -> bool:
 		return false
 	if bool(intent.get("siphon", false)) or bool(intent.get("spray", false)):
 		return false
-	if look_pitch <= MAX_LATCH_DOWN_PITCH or grip <= MIN_LATCH_GRIP:
+	if grip <= MIN_LATCH_GRIP:
+		return false
+	var on_floor := not from_water and _player.is_on_floor()
+	if on_floor and _drop_just and _drop_armed:
+		if _try_edge_descend(intent):
+			_jump_buffer = 0.0
+			return true
+	if look_pitch <= MAX_LATCH_DOWN_PITCH:
 		return false
 	var m: Vector2 = intent.get("move", Vector2.ZERO)
-	var on_floor := not from_water and _player.is_on_floor()
 	var jump_now := bool(intent.get("jump", false))
 	var jump_trigger := _jump_just or _jump_buffer > 0.0
 	if on_floor:
@@ -341,7 +364,7 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 		release(0.15)
 		_player.state = Player.SWIM
 		return
-	if _drop_just:
+	if _drop_just and _drop_armed:
 		var drop_n := _smooth_normal.normalized() if _smooth_normal.length_squared() > 0.0001 else Vector3.ZERO
 		release(RELATCH_CD)
 		_player.velocity = drop_n * DROP_NUDGE
@@ -613,6 +636,18 @@ func step_mantle(dt: float, intent: Dictionary) -> void:
 		if idle_feel != null:
 			idle_feel.clear_channel(&"climb_mantle")
 		return
+	if _mantle_to_climb and (_mantle_collider == null or not is_instance_valid(_mantle_collider)):
+		_mantle_active = false
+		_mantle_to_climb = false
+		_mantle_wall_hit = {}
+		_mantle_collider = null
+		_player.state = Player.WALK
+		_player.velocity = Vector3.ZERO
+		_player.peak_y = _player.global_position.y
+		var abort_feel := _feel()
+		if abort_feel != null:
+			abort_feel.clear_channel(&"climb_mantle")
+		return
 	if _mantle_collider != null and is_instance_valid(_mantle_collider) and _mantle_collider is RigidBody3D:
 		var body := _mantle_collider as RigidBody3D
 		var updated_end := body.to_global(_mantle_end_local)
@@ -621,6 +656,11 @@ func step_mantle(dt: float, intent: Dictionary) -> void:
 		_mantle_apex += shift
 		_mantle_end = updated_end
 		_mantle_point = updated_end
+		if _mantle_to_climb:
+			_mantle_wall_hit["position"] = body.to_global(_mantle_wall_local_pos)
+			var wn := body.global_basis * _mantle_wall_local_normal
+			if wn.length_squared() > 0.0001:
+				_mantle_wall_hit["normal"] = wn.normalized()
 	var new_t := minf(_mantle_t + dt / maxf(_mantle_duration, 0.01), 1.0)
 	var feel := _feel()
 	if feel != null:
@@ -639,6 +679,8 @@ func step_mantle(dt: float, intent: Dictionary) -> void:
 		_mantle_stuck_t += dt
 		if _mantle_stuck_t >= MANTLE_STUCK_LIMIT:
 			_mantle_active = false
+			_mantle_to_climb = false
+			_mantle_wall_hit = {}
 			_mantle_collider = null
 			_player.state = Player.WALK
 			_player.velocity = Vector3.ZERO
@@ -650,12 +692,27 @@ func step_mantle(dt: float, intent: Dictionary) -> void:
 		_mantle_stuck_t = 0.0
 	_mantle_t = new_t
 	if _mantle_t >= 1.0:
+		var to_climb := _mantle_to_climb
+		var wall_hit := _mantle_wall_hit
 		_mantle_active = false
+		_mantle_to_climb = false
+		_mantle_wall_hit = {}
 		_mantle_collider = null
-		_player.state = Player.WALK
-		_player.peak_y = _player.global_position.y
 		if feel != null:
 			feel.clear_channel(&"climb_mantle")
+		if to_climb:
+			var col: Object = wall_hit.get("collider")
+			if col != null and is_instance_valid(col):
+				_enter_climb(wall_hit, false, 0.0)
+				if bool(intent.get("dive", false)):
+					_drop_armed = false
+			else:
+				_player.state = Player.WALK
+				_player.velocity = Vector3.ZERO
+				_player.peak_y = _player.global_position.y
+			return
+		_player.state = Player.WALK
+		_player.peak_y = _player.global_position.y
 		var m: Vector2 = intent.get("move", Vector2.ZERO)
 		if m.y < -0.25:
 			_player.velocity = _forward_flat() * MANTLE_CARRY_SPEED + Vector3.DOWN * 0.25
@@ -1033,6 +1090,8 @@ func _begin_mantle(cand: Dictionary) -> bool:
 	var end_pos: Vector3 = cand.position
 	var rise := maxf(end_pos.y - from.y, 0.0)
 	_mantle_active = true
+	_mantle_to_climb = false
+	_mantle_wall_hit = {}
 	_mantle_start = from
 	_mantle_end = end_pos
 	if rise <= 0.15:
@@ -1076,6 +1135,115 @@ func _mantle_position(t: float) -> Vector3:
 		return _mantle_start.lerp(_mantle_apex, u)
 	var u := smoothstep(0.0, 1.0, clampf((t - _mantle_rise_frac) / maxf(1.0 - _mantle_rise_frac, 0.01), 0.0, 1.0))
 	return _mantle_apex.lerp(_mantle_end, u)
+
+
+func _try_edge_descend(intent: Dictionary) -> bool:
+	if _player == null:
+		return false
+	var from := _player.global_position
+	var m: Vector2 = intent.get("move", Vector2.ZERO)
+	var dir := _forward_flat()
+	if m.length() > 0.2:
+		var wish := _player.global_basis * Vector3(m.x, 0.0, m.y)
+		wish.y = 0.0
+		if wish.length_squared() > 0.0001:
+			dir = wish.normalized()
+	for ahead: float in DESCEND_LOOKS:
+		if not _line_check(from + Vector3.UP * 0.9, from + Vector3.UP * 0.9 + dir * ahead, 0.18).is_empty():
+			break
+		if not _line_check(from + Vector3.UP * 1.55, from + Vector3.UP * 1.55 + dir * ahead, 0.18).is_empty():
+			break
+		var over := from + dir * ahead + Vector3.UP * 0.35
+		var down_hit := _cast(over, over + Vector3.DOWN * (DESCEND_DROP_MIN + 1.4))
+		if not down_hit.is_empty():
+			var dn: Vector3 = down_hit.normal
+			var drop_y := from.y - (down_hit.position as Vector3).y
+			if dn.y >= _floor_cos() and drop_y <= DESCEND_DROP_MIN:
+				continue
+		for depth: float in DESCEND_WALL_DEPTHS:
+			var probe_from := from + dir * ahead - Vector3.UP * depth
+			var probe_to := probe_from - dir * (ahead + 0.55)
+			for r: float in DESCEND_WALL_RADII:
+				var hit := _line_check(probe_from, probe_to, r)
+				if hit.is_empty():
+					continue
+				var n: Vector3 = hit.normal
+				if n.y >= _floor_cos() or n.y < OVERHANG_MIN_Y:
+					continue
+				var cand := _validate_descend(from, hit)
+				if not cand.is_empty():
+					return _begin_descend(cand)
+		if not down_hit.is_empty():
+			var dn: Vector3 = down_hit.normal
+			var drop_y := from.y - (down_hit.position as Vector3).y
+			if dn.y < _floor_cos() and dn.y >= OVERHANG_MIN_Y and drop_y >= 0.35:
+				var cand := _validate_descend(from, down_hit)
+				if not cand.is_empty():
+					return _begin_descend(cand)
+	return false
+
+
+func _validate_descend(from: Vector3, hit: Dictionary) -> Dictionary:
+	var n: Vector3 = (hit.normal as Vector3).normalized()
+	var pos: Vector3 = hit.position
+	var target_feet := pos + n * _target_standoff(n) - Vector3.UP * CHEST
+	if from.y - target_feet.y < 0.45:
+		return {}
+	var space := _player.get_world_3d().direct_space_state
+	_clearance_q.transform = Transform3D(Basis.IDENTITY, target_feet + Vector3.UP * (CAPSULE_HEIGHT * 0.5))
+	_clearance_q.motion = Vector3.ZERO
+	_clearance_q.margin = 0.0
+	if not space.intersect_shape(_clearance_q, 1).is_empty():
+		return {}
+	var apex := Vector3(target_feet.x, maxf(from.y + 0.04, target_feet.y + 0.25), target_feet.z)
+	if not _line_check(from + Vector3.UP * 1.1, apex + Vector3.UP * 1.1, 0.18).is_empty():
+		return {}
+	if not _line_check(apex + Vector3.UP * 1.0, target_feet + Vector3.UP * 1.0, 0.18).is_empty():
+		return {}
+	return {"end": target_feet, "apex": apex, "hit": hit.duplicate()}
+
+
+func _begin_descend(cand: Dictionary) -> bool:
+	var hit: Dictionary = cand.hit
+	var end_pos: Vector3 = cand.end
+	_mantle_active = true
+	_mantle_to_climb = true
+	_mantle_wall_hit = hit
+	_mantle_start = _player.global_position
+	_mantle_apex = cand.apex
+	_mantle_end = end_pos
+	_mantle_rise_frac = DESCEND_RISE_FRAC
+	_mantle_duration = DESCEND_DURATION
+	_mantle_t = 0.0
+	_mantle_stuck_t = 0.0
+	_mantle_collider = hit.get("collider")
+	_mantle_point = end_pos
+	if _mantle_collider != null and is_instance_valid(_mantle_collider) and _mantle_collider is RigidBody3D:
+		var body := _mantle_collider as RigidBody3D
+		_mantle_end_local = body.to_local(end_pos)
+		_mantle_wall_local_pos = body.to_local(hit.position as Vector3)
+		_mantle_wall_local_normal = (body.global_basis.inverse() * (hit.normal as Vector3)).normalized()
+	_drop_armed = false
+	_jump_armed = false
+	_wall = null
+	_wall_hit = {}
+	_tangent_vel = Vector3.ZERO
+	_slide_vel = Vector2.ZERO
+	_lost_wall_timer = 0.0
+	_lunge_timer = 0.0
+	_lunge_is_clutch = false
+	_clutch_timer = 0.0
+	_slip_burst = 0.0
+	slip_factor = 0.0
+	var feel := _feel()
+	if feel != null:
+		feel.clear_channel(&"climb_bob")
+		feel.set_channel(&"climb_mantle", Vector3(0.0, -0.05, 0.0))
+	_sync_shudder()
+	_player.state = Player.WALK
+	_player.velocity = Vector3.ZERO
+	_player.peak_y = _player.global_position.y
+	return true
 
 
 func _carry(collider: Object, point: Vector3) -> Vector3:
