@@ -50,7 +50,7 @@ Cutting all enemies, weapons, contraptions, and side-tools purifies the entire g
 
 ### 3.1 Movement & Vertical Routes (The Triangle Rule)
 
-Players can walk, sprint, jump (~1.7 m hop), surface-swim, and climb: press `Space` while pushing at a wall to latch into sticky cling (hands-free afterward), `WASD` moves 4-way along the wall's surface tangents, `Shift` performs a directional lunge, `Space` kicks off the wall, and `Ctrl` drops cleanly. Proactive smooth lip mantling (up to `1.6 m`) flows into walking, and mid-air catches are speed-capped and cost grip. Wet, frosted, oiled, ice, and glass faces never hard-reject: slickness is continuous, causing rhythmic slips on wet/frosted/oiled surfaces and a continuous slide with dampened vertical lunges on glass/ice. A climber cannot siphon or spray, and a light contextual grip pool (with a short clutch-lunge grace window at zero grip) keeps climbing as a supporting way out of the water and up ruins rather than the fastest route.
+Players can walk, sprint, jump (~1.7 m hop), surface-swim, and climb: press `Space` while pushing at a wall to latch into sticky cling (hands-free afterward), press `Ctrl` while grounded near a drop-off to mount down over the lip onto the wall below (without forced camera rotation), `WASD` moves 4-way along the wall's surface tangents with `S` accelerating into a *PEAK*-style fast slide-down (`6.6 m/s`), `Shift` performs a directional lunge, `Space` kicks off the wall, and `Ctrl` drops cleanly. Proactive smooth lip mantling (up to `1.6 m`) flows into walking, and mid-air catches are speed-capped and cost grip. Wet, frosted, oiled, ice, and glass faces never hard-reject: slickness is continuous, causing rhythmic slips on wet/frosted/oiled surfaces and a continuous slide with dampened vertical lunges on glass/ice. A climber cannot siphon or spray, and a light contextual grip pool (with a short clutch-lunge grace window at zero grip) keeps climbing as a supporting way out of the water and up ruins rather than the fastest route.
 
 **The Triangle Rule — three competing ways up:**
 * **Build:** Spend tank stock spraying permanent stairs, shelves, ramps, bridges, or bounce-pads directly up any face, in any weather, leaving a route for teammates.
@@ -93,7 +93,7 @@ Every player carries one tool: the **Siphon-Sprayer**. There is no ability wheel
 
 * **Primary Hold:** Siphon / Carve into the tank (displacing existing mix proportionally when full)
 * **Secondary Hold:** Spray from the tank (**Tap:** close-range pulse)
-* **Movement:** Walk, sprint, jump, surface-swim; `Space` + forward against a wall to sticky-cling latch/mantle, `WASD` 4-way climb, `Shift` directional lunge, `Space` wall kick-off, `Ctrl` drop
+* **Movement:** Walk, sprint, jump, surface-swim; `Space` + forward against a wall to sticky-cling latch/mantle, `Ctrl` at a ledge to mount down over the edge onto the wall below, `WASD` 4-way climb (`S` fast slide-down), `Shift` directional lunge, `Space` wall kick-off, `Ctrl` drop off wall
 * **Interact:** Pick up relics, revive downed teammates
 
 ---
