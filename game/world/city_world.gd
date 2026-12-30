@@ -36,6 +36,7 @@ func _ready() -> void:
 	if flat_room:
 		_ready_flat_room()
 		return
+	Geyser.reset_cooldowns()
 	if run_seed < 0:
 		run_seed = randi()
 	generator.seed = run_seed
@@ -66,6 +67,7 @@ func foundation_aabb() -> AABB:
 
 
 func _ready_flat_room() -> void:
+	Geyser.reset_cooldowns()
 	add_to_group(&"city")
 	world.add_to_group(&"dk_world")
 	world.generator = null

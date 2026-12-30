@@ -646,6 +646,23 @@ func _on_impact(hit: Dictionary, vel: Vector3, shot: Shot, radius: float, cost: 
 			"collider": hit.collider, "material": shot.material, "units": cost}])
 
 
+## Triggers a steam geyser and cooling/dousing stamp where an incoming wet and hot state meet.
+func _try_steam_geyser(city: CityWorld, pos: Vector3, mat: int, st: Dictionary,
+		target_chem: Dictionary, target_mat: int) -> bool:
+	var in_wet := mat == Mat.WATER or float(st.get(&"wetness", 0.0)) >= 0.5
+	var in_oiled := mat == Mat.FUEL or float(st.get(&"oil", 0.0)) >= 0.2
+	var in_hot := (not in_oiled) and (float(st.get(&"fire_strength", 0.0)) >= 0.3 \
+		or float(st.get(&"temperature", 20.0)) >= 200.0)
+	var t_hot := float(target_chem.get("fire_strength", 0.0)) >= 0.3 \
+		or float(target_chem.get("temperature", 20.0)) >= 200.0
+	var t_wet := target_mat == Mat.WATER or float(target_chem.get("wetness", 0.0)) >= 0.5
+	if (in_wet and t_hot) or (in_hot and t_wet):
+		Geyser.erupt(city, pos, 1.0)
+		city.world.add_element_sphere(pos, 1.2, {"temperature": 100.0, "wetness": 1.0, "fire_strength": 0.0}, 0.6, 20.0)
+		return true
+	return false
+
+
 ## What a shot of `mat` does where it lands. Returns the kind of thing it hit (see Relic.on_impact), &"" for nothing.
 func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: float, cost: int,
 		veneer: bool, veneer_scale: float, free: bool, splash := false, splash_radius := SPLASH_STAMP_RADIUS) -> StringName:
@@ -668,6 +685,9 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)
+		if frag != null:
+			var frag_inside: Vector3 = hit.position - (hit.normal as Vector3) * 0.25
+			_try_steam_geyser(city, hit.position, mat, st, frag.get_chemistry(frag_inside), frag.get_material(frag_inside))
 		if splash:
 			_stamp_state(hit.position, mat, st, splash_r)
 			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
@@ -691,6 +711,10 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		return &"body"
 
 	if col == city.world:
+		var normal: Vector3 = hit.normal
+		var world_inside: Vector3 = hit.position - normal * 0.25
+		var target_mat := int(city.world.raycast(hit.position + normal * 0.3, -normal, 0.6).get("material", -1))
+		_try_steam_geyser(city, hit.position, mat, st, city.world.get_chemistry(world_inside), target_mat)
 		if splash:
 			_stamp_state(hit.position, mat, st, splash_r)
 			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
@@ -734,11 +758,18 @@ func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost
 		splash := false, _splash_radius := SPLASH_STAMP_RADIUS) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	var frosted := float(st.get(&"frost", 0.0)) >= 0.3
+	var in_oiled := mat == Mat.FUEL or float(st.get(&"oil", 0.0)) >= 0.2
+	var in_hot := (not in_oiled) and (float(st.get(&"fire_strength", 0.0)) >= 0.3 \
+		or float(st.get(&"temperature", 20.0)) >= 200.0)
 	if splash:
+		if in_hot and player.city.hazards.at(point).oil < 0.2:
+			Geyser.erupt(player.city, point, 1.0)
 		if frosted:
 			player.city.sea_ice.crust(point)
 		return
 	if veneer or mat == Mat.WATER or mat == Mat.FUEL: # liquids leave only their surface zone; every solid voxel can form a body
+		if in_hot and player.city.hazards.at(point).oil < 0.2:
+			Geyser.erupt(player.city, point, 1.0)
 		if frosted:
 			player.city.sea_ice.crust(point)
 		return

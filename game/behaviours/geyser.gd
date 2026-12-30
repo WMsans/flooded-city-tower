@@ -10,6 +10,8 @@ const LIFT := 25.9 ## m/s upward speed for a player (apex ~14 m at GRAVITY = 24)
 const RIGID_LIFT := 5.0 ## m/s upward speed scale for loose rigid bodies (impulse capped at 400)
 const BODY_HEIGHT := 1.8 ## player capsule height for vertical overlap with the column
 const EMIT_STOP_BEFORE_END := 0.55 ## seconds before LIFE to stop emitting so steam dissipates softly
+const SPOT_COOLDOWN := 0.8 ## seconds before the same spot can erupt again
+const SPOT_RADIUS := 2.5 ## metres within which an eruption counts as the same spot
 
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
 const TEX_BILLOW_SOFT := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
@@ -18,6 +20,7 @@ const TEX_CURL := preload("res://game/look/atmosphere/textures/smoke_curl_normal
 
 static var _steam_ramp: GradientTexture1D
 static var _steam_scale: CurveTexture
+static var _recent: Array[Dictionary] = []
 
 var city: CityWorld
 var strength := 1.0
@@ -58,10 +61,27 @@ func _physics_process(dt: float) -> void:
 	_affect_bodies()
 
 
-## Starts a steam geyser at `at`, throttled by Budget.
+## Clears per-spot eruption cooldowns on a run reset.
+static func reset_cooldowns() -> void:
+	_recent.clear()
+
+
+## Starts a steam geyser at `at`, throttled by Budget and per-spot cooldown.
 static func erupt(city: CityWorld, at: Vector3, strength := 1.0) -> void:
 	if not is_instance_valid(city) or strength <= 0.0:
 		return
+	var now := Time.get_ticks_msec() * 0.001
+	var write := 0
+	for i in _recent.size():
+		if float(_recent[i].until) > now:
+			_recent[write] = _recent[i]
+			write += 1
+	_recent.resize(write)
+	for entry in _recent:
+		var pos: Vector3 = entry.pos
+		if pos.distance_to(at) <= SPOT_RADIUS:
+			return
+	_recent.append({"pos": at, "until": now + SPOT_COOLDOWN})
 	Budget.ask(&"steam", _erupt.bind(city, at, clampf(strength, 0.0, 1.0)))
 
 

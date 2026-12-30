@@ -13,7 +13,7 @@ using namespace dkv::chem;
 // fully frosted (wet concrete cracking to rubble, rubble freezing hard).
 static const float GROW = 0.5f;           // per second, at COLD_SPAN below zero or colder
 static const float COLD_SPAN = 30.0f;     // degrees below zero for the full rate
-static const float WET_GROW = 2.0f;       // a wet cell's water freezes into it this much faster
+static const float WET_GROW = 3.5f;       // a wet cell's water freezes into it this much faster
 static const float THAW = 40.0f;          // seconds to thaw from 1 at rest
 static const float MELT_RATE = 0.2f;      // per second, at MELT_SPAN above MELT_FROM
 static const float MELT_FROM = 25.0f;     // degrees: heat beyond a warm day melts it faster
