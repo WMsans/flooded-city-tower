@@ -40,7 +40,8 @@ func _tick_live(dt: float) -> void:
 
 func _clear_world() -> void:
 	if _world_ready():
-		city.world.dig_sphere(global_position + Vector3.UP * 1.05, 1.05, 255)
+		city.world.dig_box(global_transform.translated_local(Vector3(0, 0.28, 0)),
+			Vector3(0.68, 0.28, 0.68), 255, true)
 
 
 func _siphon_payload() -> Dictionary:

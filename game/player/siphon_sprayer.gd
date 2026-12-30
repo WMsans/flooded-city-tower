@@ -737,7 +737,7 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 			_try_steam_geyser(city, hit.position, mat, st, frag.get_chemistry(frag_inside), frag.get_material(frag_inside))
 		if splash:
 			_stamp_state(hit.position, mat, st, splash_r)
-			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
+			_maybe_charge_rubber(city, hit.position, splash_r, mat, st, hit_rubber)
 			_push_rigid(body, vel)
 			return &"fragment" if frag != null else &"body"
 		if frag != null:
@@ -764,7 +764,7 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		_try_steam_geyser(city, hit.position, mat, st, city.world.get_chemistry(world_inside), target_mat)
 		if splash:
 			_stamp_state(hit.position, mat, st, splash_r)
-			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
+			_maybe_charge_rubber(city, hit.position, splash_r, mat, st, hit_rubber)
 			return &"terrain"
 		if mat == Mat.WATER:
 			_stamp_state(hit.position, mat, st, stamp_r)
@@ -796,13 +796,13 @@ func _paint_veneer(city: CityWorld, hit: Dictionary, paint_r: float, mat: int, s
 
 ## A shot met the sea: what it does there, then the relics' on_impact.
 func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> void:
-	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer, shot.sinks, shot.splash, shot.splash_radius)
+	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer, shot.sinks, shot.splash)
 	relics.emit(&"on_impact", [shot, {"kind": &"water", "position": point, "normal": Vector3.UP, "collider": null,
 		"material": shot.material, "units": cost}])
 
 
 func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool, sinks := false,
-		splash := false, _splash_radius := SPLASH_STAMP_RADIUS) -> void:
+		splash := false) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	var frosted := float(st.get(&"frost", 0.0)) >= 0.3
 	var in_oiled := mat == Mat.FUEL or float(st.get(&"oil", 0.0)) >= 0.2

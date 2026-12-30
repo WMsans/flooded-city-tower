@@ -52,7 +52,7 @@ Sprayed construction, chemistry/launch, and reading free terrain jump routes are
 | `tank_capacity` | `80` units (`41.6 m³`) | `1 unit = 0.52 m³`; LIFO layer stack with oldest bottom layers trimmed first when full; deterministic newest-layer spray draw; **zero state decay**. |
 | `dig_radius` / `dig_rate` | `1.50 m` (`12 units/pulse` sea water; up to `~27 units/pulse` full terrain sphere) / `6.0 /s` | `~72 units/s` from sea water → fills the empty `80`-unit base tank in **`~1.1 s`** of digging. |
 | `reach` / `carve_hardness` | `4.0 m` / `1` | Immediate access to Sea Water, Foam, Rubble, Sand, Snow, Oil pools, & loose shards. |
-| Base Stream Shot | `radius 0.5 m`, `speed 26 m/s`, `gravity 14`, `cost 1`, `cooldown 0.08 s`, `recoil 0.6` | `12.5 shots/s` → **`~24 s`** of continuous building per full tank (**~1:4 dig-to-build time ratio**). |
+| Base Stream Shot | `radius 1.25 m`, `speed 26 m/s`, `gravity 14`, `~16 units` (volume-priced), `cooldown 0.18 s`, `recoil 0.6` | `~5.5 shots/s` → **~5 shots** per `80`-unit tank (volume-priced) |
 | Close-Range Pulse (Tap) | `<= 0.15 s` tap, `1.5 m` reach, `6.0` shove impulse | Nudges teammates/debris or clears immediate hazards without a side-tool. |
 | Day-1 Sea-Water Raft Speed | `~6.5–8.0 m/s` (modest `Foam`/`Timber` hull) | Reaches near Islands (`85–240 m`) in `15–35 s`, Freighters (`210–450 m`) in `35–70 s`. |
 

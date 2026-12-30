@@ -28,6 +28,7 @@ class CageCharge extends Node3D:
 	const RATE := 20.0
 
 	var city: CityWorld
+	var yaw := 0.0
 	var _clock := 0.0
 	var _arc: GPUParticles3D
 
@@ -67,7 +68,7 @@ class CageCharge extends Node3D:
 	func _stamp() -> void:
 		if city == null or not is_instance_valid(city.world):
 			return
-		city.world.add_element_box(Transform3D(Basis(), global_position + Vector3.UP * 1.67),
+		city.world.add_element_box(Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3.UP * 1.67),
 			HALF, {"charge": 1.0, "wetness": 0.8}, LIFETIME, RATE)
 
 
@@ -138,8 +139,8 @@ func _set_visibility_range(root: Node) -> void:
 			stack.append(c)
 
 
-## The layout for a city: [{kind, at, approach, tilt_deg?}]. Guaranteed combo pairs for every challenge anchor plus
-## 1-2 general approach toys per Island, Ruin Cluster, Ship and Seawall.
+## The layout for a city: [{kind, at, approach, tilt_deg?}]. Per-anchor staged toy sets plus 2 approach toys for
+## each Island, Ruin Cluster, Ship, and Seawall.
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var placed: Array[Vector3] = []
@@ -190,7 +191,7 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 				_add_toy(out, placed, g, &"brazier", pos, side, 2.4, 4.5, -side)
 				_add_toy(out, placed, g, &"spark_box", pos, -side, 2.4, 4.5, side)
 			&"electric_cage":
-				out.append({"kind": &"cage_charge", "at": pos, "approach": app})
+				out.append({"kind": &"cage_charge", "at": pos, "approach": app, "yaw": atan2(-app.x, -app.z)})
 				_add_toy(out, placed, g, &"rubber_pad", pos, app, 2.8, 4.8, -app)
 				_add_toy(out, placed, g, &"cryo_tank", pos, side, 2.8, 4.8, -side)
 				_add_toy(out, placed, g, &"loose_steel", pos, -side, 2.8, 4.8, side)
@@ -218,6 +219,9 @@ static func _add_toy(out: Array[Dictionary], placed: Array[Vector3], g: CityTerr
 	var at := _find_footing(g, origin, dir, min_r, max_r, placed)
 	if at == Vector3.INF:
 		push_warning("ToyProps: no footing for %s near %s; using anchor origin" % [kind, origin])
+		if not _clear_of(origin, placed):
+			push_warning("ToyProps: skipping overlapping fallback for %s at %s" % [kind, origin])
+			return
 		at = origin
 	placed.append(at)
 	var e := {"kind": kind, "at": at, "approach": approach}
@@ -310,6 +314,7 @@ func _spawn(e: Dictionary) -> void:
 			var charge := CageCharge.new()
 			charge.city = city
 			charge.position = at
+			charge.yaw = float(e.get("yaw", 0.0))
 			add_child(charge)
 		&"loose_steel":
 			var body := city.bodies.spawn(at + Vector3.UP * 0.6, 0.55, Mat.STEEL)

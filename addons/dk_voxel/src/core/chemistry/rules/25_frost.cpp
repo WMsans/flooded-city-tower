@@ -7,7 +7,7 @@
 
 using namespace dkv::chem;
 
-// Frost, 0..1: the frozen state of any solid. Cold grows it, twice as fast on a wet cell, whose water it uses up as it
+// Frost, 0..1: the frozen state of any solid. Cold grows it, 3.5x as fast on a wet cell, whose water it uses up as it
 // reaches 1; it thaws in about THAW seconds at rest and faster in heat, back into wetness. A frosted cell cannot burn
 // and puts out a fire in it; a frosted wet cell stops conducting (40_charge). A material may turn into another when
 // fully frosted (wet concrete cracking to rubble, rubble freezing hard).

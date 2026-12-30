@@ -124,7 +124,7 @@ static StringName challenge_kind_name(dkv::CityChallengeAnchor::Kind k) {
 		case dkv::CityChallengeAnchor::SKYLIGHT_VAULT: return StringName("skylight_vault");
 		case dkv::CityChallengeAnchor::ELECTRIC_CAGE: return StringName("electric_cage");
 		case dkv::CityChallengeAnchor::SHOWCASE_BAY: return StringName("showcase_bay");
-		default: return StringName("showcase_bay");
+		default: return StringName("unknown");
 	}
 }
 

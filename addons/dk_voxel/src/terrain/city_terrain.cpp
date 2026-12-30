@@ -3394,6 +3394,11 @@ void CityTerrain::place_challenges() {
 										for (float dd = 0.05f; dd <= 1.0001f; dd += 0.05f)
 											if (!macro_eval(to_world(poi, Vec3(lx, ry - dd, lz)), nullptr)) { floor_ok = false; break; }
 										if (!floor_ok) break;
+										const float mxl = (lx + chest_l.x) * 0.5f;
+										const float mzl = (lz + chest_l.z) * 0.5f;
+										if (macro_eval(to_world(poi, Vec3(mxl, ry + 0.8f, mzl)), nullptr) ||
+												macro_eval(to_world(poi, Vec3(mxl, chest_l.y + 0.8f, mzl)), nullptr))
+											continue;
 										return Vec3(lx, ry, lz);
 									}
 								}
