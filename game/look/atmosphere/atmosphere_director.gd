@@ -6,7 +6,7 @@ extends Node3D
 @export var city: CityWorld
 @export var clock: RunClock
 
-var weather: Weather:
+@export var weather: Weather:
 	set(v):
 		if weather == v:
 			return

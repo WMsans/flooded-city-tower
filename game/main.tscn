@@ -2,13 +2,14 @@
 
 [ext_resource type="Script" uid="uid://cikygxap5rgqn" path="res://game/world/loot.gd" id="3_itumj"]
 [ext_resource type="PackedScene" path="res://game/ui/hud.tscn" id="9_lx3aj"]
+[ext_resource type="Script" uid="uid://xih3qy7tdjm4" path="res://game/run/weather.gd" id="11_dp3pf"]
+[ext_resource type="Script" uid="uid://bwgjcpyck68st" path="res://game/look/atmosphere/atmosphere_director.gd" id="atmo"]
 [ext_resource type="PackedScene" uid="uid://dfab2b832b3uc" path="res://game/world/city_world.tscn" id="city"]
 [ext_resource type="Script" uid="uid://cw8iw8xfwrc6e" path="res://game/run/run_clock.gd" id="clock"]
 [ext_resource type="PackedScene" uid="uid://li4rq6g062v" path="res://game/debug/creative.tscn" id="creative"]
 [ext_resource type="Script" uid="uid://ddbo5j1d06igb" path="res://game/look/voxel_flames.gd" id="flames"]
 [ext_resource type="Script" uid="uid://v5bdofk5plt1" path="res://game/main.gd" id="main"]
 [ext_resource type="PackedScene" uid="uid://bfskrg05h6bfi" path="res://game/player/player.tscn" id="player"]
-[ext_resource type="Script" path="res://game/look/atmosphere/atmosphere_director.gd" id="atmo"]
 [ext_resource type="Script" uid="uid://wb2kpjyx2d37" path="res://game/run/run_state.gd" id="state"]
 
 [sub_resource type="Gradient" id="Gradient_flame"]
@@ -82,10 +83,17 @@ script = ExtResource("clock")
 script = ExtResource("state")
 clock = NodePath("../RunClock")
 
-[node name="Atmosphere" type="Node3D" parent="." unique_id=1210022379 node_paths=PackedStringArray("city", "clock")]
+[node name="Atmosphere" type="Node3D" parent="." unique_id=1210022379 node_paths=PackedStringArray("city", "clock", "weather")]
 script = ExtResource("atmo")
 city = NodePath("../City")
 clock = NodePath("../RunClock")
+weather = NodePath("../Weather")
 
 [node name="HUD" parent="." unique_id=178628205 node_paths=PackedStringArray("player") instance=ExtResource("9_lx3aj")]
 player = NodePath("../Player")
+
+[node name="Weather" type="Node" parent="." unique_id=1714137033 node_paths=PackedStringArray("city", "clock")]
+script = ExtResource("11_dp3pf")
+city = NodePath("../City")
+clock = NodePath("../RunClock")
+metadata/_custom_type_script = "uid://xih3qy7tdjm4"

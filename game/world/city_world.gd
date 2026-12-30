@@ -30,8 +30,6 @@ var visible_ready_box := AABB() ## what must be meshed before play, collision no
 @onready var sun: DirectionalLight3D = $Sun
 @onready var moon: DirectionalLight3D = $Moon
 @onready var underwater: FloodUnderwater = $Underwater
-var flotsam: Flotsam ## floating salvage on open water around players
-
 
 func _ready() -> void:
 	if flat_room:
@@ -50,10 +48,6 @@ func _ready() -> void:
 	landmarks.lay()
 	pickups.lay()
 	toy_props.lay()
-	flotsam = Flotsam.new()
-	flotsam.name = &"Flotsam"
-	flotsam.city = self
-	add_child(flotsam)
 	for rule in [ContactRules, Magnet, Sight, OilSplatter]: # what pieces do to each other where they touch
 		var n: Node = rule.new()
 		n.name = rule.get_global_name()

@@ -68,8 +68,8 @@ const DEEP := 0.75 ## metres: the middle of the layer heat and cold work on, fro
 const QUARTERS: Array[Vector3] = [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5)] ## of STEP
 const GUST := 2800.0 ## N on each square metre of a body's face at full squall strength (WindCone.strength)
 
-var city: CityWorld
-var clock: RunClock
+@export var city: CityWorld
+@export var clock: RunClock
 var heading := Vector3.FORWARD ## the way tonight's front travels: it comes from the other side
 var tonight: Array[StringName] = []:
 	set(v):
