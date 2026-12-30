@@ -34,6 +34,8 @@ var _last_exposure := 0.0
 var _last_tank_total := 0
 var _health_sig := ""
 var _storage_sig := ""
+var _relic_removal := false
+var _relic_clickable := false
 var _hurt_cd := 0.0
 var _siphon_cd := 0.0
 var _spray_cd := 0.0
@@ -43,6 +45,7 @@ var _shock_active := false
 
 
 func _ready() -> void:
+	add_to_group(&"hud")
 	_bar_stack.theme = UiTheme.theme()
 	_relic_row.theme = UiTheme.theme()
 	_toasts.theme = UiTheme.theme()
@@ -84,6 +87,7 @@ func _process(dt: float) -> void:
 	_update_storage()
 	_update_chem_row()
 	_update_climb_arc()
+	_sync_relic_clicks()
 	if _locator != null:
 		_locator.step(dt, player)
 
@@ -292,7 +296,31 @@ func _update_relics() -> void:
 func _make_chip(r: Relic) -> RelicChip:
 	var chip: RelicChip = RELIC_CHIP_SCENE.instantiate()
 	chip.setup(r)
+	chip.set_removable(_relic_clickable)
+	chip.remove_requested.connect(_on_relic_remove_requested)
 	return chip
+
+
+## Creative mode turns on dropping a held relic by clicking its chip while the mouse is free.
+func set_relic_removal(on: bool) -> void:
+	_relic_removal = on
+	_sync_relic_clicks()
+
+
+func _sync_relic_clicks() -> void:
+	var clickable := _relic_removal and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	if clickable == _relic_clickable:
+		return
+	_relic_clickable = clickable
+	for c in _relic_row.get_children():
+		if c is RelicChip:
+			(c as RelicChip).set_removable(_relic_clickable)
+
+
+func _on_relic_remove_requested(r: Relic) -> void:
+	if not _relic_clickable or player == null or r == null:
+		return
+	player.sprayer.relics.remove(r.id())
 
 
 func _spawn_toast(r: Relic) -> void:

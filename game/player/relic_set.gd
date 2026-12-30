@@ -35,6 +35,16 @@ func stacks_of(id: StringName) -> int:
 	return 0
 
 
+## Drops the relic of that id, all stacks. Returns whether one was held.
+func remove(id: StringName) -> bool:
+	for i in items.size():
+		if items[i].id() == id:
+			items.remove_at(i)
+			changed.emit()
+			return true
+	return false
+
+
 ## Fall-damage multiplier: the product of every relic's `on_land`.
 func land_scale(material: int, speed: float, built: bool) -> float:
 	var v := 1.0

@@ -1,13 +1,13 @@
 [gd_scene format=3 uid="uid://dle60abw23jjo"]
 
-[ext_resource type="Script" uid="uid://vvwclt7jc1jp" path="res://game/debug/creative_ui.gd" id="ui"]
 [ext_resource type="PackedScene" path="res://game/ui/crosshair.tscn" id="crosshair"]
+[ext_resource type="Script" uid="uid://vvwclt7jc1jp" path="res://game/debug/creative_ui.gd" id="ui"]
 
 [node name="CreativeUI" type="CanvasLayer" unique_id=2004095152]
 layer = 128
 script = ExtResource("ui")
 
-[node name="Crosshair" parent="." instance=ExtResource("crosshair")]
+[node name="Crosshair" parent="." unique_id=1309723728 instance=ExtResource("crosshair")]
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
@@ -17,8 +17,6 @@ offset_left = -12.0
 offset_top = -12.0
 offset_right = 12.0
 offset_bottom = 12.0
-grow_horizontal = 2
-grow_vertical = 2
 
 [node name="Palette" type="PanelContainer" parent="." unique_id=1463883045]
 custom_minimum_size = Vector2(190, 0)
@@ -58,6 +56,7 @@ columns = 2
 layout_mode = 2
 
 [node name="Readout" type="Label" parent="." unique_id=1458119351]
+visible = false
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0

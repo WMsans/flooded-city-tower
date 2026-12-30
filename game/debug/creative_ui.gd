@@ -91,7 +91,7 @@ func set_on(on: bool) -> void:
 
 func set_readout(pick: String, brush: float, time_label := "") -> void:
 	var head := "CREATIVE · %s · brush %.1f m" % [pick, brush]
-	var tail := "Esc: mouse · LMB dig · RMB place · wheel: brush · F1: off"
+	var tail := "Esc: mouse · LMB dig · RMB place · wheel: brush · click relic: remove · F1: off"
 	if time_label != "":
 		head += " · %s" % time_label
 		tail += " · [/]: time"

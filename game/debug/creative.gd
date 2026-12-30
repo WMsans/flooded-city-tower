@@ -38,6 +38,7 @@ var bodies: Bodies
 var pickups: Pickups
 var clock: RunClock
 var weather: Weather ## found when first asked for: the run makes it after this is ready
+var hud: Node ## found when first asked for: the HUD joins its group when ready
 
 var _cooldown := 0.0
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
@@ -123,6 +124,10 @@ func _physics_process(dt: float) -> void:
 func set_on(on_now: bool) -> void:
 	on = on_now
 	ui.set_on(on_now)
+	if hud == null:
+		hud = get_tree().get_first_node_in_group(&"hud")
+	if hud != null:
+		hud.call(&"set_relic_removal", on_now)
 	set_physics_process(on_now)
 	if on_now:
 		_update_beacons()
