@@ -218,10 +218,12 @@ static func _add_toy(out: Array[Dictionary], placed: Array[Vector3], g: CityTerr
 		approach: Vector3, tilt_deg := 0.0) -> void:
 	var at := _find_footing(g, origin, dir, min_r, max_r, placed)
 	if at == Vector3.INF:
-		push_warning("ToyProps: no footing for %s near %s; using anchor origin" % [kind, origin])
+		at = _nudged_footing(g, origin, placed)
+	if at == Vector3.INF:
 		if not _clear_of(origin, placed):
 			push_warning("ToyProps: skipping overlapping fallback for %s at %s" % [kind, origin])
 			return
+		push_warning("ToyProps: no footing for %s near %s; using anchor origin" % [kind, origin])
 		at = origin
 	placed.append(at)
 	var e := {"kind": kind, "at": at, "approach": approach}
@@ -251,6 +253,17 @@ static func _find_footing(g: CityTerrainGenerator, origin: Vector3, dir: Vector3
 					if p != Vector3.INF and _clear_of(p, avoid):
 						return p
 			r += 0.5
+	return Vector3.INF
+
+
+static func _nudged_footing(g: CityTerrainGenerator, origin: Vector3, avoid: Array[Vector3]) -> Vector3:
+	for k in 8:
+		var rd := Vector3.FORWARD.rotated(Vector3.UP, TAU * float(k) / 8.0)
+		for dist: float in [MIN_SPACING, MIN_SPACING * 2.0]:
+			var c := origin + rd * dist
+			var p := _footing_at(g, c, origin.y)
+			if p != Vector3.INF and _clear_of(p, avoid):
+				return p
 	return Vector3.INF
 
 

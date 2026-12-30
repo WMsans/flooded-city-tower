@@ -13,7 +13,7 @@ func _stamp_world() -> void:
 
 func _clear_world() -> void:
 	if _world_ready():
-		city.world.dig_sphere(global_position + Vector3(0, 0.45, 0), 0.95, 255)
+		city.world.dig_sphere(global_position + Vector3(0, 0.65, 0), 0.65, 255)
 
 
 func _siphon_payload() -> Dictionary:
