@@ -1,29 +1,30 @@
 class_name StormDebris
 extends Node3D
-## Falling wreckage during Storm Debris nights: a dark shadow marks each landing spot for TELEGRAPH seconds, then a
-## fast piece falls and hits the roof (or players in the open) around the players.
+## Falling wreckage during Tempest nights: a dark shadow marks each landing spot for TELEGRAPH seconds, then a
+## fast piece streaks in along the wind vector and hits roofs, windward walls, or exposed players.
 
 signal impacted(at: Vector3)
 
 const TELEGRAPH := 1.2 ## seconds the shadow warns before the piece falls
-const HIT := 30.0 ## HP of a direct hit at full body strength
-const PER_SQUALL_SECOND := 1.5 ## pieces per second round each player in a squall
-const PER_LULL_SECOND := 0.1 ## pieces per second round each player in a lull
-const SPREAD := 20.0 ## metres round each player pieces land within
-const KNOCKBACK := 8.0 ## m/s a hit throws a player
-const IMPACT_REACH := 1.2 ## metres from the impact a player is hit
-const BALL := 1.0 ## metres of voxels a piece hits
-const INSET := 0.25 ## metres under the landing point the ball is centred, so a 1 m roof is breached
+const HIT := 30.0 ## HP of a direct hit at full intensity
+const PER_SQUALL_SECOND := 2.2 ## pieces per second round each player in a squall
+const PER_LULL_SECOND := 0.15 ## pieces per second round each player in a lull
+const NEAR_SPREAD := 6.0 ## metres round each player 50% of squall pieces target
+const FAR_SPREAD := 18.0 ## metres round each player outer scatter pieces reach
+const KNOCKBACK := 12.0 ## m/s a hit throws a player downwind
+const IMPACT_REACH := 1.5 ## metres from the impact a player is hit
+const BALL := 1.15 ## metres of voxels a piece hits
+const INSET := 0.25 ## metres under the landing point the ball is centred, so a 1 m roof or wall is breached
 const DIG_POWER := 2 ## smashes hardness 1-2
 const HARD_POWER := 4 ## digs hardness 3-4 when they crack or breach
-const FALL_HEIGHT := 20.0 ## metres a piece falls from once its telegraph ends
-const FALL_SPEED := 45.0 ## m/s, fast and kinematic
+const FALL_HEIGHT := 45.0 ## metres back along -fall_dir a piece streaks from once its telegraph ends
+const FALL_SPEED := 55.0 ## m/s, fast and kinematic
 const BODY_HEIGHT := 1.8 ## player capsule height, for distance to the impact
-const MAX_TRIES := 16 ## tries to find a sky-facing surface round a player
+const MAX_TRIES := 16 ## tries to find a wind-facing surface round a player
 
 var city: CityWorld
 var clock: RunClock
-var weather: Weather ## supplies body_strength_at; none means full strength
+var weather: Weather ## supplies intensity() and heading; none means full strength, straight down
 
 var _hits := {} ## Vector3i 1 m cell -> hits on hardness 3-4 there
 var _pieces: Array[Dictionary] = [] ## pieces in telegraph or falling
@@ -41,10 +42,12 @@ func _ready() -> void:
 		_visual_rng.seed = hash(["debris_visual", city.run_seed])
 
 
-## Forces a piece to land at the sky-facing point `at` after its telegraph.
-func drop(at: Vector3, normal := Vector3.UP) -> void:
-	var shadow := _make_shadow(at, normal)
-	_pieces.append({"at": at, "normal": normal.normalized(), "left": TELEGRAPH, "shadow": shadow, "mesh": null, "dist": 0.0})
+## Forces a piece to land at `at` (striking along `dir`) after its telegraph.
+func drop(at: Vector3, normal := Vector3.UP, dir := Vector3.DOWN) -> void:
+	var n := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
+	var d := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.DOWN
+	var shadow := _make_shadow(at, n)
+	_pieces.append({"at": at, "normal": n, "dir": d, "left": TELEGRAPH, "shadow": shadow, "mesh": null, "dist": 0.0})
 
 
 func _physics_process(dt: float) -> void:
@@ -65,14 +68,15 @@ func _physics_process(dt: float) -> void:
 			continue
 		piece.dist = float(piece.dist) - FALL_SPEED * dt
 		var mesh: MeshInstance3D = piece.mesh
+		var fall_dir: Vector3 = piece.dir
 		if is_instance_valid(mesh):
-			mesh.global_position = piece.at + piece.normal * maxf(float(piece.dist), 0.0)
+			mesh.global_position = piece.at - fall_dir * maxf(float(piece.dist), 0.0)
 			mesh.rotate_object_local(piece.spin_axis, float(piece.spin_speed) * dt)
 		if float(piece.dist) <= 0.0:
 			if is_instance_valid(mesh):
 				mesh.queue_free()
 			_pieces.remove_at(i)
-			_impact(piece.at, piece.normal)
+			_impact(piece.at, piece.normal, fall_dir)
 
 
 func _spawn_tick(dt: float) -> void:
@@ -80,6 +84,7 @@ func _spawn_tick(dt: float) -> void:
 		_acc.clear()
 		return
 	var rate := PER_SQUALL_SECOND if weather.squall() == &"squall" else PER_LULL_SECOND
+	var power := weather.intensity()
 	var seen := {}
 	for node in get_tree().get_nodes_in_group(&"player"):
 		var p := node as Player
@@ -87,7 +92,7 @@ func _spawn_tick(dt: float) -> void:
 			continue
 		var id := p.get_instance_id()
 		seen[id] = true
-		var due := float(_acc.get(id, 0.0)) + rate * weather.ramp() * dt
+		var due := float(_acc.get(id, 0.0)) + rate * power * dt
 		while due >= 1.0:
 			due -= 1.0
 			_spawn_round(p)
@@ -97,31 +102,49 @@ func _spawn_tick(dt: float) -> void:
 			_acc.erase(id)
 
 
+## Angled fall vector slanted along the Tempest wind heading (~35 deg from vertical).
+func _fall_dir() -> Vector3:
+	var w := Vector3(weather.heading.x, 0.0, weather.heading.z) if weather != null else Vector3.ZERO
+	if w.length_squared() > 1e-6:
+		w = w.normalized()
+	return (Vector3.DOWN * 1.4 + w).normalized()
+
+
 func _spawn_round(p: Player) -> void:
+	var dir := _fall_dir()
+	var in_squall := weather != null and weather.squall() == &"squall"
 	for attempt in MAX_TRIES:
 		var angle := _rng.randf() * TAU
-		var reach := sqrt(_rng.randf()) * SPREAD
-		var x := p.global_position.x + cos(angle) * reach
-		var z := p.global_position.z + sin(angle) * reach
-		var top := p.global_position.y + 60.0
-		var bottom := maxf(city.flood.level, p.global_position.y - 120.0)
-		var hit := _surface_at(Vector3(x, top, z), bottom)
+		var reach: float
+		if in_squall and _rng.randf() < 0.5:
+			reach = sqrt(_rng.randf()) * NEAR_SPREAD
+		elif in_squall:
+			reach = lerpf(NEAR_SPREAD, FAR_SPREAD, _rng.randf())
+		else:
+			reach = sqrt(_rng.randf()) * FAR_SPREAD
+		var ref := Vector3(p.global_position.x + cos(angle) * reach, p.global_position.y, p.global_position.z + sin(angle) * reach)
+		var start := ref - dir * FALL_HEIGHT
+		var end := ref + dir * 25.0
+		var hit := _surface_along(start, end)
 		if hit.is_empty():
 			continue
-		if hit.normal.y < 0.5 or hit.position.y < city.flood.level:
+		if hit.position.y < city.flood.level or hit.normal.dot(-dir) < 0.15:
 			continue
-		drop(hit.position, hit.normal)
+		drop(hit.position, hit.normal, dir)
 		return
 
 
-## The first thing straight down from `from` to `bottom`: a raft or part by physics, the city by its voxels.
-func _surface_at(from: Vector3, bottom: float) -> Dictionary:
-	var to := Vector3(from.x, bottom, from.z)
+## The first surface along the ray from `from` to `to`: a raft or part by physics, the city by its voxels.
+func _surface_along(from: Vector3, to: Vector3) -> Dictionary:
 	_ray.from = from
 	_ray.to = to
 	var hit := city.get_world_3d().direct_space_state.intersect_ray(_ray)
-	var ground: Dictionary = city.world.raycast(from, Vector3.DOWN, from.y - bottom)
-	if not ground.is_empty() and (hit.is_empty() or ground.position.y > hit.position.y):
+	var diff := to - from
+	var dist := diff.length()
+	if dist <= 1e-4:
+		return hit
+	var ground: Dictionary = city.world.raycast(from, diff / dist, dist)
+	if not ground.is_empty() and (hit.is_empty() or from.distance_squared_to(ground.position) < from.distance_squared_to(hit.position)):
 		ground.collider = city.world
 		return ground
 	return hit
@@ -138,7 +161,8 @@ func _begin_fall(piece: Dictionary) -> void:
 		if tail_mat != null:
 			tail_mat.set_shader_parameter(&"flood_y", _flood_level())
 	add_child(mesh)
-	mesh.global_position = piece.at + piece.normal * FALL_HEIGHT
+	var fall_dir: Vector3 = piece.dir
+	mesh.global_position = piece.at - fall_dir * FALL_HEIGHT
 	var spin := Vector3(_visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0))
 	piece.spin_axis = spin.normalized() if spin.length_squared() > 0.001 else Vector3.RIGHT
 	piece.spin_speed = _visual_rng.randf_range(3.5, 8.5)
@@ -159,7 +183,7 @@ func _make_shadow(at: Vector3, normal: Vector3) -> MeshInstance3D:
 	return m
 
 
-func _impact(at: Vector3, normal: Vector3) -> void:
+func _impact(at: Vector3, normal: Vector3, dir: Vector3) -> void:
 	var material := _material_at(at, normal)
 	var hardness := _hardness(material)
 	var core := at - normal * INSET
@@ -176,7 +200,7 @@ func _impact(at: Vector3, normal: Vector3) -> void:
 	if DisplayServer.get_name() != "headless":
 		DebrisVfx.spawn_impact_burst(self, at, normal)
 	CameraFeel.shake_at(get_tree(), at, 24.0, 0.38, 0.025, &"storm_debris")
-	_hit_players(at)
+	_hit_players(at, dir)
 	impacted.emit(at)
 
 
@@ -195,21 +219,27 @@ func _hardness(material: int) -> int:
 	return def.hardness if def else 0
 
 
-func _hit_players(at: Vector3) -> void:
+func _hit_players(at: Vector3, dir: Vector3) -> void:
+	var wind_flat := Vector3(dir.x, 0.0, dir.z)
+	if wind_flat.length_squared() > 1e-6:
+		wind_flat = wind_flat.normalized()
 	for node in get_tree().get_nodes_in_group(&"player"):
 		var p := node as Player
 		if p == null or p.state == Player.DEAD or (p.city != null and p.city != city):
 			continue
-		if _body_distance(p, at) > IMPACT_REACH or _shielded(p, at):
+		if _body_distance(p, at) > IMPACT_REACH or _shielded(p, at, dir):
 			continue
-		var strength := weather.body_strength_at(p.global_position.y) if weather != null else 1.0
+		var strength := weather.intensity() if weather != null else 1.0
 		p.hurt(HIT * strength)
 		if p.state == Player.DEAD:
 			continue
 		var away := Vector3(p.global_position.x - at.x, 0.0, p.global_position.z - at.z)
 		if away.length_squared() < 0.0001:
-			away = Vector3.FORWARD
-		away = away.normalized()
+			away = wind_flat if wind_flat.length_squared() > 1e-6 else Vector3.FORWARD
+		else:
+			away = away.normalized()
+		if wind_flat.length_squared() > 1e-6:
+			away = (away + wind_flat).normalized()
 		p.release_climb()
 		p.velocity += away * KNOCKBACK
 		if p.is_local and p.camera_feel != null:
@@ -226,10 +256,13 @@ func _body_distance(p: Player, at: Vector3) -> float:
 	return Vector3(feet.x, closest_y, feet.z).distance_to(at)
 
 
-## Whether a solid roof sits between the impact above and the player's head.
-func _shielded(p: Player, at: Vector3) -> bool:
-	var head := p.global_position + Vector3.UP * BODY_HEIGHT
-	if at.y <= head.y:
-		return false
-	var diff := at - head
-	return not city.world.raycast(head, diff.normalized(), diff.length() - 0.05).is_empty()
+## Whether solid terrain shields the player from an angled impact at `at` arriving along `dir`.
+func _shielded(p: Player, at: Vector3, dir: Vector3) -> bool:
+	var chest := p.global_position + Vector3.UP * 1.2
+	var diff := at - chest
+	var dist := diff.length()
+	if dist > 0.15 and not city.world.raycast(chest, diff / dist, dist - 0.05).is_empty():
+		return true
+	if diff.dot(dir) > 0.0 and not city.world.raycast(chest, -dir, 1.5).is_empty():
+		return true
+	return false

@@ -62,17 +62,4 @@ func _physics_process(dt: float) -> void:
 
 
 func _melt_time() -> float:
-	var t := MELT_NIGHT if city.flood.harmful else MELT_DAY
-	var weather := _weather()
-	if weather != null and weather.tonight.has(&"surge"):
-		t *= 0.5
-	return t
-
-
-func _weather() -> Weather:
-	var parent := city.get_parent() if city else null
-	if parent != null:
-		for n in parent.get_children():
-			if n is Weather:
-				return n
-	return null
+	return MELT_NIGHT if city.flood.harmful else MELT_DAY

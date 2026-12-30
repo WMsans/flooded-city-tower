@@ -37,7 +37,7 @@ const BOUNCE_RADIUS_MULT := 0.6
 const ECHO_INTERVAL := 0.15
 const ECHO_RADIUS_MULT := 0.7
 const RIBBON_TRAIL_PAD := 0.5 ## extra metres behind a flying projectile before extruding a ribbon sphere
-const WIND_DEFLECT := 0.02 ## m/s^2 a shot gains across a wind front, per N/m^2 of Weather.GUST
+const WIND_DEFLECT := 0.012 ## m/s^2 a shot gains across a Tempest front, per N/m^2 of Weather.GUST
 
 var player: Player
 var tank := Tank.new()
@@ -374,9 +374,9 @@ func _physics_process(dt: float) -> void:
 			_remove_projectile(i)
 			i -= 1
 			continue
-		var wind := weather.heading * Weather.GUST * weather.gust() * weather.strength_at(pos.y) * WIND_DEFLECT \
+		var wind := weather.heading * Weather.GUST * weather.gust() * weather.intensity() * WIND_DEFLECT \
 			* stat(Stats.WIND_PUSH, 1.0) \
-			if weather != null and weather.active() and weather.tonight.has(&"wind") else Vector3.ZERO
+			if weather != null and weather.active() and weather.tonight.has(&"tempest") else Vector3.ZERO
 		var vel: Vector3 = proj.vel + (Vector3.DOWN * shot.gravity + wind) * dt
 		var next_pos := pos + vel * dt
 		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)

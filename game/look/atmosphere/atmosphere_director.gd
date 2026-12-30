@@ -329,7 +329,7 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 			wind_heading = Vector3(weather.heading.x, 0.0, weather.heading.z).normalized()
 		forecast_vis = _is_forecast_visible(phase, p, fronts)
 		approach = _compute_approach(phase, p, fronts)
-		ramp = _compute_ramp(phase, p)
+		ramp = _compute_ramp(phase, p) * weather.night_scale()
 		match weather.squall():
 			&"squall":
 				squall_f = 1.0
@@ -337,7 +337,7 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 				squall_f = 0.55
 			_:
 				squall_f = 0.0
-		altitude_f = clampf((cam_pos.y - flood_y) / Weather.ALTITUDE_FULL, 0.0, 1.0)
+		altitude_f = 1.0
 
 	if shelter != null and city != null and not _headless:
 		shelter.update(city, cam_pos, wind_heading, dt)

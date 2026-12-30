@@ -1,35 +1,52 @@
 class_name Exposure
 extends Node
-## The Cold Snap and Heatwave exposure meters of one player: cold fills in the cold unless a fire is close, heat fills
-## only after lingering on dry footing, and both eat directly into effective health, compounding with Injury.
+## The Blizzard and Heatwave exposure meters of one player: both run at flat weather intensity (no altitude scaling),
+## react directly to footing materials, shade, wetness, and nearby live heat/cold, and eat into effective health.
 
-const COLD_FILL := 35.0 ## seconds at full body strength in a lull
-const COLD_SQUALL_FILL := 16.0 ## seconds exposed in a cold squall
-const HEAT_FILL := 32.0 ## seconds on a dry perch after lingering
-const HEAT_FLARE_FILL := 16.0 ## seconds in a heat flare
-const FIRE_REACH := 6.0 ## metres within which fire clears cold
-const LINGER := 3.0 ## seconds on the same dry spot before heat builds
-const LINGER_MOVE := 2.0 ## metres from that spot still counted as the same
-const FIRE_CHECK := 0.25 ## seconds between looks for nearby fire
-const FIRE_DIRS := [
+const COLD_LULL_FILL := 20.0 ## seconds at full intensity in a lull without heat
+const COLD_SQUALL_MULT := 2.0 ## exposed Blizzard squall chill multiplier (1.0x behind windbreak)
+const COLD_WET_MULT := 2.0 ## wet body chill multiplier
+const COLD_CONDUCTIVE_MULT := 1.5 ## bare Steel / Rusted Steel / Ice / Snow / Permafrost footing
+const COLD_INSULATE_MULT := 0.65 ## Foam / Rubber / Timber footing
+const COLD_MAX_RATE := 1.0 / 5.0 ## cap stacked penalties so minimum freeze time is 5 s
+const COLD_CONDUCTIVE_MATS: Array[int] = [Mat.STEEL, Mat.RUSTED_STEEL, Mat.ICE, Mat.SNOW, Mat.PERMAFROST]
+const COLD_INSULATE_MATS: Array[int] = [Mat.FOAM, Mat.RUBBER, Mat.TIMBER]
+
+const HEAT_OPEN_LULL_FILL := 20.0 ## seconds under open sky in a Heatwave lull
+const HEAT_OPEN_FLARE_FILL := 11.0 ## seconds under open sky in a Heatwave flare
+const HEAT_SHADE_FLARE_FILL := 28.0 ## seconds under cool shade during a Heatwave flare
+const HEAT_OVEN_FILL := 12.0 ## seconds on superheated ground (>= HEAT_OVEN_TEMP), even under shade
+const HEAT_OVEN_TEMP := 65.0 ## C floor temperature above which shade no longer protects
+const HEAT_ROOF_RAY := 20.0 ## metres straight up checked for overhead shade
+const HEAT_RETAIN_MULT := 1.35 ## exposed heat-retaining masonry/metal footing
+const HEAT_FOAM_MULT := 0.7 ## insulating Foam footing
+const HEAT_RETAIN_MATS: Array[int] = [
+	Mat.STEEL, Mat.RUSTED_STEEL, Mat.CONCRETE, Mat.BRICK,
+	Mat.ROCK, Mat.CLIFF_ROCK, Mat.MOSS_STONE, Mat.WEATHERED_STONE,
+]
+
+const FIRE_REACH := 6.0 ## metres within which live fire clears cold
+const COLD_REACH := 6.0 ## metres within which live cold / Cryo-Vault clears heat
+const PROBE_CHECK := 0.25 ## seconds between looks for nearby fire or cold
+const PROBE_DIRS := [
 	Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(0, -1, 0),
 	Vector3(0.57735027, 0.57735027, 0.57735027), Vector3(-0.57735027, 0.57735027, 0.57735027),
 	Vector3(0.57735027, 0.57735027, -0.57735027), Vector3(-0.57735027, 0.57735027, -0.57735027),
 	Vector3(0.57735027, -0.57735027, -0.57735027), Vector3(-0.57735027, -0.57735027, -0.57735027),
-] ## 12 rays out from the player for the hot-voxel probe
-const FIRE_RADII := [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0] ## metres along each ray
+] ## 12 rays out from the player for the voxel chemistry probe
+const PROBE_RADII := [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0] ## metres along each ray
 const DRAIN_COLD := 3.0 ## seconds to clear cold near fire or out of the front
-const DRAIN_HEAT := 4.0 ## seconds to clear heat on wet footing or after moving
+const DRAIN_HEAT := 3.5 ## seconds to clear heat when cooled or out of the front
+const DRAIN_SHADE := 8.0 ## seconds to slowly clear heat in cool shade during a lull
 
-var cold := 0.0 ## 0..1, full = hurting
-var heat := 0.0 ## 0..1, full = hurting
+var cold := 0.0 ## 0..1, full = lethal
+var heat := 0.0 ## 0..1, full = lethal
 
 var _weather: Weather
 var _fire_clock := 0.0
 var _by_fire := false
-var _anchor := Vector3.ZERO
-var _anchor_set := false
-var _linger := 0.0
+var _cold_clock := 0.0
+var _by_cold := false
 
 
 func _physics_process(dt: float) -> void:
@@ -40,56 +57,74 @@ func _physics_process(dt: float) -> void:
 	if w == null or p.city == null:
 		return
 	var at := p.global_position
-	var body := w.body_strength_at(at.y)
+	var power := w.intensity()
+	var foot := _footing(p)
+	var mat := int(foot.get("material", -1))
 
 	if w.active() and w.tonight.has(&"cold"):
 		_fire_clock -= dt
 		if _fire_clock <= 0.0:
-			_fire_clock = FIRE_CHECK
+			_fire_clock = PROBE_CHECK
 			_by_fire = _fire_near(at, p.city)
 		if _by_fire:
 			cold = move_toward(cold, 0.0, dt / DRAIN_COLD)
 		else:
-			var fill := COLD_SQUALL_FILL if w.squall() == &"squall" and not _sheltered() else COLD_FILL
-			var wet := p.chem != null and p.chem.wet > 0.3
-			cold = minf(cold + body / (fill * (0.5 if wet else 1.0)) * dt, 1.0)
+			var rate := power / COLD_LULL_FILL
+			if w.squall() == &"squall" and not _sheltered():
+				rate *= COLD_SQUALL_MULT
+			if p.chem != null and p.chem.wet > 0.3:
+				rate *= COLD_WET_MULT
+			if COLD_CONDUCTIVE_MATS.has(mat):
+				rate *= COLD_CONDUCTIVE_MULT
+			elif COLD_INSULATE_MATS.has(mat):
+				rate *= COLD_INSULATE_MULT
+			cold = minf(cold + minf(rate, COLD_MAX_RATE) * dt, 1.0)
 	else:
 		cold = move_toward(cold, 0.0, dt / DRAIN_COLD)
 		_fire_clock = 0.0
+		_by_fire = false
 
 	if w.active() and w.tonight.has(&"heat"):
-		var dry := (p.chem == null or p.chem.wet <= 0.3) and _dry_footing(p)
-		if dry:
-			if not _anchor_set or _flat(at - _anchor) > LINGER_MOVE:
-				_anchor = at
-				_anchor_set = true
-				_linger = 0.0
-			_linger += dt
-		else:
-			_anchor_set = false
-			_linger = 0.0
-		if dry and _linger >= LINGER:
-			var fill := HEAT_FLARE_FILL if w.squall() == &"squall" else HEAT_FILL
-			heat = minf(heat + body / fill * dt, 1.0)
-		else:
+		_cold_clock -= dt
+		if _cold_clock <= 0.0:
+			_cold_clock = PROBE_CHECK
+			_by_cold = _cold_near(at, p.city)
+		var cooled := (p.chem != null and p.chem.wet > 0.3) or _by_cold \
+			or mat == Mat.ICE or mat == Mat.SNOW or float(foot.get("wetness", 0.0)) >= 0.3
+		if cooled:
 			heat = move_toward(heat, 0.0, dt / DRAIN_HEAT)
+		else:
+			var roofed := not p.city.world.raycast(at + Vector3.UP * Player.EYE_HEIGHT, Vector3.UP, HEAT_ROOF_RAY).is_empty()
+			var floor_temp := float(foot.get("temperature", 20.0))
+			var flare := w.squall() == &"squall"
+			if floor_temp >= HEAT_OVEN_TEMP:
+				heat = minf(heat + (power / HEAT_OVEN_FILL) * dt, 1.0)
+			elif roofed:
+				if flare:
+					heat = minf(heat + (power / HEAT_SHADE_FLARE_FILL) * dt, 1.0)
+				else:
+					heat = move_toward(heat, 0.0, dt / DRAIN_SHADE)
+			else:
+				var base := HEAT_OPEN_FLARE_FILL if flare else HEAT_OPEN_LULL_FILL
+				var mat_mult := HEAT_RETAIN_MULT if HEAT_RETAIN_MATS.has(mat) else (HEAT_FOAM_MULT if mat == Mat.FOAM else 1.0)
+				heat = minf(heat + (power / base) * mat_mult * dt, 1.0)
 	else:
 		heat = move_toward(heat, 0.0, dt / DRAIN_HEAT)
-		_anchor_set = false
-		_linger = 0.0
+		_cold_clock = 0.0
+		_by_cold = false
 
 	if cold + heat > 0.0:
 		p.check_vitality()
 
 
-## Clears both exposure meters and their lingering state.
+## Clears both exposure meters and cached probe states.
 func clear() -> void:
 	cold = 0.0
 	heat = 0.0
 	_fire_clock = 0.0
 	_by_fire = false
-	_anchor_set = false
-	_linger = 0.0
+	_cold_clock = 0.0
+	_by_cold = false
 
 
 ## Whether something solid shields the player from the night's wind.
@@ -100,7 +135,7 @@ func _sheltered() -> bool:
 		and WindCone.sheltered(p.city, p.global_position + Vector3.UP * Player.CHEST, w.heading)
 
 
-## The weather front of this run, found among the player's ancestors' children like SeaIce does.
+## The weather front of this run, found among the player's ancestors' children.
 func _find_weather() -> Weather:
 	if is_instance_valid(_weather):
 		return _weather
@@ -114,11 +149,21 @@ func _find_weather() -> Weather:
 	return null
 
 
+## Surface state under the player's feet or wall grip; {} when airborne or swimming.
+func _footing(p: Player) -> Dictionary:
+	if p.state != Player.WALK and p.state != Player.CLIMB:
+		return {}
+	var under := p.floor_contact()
+	if under.is_empty():
+		return {}
+	return Surface.read(p.city, under.get("collider"), -1, under.get("position", p.global_position))
+
+
 ## A voxel with temperature >= 250 C within FIRE_REACH on 12 rays plus the floor, or any burning cell in reach.
 func _fire_near(at: Vector3, city: CityWorld) -> bool:
 	var world := city.world
-	for d: Vector3 in FIRE_DIRS:
-		for r: float in FIRE_RADII:
+	for d: Vector3 in PROBE_DIRS:
+		for r: float in PROBE_RADII:
 			if _hot(world.get_chemistry(at + d * r)):
 				return true
 	if _hot(world.get_chemistry(at + Vector3.DOWN * 0.5)):
@@ -130,23 +175,27 @@ func _fire_near(at: Vector3, city: CityWorld) -> bool:
 	return false
 
 
+## A live Cryo-Vault landmark or cold/frosted voxel (temperature <= 0 C or frost >= 0.4) within COLD_REACH.
+func _cold_near(at: Vector3, city: CityWorld) -> bool:
+	if city.landmarks != null:
+		for child in city.landmarks.get_children():
+			if child is Landmark:
+				var l := child as Landmark
+				if l.alive and l.kind == &"cryo" and l.global_position.distance_to(at) <= COLD_REACH:
+					return true
+	var world := city.world
+	if _chilled(world.get_chemistry(at + Vector3.DOWN * 0.5)):
+		return true
+	for d: Vector3 in PROBE_DIRS:
+		for r: float in PROBE_RADII:
+			if _chilled(world.get_chemistry(at + d * r)):
+				return true
+	return false
+
+
 static func _hot(chem: Dictionary) -> bool:
 	return float(chem.get("temperature", 20.0)) >= 250.0 or bool(chem.get("burning", false))
 
 
-## Whether the player stands on something dry and not Ice or Snow.
-func _dry_footing(p: Player) -> bool:
-	if p.state != Player.WALK and p.state != Player.CLIMB:
-		return false
-	var under := p.floor_contact()
-	if under.is_empty():
-		return false
-	var s := Surface.read(p.city, under.get("collider"), -1, under.get("position", p.global_position))
-	var mat := int(s.get("material", -1))
-	if mat == Mat.ICE or mat == Mat.SNOW:
-		return false
-	return float(s.get("wetness", 0.0)) < 0.3
-
-
-static func _flat(d: Vector3) -> float:
-	return Vector2(d.x, d.z).length()
+static func _chilled(chem: Dictionary) -> bool:
+	return float(chem.get("temperature", 20.0)) <= 0.0 or float(chem.get("frost", 0.0)) >= 0.4

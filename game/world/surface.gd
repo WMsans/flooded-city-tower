@@ -5,10 +5,10 @@ const NEAR := 0.3 ## metres around the point that are looked at: the point itsel
 const AXES: Array[Vector3] = [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]
 
 
-## {material (-1 when unknown), wetness, frost, burning, charge, part (the body touched, or null)}. `collider` and
-## `shape` as a collision reports them; null for terrain or for "whatever is at the point".
+## {material (-1 when unknown), wetness, frost, oil, burning, charge, temperature, part (the body touched, or null)}.
+## `collider` and `shape` as a collision reports them; null for terrain or for "whatever is at the point".
 static func read(city: CityWorld, collider: Object, _shape: int, point: Vector3) -> Dictionary:
-	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "oil": 0.0, "burning": false, "charge": 0.0, "part": null}
+	var out := {"material": -1, "wetness": 0.0, "frost": 0.0, "oil": 0.0, "burning": false, "charge": 0.0, "part": null, "temperature": 20.0}
 	var part: RigidBody3D = collider as RigidBody3D
 	out.part = part
 	var f: VoxelFragment = city.bodies.fragment_of(part) if part else null
@@ -22,6 +22,7 @@ static func read(city: CityWorld, collider: Object, _shape: int, point: Vector3)
 			if not hit.is_empty():
 				out.material = hit.material
 				break
+	var temp_delta := -1.0
 	for d: Vector3 in [Vector3.ZERO] + AXES:
 		var chem: Dictionary = f.get_chemistry(point + d * NEAR) if f else city.world.get_chemistry(point + d * NEAR)
 		out.wetness = maxf(out.wetness, chem.get("wetness", 0.0))
@@ -29,6 +30,11 @@ static func read(city: CityWorld, collider: Object, _shape: int, point: Vector3)
 		out.oil = maxf(out.oil, chem.get("oil", 0.0))
 		out.charge = maxf(out.charge, chem.get("charge", 0.0))
 		out.burning = out.burning or chem.get("burning", false)
+		var t := float(chem.get("temperature", 20.0))
+		var dt := absf(t - 20.0)
+		if dt > temp_delta:
+			temp_delta = dt
+			out.temperature = t
 	return out
 
 

@@ -207,39 +207,22 @@ Every seed guarantees all three persistent live elemental sources (Fire, Frost, 
 
 ---
 
-## 7. Hostile, Uncampable Nights (Weather Fronts & Harmful Flood)
+## 7. Hostile, Uncampable Nights (4 Flagship Weather Fronts & Harmful Flood)
 
-With no enemies, surviving a night is a high-stakes test of **architecture, material choice, chemistry knowledge, weather reading, and active building under pressure**.
+With no enemies, surviving a night is a high-stakes *Breath of the Wild*–style test of **materials around you, sprayed architecture, footing, body chemistry, and spatial awareness**.
 
-* **Night 1** features a clear sky and the first **Harmful Flood Rise**, cleanly teaching upward building and why waterline rafts cannot calmly camp overnight.
-* **Nights 2–5** roll seeded weather fronts (Nights 4–5 can pair **two compatible fronts simultaneously**—never contradictory pairs such as Cold Snap + Heatwave or Downpour + Thunderstorm). Every front appears clearly on the midday horizon, arrives at dusk, lasts until dawn, and **scales with altitude above the flood**.
-* **Shelter-Rewarding vs. Relocation-Forcing Duality:** Rather than forcing players to run every night, the six primary fronts split cleanly into **3 Shelter-Rewarding Fronts** (`Cold Snap`, `Storm Debris`, `Cyclone`—rewarding strong fortification/windbreaks and punishing exposed escapers) and **3 Relocation-Forcing Fronts** (`Surge`, `Thunderstorm`, `Heatwave`—breaking static camping and forcing movement). All active fronts breathe in **Telegraphed Squalls (~15–20 s) and Lulls (~10–15 s)**. Pairing one Shelter-Rewarding front with one Relocation-Forcing front on Nights 4–5 creates signature push-pull dilemmas.
+* **No Altitude Scaling & World-Only Counterplay:** Weather hits at **uniform strength everywhere** (no waterline loophole), and the Siphon-Sprayer tank stays inert—every answer happens in the world through what you spray, what you stand on, and where you are.
+* **Night 1 Mild Intro → Night 2+ Lethal:** **Night 1** rolls `1` flagship front at **`0.45×`** gentle introductory strength alongside the first **Harmful Flood Rise** so players immediately learn that night changes the rules. **Nights 2–3** roll `1` flagship front at full **`1.0×`** (where continuing daytime play is reliably fatal); **Nights 4–5** pair **`2` compatible flagship fronts** simultaneously (never `Blizzard + Heatwave` or `Thunderstorm + Heatwave`). Every front appears clearly on the midday horizon, ramps across dusk, and breathes in **Telegraphed Squalls (`15–20 s`) and Lulls (`10–14 s`)**.
+* **Self-Invalidating Static Shelters:** No front can be AFK-camped behind one static box for `2:30`—every flagship front physically degrades, rotates past, or overheats static shelters through its own systemic rules.
 
-### 7.1 Shelter-Rewarding Fronts (Reward Fortification & Punish Exposed Escapers)
+### 7.1 The Four Flagship Fronts
 
-These fronts reward pre-dusk sheltercraft, leeward siting, roof armor, and active fort upkeep—while punishing anyone caught running in the open:
-
-| Weather Front | Systemic Rule | Punishes | Rewards |
+| Weather Front | Systemic Rule & Anti-AFK Mechanism | Punishes | Multiplicative Answers |
 |---|---|---|---|
-| **Cold Snap (Blizzard)** | Ambient temperature plunges; **drains body warmth even inside unheated walls or carved steel** unless near live heat; squalls spike chill and freeze wet surfaces rapidly. | Exposed sprinting, passive unheated boxes/caves, wet bodies, icy rafts. | Building enclosed wind-tight shelters around a **live burning Timber/Char hearth** (stoking it without setting the roof ablaze), or spraying water on weak rubble to freeze instant Permafrost armor. |
-| **Storm Debris (Hail / Falling Wreckage)** | Telegraphed falling wreckage barrages pelt sky-facing roofs and ledges, **smashing H1–H2 structures (foam, timber, rubble, ice, glass)**, cracking H3 masonry on repeat hits, and knocking exposed runners off ledges. **H5 Pure Steel holds cleanly.** | Exposed escapers, open perches, flimsy single-layer foam/rubble roofs. | Fortifying roofed shelters with Concrete or Steel, hunkering safely inside during barrages, and patching H3 breaches during lulls. |
-| **Cyclone (Directional Gale)** | Fierce directional gusts (heading visible on midday horizon) physically **fling exposed players off ledges**, violently capsize/shove light rafts, deflect spray arcs, and whip fires wildly downwind. | Exposed escapers, high peaks, narrow bare skybridges, light unballasted rafts. | Building thick **leeward windbreak walls**, sheltering in leeward canyons, **magnet-anchoring** metal-ballasted boats with Charge, or riding tailwind launches during lulls. |
-
-### 7.2 Relocation-Forcing Fronts (Break Static Camping & Force Movement)
-
-These fronts actively flush players out of stationary boxes, steel bunkers, and baking perches, forcing mid-night vertical tower-extruding, cool-surface hopping, or emergency escape launches:
-
-| Weather Front | Systemic Rule | Punishes | Rewards |
-|---|---|---|---|
-| **Surge** | Tonight's **harmful flood rises 50% faster and higher**, venting **scalding flood-steam** upward into enclosed hollows near the waterline and rapidly swallowing entire ruins. | Static low/mid perches, dug-out lower caves, lingering on eroding waterline rafts. | Rapid mid-night vertical tower building, pre-built escape bridges to taller neighbors, and bold ascents to Floating Islands or the Spire. |
-| **Thunderstorm** | Includes heavy Downpour + telegraphed (~2 s crackle) high-energy **lightning strikes** hitting the highest conductive steel or wet exposed point near players—**blasting craters into H1–H4 roofs**, igniting flammables (and **instantly detonating Oil**), and sending lethal **charge wavefronts** across connected steel and wet floors. | Camping inside or atop bare steel towers, oil-waterproofed roofs, and soaked conductive floors. | Building **scarce insulating Rubber canopies and floors** (harvesting lightning into super-charged launch pads), erecting sacrificial steel lightning-rod spires *away* from your shelter, freezing wet floors, or relocating off charged roofs on telegraph. |
-| **Heatwave** | Scorching ambient air dries everything fast, lowers ignition thresholds, and **superheats stationary surfaces during thermal flares**—turning dry static shelters and stone/steel bunkers into baking ovens. | Static bunkers, lingering on one perch, timber forts, bare sun-baked perches. | **Keeping moving across fresh/cool or lower perches**, active cooling with Water/Ice/Snow splashes, and fast Oil speed-ramps (at extreme fire risk). |
-
-### 7.3 Modifier / Pairing Fronts *(Always Paired on Nights 2–5, Never Standalone)*
-
-To ensure no night is ever passive or AFK-able, these fronts always pair alongside a primary Maintenance or Relocation front:
-* **Downpour (Rain):** Steadily soaks all sky-facing surfaces, extinguishing open fires, and turning rubble/sand into slick mud—amplifying Cold Snap (flash-freezing), Cyclone (slick blow-offs), and Surge (slick escape routes forcing sprayed stairs or launches).
-* **Fog:** Dense blinding mist collapses sightlines to a few meters; live fire glow cuts cleanly through it—amplifying mid-night relocation panic and rewarding pre-dusk sprayed burning trail-beacons and tight proximity-voice callouts.
+| **Blizzard (`&"cold"`)** | Relentless chill everywhere (`2×` wet, `1.5×` on bare `Steel`/`Ice`/`Permafrost`, `0.65×` on insulating `Foam`/`Rubber`/`Timber`). Hearth fuel burns out (`Timber` → `Char`) and squalls snuff unroofed, unsheltered fires while freezing wet terrain. | Exposed daytime play, unheated boxes, wet bodies, bare metal/ice roofs. | Build windbreak + stoked `Timber`/`Char` hearth, spray burning torch-hops, lay insulating `Foam` footing, forge `Permafrost`, or sprint to Boilers/Embers/Spire. |
+| **Thunderstorm (`&"thunder"`)** | Immediate Downpour soaking walls and unroofed players + **player-neighborhood lightning** (`2 s` crackle) cratering H1–H4 roofs, detonating `Oil` roofs, conducting shock down thick conductive skyscrapers into wet/metal alcoves, and degrading `Rubber` canopies (strike 3–4) and built `H5 Steel` rods (strike 3). | Camping under H1–H4 or thick metal/wet ruins, bare steel perches, `Oil`-waterproofed roofs, wet footing. | Coat footing/canopy in scarce `Rubber` (harvesting `16 m` launches!), erect disconnected built `Steel` rods, freeze wet floors with `Frost`, or leap clear on telegraph. |
+| **Heatwave (`&"heat"`)** | Continuous open-sky scorching (no pace-reset), faster on `Steel`/`Concrete`; **Thermal Flares** superheat actual voxels around players (`>= 65°C` radiant ovens even under shade), rapidly dry water (`2.5×`), and pulse ignition onto dry `Timber`/`Oil`. | Static stone/steel shade boxes, lingering on one perch, dry timber/oil forts. | Drench yourself and hot floors with `Water`/`Ice`/`Snow`, hop shade between flares and relocate during flares, rush a `Cryo-Vault`, or ride melt-proof `Oil` ramps at fire risk. |
+| **Tempest (`&"tempest"`)** | Brutal gusts (`2800 N/m²`) that strip exposed windward climbers and overpower sprinting—**rotating heading `±90°–135°` after every squall**—while hurling **player-biased, wind-angled wreckage** that smashes H1–H2 cover in 1 hit and breaches H3–H4 in 2–3 hits. | Single static windbreaks, open windward overhangs, flimsy H1–H2 roofs/walls, unballasted rafts. | Read lull wind shifts to circle onto leeward skyscraper faces, build & patch H3–H5 corners (`Concrete`/`Permafrost`/`Steel`), ballast/magnet-anchor rafts, or ride tailwind jumps. |
 
 ---
 

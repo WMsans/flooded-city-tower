@@ -22,14 +22,14 @@ Numeric tuning baseline for **Flooded City Tower**'s 5-night clock, permanent fl
 | **Dawn** | Instant transition | Storm clears, sea calms at permanent new level, **all living players heal to `100 HP`**, downed co-op teammates wake (`100 HP`, empty tank), fresh Foam/Timber flotsam washes up. **Dawn 6 = Rescue (Victory).** |
 
 ### 1.2 Permanent Flood Rise Curve (Aligned with `WORLD_SCALE = 1.5`)
-| Night | Base Rise | Cumulative Flood Level | With `Surge` (`1.5×`) | World & Strategic Milestone |
-|---|---:|---:|---:|---|
-| **Start (Dawn 1)** | — | `0 m` | — | Start bay, timber wreck, clear sightlines. |
-| **Night 1 → Dawn 2** | `+22 m` | **`22 m`** | — *(Night 1 Clear)* | Swallows low piers & lower Sunken Island terraces; Freighters remain exposed. |
-| **Night 2 → Dawn 3** | `+32 m` | **`54 m`** | `+48 m` (`70 m`) | **Permanently drowns Sunken Islands & Smoldering Freighters** (and their Rubber/Oil/Boiler sources). |
-| **Night 3 → Dawn 4** | `+42 m` | **`96 m`** | `+63 m` (`117 m`) | **Submerges virtually all conventional city skyscrapers!** Late game shifts to player towers, Seawall crowns, Floating Islands, & Spire. |
-| **Night 4 → Dawn 5** | `+42 m` | **`138 m`** | `+63 m` (`159 m`) | **Drowns Fractured Seawalls & Cryo-Vaults.** Only Floating Islands (`135–195 m`), Beacon Spire (`215–290 m`), and player towers remain dry. |
-| **Night 5 → Dawn 6** | `+42 m` | **`180 m`** | `+63 m` (`201 m`) | Laps upper Floating Islands & Beacon Spire crown; requires high sky-towers or summit survival until Rescue. |
+| Night | Base Rise | Cumulative Flood Level | World & Strategic Milestone |
+|---|---:|---:|---|
+| **Start (Dawn 1)** | — | `0 m` | Start bay, timber wreck, clear sightlines. |
+| **Night 1 → Dawn 2** | `+22 m` | **`22 m`** | Swallows low piers & lower Sunken Island terraces; Freighters remain exposed. |
+| **Night 2 → Dawn 3** | `+32 m` | **`54 m`** | **Permanently drowns Sunken Islands & Smoldering Freighters** (and their Rubber/Oil/Boiler sources). |
+| **Night 3 → Dawn 4** | `+42 m` | **`96 m`** | **Submerges virtually all conventional city skyscrapers!** Late game shifts to player towers, Seawall crowns, Floating Islands, & Spire. |
+| **Night 4 → Dawn 5** | `+42 m` | **`138 m`** | **Drowns Fractured Seawalls & Cryo-Vaults.** Only Floating Islands (`135–195 m`), Beacon Spire (`215–290 m`), and player towers remain dry. |
+| **Night 5 → Dawn 6** | `+42 m` | **`180 m`** | Laps upper Floating Islands & Beacon Spire crown; requires high sky-towers or summit survival until Rescue. |
 
 ---
 
@@ -88,42 +88,26 @@ Sprayed construction, chemistry/launch, and reading free terrain jump routes are
 
 ## 4. Weather, Flood & Chemistry Lethality
 
-All damage values are calibrated specifically for **Zero Mid-Night Regen** so mistakes hurt sharply without unfair cheap one-shots:
+All values below are **flat world-wide (no altitude scaling)** at full Nights 2–5 intensity (`1.0×`). **Night 1** scales weather rates, wind/debris intensity, and direct weather damage by **`0.45×`** (`NIGHT1_SCALE`, lengthening exposure fill times by `~2.2×` and lightning intervals to `15 s` lull / `10 s` squall).
 
 | Hazard Source | Buildup / Telegraph | Damage / Effect | Time-to-Kill (from `100 HP`) | Primary Counterplay |
 |---|---|---|---:|---|
 | **Harmful Night Water** | Instant on immersion during `NIGHT` | **`14 HP/s`** | `~7.1 s` | Get out immediately, spray Foam/Rubber raft underneath, or brief Sea-Ice sprint. |
-| **Cold Snap (Frost)** | Compounding **Frost** fills in **`35 s`** unheated lull (`16 s` exposed squall; `2×` faster wet); drains in `3 s` within `6 m` of fire | **`100` Frost at full** (`cold * 100` effective HP) — no separate `5 HP/s` tick; lethal when **Injury + Frost + Scorch >= `100`** | `~35–64 s` alone (`16–29 s` exposed squall); faster with any Injury | Windbreak shelter + stoked `Timber`/`Char` hearth; stay dry. |
-| **Heatwave (Scorch)** | Compounding **Scorch** fills in **`32 s`** static dry perch after `3 s` linger (`16 s` flare); drains in `4 s` on cool/wet footing or movement | **`100` Scorch at full** (`heat * 100` effective HP) — no separate `5 HP/s` tick; lethal when **Injury + Frost + Scorch >= `100`** | `~35–61 s` alone (`19–32 s` flare); faster with any Injury | Keep moving to fresh/lower perches; splash `Water`, `Ice`, or `Snow`. |
-| **Storm Debris Hit** | `~1.2 s` sky shadow + whistle telegraph | **`30 HP`** + heavy knockback/ragdoll | 4 direct hits (or 1 fall!) | Roofed H3–H5 shelter (`Concrete`/`Steel`), patch H3 hits in lulls. |
-| **Cyclone Gale** | `~2.0 s` rising howl + wind streaks | **`0 HP` direct** — fierce directional fling (`900 N/m²` @ full alt) | Lethal via fall / night sea | Leeward walls/canyons, ballasted/magnet-anchored rafts, `Draft Stabilizer`. |
-| **Thunderstorm Bolt** | `~2.0 s` bright blue static crackle on highest steel/wet target | **`55 HP`** direct hit + knockback; **`20 HP`** per conductive floor pulse | 2 direct bolts / 5 pulses | Scarce `Rubber` canopy/floor (harvests launch!), sacrificial steel rod, relocate on telegraph, or freeze wet floor. |
-| **Surge Flood-Steam** | Boiling dark red-orange vents inside low hollows (`<= 12 m` above flood) | **`18 HP/s` base** (at `+80 m`; `9.9–11.3 HP/s` at the waterline) | `~10 s` | Extrude tower upward or escape out of submerged hollows. |
-| **Active Fire (Burning Body)** | Ignited by flames / burning voxels | **`8 HP/s`** | `~12.5 s` | Spray Water/Frost at feet or dive into daytime sea. |
+| **Blizzard (`&"cold"`)** | Compounding **Frost** fills in **`20 s`** lull (`10 s` exposed squall; `2×` wet; `1.5×` Steel/Ice/Snow/Permafrost; `0.65×` Foam/Rubber/Timber; `5 s` floor); drains in `3 s` within `6 m` of fire | **`100` Frost at full** (`cold * 100` effective HP); lethal when **Injury + Frost + Scorch >= `100`** | `~5–20 s` alone; faster with any Injury | Windbreak shelter + stoked `Timber`/`Char` hearth (squalls snuff open fires), torch-hops, Foam footing, or Boilers/Embers. |
+| **Heatwave (`&"heat"`)** | Compounding **Scorch** fills continuously under open sky in **`20 s`** lull / **`11 s`** flare (`1.35×` stone/metal, `0.7×` Foam); **`12 s`** on superheated `>= 65°C` ground even under shade; drains in `3.5 s` when cooled (`8 s` in cool shade lull) | **`100` Scorch at full** (`heat * 100` effective HP); lethal when **Injury + Frost + Scorch >= `100`** | `~8–20 s` alone; faster with any Injury | Splash `Water`/`Ice`/`Snow`, hop off superheated flares, hug shade between flares, or rush a `Cryo-Vault`. |
+| **Tempest Gale (`&"tempest"`)** | `~2.0 s` telegraph + lull heading rotation (`±90°–135°`) | **`0 HP` direct** — **`2800 N/m²`** (`24.5 m/s²` player accel, strips windward climbers, `~12.25 m/s` drift) | Lethal via fall / night sea | Reposition to rotating leeward side, build windward corners, ballast/magnet-anchor rafts, or ride tailwind launches. |
+| **Tempest Angled Wreckage (`&"tempest"`)** | `1.2 s` surface-aligned ring along wind-slanted trajectory | **`30 HP`** + climb release + **`12 m/s`** downwind knockback | 4 direct hits (or 1 fall!) | H3–H5 leeward/windward cover (`Concrete`/`Permafrost`/`Steel`), patch H3–H4 breaches in lulls. |
+| **Thunderstorm Bolt (`&"thunder"`)** | `2.0 s` bright blue static crackle + local camera shudder (`9.0 s` lull / `5.5 s` squall) | **`55 HP`** direct (`<= 2 m`); **`22 HP`** + `charged` floor pulse (`<= 9 m` or thick-building conduction) | 2 direct bolts / 5 pulses | Scarce `Rubber` canopies/floors (ignite strike 3, breach strike 4), disconnected built `Steel` rods (overload strike 3), `Frost` circuit-breaking, or leaping on telegraph. |
+| **Active Fire (Burning Body)** | Ignited by flames / burning voxels | **`5 HP/s`** | `~20 s` | Spray Water/Frost at feet or dive into daytime sea. |
 | **Oil Explosion (Player)** | `0.4 s` Fire sizzle / `0 s` Spark | **`5 HP`** chip/flinch + huge `18–25 m` launch | Negligible direct (fall kills!) | Aim blast-jumps into deep daytime water or onto `Foam`/`Rubber` pads. |
 | **Steam Geyser / Charged Rubber** | Reaction trigger | **`0 HP`** (`12–16 m` updraft / `14–18 m` directional bounce) | Never direct (fall kills!) | Core multiplicative vertical traversal. |
-
-### Weather Altitude Scaling (Two Curves)
-Forces and fields use `s = clamp((y - flood) / 80, 0.1, 1.0)`: Cyclone gust force, Downpour soak, fog thickness, Heatwave drying and warming of voxels, Cold Snap chilling of voxels, and shot deflection. Body damage and exposure use `s_body = 0.5 + 0.5 · s` (`0.55×` at the waterline → `1.0×` at `+80 m`). The table above gives the full-altitude numbers; at the waterline body damage scales by `s_body` and exposure fill times lengthen by `1 / s_body`:
-
-| Hazard | At `+80 m` (doc number) | At the waterline |
-|---|---:|---:|
-| Storm Debris hit | `30 HP` | `16.5 HP` |
-| Lightning direct / floor pulse | `55 / 20 HP` | `30 / 11 HP` |
-| Cold Snap Frost fill (lull / squall) | `35 s / 16 s` | `64 s / 29 s` |
-| Heatwave Scorch fill (still / flare) | `32 s / 16 s` | `58 s / 29 s` |
-| Surge steam (rebalanced) | base `18 HP/s` | `9.9–11.3 HP/s` within its 12 m zone |
-
-Frost and Scorch each consume `100` effective HP at a full meter (`cold * 100`, `heat * 100`), independent of altitude; only how fast the meters fill scales by `s_body`. Exposure no longer deals separate `5 HP/s` damage once full.
-
-Harmful Night Water (`14 HP/s`), burning body (`8 HP/s`), fall damage and explosions are not weather fronts and do not scale. How often things happen (lightning interval, debris density, squall rhythm) does not scale; only how hard.
 
 ### Harmful Night Water Hull Erosion Curve
 Hull erosion is a per-voxel rate on every submerged buoyant voxel of a floating raft (whole submerged surface, not one waterline layer). The rate ramps from **`×1` at nightfall to `×4` by three quarters of the night**; storm chop rolls rafts so more of them gets wet. Only floating rafts erode: sprayed static structure under the flood is left alone. The windows below are for a typical day raft (about 9 m³, a 3 × 3 m deck 1 m thick) at nightfall; a raft at `MAX_RAFT_VOLUME` (`120 m³`) of any one buoyant material, flat slab or cube, sinks before the night ends.
 
 | Raft Hull Material | Erosion Rate in `NIGHT` Water | Emergency Survival Window |
 |---|---|---:|
-| **`Sea-Ice` Crust** | Fast melt | `~10 s` (`~5 s` in Surge) |
+| **`Sea-Ice` Crust** | Fast melt | `~10 s` |
 | **`Foam` (H1)** | Fast submerged-surface dissolution | `~25 s` |
 | **`Timber` (H2)** | Slow submerged-surface dissolution | `~75 s` |
 | **`Rubber` (H2, Scarce)** | A quarter of Timber's rate (still tossed by storm chop) | Buys time, not the night (all-Rubber still sinks before dawn) |

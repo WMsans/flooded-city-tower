@@ -262,8 +262,8 @@ func _update_vignettes(dt: float) -> void:
 		var cold := player.exposure.cold
 		if player.chem != null:
 			cold = maxf(cold, player.chem.frozen)
-		vignette.set_tint(&"cold", clampf(cold, 0.0, 1.0))
-		vignette.set_tint(&"heat", clampf(player.exposure.heat, 0.0, 1.0))
+		vignette.set_tint(&"cold", pow(clampf(cold, 0.0, 1.0), 0.7))
+		vignette.set_tint(&"heat", pow(clampf(player.exposure.heat, 0.0, 1.0), 0.7))
 	if player.chem != null:
 		_fire_active = _sync_chem_tint(&"fire", player.chem.burning, _fire_active)
 		_shock_active = _sync_chem_tint(&"shock", player.chem.charged, _shock_active)

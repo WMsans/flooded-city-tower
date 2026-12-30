@@ -453,7 +453,7 @@ func _update_fog_wisps(s: AtmosphereState, wdir: Vector3, w: float) -> void:
 
 func _update_surge_steam(s: AtmosphereState, wdir: Vector3, squall: float, w: float) -> void:
 	var above := maxf(s.cam_pos.y - s.flood_level, 0.0)
-	var band_fade := 1.0 - smoothstep(Weather.SURGE_BAND + 12.0, Weather.SURGE_BAND + 38.0, above)
+	var band_fade := 1.0 - smoothstep(24.0, 50.0, above)
 	var k := clampf(w * band_fade, 0.0, 1.0)
 	var show := k > ACTIVE_EPS
 	_surge_steam.visible = show

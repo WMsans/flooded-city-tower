@@ -39,6 +39,7 @@ var body: Node3D
 var city: CityWorld
 
 var _clock := 0.0
+var _weather: Weather
 var _ray := PhysicsRayQueryParameters3D.new()
 
 
@@ -163,13 +164,27 @@ func _physics_process(dt: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	var span := EVERY - _clock # the time since its last turn
 	_clock = EVERY
+	var w := _find_weather()
+	var dry_rate := DRY_BURNING if burning > WRITE else (DRY * 2.5 if w != null and w.heat_flare_active() else DRY)
 	burning = maxf(burning - BURN_OUT * span, 0.0)
-	wet = maxf(wet - (DRY_BURNING if burning > WRITE else DRY) * span, 0.0)
+	wet = maxf(wet - dry_rate * span, 0.0)
 	charged = maxf(charged - DISCHARGE * span, 0.0)
 	frozen = maxf(frozen - THAW * span, 0.0)
 	oiled = maxf(oiled - (OIL_BURN if burning > WRITE else OIL_DECAY) * span, 0.0)
 	_look_round(span)
 	_count(Time.get_ticks_usec() - t0)
+
+
+func _find_weather() -> Weather:
+	if is_instance_valid(_weather):
+		return _weather
+	var parent := city.get_parent() if city != null else null
+	if parent != null:
+		for n in parent.get_children():
+			if n is Weather:
+				_weather = n
+				return _weather
+	return null
 
 
 static func _count(usec: int) -> void:

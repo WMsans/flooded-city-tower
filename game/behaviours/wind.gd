@@ -110,10 +110,11 @@ func _boxed(centre: Vector3, p: Vector3) -> bool:
 
 ## A front's fire: what burns near a player leaps downwind, further the harder it blows.
 func _fan(city: CityWorld) -> void:
+	var reach := maxf(force_scale, 0.2)
 	for p: Node3D in get_tree().get_nodes_in_group(&"player"):
 		var box := AABB(p.global_position - Vector3.ONE * length * 0.5, Vector3.ONE * length)
 		for at: Vector3 in city.world.get_burning_points(box, 32):
-			_leap(city.world, at, gust.call(at.y))
+			_leap(city.world, at, reach)
 
 
 ## Fire at `p` carried downwind, as far as `reach` times a leap.
