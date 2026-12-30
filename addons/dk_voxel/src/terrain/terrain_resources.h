@@ -67,8 +67,10 @@ public:
 	float get_starter_pier_yaw() const;
 	// Outdoor standing points for crate, crate_low, crate_mid, crate_high, drum, tank, slab, backpack, player, core or starter_relic.
 	PackedVector3Array get_spawn_points(const StringName &kind) const;
-	// Structured chest spots: {at: Vector3, tier: StringName, buried: bool, yaw: float, tilt: Vector2, poi_index: int}.
+	// Structured chest spots: {at: Vector3, tier: StringName, buried: bool, lock_mode: int, yaw: float, tilt: Vector2, poi_index: int}.
 	Array get_chest_spots() const;
+	// {pos: Vector3, approach: Vector3, kind: StringName, poi_index: int, chest_index: int} for each POI challenge.
+	Array get_challenge_anchors() const;
 	// Placed feature voxels, not standing points: rubber_pocket (waterline fender) or rubber_high (high cache).
 	PackedVector3Array get_feature_points(const StringName &kind) const;
 	// {aabb, kind (island, ship, wall, floating_island, spire, ruin_cluster), tier, center} for each non-skyline POI.

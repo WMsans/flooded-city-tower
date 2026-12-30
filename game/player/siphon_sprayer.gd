@@ -1,12 +1,12 @@
 class_name SiphonSprayer
 extends Node
-## The Siphon-Sprayer: draws voxels, debris and flood water with their chemistry state into one tank, a mix, and
-## sprays it back out a unit at a time, drawn in proportion to what is held. Relics change its stats and behaviour.
+## The Siphon-Sprayer: draws voxels, debris and flood water with their chemistry state into one tank, a LIFO stack,
+## and sprays it back out a unit at a time, newest layer first. Relics change its stats and behaviour.
 
 signal changed
 
-const BASE_DIG_RADIUS := 1.0 ## m, of the ball a siphon pulse digs
-const BASE_SHOT_RADIUS := 0.75 ## m, radius of a base Stream shot
+const BASE_DIG_RADIUS := 1.50 ## m, of the ball a siphon pulse digs
+const BASE_SHOT_RADIUS := 1.25 ## m, radius of a base Stream shot
 const BASE_DIG_RATE := 6.0 ## pulses a second
 const BASE_REACH := 4.0
 const BASE_HARDNESS := 1.0
@@ -28,8 +28,14 @@ const AWASH_REACH := 1.0 ## m past the water surface a shot still finds a raft d
 const RAFT_ATTACH_MARGIN := 0.35 ## m past shot radius an open-water buoyant shot still snaps into the nearest raft
 const PENDING_BUILD_TTL := 0.5 ## s a recorded spawn/build_sphere stays visible before async collision catches up
 const STAMP_RADIUS := 0.6
-const STAMP_LIFETIME := 0.5
+const STAMP_LIFETIME := 1.4
 const STAMP_RATE := 10.0
+const SPLASH_VISUAL_RADIUS := 0.65
+const SPLASH_STAMP_RADIUS := 1.35
+const WATER_SHOT_COST := 2
+const ELEMENT_SPLASH_COST := 3
+const SPLASH_COOLDOWN := 0.10
+const WATER_SCOOP_BASE := 12.0
 const MUZZLE := 4.0 ## metres out at which a shot is drawn full size: it leaves from the eye
 const PELLET_HALF_ANGLE := deg_to_rad(6.0) ## 12 deg full cone for multi-pellet volleys
 const PELLET_RADIUS_MULT := 0.7
@@ -98,9 +104,9 @@ func shot_cost_for(radius: float) -> int:
 	return maxi(1, roundi(volume / UNIT_VOLUME))
 
 
-## Units of sea water one siphon pulse takes: those of its dig ball scaled by overflow yield.
+## Units of sea water one siphon pulse takes: capped and scaled by overflow yield.
 func water_units() -> int:
-	return floori(minf(4.0 / 3.0 * PI * pow(dig_radius(), 3.0) * dig_yield() / UNIT_VOLUME, MAX_CAPACITY))
+	return floori(minf(WATER_SCOOP_BASE * dig_yield(), MAX_CAPACITY))
 
 
 func _sync_capacity() -> void:
@@ -173,6 +179,13 @@ func siphon_once() -> int:
 	var terrain: Dictionary = city.world.raycast(from, dir, span)
 	var d_phys := from.distance_to(phys.position) if not phys.is_empty() else INF
 	var d_terr := from.distance_to(terrain.position) if not terrain.is_empty() else INF
+	var toy_hit := _cast_toy(space, from, from + dir * span)
+	if not toy_hit.is_empty():
+		var d_toy := from.distance_to(toy_hit.position)
+		if d_toy <= minf(d_phys, d_terr) + 0.85:
+			var prop := _toy_prop_of(toy_hit.collider)
+			if prop != null and prop.can_siphon():
+				return _siphon_toy(prop, toy_hit.position)
 	var d_water := INF
 	if from.y > city.flood.level and dir.y < -0.0001:
 		var t := (city.flood.level - from.y) / dir.y
@@ -204,19 +217,46 @@ func make_shot() -> Shot:
 	if drawn.is_empty():
 		return null
 	var shot := Shot.stream(int(drawn.material), drawn.state)
+	var splash := _is_splash_carrier(shot.material, shot.state)
+	if splash:
+		shot.splash = true
+		shot.radius = SPLASH_VISUAL_RADIUS
+		shot.splash_radius = SPLASH_STAMP_RADIUS
+		shot.cooldown = SPLASH_COOLDOWN
 	relics.emit(&"on_shot", [shot])
 	var free := shot.cost <= 0
 	if free:
 		tank.fill(int(drawn.material), drawn.state, 1)
 		shot.cost = 0
-	var raw_radius := stat(Stats.SHOT_RADIUS, shot.radius)
-	shot.radius = minf(raw_radius, SHOT_CAP)
-	if not free:
-		shot.cost = maxi(1, roundi(float(shot_cost_for(shot.radius)) * shot.cost_scale / shot_efficiency(raw_radius)))
+	if splash:
+		if not free:
+			var base_cost := WATER_SHOT_COST if shot.material == Mat.WATER else ELEMENT_SPLASH_COST
+			shot.cost = maxi(1, roundi(float(base_cost) * shot.cost_scale))
+	else:
+		var raw_radius := stat(Stats.SHOT_RADIUS, shot.radius)
+		shot.radius = minf(raw_radius, SHOT_CAP)
+		if not free:
+			shot.cost = maxi(1, roundi(float(shot_cost_for(shot.radius)) * shot.cost_scale / shot_efficiency(raw_radius)))
 	shot.speed = stat(Stats.SHOT_SPEED, shot.speed)
 	shot.recoil = stat(Stats.RECOIL, shot.recoil)
 	shot.cooldown = shot.cooldown / maxf(stat(Stats.FIRE_RATE, 1.0), 0.01)
 	return shot
+
+
+## Whether a material fires as a compact chemistry splash rather than a solid building boulder.
+func _is_splash_carrier(mat: int, st: Dictionary) -> bool:
+	if mat == Mat.WATER or mat == Mat.FUEL:
+		return true
+	if mat == Mat.RUBBER:
+		return false
+	match mat:
+		Mat.CHAR, Mat.SNOW, Mat.RUBBLE, Mat.SAND, Mat.SLUDGE, Mat.OVERGROWTH, Mat.FOLIAGE:
+			return float(st.get(&"fire_strength", 0.0)) >= 0.3 \
+				or float(st.get(&"temperature", 20.0)) >= 200.0 \
+				or float(st.get(&"frost", 0.0)) >= 0.4 \
+				or float(st.get(&"charge", 0.0)) >= 0.3 \
+				or float(st.get(&"oil", 0.0)) >= 0.3
+	return false
 
 
 ## Fires one shot along camera aim. It always flies at full size: with fewer units in the tank than its cost it takes
@@ -510,7 +550,47 @@ func _siphon_terrain(terrain: Dictionary) -> int:
 	var normal: Vector3 = terrain.normal
 	var inside := point - normal * 0.25
 	var world := player.city.world
-	return _store_dig(&"terrain", point, normal, world.get_chemistry(inside), world.dig_sphere(point, dig_radius(), carve_hardness()))
+	return _store_dig(&"terrain", point, normal, world.get_chemistry(inside), world.dig_sphere(point, dig_radius(), carve_hardness()), mat)
+
+
+## Area ray on the dedicated Layer-5 toy-prop siphon layer.
+func _cast_toy(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(from, to, ToyProp.SIPHON_LAYER)
+	q.collide_with_areas = true
+	q.collide_with_bodies = false
+	q.exclude = [player.get_rid()]
+	return space.intersect_ray(q)
+
+
+func _toy_prop_of(col: Object) -> ToyProp:
+	var n := col as Node
+	while n != null:
+		if n is ToyProp:
+			return n as ToyProp
+		n = n.get_parent()
+	return null
+
+
+## Takes one authored scoop from a toy prop into the tank, with the same feel as a debris collect.
+func _siphon_toy(prop: ToyProp, point: Vector3) -> int:
+	var payload := prop.siphon_scoop()
+	if payload.is_empty():
+		return 0
+	var mat := int(payload.get("material", -1))
+	if mat < 0:
+		return 0
+	var amount := int(payload.get("amount", 1))
+	var st: Dictionary = payload.get("state", {})
+	var before := tank.total()
+	var gained := tank.fill(mat, st, amount)
+	if gained <= 0:
+		return 0
+	if player.siphon_vfx != null:
+		player.siphon_vfx.emit_debris_collect(point, mat, gained)
+	if player.camera_feel != null:
+		player.camera_feel.add_trauma(0.12, &"siphon", 0.25, 0.07)
+		player.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3(0.0, 0.0, -0.008))
+	return _finish_pulse(&"toy", point, {}, {mat: gained}, maxi(before + gained - tank.total(), 0))
 
 
 func _siphon_flood(point: Vector3) -> int:
@@ -526,8 +606,8 @@ func _siphon_flood(point: Vector3) -> int:
 	return _finish_pulse(&"water", point, {}, {Mat.WATER: gained}, maxi(before + gained - tank.total(), 0))
 
 
-## What a dig took goes into the tank by material; when room is short, held materials are displaced. Units gained.
-func _store_dig(source: StringName, point: Vector3, normal: Vector3, st: Dictionary, res: Dictionary) -> int:
+## What a dig took goes into the tank by material; when room is short, oldest bottom layers are trimmed. Units gained.
+func _store_dig(source: StringName, point: Vector3, normal: Vector3, st: Dictionary, res: Dictionary, aim_mat: int = -1) -> int:
 	if not res.get("changed", false) or float(res.get("volume", 0.0)) <= 0.0:
 		return 0
 	_dug = true
@@ -540,7 +620,15 @@ func _store_dig(source: StringName, point: Vector3, normal: Vector3, st: Diction
 	var mult := dig_yield()
 	var gained := {}
 	var displaced := 0
-	for m: int in removed:
+	var mats: Array = removed.keys()
+	mats.sort_custom(func(a: int, b: int) -> bool:
+		if a == aim_mat:
+			return false
+		if b == aim_mat:
+			return true
+		return a < b
+	)
+	for m: int in mats:
 		var stored := tank.store(m, st, float(removed[m]) * mult)
 		if int(stored.gained) > 0:
 			gained[m] = int(stored.gained)
@@ -559,7 +647,7 @@ func _finish_pulse(source: StringName, point: Vector3, removed: Dictionary, gain
 
 func _extrude_ribbon(proj: Dictionary, target_pos: Vector3, trailing: float) -> void:
 	var shot := proj.shot as Shot
-	if shot.ribbon_len <= 0.0 or shot.material == Mat.WATER:
+	if shot.ribbon_len <= 0.0 or shot.material == Mat.WATER or shot.splash:
 		return
 	var spent := float(proj.ribbon_spent)
 	if spent >= shot.ribbon_len:
@@ -598,15 +686,33 @@ func _extrude_ribbon(proj: Dictionary, target_pos: Vector3, trailing: float) -> 
 
 ## A shot landed: what it did, then the relics' on_impact.
 func _on_impact(hit: Dictionary, vel: Vector3, shot: Shot, radius: float, cost: int, free: bool) -> void:
-	var kind := _impact(hit, vel, shot.material, shot.state, radius, cost, shot.veneer, shot.veneer_scale, free)
+	var kind := _impact(hit, vel, shot.material, shot.state, radius, cost, shot.veneer, shot.veneer_scale, free,
+		shot.splash, shot.splash_radius)
 	if kind != &"":
 		relics.emit(&"on_impact", [shot, {"kind": kind, "position": hit.position, "normal": hit.normal,
 			"collider": hit.collider, "material": shot.material, "units": cost}])
 
 
+## Triggers a steam geyser and cooling/dousing stamp where an incoming wet and hot state meet.
+func _try_steam_geyser(city: CityWorld, pos: Vector3, mat: int, st: Dictionary,
+		target_chem: Dictionary, target_mat: int) -> bool:
+	var in_wet := mat == Mat.WATER or float(st.get(&"wetness", 0.0)) >= 0.5
+	var in_oiled := mat == Mat.FUEL or float(st.get(&"oil", 0.0)) >= 0.2
+	var in_hot := (not in_oiled) and (float(st.get(&"fire_strength", 0.0)) >= 0.3 \
+		or float(st.get(&"temperature", 20.0)) >= 200.0)
+	var t_hot := float(target_chem.get("fire_strength", 0.0)) >= 0.3 \
+		or float(target_chem.get("temperature", 20.0)) >= 200.0
+	var t_wet := target_mat == Mat.WATER or float(target_chem.get("wetness", 0.0)) >= 0.5
+	if (in_wet and t_hot) or (in_hot and t_wet):
+		Geyser.erupt(city, pos, 1.0)
+		city.world.add_element_sphere(pos, 1.2, {"temperature": 100.0, "wetness": 1.0, "fire_strength": 0.0}, 0.6, 20.0)
+		return true
+	return false
+
+
 ## What a shot of `mat` does where it lands. Returns the kind of thing it hit (see Relic.on_impact), &"" for nothing.
 func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: float, cost: int,
-		veneer: bool, veneer_scale: float, free: bool) -> StringName:
+		veneer: bool, veneer_scale: float, free: bool, splash := false, splash_radius := SPLASH_STAMP_RADIUS) -> StringName:
 	var col: Object = hit.collider
 	if col == null:
 		return &""
@@ -618,6 +724,7 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 
 	var city := player.city
 	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
+	var splash_r := maxf(stamp_r, splash_radius)
 	var build_at: Vector3 = hit.position + hit.normal * (radius * 0.5)
 	var hit_rubber := false
 	if city != null and city.charged_rubber != null and float(st.get(&"charge", st.get("charge", 0.0))) >= 0.5:
@@ -625,6 +732,14 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)
+		if frag != null:
+			var frag_inside: Vector3 = hit.position - (hit.normal as Vector3) * 0.25
+			_try_steam_geyser(city, hit.position, mat, st, frag.get_chemistry(frag_inside), frag.get_material(frag_inside))
+		if splash:
+			_stamp_state(hit.position, mat, st, splash_r)
+			_maybe_charge_rubber(city, hit.position, splash_r, mat, st, hit_rubber)
+			_push_rigid(body, vel)
+			return &"fragment" if frag != null else &"body"
 		if frag != null:
 			if mat == Mat.WATER:
 				_stamp_state(hit.position, mat, st, stamp_r)
@@ -643,6 +758,14 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		return &"body"
 
 	if col == city.world:
+		var normal: Vector3 = hit.normal
+		var world_inside: Vector3 = hit.position - normal * 0.25
+		var target_mat := int(city.world.raycast(hit.position + normal * 0.3, -normal, 0.6).get("material", -1))
+		_try_steam_geyser(city, hit.position, mat, st, city.world.get_chemistry(world_inside), target_mat)
+		if splash:
+			_stamp_state(hit.position, mat, st, splash_r)
+			_maybe_charge_rubber(city, hit.position, splash_r, mat, st, hit_rubber)
+			return &"terrain"
 		if mat == Mat.WATER:
 			_stamp_state(hit.position, mat, st, stamp_r)
 			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
@@ -673,15 +796,27 @@ func _paint_veneer(city: CityWorld, hit: Dictionary, paint_r: float, mat: int, s
 
 ## A shot met the sea: what it does there, then the relics' on_impact.
 func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> void:
-	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer, shot.sinks)
+	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer, shot.sinks, shot.splash)
 	relics.emit(&"on_impact", [shot, {"kind": &"water", "position": point, "normal": Vector3.UP, "collider": null,
 		"material": shot.material, "units": cost}])
 
 
-func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool, sinks := false) -> void:
+func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool, sinks := false,
+		splash := false) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
 	var frosted := float(st.get(&"frost", 0.0)) >= 0.3
+	var in_oiled := mat == Mat.FUEL or float(st.get(&"oil", 0.0)) >= 0.2
+	var in_hot := (not in_oiled) and (float(st.get(&"fire_strength", 0.0)) >= 0.3 \
+		or float(st.get(&"temperature", 20.0)) >= 200.0)
+	if splash:
+		if in_hot and player.city.hazards.at(point).oil < 0.2:
+			Geyser.erupt(player.city, point, 1.0)
+		if frosted:
+			player.city.sea_ice.crust(point)
+		return
 	if veneer or mat == Mat.WATER or mat == Mat.FUEL: # liquids leave only their surface zone; every solid voxel can form a body
+		if in_hot and player.city.hazards.at(point).oil < 0.2:
+			Geyser.erupt(player.city, point, 1.0)
 		if frosted:
 			player.city.sea_ice.crust(point)
 		return
@@ -972,7 +1107,7 @@ func _element_values(mat: int, st: Dictionary) -> Dictionary:
 	var ambient_temp := player.city.world.get_ambient_temperature()
 	var values := {}
 	var temp := float(st.get(&"temperature", ambient_temp))
-	if absf(temp - ambient_temp) > 0.5:
+	if mat == Mat.WATER or absf(temp - ambient_temp) > 0.5:
 		values["temperature"] = temp
 	for f: StringName in [&"wetness", &"oil", &"fire_strength", &"frost", &"charge"]:
 		var v := float(st.get(f, 0.0))

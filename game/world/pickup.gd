@@ -25,6 +25,7 @@ var what: StringName = &"relic"
 var value: Variant ## the relic's id
 var pull := Vector3.ZERO ## m/s^2 acceleration applied this physics frame by magnets
 var buried := false
+var lock_mode := 0 ## 0=OPEN_AIR, 1=BURIED_MOUND, 2=ENCASED_VISIBLE
 var plan_idx := -1
 var chest_yaw := 0.0
 var chest_tilt := Vector2.ZERO
@@ -141,7 +142,7 @@ func take(p: Player) -> void:
 
 
 func _update_covered() -> void:
-	if not buried or state != State.CLOSED or city == null or city.world == null:
+	if not (buried or lock_mode == 2) or state != State.CLOSED or city == null or city.world == null:
 		_set_covered(false)
 		return
 	var base := global_position
@@ -241,7 +242,7 @@ func _process(dt: float) -> void:
 
 
 func _physics_process(dt: float) -> void:
-	if buried and state == State.CLOSED:
+	if (buried or lock_mode == 2) and state == State.CLOSED:
 		_cover_clock += dt
 		if _cover_clock >= COVER_CHECK_INTERVAL:
 			_cover_clock = 0.0

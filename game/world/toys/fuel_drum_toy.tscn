@@ -1,0 +1,57 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="PackedScene" path="res://game/world/toys/assets/barel.glb" id="1_model"]
+[ext_resource type="Script" path="res://game/world/toys/fuel_drum_toy.gd" id="2_script"]
+
+[sub_resource type="ParticleProcessMaterial" id="oil_process"]
+emission_shape = 1
+emission_sphere_radius = 0.32
+direction = Vector3(0, 1, 0)
+spread = 30.0
+initial_velocity_min = 0.08
+initial_velocity_max = 0.3
+gravity = Vector3(0, 0.1, 0)
+scale_min = 1.0
+scale_max = 2.2
+
+[sub_resource type="StandardMaterial3D" id="oil_mat"]
+transparency = 1
+shading_mode = 0
+specular_mode = 2
+albedo_color = Color(0.24, 0.2, 0.13, 0.55)
+roughness = 0.8
+billboard_mode = 1
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="oil_quad"]
+material = SubResource("oil_mat")
+size = Vector2(0.16, 0.16)
+
+[sub_resource type="SphereShape3D" id="siphon_shape"]
+radius = 0.95
+
+[node name="FuelDrumToy" type="Node3D"]
+script = ExtResource("2_script")
+
+[node name="Visual" type="Node3D" parent="."]
+
+[node name="BarrelModel" parent="Visual" instance=ExtResource("1_model")]
+transform = Transform3D(1.15, 0, 0, 0, 1.15, 0, 0, 0, 1.15, 0, 0, 0)
+
+[node name="Vfx" type="Node3D" parent="."]
+
+[node name="OilVapor" type="GPUParticles3D" parent="Vfx"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+amount = 16
+lifetime = 2.2
+visibility_range_end = 70.0
+process_material = SubResource("oil_process")
+draw_pass_1 = SubResource("oil_quad")
+
+[node name="SiphonArea" type="Area3D" parent="."]
+collision_layer = 16
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="SiphonArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("siphon_shape")

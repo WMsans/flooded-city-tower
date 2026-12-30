@@ -23,6 +23,7 @@ var visible_ready_box := AABB() ## what must be meshed before play, collision no
 @onready var hazards: FloodHazards = $FloodHazards
 @onready var landmarks: Landmarks = $Landmarks
 @onready var pickups: Pickups = $Pickups
+@onready var toy_props: ToyProps = $ToyProps
 @onready var parts: Node3D = $Parts
 @onready var world_environment: WorldEnvironment = $WorldEnvironment
 @onready var environment: Environment = world_environment.environment
@@ -36,6 +37,7 @@ func _ready() -> void:
 	if flat_room:
 		_ready_flat_room()
 		return
+	Geyser.reset_cooldowns()
 	if run_seed < 0:
 		run_seed = randi()
 	generator.seed = run_seed
@@ -47,6 +49,7 @@ func _ready() -> void:
 	flood.level = 0.0
 	landmarks.lay()
 	pickups.lay()
+	toy_props.lay()
 	flotsam = Flotsam.new()
 	flotsam.name = &"Flotsam"
 	flotsam.city = self
@@ -66,6 +69,7 @@ func foundation_aabb() -> AABB:
 
 
 func _ready_flat_room() -> void:
+	Geyser.reset_cooldowns()
 	add_to_group(&"city")
 	world.add_to_group(&"dk_world")
 	world.generator = null

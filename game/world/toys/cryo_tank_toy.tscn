@@ -1,0 +1,57 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="PackedScene" path="res://game/world/toys/assets/crystal_pillar.glb" id="1_model"]
+[ext_resource type="Script" path="res://game/world/toys/cryo_tank_toy.gd" id="2_script"]
+
+[sub_resource type="ParticleProcessMaterial" id="mist_process"]
+emission_shape = 1
+emission_sphere_radius = 0.42
+direction = Vector3(0, 1, 0)
+spread = 35.0
+initial_velocity_min = 0.06
+initial_velocity_max = 0.25
+gravity = Vector3(0, 0.06, 0)
+scale_min = 1.0
+scale_max = 2.4
+
+[sub_resource type="StandardMaterial3D" id="mist_mat"]
+transparency = 1
+shading_mode = 0
+specular_mode = 2
+albedo_color = Color(0.78, 0.93, 1, 0.5)
+roughness = 0.8
+billboard_mode = 1
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="mist_quad"]
+material = SubResource("mist_mat")
+size = Vector2(0.2, 0.2)
+
+[sub_resource type="SphereShape3D" id="siphon_shape"]
+radius = 0.95
+
+[node name="CryoTankToy" type="Node3D"]
+script = ExtResource("2_script")
+
+[node name="Visual" type="Node3D" parent="."]
+
+[node name="CrystalModel" parent="Visual" instance=ExtResource("1_model")]
+transform = Transform3D(4.3, 0, 0, 0, 4.3, 0, 0, 0, 4.3, 0, 0, 0)
+
+[node name="Vfx" type="Node3D" parent="."]
+
+[node name="ColdMist" type="GPUParticles3D" parent="Vfx"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+amount = 20
+lifetime = 2.0
+visibility_range_end = 70.0
+process_material = SubResource("mist_process")
+draw_pass_1 = SubResource("mist_quad")
+
+[node name="SiphonArea" type="Area3D" parent="."]
+collision_layer = 16
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="SiphonArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("siphon_shape")

@@ -56,8 +56,8 @@ Every pair is symmetric and deterministic:
 These five emergent physical systems turn the 5×5 chemistry matrix into vertical traversal, rafting, and party chaos:
 
 ### 4.1 Steam Geyser (`Water + Fire`)
-* **Trigger:** Sprayed Water hits a burning or superheated (`>= 200°C`) surface; sprayed Fire/burning matter hits open sea water or soaked (`wet >= 0.5`) terrain; or a mixed tank fires alternating Burning Timber + Water shots onto the same spot.
-* **Physical Behavior:** Spawns a localized rising updraft column (**radius ~2.5 m**, **height ~14 m**, **duration ~2.5 s**). Applies smooth upward velocity lift (~12–16 m apex for players; strong upward impulse for rafts and loose fragments).
+* **Trigger:** Sprayed Water hits a burning or superheated (`>= 200°C`) terrain/fragment surface; sprayed Fire/burning matter hits open sea water or soaked (`wet >= 0.5`) terrain; or a mixed tank fires alternating Burning Timber + Water shots onto the same spot. Terrain and open-sea contacts both call `Geyser.erupt`, with a **0.8 s per-spot cooldown within 2.5 m** (`Geyser.reset_cooldowns()` on city/run reset) so one spot cannot chain-spam.
+* **Physical Behavior:** Spawns a localized rising updraft column (**radius 2.5 m**, **height 14 m**, **duration 2.5 s**, `LIFT = 25.9 m/s` ≈ 14 m player apex; capped upward impulse for rafts and loose fragments). The reaction contact also stamps a **1.2 m** sphere (`100°C` / wetness `1.0` / `fire_strength = 0`), while the plume wets voxels in its column and adds `+0.8` wetness to launched players.
 * **Player Damage:** **0 damage.** *(Scalding steam is strictly reserved for the Surge weather front's night flood-steam, visually distinct by dark boiling water & red-orange embers.)*
 * **Trade-off / Consequence:** Douses the source fire (consuming the fuel/heat) and **soaks the launched player and adjacent walls**—meaning wet footing and slick masonry at the top of the plume; you must land on a ledge, spray a shelf mid-air, or chain into another launch.
 
@@ -135,7 +135,7 @@ All 25 IDs in `game/materials/city_materials.tres` are preserved and mapped clea
 | 3 | **Steel** | **Steel** | 5 | `7800` (Sinks) | Abundant (High) | Lethal | Skyscraper/Spire backbone. **Blast-proof & storm-debris-proof** armor, lightning rods, magnetic anchors (`r=0.1`). Sinks rafts if over-applied; ultra-slick when wet. |
 | 11 | **Foundation** | Bedrock | 255 | `2400` (Static) | Deep Seafloor | Lethal | Uncarvable world floor & live landmark cores. Immune to all chemistry and blasts. |
 
-*\*Explicit `.tres` updates required vs. current `city_materials.tres`: set `Glass` density `900 → 2500` (so it sinks) and set explicit `Timber` density `650` (so it reliably floats).*
+*\*Shipped `city_materials.tres`: `Glass` density `2500` (sinks) and `Timber` density `650` (floats).*
 
 ---
 
@@ -168,26 +168,25 @@ Players never need to wait for `Intake` hardness relics (1 → 5) to breach hard
 
 ## 7. Tank Mix & State Lifecycle
 
-* **Single Mixed Tank:** Stores `{material_id: {amount, state_snapshot}}` up to `tank_capacity` (base `300` units; `1 unit = 0.52 m³`). No separate chambers, no material picker, no manual vent button.
-* **Proportional Full-Tank Displacement:** Every siphon pulse carves its full sphere volume out of the world. If incoming units exceed free space, newly siphoned matter **displaces an equal share of existing tank contents proportionally**—so a player with a full tank of concrete or steel can *always* siphon emergency Water, Frost, Burning Timber, or Oil on the fly without ever jamming.
-* **State Blending per Material:** Siphoning more of a material already in the tank blends its carried chemistry fields (`temperature`, `wetness`, `oil`, `burn`, `fire_strength`, `frost`, `charge`) weighted by unit counts.
-* **Chemically Inert Inside Tank:** Distinct materials held together in the same tank **never react with each other while stored** (Sea Water will not extinguish Burning Timber inside your tank).
+* **Single LIFO Mixed Tank:** `Tank` is a run-length LIFO stack (`layers`, oldest bottom → active nozzle tip on top) of `{material, amount, state}` records, with base capacity **80 units** (`1 unit = 0.52 m³`) scaling through relics. No chambers, no material picker, no manual vent button. A legacy `held` summary mirror (`{material: {amount, state}}`) is rebuilt from `layers` for relic compatibility.
+* **Bottom-First Full-Tank Displacement:** Every siphon pulse carves its full 1.50 m sphere volume out of the world. Siphoning the same material as the top layer tops up and blends that layer; a new material pushes a new top layer. When full, **oldest bottom layers lose units first**—so a player with a full tank can *always* siphon emergency Water, Frost, Burning Timber, or Oil on the fly without ever jamming.
+* **State Blending per Layer:** Each layer keeps its own blended chemistry fields (`temperature`, `wetness`, `oil`, `burn`, `fire_strength`, `frost`, `charge`), weighted by amounts when refilled with the same material. The legacy `held` mirror blends repeated materials the same way.
+* **Chemically Inert Inside Tank:** Distinct materials held together in the same tank **never react with each other while stored** (Sea Water will not extinguish Burning Timber in a separate layer).
 * **Zero State Decay Inside Tank:** Live chemistry states stored in the tank **do not decay over time**. Carried fire, frost, charge, or heat stays live indefinitely until sprayed into the world or displaced by new siphoning.
-* **Weighted Random Spray Draw:** Each sprayed shot draws its material randomly weighted by current tank proportions and stamps that material's carried state on impact.
-  * *Emergent Combo Spraying:* Intentionally holding ~50% Burning Timber + ~50% Sea Water fires alternating hot and wet shots—**automatically erupting Steam Geysers** wherever you spray. Holding ~50% Wet Rubble + ~50% Frosted Snow sprays instant **Permafrost**. Holding ~50% Oil + ~50% Charged/Burning debris turns your stream into an improvised **explosive mortar**.
+* **LIFO Spray Draw (Newest First):** Each sprayed shot pops one unit from the **active top layer** first, so a mixed tank sprays in reverse siphon order and never rolls a random material from the mix.
+  * *Emergent Combo Spraying:* Intentionally alternating Burning Timber and Sea Water layers fires hot then wet shots—**automatically erupting Steam Geysers** at the same spot. Alternating Wet Rubble + Frosted Snow stacks build **Permafrost**; Oil + Charged/Burning layers become an improvised **explosive mortar**.
+* **Compact Elemental Splashes:** Water, Fuel, and reactive state-carrying carriers (low-tier solids with fire ≥ `0.3`, temperature ≥ `200°C`, frost ≥ `0.4`, charge ≥ `0.3`, or oil ≥ `0.3`) fire as compact chemistry splashes: **0.65 m** visual radius, **1.35 m** chemistry stamp radius, **1.4 s** lifetime, **2** units for Water / **3** for other elements, at `0.10 s` cadence. They stamp live chemistry onto terrain, fragments, and sea/raft surfaces but **never stamp solid building voxels**. Rubber and uncharged/untagged solids remain solid boulders (base **1.25 m** radius, volume-priced).
 * **Never Misfires When Low:** If remaining tank units are below a shot's `cost`, the shot still fires at full size and consumes whatever remains. Only a `0`-unit tank cannot spray.
 
 ---
 
-## 8. Implementation Deltas vs. Current Codebase
+## 8. Implementation Notes & Shipped Tuning
 
-For engineering handoff, the following items differ from the current `dk_voxel` / `game/` implementation:
+Shipped behavior in the current `dk_voxel` / `game/` implementation:
 
-1. **`20_wetness.cpp`:** Block incoming wetness seepage and rain/soak accumulation while `c.v[F_oil] >= OIL_IGNITION (0.2)`.
-2. **`30_fire.cpp` & Oil Explosion Hook:** Replace calm oil-coating burnout with explosion emission (`0.4 s` fuse on Fire, instant on Charge `> OFFER_CHARGE`), scaled by cell `F_oil` concentration and clustered neighbors; ensure `frost > OIL_FROST_GEL` blocks both fire and spark detonation.
-3. **`steam.gd`:** Upgrade Steam Geysers to launch `Player` (`CharacterBody3D`) smoothly upward (~12–16 m apex, ~2.5 s updraft plume), remove scald damage (`SCALD = 0.0` for reaction steam), and apply wetness to launched players/nearby walls.
-4. **Charged Rubber (`40_charge.cpp` / `contact_rules` / player bounce):** Add localized non-propagating `static_charge` storage on `Rubber` (~20 s decay) when touching charged cells/shots/lightning, multiplying bounce impulse to ~14–18 m along surface normal with 0 shock damage.
-5. **`magnet.gd`:** Extend `Magnet` to read charged **static terrain** Steel/Rusted Steel in addition to loose fragments, increase reach to ~9 m, and pull steel-ballasted rafts and metallic relic pickups.
-6. **Open Sea Surface Layer:** Add timed floating **Sea-Ice Crust** fragments on Frost-hits-sea (~25 s day / ~10 s night) and ensure Oil-on-sea slicks detonate on Fire/Spark with launch impulse.
-7. **`city_materials.tres`:** Fix `Glass` density (`900 → 2500`), set explicit `Timber` density (`650`), and add metadata/tables for `fall_damage_tier` and `scarcity_tier`.
-8. **`tank.gd`:** Remove the 90 s state decay tick and replace overflow-discard with proportional full-tank displacement.
+1. **LIFO Tank (`game/player/tank.gd`):** Run-length `layers` stack with `BASE_CAPACITY = 80`, bottom-first overflow trim, `held` legacy mirror, `clear()`, `top_layer()`, and `stack_layers()`. `draw()` pops the active top layer first; `SiphonSprayer` syncs capacity from the `tank_capacity` stat.
+2. **Chunky Blocks & Compact Splashes (`game/player/siphon_sprayer.gd`, `game/player/shot.gd`):** `BASE_SHOT_RADIUS = 1.25 m` solid boulders, `BASE_DIG_RADIUS = 1.50 m` dig bore, `Shot.cooldown = 0.18 s`. Elemental splashes use `SPLASH_VISUAL_RADIUS = 0.65`, `SPLASH_STAMP_RADIUS = 1.35`, `STAMP_LIFETIME = 1.4 s`, `SPLASH_COOLDOWN = 0.10 s`, cost `2` Water / `3` other elements, and never stamp solid voxels.
+3. **Wet+Frost Cracking (`25_frost.cpp`):** `WET_GROW` raised `2.0 → 3.5`, so wet cells freeze into frost at 3.5× the dry rate and **1–2 quick Water+Frost splashes** reliably crack H3 Concrete/Brick into carvable H1 Rubble.
+4. **Glass & Masonry Thermal Shock (`26_thermal_shock.cpp`):** Brittle materials crack in one tick when cooling exceeds `shock_delta`—Glass `Δ250°C`, Concrete/Stone `Δ500°C`; heating alone never cracks.
+5. **Terrain/Sea Steam Geysers (`game/behaviours/geyser.gd`):** Both terrain and open-sea Water+Fire contacts call `Geyser.erupt`; 0-dmg 2.5 m × 14 m × 2.5 s column, `LIFT = 25.9`, **0.8 s per-spot cooldown within 2.5 m**, reset via `Geyser.reset_cooldowns()`.
+6. **Other Chemistry & Traversal Rules:** Oil waterproofing/explosion rules, charged rubber storage, open-sea ice/oil/geyser reactions, oiled/charged/frozen fragment contacts, and Magnet's 9 m steel pull remain implemented as specified in §§3–6; `Magnet` now prioritizes player-built (`city.built`) or charged loose-fragment steel over ambient static steel.

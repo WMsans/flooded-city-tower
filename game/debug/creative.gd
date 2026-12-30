@@ -168,7 +168,7 @@ func grant() -> bool:
 	for n in states:
 		state.merge(STATES[n], true)
 	var tank := player.sprayer.tank
-	tank.held.clear()
+	tank.clear()
 	tank.fill(material, state, tank.capacity)
 	player.sprayer.changed.emit()
 	return true

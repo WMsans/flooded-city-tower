@@ -47,7 +47,7 @@ func lay() -> void:
 		var e: Dictionary = plan[i]
 		e["idx"] = i
 		plan[i] = e
-		if bool(e.get("buried", false)):
+		if _lock_mode(e) == 1:
 			continue
 		var relic := Relics.make(e.value)
 		var proxy: Node3D = ChestVisual.build(relic, true)
@@ -94,7 +94,12 @@ func unopened_within(from: Vector3, max_range: float) -> Array[Dictionary]:
 	return out
 
 
-## The layout for a city: [{what: &"relic", value: id, at: Vector3, buried: bool, yaw: float, tilt: Vector2}].
+static func _lock_mode(spot: Dictionary) -> int:
+	return int(spot.get("lock_mode", 1 if bool(spot.get("buried", false)) else 0))
+
+
+## The layout for a city: [{what: &"relic", value: id, at: Vector3, buried: bool, lock_mode: int, yaw: float,
+## tilt: Vector2}].
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = g.seed
@@ -118,12 +123,14 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	for spot_v in spots:
 		var spot: Dictionary = spot_v
 		var tier_name: StringName = spot.tier
+		var lock_mode := _lock_mode(spot)
 		if tier_name == &"starter_relic":
 			out.append({
 				"what": &"relic",
 				"value": &"bloody_burn",
 				"at": spot.at,
 				"buried": false,
+				"lock_mode": lock_mode,
 				"yaw": float(spot.yaw),
 				"tilt": spot.tilt,
 			})
@@ -132,6 +139,7 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 			"at": spot.at,
 			"tier": roll_tier(tier_name, rng),
 			"buried": bool(spot.buried),
+			"lock_mode": lock_mode,
 			"yaw": float(spot.yaw),
 			"tilt": spot.tilt,
 			"poi_index": int(spot.poi_index),
@@ -172,6 +180,7 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 			"value": id,
 			"at": slots[i].at,
 			"buried": bool(slots[i].buried),
+			"lock_mode": int(slots[i].lock_mode),
 			"yaw": float(slots[i].yaw),
 			"tilt": slots[i].tilt,
 		})
@@ -258,6 +267,7 @@ func _spawn(e: Dictionary) -> void:
 	p.value = e.value
 	p.position = e.at
 	p.buried = bool(e.get("buried", false))
+	p.lock_mode = _lock_mode(e)
 	p.plan_idx = idx
 	p.chest_yaw = float(e.get("yaw", 0.0))
 	p.chest_tilt = e.get("tilt", Vector2.ZERO)

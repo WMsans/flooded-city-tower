@@ -18,15 +18,29 @@ func lay() -> void:
 
 ## The layout for a city: [{kind: &"boiler" | &"cryo" | &"mast" | &"embers", at: Vector3}], `at` the core's centre.
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
+	var shafts := {} ## poi_index -> Steam Shaft boiler anchor position
+	for a_v in g.get_challenge_anchors():
+		var a: Dictionary = a_v
+		if StringName(a.get("kind", &"")) == &"steam_shaft":
+			shafts[int(a.get("poi_index", -1))] = a.get("pos", Vector3.ZERO)
 	var out: Array[Dictionary] = []
 	for e in pick(g.get_pois()):
-		out.append({"kind": e.kind, "at": _stand(g, e.aabb)})
+		var at: Vector3 = _stand(g, e.aabb)
+		var idx := int(e.get("poi_index", -1))
+		if StringName(e.kind) == &"boiler" and shafts.has(idx):
+			var shaft: Vector3 = shafts[idx]
+			at = shaft + Vector3.UP * Landmark.CORE
+		out.append({"kind": e.kind, "at": at})
 	return out
 
 
-## Which place gets what: [{kind, aabb}]. A kind with no place of its own goes on the nearest place left over.
+## Which place gets what: [{kind, aabb, poi_index}]. A kind with no place of its own goes on the nearest place left over.
 static func pick(pois: Array) -> Array[Dictionary]:
-	var near := pois.duplicate() # nearest the middle first: the first spire is the Beacon
+	var near: Array[Dictionary] = []
+	for i in pois.size():
+		var p: Dictionary = (pois[i] as Dictionary).duplicate()
+		p["poi_index"] = i
+		near.append(p) # nearest the middle first: the first spire is the Beacon
 	near.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _out(a) < _out(b))
 	var out: Array[Dictionary] = []
 	var spare: Array[Dictionary] = []
@@ -50,10 +64,11 @@ static func pick(pois: Array) -> Array[Dictionary]:
 		if kind == &"":
 			spare.append(p)
 		else:
-			out.append({"kind": kind, "aabb": p.aabb})
+			out.append({"kind": kind, "aabb": p.aabb, "poi_index": int(p.poi_index)})
 	for kind: StringName in [&"boiler", &"cryo", &"mast"]:
 		if not spare.is_empty() and not out.any(func(e: Dictionary) -> bool: return e.kind == kind):
-			out.append({"kind": kind, "aabb": (spare.pop_front() as Dictionary).aabb})
+			var p: Dictionary = spare.pop_front()
+			out.append({"kind": kind, "aabb": p.aabb, "poi_index": int(p.poi_index)})
 	return out
 
 

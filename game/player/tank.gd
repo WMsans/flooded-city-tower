@@ -1,14 +1,15 @@
 class_name Tank
 extends RefCounted
-## The Siphon-Sprayer's one tank: a mix of materials, each with its own blended chemistry state, under one shared
-## capacity. Nothing is organised: a shot is drawn from the mix in proportion to what is held.
+## The Siphon-Sprayer's one tank: a run-length LIFO stack of material layers, each with its own blended chemistry state,
+## under one shared capacity. The newest layer (index -1) is the active nozzle tip and sprays first.
 
-const BASE_CAPACITY := 100
+const BASE_CAPACITY := 80
 const UNIT_VOLUME := 0.52 ## m3 of one unit
 const FIELDS: Array[StringName] = [&"temperature", &"wetness", &"oil", &"fire_strength", &"frost", &"charge"]
 
 var capacity := BASE_CAPACITY ## the sprayer sets it from the tank_capacity stat
-var held := {} ## {material: {"amount": int, "state": Dictionary}}
+var layers: Array[Dictionary] = [] ## [{material: int, amount: int, state: Dictionary}], 0 oldest -> -1 active tip
+var held := {} ## {material: {"amount": int, "state": Dictionary}} legacy summary mirrored from `layers`
 var carry := {} ## {material: float} the fraction of a unit left over from the last dig
 
 
@@ -46,34 +47,57 @@ func dominant() -> int:
 	return best
 
 
-## Adds up to `n` units (capped at `capacity`) of `m` carrying state `s`. When room is short, other materials lose
-## units in proportion to their amounts first, then `m` itself if needed, blending `m`'s state by amounts.
+func clear() -> void:
+	layers.clear()
+	held.clear()
+	carry.clear()
+
+
+func top_layer() -> Dictionary:
+	return {} if layers.is_empty() else layers[-1]
+
+
+func stack_layers() -> Array[Dictionary]:
+	return layers
+
+
+## Adds up to `n` units (capped at `capacity`) of `m` carrying state `s` onto the top of the stack. When room is short,
+## the oldest bottom layers lose units first; if the top layer is already `m`, its state blends weighted by amounts.
 ## Returns units taken.
 func fill(m: int, s: Dictionary, n: int) -> int:
 	var taken := mini(n, capacity)
 	if m < 0 or taken <= 0:
 		return 0
-	var short := maxi(total() + taken - capacity, 0)
-	if short > 0:
-		_displace(m, short)
-	if not held.has(m):
+	var overflow := total() + taken - capacity
+	while overflow > 0 and not layers.is_empty():
+		var bottom: Dictionary = layers[0]
+		var bottom_amt := int(bottom.amount)
+		if bottom_amt <= overflow:
+			overflow -= bottom_amt
+			layers.pop_front()
+		else:
+			bottom.amount = bottom_amt - overflow
+			overflow = 0
+	if not layers.is_empty() and int(layers[-1].material) == m:
+		var top: Dictionary = layers[-1]
+		var old := int(top.amount)
+		var w_old := float(old) / float(old + taken)
+		var state: Dictionary = top.state
+		for f in FIELDS:
+			var d := _default_field(f)
+			state[f] = float(state.get(f, d)) * w_old + float(s.get(f, d)) * (1.0 - w_old)
+		top.amount = old + taken
+	else:
 		var state := {}
 		for f in FIELDS:
 			state[f] = float(s.get(f, _default_field(f)))
-		held[m] = {"amount": taken, "state": state}
-		return taken
-	var old: int = held[m].amount
-	var w_old := float(old) / float(old + taken)
-	var state: Dictionary = held[m].state
-	for f in FIELDS:
-		var d := _default_field(f)
-		state[f] = float(state.get(f, d)) * w_old + float(s.get(f, d)) * (1.0 - w_old)
-	held[m].amount = old + taken
+		layers.append({"material": m, "amount": taken, "state": state})
+	_sync_held()
 	return taken
 
 
 ## Stores `volume` m3 of `m` as whole units (a fraction of one is carried to the next dig). When room is short,
-## existing units are displaced.
+## oldest bottom layers are trimmed.
 func store(m: int, s: Dictionary, volume: float) -> Dictionary:
 	var whole := float(carry.get(m, 0.0)) + volume / UNIT_VOLUME
 	var units := floori(whole)
@@ -83,117 +107,85 @@ func store(m: int, s: Dictionary, volume: float) -> Dictionary:
 	return {"gained": gained, "displaced": maxi(before + gained - total(), 0)}
 
 
-## Removes up to `n` units of `m`. Returns units taken.
+## Removes up to `n` units of `m`, topmost layer downward. Returns units taken.
 func take(m: int, n: int) -> int:
-	if not held.has(m) or n <= 0:
+	if n <= 0:
 		return 0
-	var taken := mini(n, int(held[m].amount))
-	held[m].amount -= taken
-	if held[m].amount <= 0:
-		held.erase(m)
-		carry.erase(m)
+	var remaining := n
+	var taken := 0
+	var i := layers.size() - 1
+	while i >= 0 and remaining > 0:
+		var layer: Dictionary = layers[i]
+		if int(layer.material) == m:
+			var amt := int(layer.amount)
+			var use := mini(amt, remaining)
+			taken += use
+			remaining -= use
+			if use >= amt:
+				layers.remove_at(i)
+			else:
+				layer.amount = amt - use
+		i -= 1
+	if taken > 0:
+		_sync_held()
 	return taken
 
 
-## Pays `n` units: from `first` first, then from other materials picked by weight. Fewer when the tank runs out.
-func take_any(n: int, first: int, rng: RandomNumberGenerator) -> int:
+## Pays `n` units: from `first` (topmost downward) first, then from the current top layer downward.
+func take_any(n: int, first: int, _rng: RandomNumberGenerator) -> int:
 	var paid := take(first, n)
-	while paid < n and not empty():
-		paid += take(_pick(rng), n - paid)
+	while paid < n and not layers.is_empty():
+		var top: Dictionary = layers[-1]
+		var amt := int(top.amount)
+		var need := n - paid
+		if amt <= need:
+			paid += amt
+			layers.pop_back()
+		else:
+			top.amount = amt - need
+			paid += need
+	if paid > 0:
+		_sync_held()
 	return paid
 
 
-## One unit drawn at random in proportion to what is held: {"material", "state"}, {} when empty.
-func draw(rng: RandomNumberGenerator) -> Dictionary:
-	if empty():
+## Pops one unit from the active nozzle tip: {"material", "state"}, {} when empty.
+func draw(_rng: RandomNumberGenerator) -> Dictionary:
+	if layers.is_empty():
 		return {}
-	var m := _pick(rng)
-	var out := {"material": m, "state": (held[m].state as Dictionary).duplicate()}
-	take(m, 1)
+	var top: Dictionary = layers[-1]
+	var out := {"material": int(top.material), "state": (top.state as Dictionary).duplicate()}
+	var left := int(top.amount) - 1
+	if left <= 0:
+		layers.pop_back()
+	else:
+		top.amount = left
+	_sync_held()
 	return out
 
 
-func _displace(keep: int, amount: int) -> void:
-	var other_total := 0
-	var max_amt := 0
-	var others: Array[int] = []
-	for k: int in held:
-		if k != keep:
-			var amt := int(held[k].amount)
-			others.append(k)
-			other_total += amt
-			max_amt = maxi(max_amt, amt)
-	var drop_other := mini(amount, other_total)
-	if drop_other > 0:
-		if drop_other >= other_total:
-			for k: int in others:
-				held.erase(k)
-				carry.erase(k)
-		else:
-			_displace_proportional(others, other_total, max_amt, drop_other)
-	var drop_self := amount - drop_other
-	if drop_self > 0 and held.has(keep):
-		var left_self := int(held[keep].amount) - drop_self
-		if left_self <= 0:
-			held.erase(keep)
-			carry.erase(keep)
-		else:
-			held[keep].amount = left_self
-
-
-func _displace_proportional(others: Array[int], other_total: int, max_amt: int, drop_other: int) -> void:
-	var entries: Array[Dictionary] = []
-	var sum_drops := 0
-	var exact_int := drop_other <= 2_000_000_000 and max_amt <= 2_000_000_000
-	for k: int in others:
-		var amt := int(held[k].amount)
-		var drop := 0
-		var rem := 0.0
-		if exact_int:
-			var prod := drop_other * amt
-			drop = prod / other_total
-			rem = float(prod % other_total)
-		else:
-			var exact := float(drop_other) * (float(amt) / float(other_total))
-			drop = mini(floori(exact), amt)
-			rem = exact - float(drop)
-		sum_drops += drop
-		entries.append({"mat": k, "amt": amt, "drop": drop, "rem": rem})
-	var left := drop_other - sum_drops
-	if left > 0:
-		entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.rem) > float(b.rem))
-		while left > 0:
-			for e: Dictionary in entries:
-				if left == 0:
-					break
-				if int(e.drop) < int(e.amt):
-					e.drop = int(e.drop) + 1
-					left -= 1
-	elif left < 0:
-		entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.rem) < float(b.rem))
-		while left < 0:
-			for e: Dictionary in entries:
-				if left == 0:
-					break
-				if int(e.drop) > 0:
-					e.drop = int(e.drop) - 1
-					left += 1
-	for e: Dictionary in entries:
-		var left_amt := int(e.amt) - int(e.drop)
-		if left_amt <= 0:
-			held.erase(e.mat)
-			carry.erase(e.mat)
-		else:
-			held[e.mat].amount = left_amt
-
-
-func _pick(rng: RandomNumberGenerator) -> int:
-	var at := mini(int(rng.randf() * float(total())), total() - 1)
-	for m: int in held:
-		at -= int(held[m].amount)
-		if at < 0:
-			return m
-	return dominant()
+## Rebuilds `held` from `layers` (summing amounts and blending states of repeated materials) and drops stale carries.
+func _sync_held() -> void:
+	held.clear()
+	for layer: Dictionary in layers:
+		var m := int(layer.material)
+		var amt := int(layer.amount)
+		if amt <= 0:
+			continue
+		if not held.has(m):
+			held[m] = {"amount": amt, "state": (layer.state as Dictionary).duplicate()}
+			continue
+		var old := int(held[m].amount)
+		var w_old := float(old) / float(old + amt)
+		var state: Dictionary = held[m].state
+		var layer_state: Dictionary = layer.state
+		for f in FIELDS:
+			var d := _default_field(f)
+			state[f] = float(state.get(f, d)) * w_old + float(layer_state.get(f, d)) * (1.0 - w_old)
+		held[m].amount = old + amt
+	for m: int in carry.keys():
+		if not held.has(m):
+			carry.erase(m)
 
 
 static func _default_field(f: StringName) -> float:

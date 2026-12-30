@@ -102,9 +102,41 @@ Array CityTerrainGenerator::get_chest_spots() const {
 		d["at"] = Vector3(s.pos.x, s.pos.y, s.pos.z);
 		d["tier"] = chest_tier_name(s.tier);
 		d["buried"] = s.buried;
+		d["lock_mode"] = (int)s.lock_mode;
 		d["yaw"] = s.yaw;
 		d["tilt"] = Vector2(s.tilt_x, s.tilt_z);
 		d["poi_index"] = s.poi_index;
+		out.push_back(d);
+	}
+	return out;
+}
+
+static StringName challenge_kind_name(dkv::CityChallengeAnchor::Kind k) {
+	switch (k) {
+		case dkv::CityChallengeAnchor::CRANE: return StringName("crane");
+		case dkv::CityChallengeAnchor::SEA_CAVE: return StringName("sea_cave");
+		case dkv::CityChallengeAnchor::VAULT: return StringName("vault");
+		case dkv::CityChallengeAnchor::CHASM: return StringName("chasm");
+		case dkv::CityChallengeAnchor::STEAM_SHAFT: return StringName("steam_shaft");
+		case dkv::CityChallengeAnchor::CARGO_HOLD: return StringName("cargo_hold");
+		case dkv::CityChallengeAnchor::ICE_LOCK: return StringName("ice_lock");
+		case dkv::CityChallengeAnchor::WALL_TUNNEL: return StringName("wall_tunnel");
+		case dkv::CityChallengeAnchor::SKYLIGHT_VAULT: return StringName("skylight_vault");
+		case dkv::CityChallengeAnchor::ELECTRIC_CAGE: return StringName("electric_cage");
+		case dkv::CityChallengeAnchor::SHOWCASE_BAY: return StringName("showcase_bay");
+		default: return StringName("unknown");
+	}
+}
+
+Array CityTerrainGenerator::get_challenge_anchors() const {
+	Array out;
+	for (const dkv::CityChallengeAnchor &a : get_city().challenge_anchors) {
+		Dictionary d;
+		d["pos"] = Vector3(a.pos.x, a.pos.y, a.pos.z);
+		d["approach"] = Vector3(a.approach.x, a.approach.y, a.approach.z);
+		d["kind"] = challenge_kind_name(a.kind);
+		d["poi_index"] = a.poi_index;
+		d["chest_index"] = a.chest_index;
 		out.push_back(d);
 	}
 	return out;
@@ -168,6 +200,7 @@ void CityTerrainGenerator::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_starter_pier_yaw"), &CityTerrainGenerator::get_starter_pier_yaw);
 	ClassDB::bind_method(D_METHOD("get_spawn_points", "kind"), &CityTerrainGenerator::get_spawn_points);
 	ClassDB::bind_method(D_METHOD("get_chest_spots"), &CityTerrainGenerator::get_chest_spots);
+	ClassDB::bind_method(D_METHOD("get_challenge_anchors"), &CityTerrainGenerator::get_challenge_anchors);
 	ClassDB::bind_method(D_METHOD("get_feature_points", "kind"), &CityTerrainGenerator::get_feature_points);
 	ClassDB::bind_method(D_METHOD("get_pois"), &CityTerrainGenerator::get_pois);
 	ClassDB::bind_method(D_METHOD("get_towers"), &CityTerrainGenerator::get_towers);

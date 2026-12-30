@@ -7,13 +7,13 @@
 
 using namespace dkv::chem;
 
-// Frost, 0..1: the frozen state of any solid. Cold grows it, twice as fast on a wet cell, whose water it uses up as it
+// Frost, 0..1: the frozen state of any solid. Cold grows it, 3.5x as fast on a wet cell, whose water it uses up as it
 // reaches 1; it thaws in about THAW seconds at rest and faster in heat, back into wetness. A frosted cell cannot burn
 // and puts out a fire in it; a frosted wet cell stops conducting (40_charge). A material may turn into another when
 // fully frosted (wet concrete cracking to rubble, rubble freezing hard).
 static const float GROW = 0.5f;           // per second, at COLD_SPAN below zero or colder
 static const float COLD_SPAN = 30.0f;     // degrees below zero for the full rate
-static const float WET_GROW = 2.0f;       // a wet cell's water freezes into it this much faster
+static const float WET_GROW = 3.5f;       // a wet cell's water freezes into it this much faster
 static const float THAW = 40.0f;          // seconds to thaw from 1 at rest
 static const float MELT_RATE = 0.2f;      // per second, at MELT_SPAN above MELT_FROM
 static const float MELT_FROM = 25.0f;     // degrees: heat beyond a warm day melts it faster
