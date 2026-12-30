@@ -102,12 +102,15 @@ func _find() -> void:
 		var pk := node as Pickup
 		if pk != null and is_instance_valid(pk) and not pk.is_queued_for_deletion():
 			targets.append(pk)
+	var fragment_pulled := {} ## Pickup targets already pulled by a loose charged fragment
 	for m in sources:
 		var q := city.bodies.fragment_of(m).get_charge()
 		for t in targets:
 			if t == m or t.global_position.distance_to(m.global_position) > REACH:
 				continue
 			_pulls.append([m, t, q])
+			if t is Pickup:
+				fragment_pulled[t] = true
 	_sample_static_sources(targets)
 	if _static_cells.is_empty():
 		return
@@ -116,6 +119,9 @@ func _find() -> void:
 		var best_score := 0.0
 		var best_pos := Vector3.ZERO
 		var best_q := 0.0
+		var best_built_score := 0.0
+		var best_built_pos := Vector3.ZERO
+		var best_built_q := 0.0
 		var t_pos := t.global_position
 		for cell: Vector3i in _static_cells:
 			var pos := Vector3(cell)
@@ -124,11 +130,18 @@ func _find() -> void:
 				continue
 			var q := float(_static_cells[cell])
 			var score := q / maxf(dist_sq, 1.0)
-			if score > best_score:
+			if city.built != null and city.built.has(pos):
+				if score > best_built_score:
+					best_built_score = score
+					best_built_pos = pos
+					best_built_q = q
+			elif score > best_score:
 				best_score = score
 				best_pos = pos
 				best_q = q
-		if best_score > 0.0:
+		if best_built_score > 0.0:
+			_pulls.append([best_built_pos, t, best_built_q])
+		elif best_score > 0.0 and not (t is Pickup and fragment_pulled.has(t)):
 			_pulls.append([best_pos, t, best_q])
 
 
