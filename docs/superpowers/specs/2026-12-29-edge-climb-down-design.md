@@ -19,13 +19,14 @@ Success: a player standing near any real drop-off can deliberately mount down on
 ### Goals
 - **`Ctrl` (`dive`) edge mount-down while grounded:** Pressing `Ctrl` near a drop-off runs a short, physics-integrated reverse-mantle over the lip and latches directly onto the climbable face below (including slight overhangs and bobbing `RigidBody3D` rafts).
 - **Fixed *PEAK*-style mid-air edge catch:** Walking or backing off an edge and pressing `Space` in mid-air reliably catches a wall—even when holding `S` or looking downward at the face—whenever not spraying/siphoning or rising upward.
+- ***PEAK*-style fast slide-down (`S` while climbing):** Holding `S` on a wall accelerates into a fast controlled slide-down at `3×` climb speed (`~6.6 m/s`, matching *PEAK*'s `wallUp * -3.0` descent in `CharacterClimbing.GetRequestedPostition`), with smooth slide camera feel instead of frantic step-bobbing.
 - **No forced camera rotation (User-Decided):** Mounting down over an edge leaves the player's camera yaw and pitch untouched; the player turns with the mouse whenever they want.
-- **Aligned design docs:** Sync the `Ctrl` edge mount-down control in `docs/design-docs/flooded_city_tower_gdd.md` and `docs/design-docs/balancing-and-pacing.md`.
+- **Aligned design docs:** Sync `Ctrl` edge mount-down and fast slide-down in `docs/design-docs/flooded_city_tower_gdd.md` and `docs/design-docs/balancing-and-pacing.md`.
 
 ### Non-Goals
 - No extended horizontal spraying ("sneak-and-build") changes (tabled for a separate design).
 - No new input actions in `project.godot` (reuses `dive` / `Ctrl`, currently unused in `WALK`).
-- No changes to existing wall climb-down speed (`CLIMB_DOWN_SPEED = 2.6 m/s`), directional lunge rules, grip refill, or HUD/Crosshair layout *(agent call — keep scope tight)*.
+- No changes to directional lunge rules, grip refill, or HUD/Crosshair layout *(agent call — keep scope tight)*.
 - No tests (per `AGENTS.md`, no tests are allowed in this repository).
 
 ### Anti-Goals
@@ -83,10 +84,16 @@ Success: a player standing near any real drop-off can deliberately mount down on
   - Keep floor-latch rules unchanged (`on_floor` still requires `W + Space` and `look_pitch > MAX_LATCH_DOWN_PITCH`) so jump-and-spray pillaring from the ground stays 100% protected.
   - Existing fall-catch speed/grip gate (`CATCH_FREE_SPEED = 4.0`, `MAX_CATCH_SPEED = 13.5`) continues to govern high-speed mid-air catches unchanged.
 
-### 5.3 Files Touched
-- `game/player/climb.gd` — edge mount-down probe, reverse-mantle transition into `_enter_climb()`, `_drop_armed` guard, and relaxed airborne catch rules.
+### 5.3 *PEAK*-Style Fast Slide-Down (`game/player/climb.gd`)
+- **Speed & control:** Raise `CLIMB_DOWN_SPEED` from `2.6 m/s` to `6.6 m/s` (`3.0 × CLIMB_SPEED`, directly matching *PEAK*'s `wallUp * -3.0` when holding `S` in `CharacterClimbing.GetRequestedPostition`), scaled proportionally by `m.y` so analog/brief taps stay controllable and `CLIMB_ACCEL` (`18.0 m/s²`) gives a ~`0.37 s` smooth ramp-up and brake when releasing `S`.
+- **Grip & slickness *(agent call)*:** Keeps standard active-climb grip drain (`CLIMB_DRAIN` × angle/slip multipliers), which matches *PEAK* and naturally makes descending `3×` more grip-efficient per meter (`~60 m` per bar) than climbing up, while still allowing slick/glass surfaces to stack their extra slide velocity cleanly.
+- **Safe landing & wall-wrap:** Because `total_step` is subdivided by `SUBSTEP_MAX = 0.18 m`, sliding down at `6.6 m/s` (~`0.11 m/frame` at 60 Hz) still tracks rough voxel faces cleanly and exits safely to `WALK` (with `peak_y` reset, zero fall damage) upon hitting a walkable floor/ledge.
+- **Camera feel *(agent call)*:** Suppress the alternating hand-over-hand `climb_bob` while actively sliding down (`m.y > 0.25` and moving downward) so it never oscillates frantically at 12 steps/s; instead apply a subtle downward slide feel (light FOV widen ~`+2.0°` + mild low-amplitude slide rumble on `climb_shudder` or `climb_bob` channel) that fades out smoothly on braking.
+
+### 5.4 Files Touched
+- `game/player/climb.gd` — edge mount-down probe, reverse-mantle transition into `_enter_climb()`, `_drop_armed` guard, relaxed airborne catch rules, and `3×` fast slide-down (`CLIMB_DOWN_SPEED = 6.6`) with smooth slide camera feel.
 - `game/player/player.gd` — no structural changes needed unless a tiny hook is cleaner (e.g., `try_wall()` already runs in `_walk()` before jump and `is_mantling()` already gates `_physics_process`).
-- `docs/design-docs/flooded_city_tower_gdd.md` & `docs/design-docs/balancing-and-pacing.md` — add `Ctrl` edge mount-down to the movement controls summary.
+- `docs/design-docs/flooded_city_tower_gdd.md` & `docs/design-docs/balancing-and-pacing.md` — add `Ctrl` edge mount-down and fast `S` slide-down to the movement controls summary.
 
 ---
 
