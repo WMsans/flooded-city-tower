@@ -5,10 +5,11 @@ extends Node3D
 
 const MIST_SHADER := preload("res://game/look/atmosphere/shaders/soft_mist.gdshader")
 const STREAK_SHADER := preload("res://game/look/atmosphere/shaders/soft_streak.gdshader")
+const VEFECTS_WIND_FLOWS_FAST := preload("res://addons/Vefects/Wind VFX/VFX/Particles/VFX_Wind_Flows_02_Fast.tscn")
+const VEFECTS_WIND_DUST := preload("res://addons/Vefects/Wind VFX/VFX/Particles/VFX_Wind_Dust_Specs_01.tscn")
 
 const TEX_RAIN := preload("res://game/look/atmosphere/textures/rain_streak.png")
 const TEX_SNOW := preload("res://game/look/atmosphere/textures/snow_soft.png")
-const TEX_WISP := preload("res://game/look/atmosphere/textures/wind_wisp.png")
 const TEX_DUST := preload("res://game/look/atmosphere/textures/dust_mote.png")
 const TEX_BILLOW_SOFT := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
 const TEX_WISP_A := preload("res://game/look/atmosphere/textures/wisp_noise_a.png")
@@ -22,13 +23,23 @@ const SPLASH_RADIUS := 18.0
 const SPLASH_LIFE := 0.48
 const SPLASH_TICK := 0.045
 const SNOW_AMOUNT := 360
-const SPINDRIFT_AMOUNT := 88
-const WIND_MOTE_AMOUNT := 110
 const FOG_WISP_AMOUNT := 38
 const SURGE_STEAM_AMOUNT := 84
 const HEAT_DUST_AMOUNT := 90
 const DEBRIS_ASH_AMOUNT := 110
 const ACTIVE_EPS := 0.01
+const WIND_FX_SCALE := 0.5
+const WIND_FLOW_ALPHA_BOOST := 3.0
+const WIND_DUST_ALPHA_BOOST := 1.6
+
+class VefectsFx:
+	var root: Node3D
+	var particles: GPUParticles3D
+	var proc: ShaderMaterial
+	var base_a := Vector4(1.0, 1.0, 1.0, 1.0)
+	var base_b := Vector4(1.0, 1.0, 1.0, 1.0)
+	var alpha_boost := 1.0
+	var showing := false
 
 const SPLASH_SHADER_CODE := """
 shader_type spatial;
@@ -94,14 +105,11 @@ var _splash_cursor := 0
 var _snow_motes: GPUParticles3D
 var _snow_proc: ParticleProcessMaterial
 var _snow_mat: ShaderMaterial
-var _spindrift: GPUParticles3D
-var _spindrift_proc: ParticleProcessMaterial
-var _spindrift_mat: ShaderMaterial
+var _spindrift_flows: VefectsFx
 
-# Wind motes
-var _wind_motes: GPUParticles3D
-var _wind_proc: ParticleProcessMaterial
-var _wind_mat: ShaderMaterial
+# Wind
+var _wind_flows: VefectsFx
+var _wind_dust: VefectsFx
 
 # Fog wisps
 var _fog_wisps: GPUParticles3D
@@ -169,12 +177,15 @@ func clear() -> void:
 	_splash_accum = 0.0
 	if _built:
 		for node in [
-			_rain_streaks, _rain_mist, _snow_motes, _spindrift,
-			_wind_motes, _fog_wisps, _surge_steam, _heat_dust, _debris_ash
+			_rain_streaks, _rain_mist, _snow_motes,
+			_fog_wisps, _surge_steam, _heat_dust, _debris_ash
 		]:
 			if node != null:
 				node.emitting = false
 				node.visible = false
+		_clear_vefects(_spindrift_flows)
+		_clear_vefects(_wind_flows)
+		_clear_vefects(_wind_dust)
 		if _splash_node != null and _splash_mm != null:
 			_splash_node.visible = false
 			for i in _rings.size():
@@ -254,28 +265,13 @@ func _ensure_built() -> void:
 	_snow_mat = _make_streak_mat(TEX_SNOW, Color(0.95, 0.98, 1.0), 0.14, 0.14, 0.0, 0.55, 0.78, 1)
 	_snow_motes = _make_particles(&"SnowMotes", SNOW_AMOUNT, 4.2, _snow_proc, _snow_mat)
 
-	# Spindrift low-altitude blowing snow mist
-	_spindrift_proc = _make_box_proc(Vector3(20.0, 2.4, 20.0), Vector3.RIGHT, 5.5, 11.5, 5.0, 9.5, mist_ramp)
-	_spindrift_proc.spread = 24.0
-	_spindrift_proc.gravity = Vector3(0.0, -0.25, 0.0)
-	_spindrift_proc.angle_min = -180.0
-	_spindrift_proc.angle_max = 180.0
-	_spindrift_proc.scale_curve = _make_scale_curve(0.65, 1.10, 1.45)
-	_spindrift_proc.turbulence_enabled = true
-	_spindrift_proc.turbulence_noise_strength = 0.65
-	_spindrift_proc.turbulence_noise_scale = 2.6
-	_spindrift_mat = _make_mist_mat(
-		TEX_BILLOW_SOFT, TEX_WISP_A, Vector2(0.09, -0.02), Vector2(0.05, 0.015),
-		Color(0.76, 0.86, 0.96), Color(0.96, 0.98, 1.0), Color(1.0, 1.0, 1.0),
-		0.26, 0.48, 0.09, 2.6, 1
-	)
-	_spindrift = _make_particles(&"Spindrift", SPINDRIFT_AMOUNT, 2.4, _spindrift_proc, _spindrift_mat)
+	# Spindrift wind ribbons
+	_spindrift_flows = _make_vefects(VEFECTS_WIND_FLOWS_FAST, &"SpindriftFlows", WIND_FLOW_ALPHA_BOOST)
 
-	# Wind motes / sea spray wisps
-	_wind_proc = _make_box_proc(Vector3(18.0, 9.0, 18.0), Vector3.RIGHT, 8.0, 16.0, 0.75, 1.45, streak_ramp)
-	_wind_proc.spread = 14.0
-	_wind_mat = _make_streak_mat(TEX_WISP, Color(0.88, 0.94, 0.98), 0.22, 2.1, 1.0, 0.15, 0.42, 1)
-	_wind_motes = _make_particles(&"WindMotes", WIND_MOTE_AMOUNT, 1.65, _wind_proc, _wind_mat)
+	# Tempest wind flows and dust specks
+	_wind_flows = _make_vefects(VEFECTS_WIND_FLOWS_FAST, &"WindFlows", WIND_FLOW_ALPHA_BOOST)
+	_wind_dust = _make_vefects(VEFECTS_WIND_DUST, &"WindDust", WIND_DUST_ALPHA_BOOST)
+	_wind_dust.particles.preprocess = 8.0
 
 	# Fog parallax wisps
 	_fog_proc = _make_box_proc(Vector3(26.0, 9.0, 26.0), Vector3.RIGHT, 0.45, 1.15, 14.0, 24.0, mist_ramp)
@@ -397,39 +393,24 @@ func _update_snow(s: AtmosphereState, wdir: Vector3, squall: float, wind_atten: 
 
 	var spk := clampf(spin_w * lerpf(0.45, 1.0, squall * squall) * wind_atten, 0.0, 1.0)
 	var show_spin := spk > ACTIVE_EPS
-	_spindrift.visible = show_spin
-	_spindrift.emitting = show_spin
-	if show_spin:
-		_spindrift.amount_ratio = clampf(spk, 0.06, 1.0)
-		_spindrift.speed_scale = lerpf(0.8, 1.65, squall)
-		_spindrift_proc.direction = wdir
-		_set_world_pos(_spindrift, Vector3(s.cam_pos.x, maxf(s.flood_level + 1.4, s.cam_pos.y - 0.6), s.cam_pos.z))
-		var spin_day := _daylight_mul(s)
-		_spindrift_mat.set_shader_parameter(&"base_color", Color(0.76, 0.86, 0.96).lerp(s.fog_world_color, 0.30) * spin_day)
-		_spindrift_mat.set_shader_parameter(&"lit_color", Color(0.96, 0.98, 1.0).lerp(s.fog_world_color, 0.20) * spin_day)
-		_spindrift_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(Color(0.94, 0.98, 1.0), 0.35) * spin_day)
-		_spindrift_mat.set_shader_parameter(&"scroll_speed", Vector2(lerpf(0.07, 0.16, squall), -0.02))
-		_spindrift_mat.set_shader_parameter(&"opacity", clampf(0.36 * spk, 0.0, 0.52))
-		_spindrift_mat.set_shader_parameter(&"flood_y", s.flood_level)
-		_push_shelter(_spindrift_mat, s.shelter)
+	var spin_day := _daylight_mul(s)
+	var spin_tint := Color(0.82 * spin_day, 0.90 * spin_day, spin_day, 1.0)
+	_apply_vefects(_spindrift_flows, show_spin, _wind_anchor(s.cam_pos, WIND_FX_SCALE), wdir, WIND_FX_SCALE,
+		clampf(spk, 0.06, 1.0), lerpf(0.8, 1.7, squall), spin_tint)
 
 
 func _update_wind_motes(s: AtmosphereState, wdir: Vector3, wind_speed: float, squall: float,
 		wind_atten: float, w: float) -> void:
 	var k := clampf(w * wind_atten, 0.0, 1.0)
 	var show := k > ACTIVE_EPS
-	_wind_motes.visible = show
-	_wind_motes.emitting = show
-	if not show:
-		return
-	_wind_motes.amount_ratio = clampf(k, 0.05, 1.0)
-	_wind_motes.speed_scale = clampf(lerpf(0.6, 1.45, wind_speed / 22.0 + squall * 0.35), 0.5, 1.8)
-	_wind_proc.direction = wdir
-	_set_world_pos(_wind_motes, s.cam_pos)
-	_wind_mat.set_shader_parameter(&"fall_dir", wdir)
-	_wind_mat.set_shader_parameter(&"opacity", clampf(0.45 * k, 0.0, 0.75))
-	_wind_mat.set_shader_parameter(&"flood_y", s.flood_level)
-	_push_shelter(_wind_mat, s.shelter)
+	var day := _daylight_mul(s)
+	var warm_tint := Color(0.96 * day, 0.88 * day, 0.74 * day, 1.0)
+	var anchor := _wind_anchor(s.cam_pos, WIND_FX_SCALE)
+	var gust := clampf(wind_speed / 26.0 + squall * 0.3, 0.0, 1.0)
+	_apply_vefects(_wind_flows, show, anchor, wdir, WIND_FX_SCALE, clampf(k, 0.05, 1.0),
+		lerpf(0.7, 1.7, gust), warm_tint)
+	_apply_vefects(_wind_dust, show, anchor, wdir, WIND_FX_SCALE, clampf(k, 0.08, 1.0),
+		lerpf(0.8, 1.3, gust), warm_tint)
 
 
 func _update_fog_wisps(s: AtmosphereState, wdir: Vector3, w: float) -> void:
@@ -566,6 +547,70 @@ func _set_world_pos(node: Node3D, p: Vector3) -> void:
 		node.global_position = p
 	else:
 		node.position = p
+
+
+func _make_vefects(scene: PackedScene, node_name: StringName, alpha_boost: float) -> VefectsFx:
+	var fx := VefectsFx.new()
+	fx.alpha_boost = alpha_boost
+	fx.root = scene.instantiate() as Node3D
+	fx.root.name = node_name
+	fx.root.top_level = true
+	fx.root.visible = false
+	fx.particles = _find_particles(fx.root)
+	fx.particles.emitting = false
+	fx.proc = fx.particles.process_material.duplicate() as ShaderMaterial
+	fx.particles.process_material = fx.proc
+	fx.proc.set_shader_parameter(&"world_space", false)
+	fx.base_a = fx.proc.get_shader_parameter(&"start_color_a")
+	fx.base_b = fx.proc.get_shader_parameter(&"start_color_b")
+	add_child(fx.root)
+	return fx
+
+
+func _find_particles(node: Node) -> GPUParticles3D:
+	if node is GPUParticles3D:
+		return node as GPUParticles3D
+	for child in node.get_children():
+		var found := _find_particles(child)
+		if found != null:
+			return found
+	return null
+
+
+func _apply_vefects(fx: VefectsFx, show: bool, pos: Vector3, wdir: Vector3, scale: float, density: float,
+		speed: float, tint: Color) -> void:
+	if fx == null:
+		return
+	fx.root.visible = show
+	if show != fx.showing:
+		fx.showing = show
+		fx.particles.emitting = show
+		if show:
+			fx.particles.restart()
+	if not show:
+		return
+	var basis := Basis.looking_at(wdir, Vector3.UP).scaled(Vector3.ONE * scale)
+	fx.root.global_transform = Transform3D(basis, pos)
+	fx.particles.amount_ratio = clampf(density, 0.02, 1.0)
+	fx.particles.speed_scale = clampf(speed, 0.25, 2.5)
+	var a := fx.base_a
+	var b := fx.base_b
+	fx.proc.set_shader_parameter(&"start_color_a",
+		Vector4(a.x * tint.r, a.y * tint.g, a.z * tint.b, clampf(a.w * tint.a * fx.alpha_boost, 0.0, 1.0)))
+	fx.proc.set_shader_parameter(&"start_color_b",
+		Vector4(b.x * tint.r, b.y * tint.g, b.z * tint.b, clampf(b.w * tint.a * fx.alpha_boost, 0.0, 1.0)))
+
+
+func _clear_vefects(fx: VefectsFx) -> void:
+	if fx == null:
+		return
+	fx.particles.emitting = false
+	fx.root.visible = false
+	fx.showing = false
+
+
+static func _wind_anchor(cam: Vector3, scale: float) -> Vector3:
+	return Vector3(cam.x, cam.y - 10.0 * scale, cam.z)
 
 
 func _make_particles(node_name: StringName, amount: int, life: float,
