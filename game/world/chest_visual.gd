@@ -1,18 +1,18 @@
 class_name ChestVisual
-## Builds normalized, cel-safe low-poly treasure chests from the imported FBX models (`ChestV1/V2/V3.fbx`),
-## handling tier palettes, hinged lids (`_Top`), locks (`_Lock`), loot (`_Loot`), popped relic emblems, and
-## distant static proxies. Every opaque material keeps `roughness = 0.85` (below `leaf_seed.glsl`'s 0.91 mask).
+extends Node3D
+## Scene-authored relic chest visual: one scene per imported FBX (`game/world/chest/ChestV1/V2/V3.tscn`)
+## bakes the scaled model, tier palette materials, rare-chest `RareGlint` particles, and per-model numbers
+## (`emblem_rest_y`, `emblem_pop_y`, `collider_size`). Runtime picks the scene for the relic's tier, applies
+## the tier palette to the authored materials, and exposes lid/lock/loot/glint handles + proxy visibility.
+## Every opaque material keeps `roughness = 0.85` (below `leaf_seed.glsl`'s 0.91 mask).
 
-const CHEST_V1 := preload("res://game/world/chest/ChestV1.fbx")
-const CHEST_V2 := preload("res://game/world/chest/ChestV2.fbx")
-const CHEST_V3 := preload("res://game/world/chest/ChestV3.fbx")
-const PALETTE_TEX := preload("res://game/world/chest/PolyPack_Main1.png")
+const CHEST_COMMON := preload("res://game/world/chest/ChestV1.tscn")
+const CHEST_UNCOMMON := preload("res://game/world/chest/ChestV2.tscn")
+const CHEST_RARE := preload("res://game/world/chest/ChestV3.tscn")
 
 const PROXY_RANGE := 110.0 ## m visible chests stay readable across bays (zero proxies for buried chests)
 const PROXY_FADE_MARGIN := 20.0
-const GLINT_RANGE := 18.0 ## m close-range subtle sparkle for Rare chests (no sky pillar)
 const OPEN_ANGLE := -1.885 ## rad (-108 deg around +X swings the +Z lid front cleanly up and back)
-const CEL_ROUGHNESS := 0.85 ## strictly < 0.91 so CelEffect leaf_seed.glsl never treats chests as foliage
 
 const TIER_TINT := {
 	&"common": Color(1.0, 0.98, 0.94),
@@ -22,71 +22,24 @@ const TIER_TINT := {
 	&"starter": Color(1.0, 0.56, 0.48),
 }
 
+@export var emblem_rest_y := 0.42
+@export var emblem_pop_y := 1.12
+@export var collider_size := Vector3(1.00, 0.66, 0.71)
 
-## Builds a chest visual tree for `relic`. Returns `{root, lid_hinge, lock, loot, emblem, glint, closed_angle, open_angle, emblem_rest_y, emblem_pop_y, collider_size}`.
-static func build(relic: Relic, proxy_only := false) -> Dictionary:
-	var root := Node3D.new()
-	root.name = &"ChestVisual"
+var style: StringName = &"common"
+var lid_hinge: Node3D
+var lock: Node3D
+var loot: Node3D
+var glint: GPUParticles3D
 
-	var style := _style_for(relic)
-	var scene: PackedScene = _scene_for(style)
-	var inst := scene.instantiate() as Node3D
-	inst.name = &"Model"
 
-	var uniform_scale := 1.25 if scene == CHEST_V3 else 1.35
-	var center_offset := _base_center_xz(inst)
-	inst.scale = Vector3.ONE * uniform_scale
-	inst.position = Vector3(-center_offset.x * uniform_scale, 0.0, -center_offset.y * uniform_scale)
-	root.add_child(inst)
-
-	var lid := _find_suffix(inst, "_Top") as Node3D
-	var lock := _find_suffix(inst, "_Lock") as Node3D
-	var loot := _find_suffix(inst, "_Loot") as Node3D
-	if loot != null:
-		loot.visible = false
-
-	var body_mat := _make_material(TIER_TINT.get(style, Color.WHITE), Color.BLACK, 0.0)
-	var accent_mat := body_mat
-	if style == &"chaotic":
-		accent_mat = _make_material(Color(0.72, 0.34, 0.88), Color(0.70, 0.20, 0.88), 0.85)
-	elif style == &"starter":
-		accent_mat = _make_material(Color(1.0, 0.42, 0.30), Color(0.95, 0.30, 0.18), 0.35)
-
-	_apply_materials(inst, body_mat, accent_mat, lock, proxy_only)
-
-	var emblem: Node3D = null
-	var glint: GPUParticles3D = null
-	var rest_y := 0.55 if scene == CHEST_V3 else 0.42
-	var pop_y := 1.30 if scene == CHEST_V3 else 1.12
-	if not proxy_only:
-		var color: Color = relic.color() if relic != null else Color.WHITE
-		emblem = _make_emblem(color)
-		emblem.position = Vector3(0.0, rest_y, 0.0)
-		emblem.visible = false
-		root.add_child(emblem)
-		if style == &"rare":
-			glint = _make_rare_glint(rest_y + 0.32)
-			root.add_child(glint)
-
-	var collider_size := Vector3(1.00, 0.66, 0.71)
-	if scene == CHEST_V2:
-		collider_size = Vector3(1.00, 0.72, 0.69)
-	elif scene == CHEST_V3:
-		collider_size = Vector3(0.95, 0.86, 0.61)
-
-	return {
-		"root": root,
-		"lid_hinge": lid,
-		"lock": lock,
-		"loot": loot,
-		"emblem": emblem,
-		"glint": glint,
-		"closed_angle": 0.0,
-		"open_angle": OPEN_ANGLE,
-		"emblem_rest_y": rest_y,
-		"emblem_pop_y": pop_y,
-		"collider_size": collider_size,
-	}
+## Instantiates the chest scene for `relic`'s tier and applies the tier palette/visibility.
+static func build(relic: Relic, proxy_only := false) -> ChestVisual:
+	var style_name := _style_for(relic)
+	var visual := _scene_for(style_name).instantiate() as ChestVisual
+	visual.style = style_name
+	visual._dress(proxy_only)
+	return visual
 
 
 static func _style_for(relic: Relic) -> StringName:
@@ -98,28 +51,33 @@ static func _style_for(relic: Relic) -> StringName:
 	return t if TIER_TINT.has(t) else &"common"
 
 
-static func _scene_for(style: StringName) -> PackedScene:
-	match style:
+static func _scene_for(style_name: StringName) -> PackedScene:
+	match style_name:
 		&"uncommon", &"starter":
-			return CHEST_V2
+			return CHEST_UNCOMMON
 		&"rare", &"chaotic":
-			return CHEST_V3
+			return CHEST_RARE
 		_:
-			return CHEST_V1
+			return CHEST_COMMON
 
 
-static func _base_center_xz(inst: Node3D) -> Vector2:
-	for child in inst.get_children():
-		if child is MeshInstance3D:
-			var mi := child as MeshInstance3D
-			if mi.mesh != null:
-				var a := mi.mesh.get_aabb()
-				var c := a.get_center()
-				return Vector2(c.x, c.z)
-	return Vector2(0.37, 0.22)
+func _dress(proxy_only: bool) -> void:
+	var model := get_node_or_null(^"Model")
+	lid_hinge = _find_suffix(model, "_Top") as Node3D
+	lock = _find_suffix(model, "_Lock") as Node3D
+	loot = _find_suffix(model, "_Loot") as Node3D
+	_apply_style_materials(model, style)
+	glint = get_node_or_null(^"RareGlint") as GPUParticles3D
+	if proxy_only:
+		_apply_proxy_visibility(model)
+	if glint != null and (proxy_only or style != &"rare"):
+		glint.visible = false
+		glint.emitting = false
 
 
 static func _find_suffix(node: Node, suffix: String) -> Node:
+	if node == null:
+		return null
 	if String(node.name).ends_with(suffix):
 		return node
 	for child in node.get_children():
@@ -129,85 +87,55 @@ static func _find_suffix(node: Node, suffix: String) -> Node:
 	return null
 
 
-static func _make_material(tint: Color, emission_color: Color, emission_energy: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = PALETTE_TEX
-	mat.albedo_color = tint
-	mat.roughness = CEL_ROUGHNESS
-	mat.metallic = 0.0
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	if emission_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emission_color
-		mat.emission_energy_multiplier = emission_energy
-	return mat
+static func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
+	if node is MeshInstance3D:
+		out.append(node as MeshInstance3D)
+	for child in node.get_children():
+		_collect_meshes(child, out)
 
 
-static func _apply_materials(node: Node, body_mat: StandardMaterial3D, accent_mat: StandardMaterial3D,
-		lock_node: Node, proxy_only: bool) -> void:
+static func _apply_proxy_visibility(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
-		mi.material_override = accent_mat if node == lock_node else body_mat
-		if proxy_only:
-			mi.visibility_range_end = PROXY_RANGE
-			mi.visibility_range_end_margin = PROXY_FADE_MARGIN
-			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mi.visibility_range_end = PROXY_RANGE
+		mi.visibility_range_end_margin = PROXY_FADE_MARGIN
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	for child in node.get_children():
-		_apply_materials(child, body_mat, accent_mat, lock_node, proxy_only)
+		_apply_proxy_visibility(child)
 
 
-static func _make_emblem(color: Color) -> Node3D:
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.name = &"RelicEmblem"
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 6
-	sphere.rings = 3
-	sphere.radius = 0.16
-	sphere.height = 0.34
-	mesh_inst.mesh = sphere
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = CEL_ROUGHNESS
-	mat.metallic = 0.0
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.emission_energy_multiplier = 0.55
-	mesh_inst.material_override = mat
-	return mesh_inst
-
-
-static func _make_rare_glint(y: float) -> GPUParticles3D:
-	var p := GPUParticles3D.new()
-	p.name = &"RareGlint"
-	p.position = Vector3(0.0, y, 0.0)
-	p.amount = 6
-	p.lifetime = 1.4
-	p.visibility_range_end = GLINT_RANGE
-	p.visibility_range_end_margin = 4.0
-	p.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	var proc := ParticleProcessMaterial.new()
-	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	proc.emission_box_extents = Vector3(0.45, 0.25, 0.35)
-	proc.direction = Vector3(0.0, 1.0, 0.0)
-	proc.spread = 30.0
-	proc.initial_velocity_min = 0.15
-	proc.initial_velocity_max = 0.35
-	proc.gravity = Vector3.ZERO
-	proc.scale_min = 0.7
-	proc.scale_max = 1.2
-	p.process_material = proc
-	var dot := SphereMesh.new()
-	dot.radius = 0.035
-	dot.height = 0.07
-	dot.radial_segments = 4
-	dot.rings = 2
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.95, 0.65)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.90, 0.45)
-	mat.emission_energy_multiplier = 1.2
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dot.material = mat
-	p.draw_pass_1 = dot
-	return p
+func _apply_style_materials(model: Node, style_name: StringName) -> void:
+	var tint: Color = TIER_TINT.get(style_name, Color.WHITE)
+	var accent_color := tint
+	var accent_emission := Color.BLACK
+	var accent_energy := 0.0
+	if style_name == &"chaotic":
+		accent_color = Color(0.72, 0.34, 0.88)
+		accent_emission = Color(0.70, 0.20, 0.88)
+		accent_energy = 0.85
+	elif style_name == &"starter":
+		accent_color = Color(1.0, 0.42, 0.30)
+		accent_emission = Color(0.95, 0.30, 0.18)
+		accent_energy = 0.35
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(model, meshes)
+	var body_mat: StandardMaterial3D = null
+	var accent_mat: StandardMaterial3D = null
+	for mi in meshes:
+		var authored := mi.material_override as StandardMaterial3D
+		if authored == null:
+			continue
+		if mi == lock and accent_energy > 0.0:
+			if accent_mat == null:
+				accent_mat = authored.duplicate() as StandardMaterial3D
+				accent_mat.albedo_color = accent_color
+				accent_mat.emission_enabled = true
+				accent_mat.emission = accent_emission
+				accent_mat.emission_energy_multiplier = accent_energy
+			mi.material_override = accent_mat
+			continue
+		if body_mat == null:
+			body_mat = authored.duplicate() as StandardMaterial3D
+			body_mat.albedo_color = tint
+			body_mat.emission_enabled = false
+		mi.material_override = body_mat

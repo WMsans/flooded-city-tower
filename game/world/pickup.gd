@@ -7,7 +7,6 @@ extends Area3D
 
 enum State { CLOSED, OPEN, EMPTY }
 
-const CHEST_COLLISION_LAYER := 8 ## layer 4 (bit 8): solid to Player only; never blocks layer-1 siphon/spray/climb
 const PULL_DAMP := 4.0 ## 1/s drag on magnetic pull speed
 const MAX_PULL_SPEED := 12.0 ## m/s cap on magnetic pull speed
 const WALL_RADIUS := 0.38 ## horizontal clearance radius when sliding under magnetic pull
@@ -36,14 +35,14 @@ var _velocity := Vector3.ZERO
 var _covered := false
 var _uncovered := false
 var _cover_clock := 0.0
-var _label: Label3D
-var _pose: Node3D
+@onready var _label: Label3D = $Label
+@onready var _pose: Node3D = $Pose
+@onready var _emblem: MeshInstance3D = $RelicEmblem
+@onready var _solid_shape: CollisionShape3D = $Pose/SolidBody/Collider
 var _lid_hinge: Node3D
 var _lock: Node3D
 var _loot: Node3D
-var _emblem: Node3D
 var _glint: GPUParticles3D
-var _solid_shape: CollisionShape3D
 var _lid_angle := 0.0
 var _lid_vel := 0.0
 var _lid_target := 0.0
@@ -65,52 +64,30 @@ func _ready() -> void:
 		_title = relic.title()
 		_blurb = relic.blurb()
 
-	_pose = Node3D.new()
-	_pose.name = &"Pose"
 	_pose.rotation = Vector3(chest_tilt.x, chest_yaw, chest_tilt.y)
-	add_child(_pose)
 
-	var built := ChestVisual.build(relic, false)
-	var visual_root: Node3D = built.root
-	_pose.add_child(visual_root)
-	_lid_hinge = built.lid_hinge
-	_lock = built.lock
-	_loot = built.loot
-	_emblem = built.emblem
-	_glint = built.glint
-	_open_angle = float(built.open_angle)
-	_emblem_rest_y = float(built.emblem_rest_y)
-	_emblem_pop_y = float(built.emblem_pop_y)
-	if _emblem != null:
-		# Keep the popped relic emblem strictly upright even when the chest sits tilted in sand/rubble.
-		_emblem.get_parent().remove_child(_emblem)
-		add_child(_emblem)
+	var visual := ChestVisual.build(relic)
+	_pose.add_child(visual)
+	_lid_hinge = visual.lid_hinge
+	_lock = visual.lock
+	_loot = visual.loot
+	_glint = visual.glint
+	_open_angle = ChestVisual.OPEN_ANGLE
+	_emblem_rest_y = visual.emblem_rest_y
+	_emblem_pop_y = visual.emblem_pop_y
 
-	var solid_body := StaticBody3D.new()
-	solid_body.name = &"SolidBody"
-	solid_body.collision_layer = CHEST_COLLISION_LAYER
-	solid_body.collision_mask = 0
-	_solid_shape = CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	var col_size: Vector3 = built.get("collider_size", Vector3(0.95, 0.72, 0.65))
-	box.size = col_size
-	_solid_shape.shape = box
-	_solid_shape.position = Vector3(0.0, col_size.y * 0.5, 0.0)
-	solid_body.add_child(_solid_shape)
-	_pose.add_child(solid_body)
+	var box := _solid_shape.shape as BoxShape3D
+	if box != null:
+		box.size = visual.collider_size
+		_solid_shape.position = Vector3(0.0, box.size.y * 0.5, 0.0)
 
-	_label = Label3D.new()
-	_label.font = UiTheme.font()
-	_label.modulate = _color
-	_label.outline_modulate = Color.BLACK
-	_label.outline_size = 8
-	_label.font_size = 38
-	_label.pixel_size = 0.01
-	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.no_depth_test = true
-	_label.position.y = CLOSED_LABEL_HEIGHT
-	_label.visible = false
-	add_child(_label)
+	_emblem.position = Vector3(0.0, _emblem_rest_y, 0.0)
+	var emblem_mat := _emblem.material_override as StandardMaterial3D
+	if emblem_mat != null:
+		var tinted := emblem_mat.duplicate() as StandardMaterial3D
+		tinted.albedo_color = _color
+		tinted.emission = _color
+		_emblem.material_override = tinted
 
 	_update_covered()
 
@@ -194,7 +171,7 @@ func _set_covered(v: bool) -> void:
 	if _solid_shape != null:
 		_solid_shape.disabled = _covered
 	if _glint != null:
-		_glint.emitting = (not _covered and state == State.CLOSED)
+		_glint.emitting = not _covered and state == State.CLOSED and _glint.visible
 
 
 func _supported() -> bool:

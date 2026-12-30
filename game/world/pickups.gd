@@ -5,6 +5,7 @@ extends Loot
 ## Visible chests spawn lightweight distant static chest proxies out to 110 m; buried chests spawn zero distant
 ## proxies so they never leak through far LOD terrain. Exposes unopened_within() for the PEAK ChestLocator.
 
+const PICKUP_SCENE := preload("res://game/world/pickup.tscn")
 const GUARANTEED := &"intake"
 const GUARANTEED_COUNT := 4
 const GUARANTEE_CEILING := 45.0 ## m: spots below this can hold a guaranteed Intake
@@ -49,7 +50,7 @@ func lay() -> void:
 		if bool(e.get("buried", false)):
 			continue
 		var relic := Relics.make(e.value)
-		var proxy: Node3D = ChestVisual.build(relic, true).root
+		var proxy: Node3D = ChestVisual.build(relic, true)
 		proxy.position = e.at
 		var tilt: Vector2 = e.get("tilt", Vector2.ZERO)
 		proxy.rotation = Vector3(tilt.x, float(e.get("yaw", 0.0)), tilt.y)
@@ -252,7 +253,7 @@ func _spawn(e: Dictionary) -> void:
 		if proxy is Node3D and is_instance_valid(proxy):
 			(proxy as Node3D).free()
 		_proxies.erase(idx)
-	var p := Pickup.new()
+	var p := PICKUP_SCENE.instantiate() as Pickup
 	p.what = e.what
 	p.value = e.value
 	p.position = e.at

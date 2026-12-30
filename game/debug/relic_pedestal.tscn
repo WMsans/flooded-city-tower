@@ -1,0 +1,23 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://game/world/pickup.tscn" id="1_pickup"]
+[ext_resource type="Script" path="res://game/debug/relic_pedestal.gd" id="2_script"]
+
+[sub_resource type="StandardMaterial3D" id="plinth_mat"]
+albedo_color = Color(0.94, 0.94, 0.94, 1)
+roughness = 0.85
+
+[sub_resource type="CylinderMesh" id="plinth_mesh"]
+top_radius = 0.62
+bottom_radius = 0.67
+height = 0.4
+radial_segments = 16
+rings = 1
+
+[node name="RelicPedestal" instance=ExtResource("1_pickup")]
+script = ExtResource("2_script")
+
+[node name="Plinth" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, 0)
+material_override = SubResource("plinth_mat")
+mesh = SubResource("plinth_mesh")

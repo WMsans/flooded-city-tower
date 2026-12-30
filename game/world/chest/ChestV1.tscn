@@ -1,0 +1,32 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://game/world/chest/ChestV1.fbx" id="1_fbx"]
+[ext_resource type="Texture2D" path="res://game/world/chest/PolyPack_Main1.png" id="2_palette"]
+[ext_resource type="Script" path="res://game/world/chest_visual.gd" id="3_script"]
+
+[sub_resource type="StandardMaterial3D" id="body_mat"]
+specular_mode = 2
+albedo_color = Color(1, 0.98, 0.94, 1)
+albedo_texture = ExtResource("2_palette")
+roughness = 0.85
+
+[node name="ChestVisual" type="Node3D"]
+script = ExtResource("3_script")
+
+[node name="Model" parent="." instance=ExtResource("1_fbx")]
+transform = Transform3D(1.35, 0, 0, 0, 1.35, 0, 0, 0, 1.35, -0.50166, 0, -0.296039)
+
+[node name="ChestV1" parent="Model" index="0"]
+material_override = SubResource("body_mat")
+
+[node name="ChestV1_Top" parent="Model/ChestV1" index="0"]
+material_override = SubResource("body_mat")
+
+[node name="ChestV1_Lock" parent="Model/ChestV1" index="1"]
+material_override = SubResource("body_mat")
+
+[node name="ChestV1_Loot" parent="Model/ChestV1" index="2"]
+visible = false
+material_override = SubResource("body_mat")
+
+[editable path="Model"]

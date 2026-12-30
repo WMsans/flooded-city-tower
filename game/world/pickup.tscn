@@ -1,0 +1,51 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://game/world/pickup.gd" id="1_pickup"]
+[ext_resource type="FontFile" path="res://game/ui/fonts/DarumadropOne-Regular.ttf" id="2_font"]
+
+[sub_resource type="StandardMaterial3D" id="emblem_mat"]
+specular_mode = 2
+roughness = 0.85
+emission_enabled = true
+emission = Color(1, 1, 1, 1)
+emission_energy_multiplier = 0.55
+
+[sub_resource type="SphereMesh" id="emblem_mesh"]
+radius = 0.16
+height = 0.34
+radial_segments = 6
+rings = 3
+
+[sub_resource type="BoxShape3D" id="collider_box"]
+resource_local_to_scene = true
+size = Vector3(1, 0.66, 0.71)
+
+[node name="Pickup" type="Area3D"]
+script = ExtResource("1_pickup")
+
+[node name="Pose" type="Node3D" parent="."]
+
+[node name="SolidBody" type="StaticBody3D" parent="Pose"]
+collision_layer = 8
+collision_mask = 0
+
+[node name="Collider" type="CollisionShape3D" parent="Pose/SolidBody"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.33, 0)
+shape = SubResource("collider_box")
+
+[node name="RelicEmblem" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+visible = false
+material_override = SubResource("emblem_mat")
+mesh = SubResource("emblem_mesh")
+
+[node name="Label" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
+visible = false
+pixel_size = 0.01
+billboard = 1
+no_depth_test = true
+modulate = Color(0.87058824, 0.85882354, 0.7607843, 1)
+font = ExtResource("2_font")
+font_size = 38
+outline_size = 8

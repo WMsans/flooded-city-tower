@@ -1,7 +1,7 @@
 extends Node3D
 ## Standalone white test room: superflat floor, two walls, a pond, and every relic on reusable pedestals.
 
-const PEDESTAL_SCRIPT := preload("res://game/debug/relic_pedestal.gd")
+const PEDESTAL_SCENE := preload("res://game/debug/relic_pedestal.tscn")
 const TIER_ROWS := {&"common": -34.0, &"uncommon": -30.0, &"rare": -26.0, &"chaotic": -22.0}
 const STARTER_ROW := -38.0
 const ROW_SPACING := 2.4
@@ -62,7 +62,7 @@ func _place_row(ids: Array, z: float) -> void:
 	var n := ids.size()
 	for i in n:
 		var id: StringName = ids[i]
-		var pedestal: Pickup = PEDESTAL_SCRIPT.new()
+		var pedestal := PEDESTAL_SCENE.instantiate() as Pickup
 		pedestal.what = &"relic"
 		pedestal.value = id
 		pedestal.position = Vector3((i - (n - 1) * 0.5) * ROW_SPACING, PEDESTAL_Y, z)
