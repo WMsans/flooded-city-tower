@@ -72,6 +72,26 @@
 [ext_resource type="Texture2D" uid="uid://o0ycv7qhddl8" path="res://game/materials/textures/stones_01/stones_01_ao.png" id="70_wstone_ao"]
 [ext_resource type="Texture2D" uid="uid://bfgc3vj4ygdmr" path="res://game/materials/textures/stones_01/stones_01_normal.png" id="71_wstone_nrm"]
 [ext_resource type="Texture2D" uid="uid://cl6c8l6m8t1hu" path="res://game/materials/textures/stones_01/stones_01_roughness.png" id="72_wstone_rgh"]
+[ext_resource type="Texture2D" uid="uid://dddx868vt3o3y" path="res://game/materials/textures/plastic_04/plastic_04_albedo.png" id="73_fuel_alb"]
+[ext_resource type="Texture2D" uid="uid://dq5a1tci8hka" path="res://game/materials/textures/plastic_04/plastic_04_ao.png" id="74_fuel_ao"]
+[ext_resource type="Texture2D" uid="uid://bhsa110fyn4sv" path="res://game/materials/textures/plastic_04/plastic_04_normal.png" id="75_fuel_nrm"]
+[ext_resource type="Texture2D" uid="uid://bwsr8sdf2if4y" path="res://game/materials/textures/plastic_04/plastic_04_roughness.png" id="76_fuel_rgh"]
+[ext_resource type="Texture2D" uid="uid://ce8oy42l5ht65" path="res://game/materials/textures/tire_rubber/tire_rubber_albedo.png" id="81_rubber_alb"]
+[ext_resource type="Texture2D" uid="uid://bsj3a48ap288u" path="res://game/materials/textures/tire_rubber/tire_rubber_ao.png" id="82_rubber_ao"]
+[ext_resource type="Texture2D" uid="uid://h7eooyphbosj" path="res://game/materials/textures/tire_rubber/tire_rubber_normal.png" id="83_rubber_nrm"]
+[ext_resource type="Texture2D" uid="uid://jvsx7f4xlv8r" path="res://game/materials/textures/tire_rubber/tire_rubber_roughness.png" id="84_rubber_rgh"]
+[ext_resource type="Texture2D" uid="uid://byn34ndclcpjo" path="res://game/materials/textures/sponge/sponge_albedo.png" id="85_foam_alb"]
+[ext_resource type="Texture2D" uid="uid://m3gq6tvcmk3t" path="res://game/materials/textures/sponge/sponge_ao.png" id="86_foam_ao"]
+[ext_resource type="Texture2D" uid="uid://b3jy5t06tcuj6" path="res://game/materials/textures/sponge/sponge_normal.png" id="87_foam_nrm"]
+[ext_resource type="Texture2D" uid="uid://3twmk1ry7ea0" path="res://game/materials/textures/sponge/sponge_roughness.png" id="88_foam_rgh"]
+[ext_resource type="Texture2D" uid="uid://dexscublrq0cu" path="res://game/materials/textures/wood_base_burned_01/wood_base_burned_01_albedo.png" id="89_char_alb"]
+[ext_resource type="Texture2D" uid="uid://iqeu7s5uqb8k" path="res://game/materials/textures/wood_base_burned_01/wood_base_burned_01_ao.png" id="90_char_ao"]
+[ext_resource type="Texture2D" uid="uid://cxnds18oawwgl" path="res://game/materials/textures/wood_base_burned_01/wood_base_burned_01_normal.png" id="91_char_nrm"]
+[ext_resource type="Texture2D" uid="uid://qkwc2qsv7ore" path="res://game/materials/textures/wood_base_burned_01/wood_base_burned_01_roughness.png" id="92_char_rgh"]
+[ext_resource type="Texture2D" uid="uid://ci2jcjq2k0ndv" path="res://game/materials/textures/stone_floor_polished/stone_floor_polished_albedo.png" id="93_glass_alb"]
+[ext_resource type="Texture2D" uid="uid://yy57ppfae4d1" path="res://game/materials/textures/stone_floor_polished/stone_floor_polished_ao.png" id="94_glass_ao"]
+[ext_resource type="Texture2D" uid="uid://dhc3lvyhuuhq8" path="res://game/materials/textures/stone_floor_polished/stone_floor_polished_normal.png" id="95_glass_nrm"]
+[ext_resource type="Texture2D" uid="uid://ds4bsxqtuofon" path="res://game/materials/textures/stone_floor_polished/stone_floor_polished_roughness.png" id="96_glass_rgh"]
 
 [sub_resource type="VoxelMaterialDef" id="0"]
 name = "Rubble"
@@ -178,9 +198,13 @@ resource_name = "Ice"
 
 [sub_resource type="VoxelMaterialDef" id="6"]
 name = "Fuel"
-color_a = Color(0.7, 0.12, 0.08, 1)
-color_b = Color(0.82, 0.2, 0.1, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
 hardness = 2
+albedo = ExtResource("73_fuel_alb")
+normal = ExtResource("75_fuel_nrm")
+roughness_map = ExtResource("76_fuel_rgh")
+ao_map = ExtResource("74_fuel_ao")
 density = 800.0
 friction = 0.4
 explosion_radius = 5.5
@@ -230,9 +254,13 @@ resource_name = "Broken concrete"
 
 [sub_resource type="VoxelMaterialDef" id="9"]
 name = "Rubber"
-color_a = Color(0.09, 0.1, 0.1, 1)
-color_b = Color(0.15, 0.16, 0.16, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
 hardness = 2
+albedo = ExtResource("81_rubber_alb")
+normal = ExtResource("83_rubber_nrm")
+roughness_map = ExtResource("84_rubber_rgh")
+ao_map = ExtResource("82_rubber_ao")
 density = 950.0
 friction = 1.2
 bounce = 0.8
@@ -248,9 +276,13 @@ resource_name = "Rubber"
 
 [sub_resource type="VoxelMaterialDef" id="10"]
 name = "Foam"
-color_a = Color(0.9, 0.78, 0.35, 1)
-color_b = Color(0.97, 0.88, 0.5, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
 hardness = 1
+albedo = ExtResource("85_foam_alb")
+normal = ExtResource("87_foam_nrm")
+roughness_map = ExtResource("88_foam_rgh")
+ao_map = ExtResource("86_foam_ao")
 density = 60.0
 friction = 0.8
 shatter_radius = 1.0
@@ -260,9 +292,13 @@ resource_name = "Foam"
 
 [sub_resource type="VoxelMaterialDef" id="11"]
 name = "Char"
-color_a = Color(0.05, 0.045, 0.04, 1)
-color_b = Color(0.12, 0.11, 0.1, 1)
+color_a = Color(1, 1, 1, 1)
+color_b = Color(1, 1, 1, 1)
 hardness = 1
+albedo = ExtResource("89_char_alb")
+normal = ExtResource("91_char_nrm")
+roughness_map = ExtResource("92_char_rgh")
+ao_map = ExtResource("90_char_ao")
 density = 350.0
 friction = 0.7
 shatter_radius = 1.0
@@ -541,6 +577,10 @@ color_a = Color(0.45, 0.72, 0.74, 1)
 color_b = Color(0.6, 0.84, 0.85, 1)
 roughness = 0.08
 hardness = 2
+albedo = ExtResource("93_glass_alb")
+normal = ExtResource("95_glass_nrm")
+roughness_map = ExtResource("96_glass_rgh")
+ao_map = ExtResource("94_glass_ao")
 density = 2500.0
 friction = 0.25
 shatter_impulse = 40.0
