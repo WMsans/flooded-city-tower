@@ -5,7 +5,7 @@ extends Node
 ## continuous surface slip, and first-person camera feel.
 
 const CLIMB_SPEED := 2.2
-const CLIMB_DOWN_SPEED := 2.6
+const CLIMB_DOWN_SPEED := 6.6 ## PEAK-style 3x climb speed fast slide-down
 const CLIMB_ACCEL := 18.0
 const STANDOFF := 0.45
 const CHEST := 1.0
@@ -56,6 +56,11 @@ const FAIL_CATCH_CD := 0.20
 const JUMP_BUFFER_TIME := 0.12
 const MIN_LATCH_GRIP := 0.05
 const MAX_LATCH_DOWN_PITCH := -0.85
+const AIR_LATCH_DOWN_PITCH := -1.35
+const AIR_EYE_MIN_Y := -0.95
+const AIR_DOWN_MAX_VY := 0.5
+const SLIDE_DOWN_FOV := 2.0
+const SLIDE_DOWN_MIN_SPEED := 2.8
 const CATCH_FREE_SPEED := 4.0
 const MAX_CATCH_SPEED := 13.5
 const MAX_CATCH_COST := 0.35
@@ -136,6 +141,7 @@ var _mantle_wall_local_normal := Vector3.ZERO
 
 var _step_dist := 0.0
 var _lunge_feel := 0.0
+var _slide_down_feel := 0.0
 var _fail_shudder := 0.0
 
 
@@ -204,6 +210,7 @@ func _clear_feel() -> void:
 	if feel == null:
 		return
 	feel.clear_channel(&"climb_bob")
+	feel.clear_channel(&"climb_slide")
 	feel.clear_channel(&"climb_lunge")
 	feel.clear_channel(&"climb_mantle")
 	feel.clear_shudder(&"climb_shudder")
@@ -215,6 +222,8 @@ func _sync_shudder() -> void:
 		return
 	if _slip_burst > 0.0 or in_clutch() or _fail_shudder > 0.0:
 		feel.set_shudder(&"climb_shudder", 1.0, 1.0 if _fail_shudder > 0.0 else 0.0)
+	elif is_climbing() and _slide_down_feel > 0.05:
+		feel.set_shudder(&"climb_shudder", 0.35 * _slide_down_feel, 0.25)
 	else:
 		feel.clear_shudder(&"climb_shudder")
 
@@ -262,6 +271,7 @@ func release(cooldown := RELATCH_CD) -> void:
 	_clutch_timer = 0.0
 	_slip_burst = 0.0
 	slip_factor = 0.0
+	_slide_down_feel = 0.0
 	_relatch_cd = cooldown
 	_player.peak_y = _player.global_position.y
 	_clear_feel()
@@ -289,6 +299,7 @@ func reset_on_death() -> void:
 	_jump_buffer = 0.0
 	_step_dist = 0.0
 	_lunge_feel = 0.0
+	_slide_down_feel = 0.0
 	_fail_shudder = 0.0
 	_clear_feel()
 
@@ -305,7 +316,9 @@ func try_wall(intent: Dictionary, look_pitch: float, from_water: bool) -> bool:
 		if _try_edge_descend(intent):
 			_jump_buffer = 0.0
 			return true
-	if look_pitch <= MAX_LATCH_DOWN_PITCH:
+	var allow_down_air := not on_floor and _player.velocity.y <= AIR_DOWN_MAX_VY
+	var min_pitch := AIR_LATCH_DOWN_PITCH if allow_down_air else MAX_LATCH_DOWN_PITCH
+	if look_pitch <= min_pitch:
 		return false
 	var m: Vector2 = intent.get("move", Vector2.ZERO)
 	var jump_now := bool(intent.get("jump", false))
@@ -314,15 +327,13 @@ func try_wall(intent: Dictionary, look_pitch: float, from_water: bool) -> bool:
 		if m.y >= -0.35 or not _jump_just:
 			return false
 	else:
-		if m.y > 0.35:
-			return false
 		if not (jump_trigger or jump_now):
 			return false
 	var fwd := _forward_flat()
 	if m.y < -0.20 and _try_mantle_ahead(fwd, false):
 		_jump_buffer = 0.0
 		return true
-	var hit := _probe_grab(fwd)
+	var hit := _probe_grab(fwd, allow_down_air)
 	if hit.is_empty():
 		return false
 	var n: Vector3 = hit.normal
@@ -450,13 +461,22 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 	_slide_vel = (_slide_vel * slide_decay).move_toward(Vector2.ZERO, 12.0 * dt)
 	var extra_slide := wall_right * _slide_vel.x + wall_up * _slide_vel.y
 	var moving := _tangent_vel.length() > 0.15
+	var down_speed := maxf(-_tangent_vel.dot(wall_up), 0.0)
+	var fast_sliding := m.y > 0.25 and not lunge_active and down_speed >= SLIDE_DOWN_MIN_SPEED
+	var slide_target := clampf((down_speed - SLIDE_DOWN_MIN_SPEED) / maxf(CLIMB_DOWN_SPEED - SLIDE_DOWN_MIN_SPEED, 0.1), 0.0, 1.0) if fast_sliding else 0.0
+	_slide_down_feel = move_toward(_slide_down_feel, slide_target, 10.0 * dt)
 	var feel := _feel()
 	if feel != null:
-		if moving:
-			var ph := _step_dist / 0.55 * PI
-			feel.set_channel(&"climb_bob", Vector3(sin(ph) * 0.022, sin(ph * 2.0) * 0.032, 0.0), Vector3(0.0, 0.0, sin(ph) * deg_to_rad(1.5)))
-		else:
+		if _slide_down_feel > 0.02:
 			feel.clear_channel(&"climb_bob")
+			feel.set_channel(&"climb_slide", Vector3(0.0, -0.025 * _slide_down_feel, 0.0), Vector3.ZERO, SLIDE_DOWN_FOV * _slide_down_feel)
+		else:
+			feel.clear_channel(&"climb_slide")
+			if moving:
+				var ph := _step_dist / 0.55 * PI
+				feel.set_channel(&"climb_bob", Vector3(sin(ph) * 0.022, sin(ph * 2.0) * 0.032, 0.0), Vector3(0.0, 0.0, sin(ph) * deg_to_rad(1.5)))
+			else:
+				feel.clear_channel(&"climb_bob")
 	var angle_drain := 1.0 + clampf(-_smooth_normal.y / maxf(-OVERHANG_MIN_Y, 0.01), 0.0, 1.0) * 0.8
 	var slip_vel := Vector3.ZERO
 	if slip_factor >= 0.9:
@@ -521,6 +541,7 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 			var hit_pos: Vector3 = sample.position
 			if pushing_down and hit_pos.y <= _player.global_position.y + 0.55:
 				release(0.15)
+				_player.velocity.y = maxf(_player.velocity.y, -0.5)
 				return
 			if pushing_up or hit_pos.y >= _player.global_position.y + 0.15:
 				if _try_mantle_from_hit(sample, into, true):
@@ -616,6 +637,7 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 	var sliding_down := slip_vel.y < -0.5 or clutch_slide.y < -0.5
 	if _player.is_on_floor() and (m.y > 0.35 or sliding_down):
 		release(0.15)
+		_player.velocity.y = maxf(_player.velocity.y, -0.5)
 		return
 	if water_chest > Player.SWIM_DEPTH and _player.velocity.y < -0.2:
 		release(0.15)
@@ -744,6 +766,7 @@ func _enter_climb(hit: Dictionary, enter_clutch: bool, catch_slide: float) -> bo
 	_slip_burst = 0.0
 	_surf_cd = 0.0
 	_step_dist = 0.0
+	_slide_down_feel = 0.0
 	slip_factor = _read_slip(_wall_hit)
 	_slip_timer = _slip_interval()
 	if enter_clutch:
@@ -896,7 +919,13 @@ func _line_check(from: Vector3, to: Vector3, radius: float) -> Dictionary:
 
 
 ## PEAK TryToStartWallClimb probe: chest, knee (for 50-65 deg slopes), and eye-look casts with spherecast fallback.
-func _probe_grab(fwd: Vector3) -> Dictionary:
+func _probe_grab(fwd: Vector3, allow_down_air := false) -> Dictionary:
+	if allow_down_air and _player.camera != null:
+		var eye_dir := -_player.camera.global_basis.z
+		if eye_dir.y < -0.35:
+			var eye_hit := _probe_eye_grab(AIR_EYE_MIN_Y, true)
+			if not eye_hit.is_empty():
+				return eye_hit
 	var chest_origin := _player.global_position + Vector3.UP * CHEST
 	var chest_to := chest_origin + fwd * REACH_CHEST
 	for r: float in GRAB_RADII:
@@ -909,15 +938,21 @@ func _probe_grab(fwd: Vector3) -> Dictionary:
 		var hit := _line_check(knee_origin, knee_to, r)
 		if not hit.is_empty() and hit.normal.y < _floor_cos():
 			return hit
-	if _player.camera != null:
-		var eye_origin := _player.camera.global_position
-		var eye_dir := -_player.camera.global_basis.z
-		if eye_dir.y > -0.65:
-			var eye_to := eye_origin + eye_dir * REACH_EYE
-			for r: float in GRAB_RADII:
-				var hit := _line_check(eye_origin, eye_to, r)
-				if not hit.is_empty():
-					return hit
+	return _probe_eye_grab(AIR_EYE_MIN_Y if allow_down_air else -0.65, allow_down_air)
+
+
+func _probe_eye_grab(min_eye_y: float, wall_only: bool) -> Dictionary:
+	if _player.camera == null:
+		return {}
+	var eye_origin := _player.camera.global_position
+	var eye_dir := -_player.camera.global_basis.z
+	if eye_dir.y <= min_eye_y:
+		return {}
+	var eye_to := eye_origin + eye_dir * REACH_EYE
+	for r: float in GRAB_RADII:
+		var hit := _line_check(eye_origin, eye_to, r)
+		if not hit.is_empty() and (not wall_only or hit.normal.y < _floor_cos()):
+			return hit
 	return {}
 
 
@@ -1118,9 +1153,11 @@ func _begin_mantle(cand: Dictionary) -> bool:
 	_clutch_timer = 0.0
 	_slip_burst = 0.0
 	slip_factor = 0.0
+	_slide_down_feel = 0.0
 	var feel := _feel()
 	if feel != null:
 		feel.clear_channel(&"climb_bob")
+		feel.clear_channel(&"climb_slide")
 		feel.set_channel(&"climb_mantle", Vector3(0.0, -0.08, 0.0))
 	_sync_shudder()
 	_player.state = Player.WALK
@@ -1235,9 +1272,11 @@ func _begin_descend(cand: Dictionary) -> bool:
 	_clutch_timer = 0.0
 	_slip_burst = 0.0
 	slip_factor = 0.0
+	_slide_down_feel = 0.0
 	var feel := _feel()
 	if feel != null:
 		feel.clear_channel(&"climb_bob")
+		feel.clear_channel(&"climb_slide")
 		feel.set_channel(&"climb_mantle", Vector3(0.0, -0.05, 0.0))
 	_sync_shudder()
 	_player.state = Player.WALK
