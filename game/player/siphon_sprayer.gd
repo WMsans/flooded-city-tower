@@ -5,8 +5,8 @@ extends Node
 
 signal changed
 
-const BASE_DIG_RADIUS := 1.50 ## m, of the ball a siphon pulse digs
-const BASE_SHOT_RADIUS := 1.25 ## m, radius of a base Stream shot
+const BASE_DIG_RADIUS := 1.0 ## m, of the ball a siphon pulse digs
+const BASE_SHOT_RADIUS := 0.75 ## m, radius of a base Stream shot
 const BASE_DIG_RATE := 6.0 ## pulses a second
 const BASE_REACH := 4.0
 const BASE_HARDNESS := 1.0
