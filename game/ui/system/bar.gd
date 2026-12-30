@@ -37,6 +37,11 @@ const SPRING_DAMPING := 42.0
 		tick_count = maxi(0, value)
 		_refresh()
 
+@export var highlight_tip := false:
+	set(value):
+		highlight_tip = value
+		_refresh()
+
 @onready var _fill_layer: Control = get_node_or_null(^"FillLayer")
 @onready var _overlay_layer: Control = get_node_or_null(^"OverlayLayer")
 var _fill_material: ShaderMaterial = null
@@ -302,6 +307,27 @@ func _draw_overlay(canvas: CanvasItem) -> void:
 				rect.position.y + rect.size.y * 0.5
 			)
 			UiTheme.draw_icon(canvas, icon, center, icon_size, color)
+	if highlight_tip:
+		var tip_x := -1.0
+		for seg in _segments:
+			if seg["side"] == &"right":
+				continue
+			var rect: Rect2 = rects.get(seg["id"], Rect2())
+			if rect.size.x > 0.01:
+				tip_x = maxf(tip_x, rect.end.x)
+		if tip_x > 0.0:
+			var radius := _effective_radius()
+			var x := clampf(tip_x, radius + 1.5, size.x - radius - 1.5) if size.x > radius * 2.0 + 3.0 \
+				else clampf(tip_x, 1.5, maxf(size.x - 1.5, 1.5))
+			var pad := maxf(outline_width * 0.5, 0.0) + 1.5
+			var y0 := minf(pad, size.y * 0.5)
+			var y1 := maxf(size.y - pad, y0)
+			if y1 - y0 > 0.5:
+				canvas.draw_rect(Rect2(x - 1.5, y0, 3.0, y1 - y0), UiTheme.CREAM)
+				var tick := Color(UiTheme.CREAM, 0.65)
+				var tick_w := minf(5.0, x)
+				canvas.draw_rect(Rect2(x - tick_w, y0, tick_w, 1.5), tick)
+				canvas.draw_rect(Rect2(x - tick_w, y1 - 1.5, tick_w, 1.5), tick)
 
 
 func _compute_layout() -> Dictionary:

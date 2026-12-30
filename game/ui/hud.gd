@@ -46,6 +46,7 @@ var _shock_active := false
 
 func _ready() -> void:
 	add_to_group(&"hud")
+	_storage_bar.highlight_tip = true
 	_bar_stack.theme = UiTheme.theme()
 	_relic_row.theme = UiTheme.theme()
 	_toasts.theme = UiTheme.theme()
@@ -175,28 +176,25 @@ func _update_storage() -> void:
 	if _storage_bar.tick_count != ticks:
 		_storage_bar.tick_count = ticks
 
-	var mats: Array[int] = []
-	for m: int in tank.held:
-		mats.append(m)
-	mats.sort_custom(func(a: int, b: int) -> bool:
-		var aa := tank.amount_of(a)
-		var bb := tank.amount_of(b)
-		return aa > bb if aa != bb else a < b
-	)
 	var segments: Array[Dictionary] = []
 	var sig_parts: Array[String] = []
-	for m: int in mats:
-		var amount := tank.amount_of(m)
+	var layers := tank.stack_layers()
+	for i in layers.size():
+		var layer: Dictionary = layers[i]
+		var m := int(layer.material)
+		var amount := int(layer.amount)
+		if amount <= 0:
+			continue
 		var frac := clampf(float(amount) / float(cap), 0.0, 1.0) if cap > 0 else 0.0
 		var fallback: VoxelMaterialDef = _materials[m] if m >= 0 and m < _materials.size() else null
 		var color := UiTheme.material_color(m, fallback)
 		segments.append({
-			"id": StringName("mat_%d" % m),
+			"id": StringName("layer_%d_%d" % [i, m]),
 			"fraction": frac,
 			"color": color,
 			"side": &"left",
 		})
-		sig_parts.append("%d:%d" % [m, amount])
+		sig_parts.append("%d:%d:%d" % [i, m, amount])
 	var sig := "%d|%s" % [cap, ",".join(sig_parts)]
 	if sig != _storage_sig:
 		_storage_sig = sig
@@ -217,31 +215,33 @@ func _update_chem_row() -> void:
 	if _chem_row == null or player == null:
 		return
 	var tank := player.sprayer.tank
-	var max_temp := -INF
-	var max_fire := 0.0
-	var max_wet := 0.0
-	var max_oil := 0.0
-	var max_frost := 0.0
-	var max_charge := 0.0
-	for m: int in tank.held:
-		var s: Dictionary = tank.state_of(m)
-		max_temp = maxf(max_temp, float(s.get(&"temperature", 20.0)))
-		max_fire = maxf(max_fire, float(s.get(&"fire_strength", 0.0)))
-		max_wet = maxf(max_wet, float(s.get(&"wetness", 0.0)))
-		max_oil = maxf(max_oil, float(s.get(&"oil", 0.0)))
-		max_frost = maxf(max_frost, float(s.get(&"frost", 0.0)))
-		max_charge = maxf(max_charge, float(s.get(&"charge", 0.0)))
-	_set_chem_badge(&"fire", max_temp > HOT or max_fire > SHOWS)
-	_set_chem_badge(&"wet", max_wet > SHOWS)
-	_set_chem_badge(&"oil", max_oil > SHOWS)
-	_set_chem_badge(&"frost", max_frost > SHOWS)
-	_set_chem_badge(&"charge", max_charge > SHOWS)
+	var top_state: Dictionary = tank.top_layer().get("state", {})
+	var top_chem := _chem_from_state(top_state)
+	var any_chem := top_chem.duplicate()
+	for layer: Dictionary in tank.stack_layers():
+		var st: Dictionary = layer.get("state", {})
+		var c := _chem_from_state(st)
+		for kind: StringName in any_chem:
+			if bool(c.get(kind, false)):
+				any_chem[kind] = true
+	for kind: StringName in any_chem:
+		var badge := _chem_badges.get(kind) as Control
+		if badge == null:
+			continue
+		var on := bool(any_chem[kind])
+		if badge.visible != on:
+			badge.visible = on
+		badge.modulate.a = 1.0 if bool(top_chem.get(kind, false)) else 0.40
 
 
-func _set_chem_badge(kind: StringName, on: bool) -> void:
-	var badge := _chem_badges.get(kind) as Control
-	if badge != null and badge.visible != on:
-		badge.visible = on
+func _chem_from_state(s: Dictionary) -> Dictionary:
+	return {
+		&"fire": float(s.get(&"temperature", 20.0)) > HOT or float(s.get(&"fire_strength", 0.0)) > SHOWS,
+		&"wet": float(s.get(&"wetness", 0.0)) > SHOWS,
+		&"oil": float(s.get(&"oil", 0.0)) > SHOWS,
+		&"frost": float(s.get(&"frost", 0.0)) > SHOWS,
+		&"charge": float(s.get(&"charge", 0.0)) > SHOWS,
+	}
 
 
 func _update_vignettes(dt: float) -> void:
