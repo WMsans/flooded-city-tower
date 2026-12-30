@@ -3536,6 +3536,9 @@ void CityTerrain::place_challenges() {
 						const float zc = side * (thick_s - bd_s - 0.65f);
 						const float xoff = 0.4f * ((seg & 1) ? 1.0f : -1.0f);
 						const uint8_t sm = ((seg + (int)(poi.id & 1u)) & 1) ? CITY_SNOW : CITY_RUBBLE;
+						// Carve first: a slightly smaller subtractive OBB turns the wall macro to air so the soft vein owns
+						// the full ~1.4 m depth instead of losing its back half to macro concrete/overgrowth.
+						add_local_obb(poi, Vec3(xb + xoff, y, zc), Vec3(1.25f, seg_half - 0.05f, 0.70f), sm, true);
 						add_local_obb(poi, Vec3(xb + xoff, y, zc), Vec3(1.3f, seg_half, 0.75f), sm);
 					}
 					const float walk_y = crown_y * 0.52f;
