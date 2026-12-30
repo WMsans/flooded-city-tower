@@ -106,8 +106,7 @@ func lay() -> void:
 		if not SCENES.has(kind):
 			continue
 		var proxy := (SCENES[kind] as PackedScene).instantiate() as ToyProp
-		proxy.position = e.at
-		_orient_proxy(proxy, e)
+		_configure(proxy, e)
 		proxy.setup(city, e.get("approach", Vector3.FORWARD), true)
 		_set_visibility_range(proxy)
 		_proxy_root.add_child(proxy)
@@ -121,15 +120,10 @@ func _ensure_proxy_root() -> void:
 		add_child(_proxy_root)
 
 
-func _orient_proxy(proxy: ToyProp, e: Dictionary) -> void:
-	if not (proxy is RubberBumperToy):
-		return
-	var rb := proxy as RubberBumperToy
-	rb.tilt_deg = float(e.get("tilt_deg", 0.0))
-	var app: Vector3 = e.get("approach", Vector3.FORWARD)
-	if Vector2(app.x, app.z).length_squared() < 1e-6:
-		app = Vector3.FORWARD
-	rb.basis = Basis(Vector3.UP, atan2(app.x, app.z)) * Basis(Vector3.RIGHT, deg_to_rad(rb.tilt_deg))
+static func _configure(prop: ToyProp, e: Dictionary) -> void:
+	prop.position = e.at
+	if prop is RubberBumperToy:
+		(prop as RubberBumperToy).tilt_deg = float(e.get("tilt_deg", 0.0))
 
 
 func _set_visibility_range(root: Node) -> void:
@@ -223,7 +217,8 @@ static func _add_toy(out: Array[Dictionary], placed: Array[Vector3], g: CityTerr
 		approach: Vector3, tilt_deg := 0.0) -> void:
 	var at := _find_footing(g, origin, dir, min_r, max_r, placed)
 	if at == Vector3.INF:
-		return
+		push_warning("ToyProps: no footing for %s near %s; using anchor origin" % [kind, origin])
+		at = origin
 	placed.append(at)
 	var e := {"kind": kind, "at": at, "approach": approach}
 	if tilt_deg != 0.0:
@@ -324,8 +319,6 @@ func _spawn(e: Dictionary) -> void:
 			if not SCENES.has(kind):
 				return
 			var prop := (SCENES[kind] as PackedScene).instantiate() as ToyProp
-			prop.position = at
-			if prop is RubberBumperToy:
-				(prop as RubberBumperToy).tilt_deg = float(e.get("tilt_deg", 0.0))
+			_configure(prop, e)
 			prop.setup(city, e.get("approach", Vector3.FORWARD), false)
 			add_child(prop)

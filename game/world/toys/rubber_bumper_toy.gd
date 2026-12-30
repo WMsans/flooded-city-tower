@@ -10,10 +10,14 @@ var _spark_clock := 0.0
 @onready var charged_sparks: GPUParticles3D = get_node_or_null(^"Vfx/ChargedSparks") as GPUParticles3D
 
 
+func _apply_mode() -> void:
+	_orient()
+	super._apply_mode()
+
+
 func _stamp_world() -> void:
 	if not _world_ready():
 		return
-	_orient()
 	city.world.build_box(global_transform.translated_local(Vector3(0, 0.28, 0)), Vector3(0.68, 0.28, 0.68), Mat.RUBBER, true)
 
 
