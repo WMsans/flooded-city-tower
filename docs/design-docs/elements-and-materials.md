@@ -57,7 +57,7 @@ These five emergent physical systems turn the 5×5 chemistry matrix into vertica
 
 ### 4.1 Steam Geyser (`Water + Fire`)
 * **Trigger:** Sprayed Water hits a burning or superheated (`>= 200°C`) terrain/fragment surface; sprayed Fire/burning matter hits open sea water or soaked (`wet >= 0.5`) terrain; or a mixed tank fires alternating Burning Timber + Water shots onto the same spot. Terrain and open-sea contacts both call `Geyser.erupt`, with a **0.8 s per-spot cooldown within 2.5 m** (`Geyser.reset_cooldowns()` on city/run reset) so one spot cannot chain-spam.
-* **Physical Behavior:** Spawns a localized rising updraft column (**radius 2.5 m**, **height 14 m**, **duration 2.5 s**, `LIFT = 25.9 m/s` ≈ 14 m player apex; capped upward impulse for rafts and loose fragments). The contact also stamps the column with wetness `1.0` and douses the source to `100°C` / `fire_strength = 0`.
+* **Physical Behavior:** Spawns a localized rising updraft column (**radius 2.5 m**, **height 14 m**, **duration 2.5 s**, `LIFT = 25.9 m/s` ≈ 14 m player apex; capped upward impulse for rafts and loose fragments). The reaction contact also stamps a **1.2 m** sphere (`100°C` / wetness `1.0` / `fire_strength = 0`), while the plume wets voxels in its column and adds `+0.8` wetness to launched players.
 * **Player Damage:** **0 damage.** *(Scalding steam is strictly reserved for the Surge weather front's night flood-steam, visually distinct by dark boiling water & red-orange embers.)*
 * **Trade-off / Consequence:** Douses the source fire (consuming the fuel/heat) and **soaks the launched player and adjacent walls**—meaning wet footing and slick masonry at the top of the plume; you must land on a ledge, spray a shelf mid-air, or chain into another launch.
 
@@ -135,7 +135,7 @@ All 25 IDs in `game/materials/city_materials.tres` are preserved and mapped clea
 | 3 | **Steel** | **Steel** | 5 | `7800` (Sinks) | Abundant (High) | Lethal | Skyscraper/Spire backbone. **Blast-proof & storm-debris-proof** armor, lightning rods, magnetic anchors (`r=0.1`). Sinks rafts if over-applied; ultra-slick when wet. |
 | 11 | **Foundation** | Bedrock | 255 | `2400` (Static) | Deep Seafloor | Lethal | Uncarvable world floor & live landmark cores. Immune to all chemistry and blasts. |
 
-*\*Explicit `.tres` updates required vs. current `city_materials.tres`: set `Glass` density `900 → 2500` (so it sinks) and set explicit `Timber` density `650` (so it reliably floats).*
+*\*Shipped `city_materials.tres`: `Glass` density `2500` (sinks) and `Timber` density `650` (floats).*
 
 ---
 
@@ -186,7 +186,7 @@ Shipped behavior in the current `dk_voxel` / `game/` implementation:
 
 1. **LIFO Tank (`game/player/tank.gd`):** Run-length `layers` stack with `BASE_CAPACITY = 80`, bottom-first overflow trim, `held` legacy mirror, `clear()`, `top_layer()`, and `stack_layers()`. `draw()` pops the active top layer first; `SiphonSprayer` syncs capacity from the `tank_capacity` stat.
 2. **Chunky Blocks & Compact Splashes (`game/player/siphon_sprayer.gd`, `game/player/shot.gd`):** `BASE_SHOT_RADIUS = 1.25 m` solid boulders, `BASE_DIG_RADIUS = 1.50 m` dig bore, `Shot.cooldown = 0.18 s`. Elemental splashes use `SPLASH_VISUAL_RADIUS = 0.65`, `SPLASH_STAMP_RADIUS = 1.35`, `STAMP_LIFETIME = 1.4 s`, `SPLASH_COOLDOWN = 0.10 s`, cost `2` Water / `3` other elements, and never stamp solid voxels.
-3. **Wet+Frost Cracking (`25_frost.cpp`):** `WET_GROW` raised `2.0 → 3.5`, so wet cells freeze into frost 3.5× faster and **1–2 quick Water+Frost splashes** reliably crack H3 Concrete/Brick into carvable H1 Rubble.
+3. **Wet+Frost Cracking (`25_frost.cpp`):** `WET_GROW` raised `2.0 → 3.5`, so wet cells freeze into frost at 3.5× the dry rate and **1–2 quick Water+Frost splashes** reliably crack H3 Concrete/Brick into carvable H1 Rubble.
 4. **Glass & Masonry Thermal Shock (`26_thermal_shock.cpp`):** Brittle materials crack in one tick when cooling exceeds `shock_delta`—Glass `Δ250°C`, Concrete/Stone `Δ500°C`; heating alone never cracks.
 5. **Terrain/Sea Steam Geysers (`game/behaviours/geyser.gd`):** Both terrain and open-sea Water+Fire contacts call `Geyser.erupt`; 0-dmg 2.5 m × 14 m × 2.5 s column, `LIFT = 25.9`, **0.8 s per-spot cooldown within 2.5 m**, reset via `Geyser.reset_cooldowns()`.
 6. **Other Chemistry & Traversal Rules:** Oil waterproofing/explosion rules, charged rubber storage, open-sea ice/oil/geyser reactions, oiled/charged/frozen fragment contacts, and Magnet's 9 m steel pull remain implemented as specified in §§3–6; `Magnet` now prioritizes player-built (`city.built`) or charged loose-fragment steel over ambient static steel.

@@ -91,7 +91,7 @@ Every player carries one tool: the **Siphon-Sprayer**. There is no ability wheel
 
 ### 3.4 Cohesive Zero-Mode Controls
 
-* **Primary Hold:** Siphon / Carve into the tank (displacing existing mix proportionally when full)
+* **Primary Hold:** Siphon / Carve into the tank (trimming the oldest bottom layers first when full)
 * **Secondary Hold:** Spray from the tank (**Tap:** close-range pulse)
 * **Movement:** Walk, sprint, jump, surface-swim; `Space` + forward against a wall to sticky-cling latch/mantle, `Ctrl` at a ledge to mount down over the edge onto the wall below, `WASD` 4-way climb (`S` fast slide-down), `Shift` directional lunge, `Space` wall kick-off, `Ctrl` drop off wall
 * **Interact:** Pick up relics, revive downed teammates
@@ -205,7 +205,7 @@ Relics are **never** guarded by enemies or bespoke trap-only machines. Instead, 
 
 **Six Distinct Pure-Systemic SDF POI Challenges (C++ `CityTerrain`):** Every archetype carries readable set-piece challenges anchored by `CityChallengeAnchor` geometry—Island `CRANE` / `SEA_CAVE` (Anchor Island also gets both plus the shoreline `SHOWCASE_BAY`); Ruin `VAULT` / `CHASM`; Freighter `STEAM_SHAFT` / `CARGO_HOLD`; Seawall `ICE_LOCK` / `WALL_TUNNEL`; Floating Island `SKYLIGHT_VAULT` / `CHASM`; Beacon Spire `ELECTRIC_CAGE`.
 
-**Five Readable Local Toy Props:** `ToyProps` stages authored Godot scenes/subclasses—`BlazingBrazier` (`Mat.CHAR`, 700°C/0.95 fire scoops, 8 s replenishing coals), `FuelDrumToy` (`Mat.FUEL` + oil), `RubberBumperToy` (`Mat.RUBBER`, optional 30° tilt), `CryoTankToy` (`Mat.SNOW`, −40°C/frost 1.0), and `SparkBoxToy` (`Mat.STEEL` core + periodic charge, charged `Mat.RUBBLE` scoops)—in guaranteed combo pairs at challenge anchors and POI approaches (proxies to ~85 m, live spawns within ~40 m). Imported CC0 model provenance is recorded in `game/world/toys/assets/LICENSE.txt`.
+**Five Readable Local Toy Props:** `ToyProps` stages authored Godot scenes/subclasses—`BlazingBrazier` (`Mat.CHAR`, 700°C/0.95 fire scoops, 8 s replenishing coals), `FuelDrumToy` (`Mat.FUEL` + oil), `RubberBumperToy` (`Mat.RUBBER`, optional 30° tilt), `CryoTankToy` (`Mat.SNOW`, −40°C/frost 1.0), and `SparkBoxToy` (`Mat.STEEL` core + periodic charge, charged `Mat.RUBBLE` scoops)—in authored per-set-piece sets at challenge anchors (`CRANE`: brazier + tilted rubber pad; `SEA_CAVE`: fuel drum + spark box; `VAULT`: fuel drum + spark box + cryo tank; `CHASM`: tilted rubber pad + spark box; `STEAM_SHAFT`: rubber pad; `CARGO_HOLD`: fuel drum + spark box; `ICE_LOCK`: brazier + fuel drum; `WALL_TUNNEL`: brazier + fuel drum + cryo tank; `SKYLIGHT_VAULT`: fuel drum + brazier + spark box, no coolant; `ELECTRIC_CAGE`: rubber pad + cryo tank + cage charge emitter + 2 loose steel chunks; `SHOWCASE_BAY`: brazier + tilted rubber pad + fuel drum) plus `2` approach toys (`BlazingBrazier` + tilted `RubberBumperToy`) per Island/Ruin Cluster/Ship/Seawall (proxies to ~85 m, live spawns within ~40 m). Imported CC0 model provenance is recorded in `game/world/toys/assets/LICENSE.txt`.
 
 Every seed guarantees all three persistent live elemental sources (Fire, Frost, Charge) across the archipelago and scales Intake relic spawns with squad size so players can reach full carving hardness (5).
 

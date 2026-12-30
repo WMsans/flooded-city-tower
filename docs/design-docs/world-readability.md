@@ -40,7 +40,7 @@ Both the local player (first-person nozzle) and co-op teammates (third-person ta
 | **Charge (`>= 0.3`)** | Tiny jumping electric-blue arcs along metal nozzle collar | Quiet high-voltage hum / sharp snap on spray |
 | **Oil (`>= 0.2`)** | Glossy dark-iridescent sheen + slow heavy black drips | Thick viscous glug |
 | **Water / Wet (`>= 0.3`)** | Clean mist spray + bright turquoise droplets | Pressurized water rush |
-| **Mixed-Tank Combo** | Alternating projectile trail colors & sparks reflect the live random weighted draw | Layered impact reactions teach mixed-tank combos instantly |
+| **Mixed-Tank Combo** | Alternating projectile trail colors & sparks reflect the deterministic newest-layer LIFO draw | Layered impact reactions teach mixed-tank combos instantly |
 
 ---
 
