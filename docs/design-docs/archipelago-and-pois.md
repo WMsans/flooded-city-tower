@@ -57,6 +57,8 @@ Because **Rubber** and **Oil/Fuel** power the game's highest-impact traversal ju
 
 Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce materials, and live elemental sources inside readable **physical & chemical Situations** built around sprayed construction, `14–22 m` elemental launches, 6-connected loosening (dropping unsupported caches under gravity), and 5×5 chemistry—always supporting **at least three distinct creative approaches**.
 
+**Shipped systemic set-pieces (`CityTerrain::place_challenges()`):** Each archetype seeds deterministic C++ SDF challenge geometry and `CityChallengeAnchor` markers—`CRANE`/`SEA_CAVE` on Islands (Anchor Island gets both plus shoreline `SHOWCASE_BAY`), `VAULT`/`CHASM` on Ruin Clusters, `STEAM_SHAFT`/`CARGO_HOLD` on Ships, `ICE_LOCK`/`WALL_TUNNEL` on Seawalls, `SKYLIGHT_VAULT`/`CHASM` on Floating Islands, and `ELECTRIC_CAGE` on the Beacon Spire. Each anchor receives a guaranteed complete ignition + coolant combo pair from five authored `ToyProp` scenes/subclasses (`BlazingBrazier`, `FuelDrumToy`, `RubberBumperToy`, `CryoTankToy`, `SparkBoxToy`; imported CC0 models with provenance in `game/world/toys/assets/LICENSE.txt`) staged in combo sightlines by `ToyProps`. Challenge chests carry `lock_mode`: `0` OPEN_AIR, `1` BURIED_MOUND, `2` ENCASED_VISIBLE (visible distant proxy + lid-clearance unlock).
+
 ### 4.1 Sunken Islands & Wrecked Piers *(Low Stake · Drowns Nights 1–2)*
 * **Silhouette & Tell:** Terraced coastal rubble/sand mounds ringed by broken timber piers, floating foam wreckage, and warm **Driftwood Embers** (on 1 in 3 islands).
 * **Materials & Loot:** Abundant `Foam`, `Timber`, `Sand`, `Rubble`; **scarce `Rubber` pier fenders** (waterline); live Fire (`embers` on 1/3); `crate_low` (`2` guaranteed relics/POI: 1 on apex crest + 1 pedestal/secondary spot).
@@ -65,6 +67,7 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
   * *Terrain (Jump Route):* Circle to the dry backside and hop the stepped `~1–1.5 m` rubble/sand terraces up to the sills (zero tank spent).
   * *Build:* Spray a `Foam` stepping-bridge across pier gaps or place a single `Rubber` fender pad to bounce straight onto the pillar.
   * *Chemistry / Physics:* Siphon base `Rubble` (H1) or burn `Timber` props underneath the relic pillar so 6-connected loosening drops the relic pedestal cleanly down to you!
+* **Shipped Set-Piece & Local Props:** Islands alternate by POI id (unless Anchor Island): `CRANE` = four-post `Timber` platform braced with `Overgrowth` and a chest on top (burn/undermine it or bounce up), paired with `BlazingBrazier` + tilted `RubberBumperToy` (30°); `SEA_CAVE` = carved cliffside `Rubble` hollow plugged by a soft `Sand`/`Rubble` vein with an `ENCASED_VISIBLE` chest, paired with `FuelDrumToy` + `SparkBoxToy`. Anchor Island gets both plus `SHOWCASE_BAY`: a waterline brazier, an angled rubber pad, and a fuel drum beside a concrete block.
 
 ### 4.2 Smoldering Freighters *(Mid Stake · Drowns Nights 1–3)*
 * **Silhouette & Tell:** Heavily listed (`15–22°` roll), colossal rusted-steel cargo hulls jutting from the sea with natural dark non-emissive `~550 m` smoke plumes and orange boiler glow.
@@ -74,6 +77,7 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
   * *Chemistry (Steam Launch):* Spray Sea Water onto the blazing boiler deck to ride a **0-dmg Steam Geyser** (`12–16 m`) straight up onto the crane!
   * *Chemistry (Demolition / Blast):* Ignite an Oil pool/Fuel drum near the deckhouse (or push burning timber into it) to blast open H3–H4 hatches without Intake relics—or drop the crane's perched relic cache by burning its `Timber` support truss!
   * *Build:* Spray a stepped `Foam`/`Rubble` switchback ramp up the canted hull or launch from a ballasted raft using a `Rubber` bounce pad.
+* **Shipped Set-Piece & Local Props:** `STEAM_SHAFT` anchors the ship's boiler on the open deck below the foremast cross-yard chest (the boiler landmark re-anchors to it), paired with a `RubberBumperToy`; `CARGO_HOLD` is a recessed midship hold capped by a blastable/burnable `Broken Concrete` + `Timber` hatch with an `ENCASED_VISIBLE` chest, paired with `FuelDrumToy` + `SparkBoxToy`.
 
 ### 4.3 Skyline Ruin Clusters & Broken Skybridges *(Early–Mid Backbone · Submerged by ~Day 3)*
 * **Silhouette & Tell:** Jagged tilted monoliths of `Steel`, `Concrete`, and rough `Brick` linked by snapped elevated walkways and littered with rooftop rubble/overgrowth.
@@ -83,6 +87,7 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
   * *Terrain (Jump Route):* Read the facade for stepped broken balconies, tilted slabs, and rubble terraces within jump height (`~1.5 m` hops) around smooth bands (zero tank cost, vulnerable to slick weather).
   * *Build:* Spray resting foam shelves mid-wall, extrude direct stairs, or bridge broken skybridges with `Spanning Ribbon` / `Foam` spans.
   * *Chemistry / Physics:* Wet + Frost smooth `Concrete` bands to crack out carvable `Rubble` handholds/tunnels, or undercut hanging concrete slabs (`loot.gd` slabs) and brittle overhangs to open shortcuts.
+* **Shipped Set-Piece & Local Props:** Even-id Ruin Clusters get `VAULT` = carved hollow `Rubble` chamber behind a `Concrete`/`Brick` wall with a `Glass` slit and an `ENCASED_VISIBLE` chest, paired with `FuelDrumToy` + `SparkBoxToy` + `CryoTankToy`; odd-id Ruin Clusters get `CHASM` = two tower roofs with a 12–16 m launch lip and an `OPEN_AIR` chest on the far roof, paired with tilted `RubberBumperToy` + `SparkBoxToy`.
 
 ### 4.4 Fractured Seawalls & Cryo-Vaults *(Mid–High Stake · Mostly Drowned Nights 3–4)*
 * **Silhouette & Tell:** Colossal breached concrete-and-stone barrier walls (`80–125 m` tall) crowned with crenellated bastions and spilling shimmering pale frost mist down slick icy facades.
@@ -92,6 +97,7 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
   * *Build (Switchback):* Spray `Foam` stairs and resting ledges up the sheer facade, staying clear of ice overhangs.
   * *Chemistry (Frost / Fire):* Spray **Frost** on the water to sprint across instant **Sea-Ice** stepping-stones; bring live Fire from a Freighter to melt `Ice` barriers or flash-crack hot `Glass`/`Concrete` via thermal shock; or wet + frost `Concrete` to carve a switchback tunnel straight up through the wall!
   * *Launch:* Spray a spiral exterior ramp, or catapult up from a ballasted raft with `Rubber` / `Backdraft` recoil.
+* **Shipped Set-Piece & Local Props:** `WALL_TUNNEL` = recessed `Glass` bay opening into a rising carved `Snow`/`Rubble` vein (carved first so the soft vein owns the full depth), paired with `BlazingBrazier` + `FuelDrumToy` + `CryoTankToy`; `ICE_LOCK` = `ENCASED_VISIBLE` chest frozen inside a solid `Ice` monolith on the adjacent walkway bay, paired with `BlazingBrazier` + `FuelDrumToy`.
 
 ### 4.5 Storm-Suspended Floating Islands *(High Stake · Survives All 5 Nights)*
 * **Silhouette & Tell:** Craggy inverted sky-slabs suspended at `135–195 m` with smooth steel/glass underside collars, drifting cloud rings, and lethal hard-ground/open-sky drops below.
@@ -101,6 +107,7 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
   * *Build (Multi-Player Cantilever):* Extrude an audacious cantilevered skyscraper tower or spiral staircase upward from a surviving Seawall or player tower (using `Mortar`, `Spanning Ribbon`, or `Heavy Shot`).
   * *Elemental Launch:* Chain a **Charged Rubber** angled catapult, **Steam Geyser**, or controlled **Oil Blast-Jump** across the chasm—spraying a `Foam` catch-pad on the target lip or below before jumping!
   * *High-Relic Traversal:* Rocket-boost upward with `Jet` + `Backdraft` or `Skyhook Recoil`, or bank `Ricochet Glob` stepping-pads up the underside overhang.
+* **Shipped Set-Piece & Local Props:** `SKYLIGHT_VAULT` = hollow sub-deck belly under a `Glass` skylight floor with an `ENCASED_VISIBLE` chest, paired with `FuelDrumToy` + `BlazingBrazier` + `SparkBoxToy`; `CHASM` = outer deck launch lip aimed across the sky gap, paired with tilted `RubberBumperToy` + `SparkBoxToy`.
 
 ### 4.6 The Beacon Spire *(Centerpiece Magnet · Extreme Stake · Upper Crown Survives All 5 Nights)*
 * **Silhouette & Tell:** Towering `215–290 m` skyscraper monolith visible from Dawn 1 across the entire archipelago, wreathed in crackling blue arcs around its upper crown.
@@ -110,6 +117,7 @@ Zero enemies. Zero bespoke trap-only gadgets. Every POI places relics, scarce ma
   * *Chemistry (Rubber Harvest):* Coat conductive wet steel decks with scarce insulating **Rubber** (especially stretched via `Wide Coat`!)—simultaneously neutralizing lethal shock AND turning the Spire's own live Charge into **super-charged 14–18 m catapult pads** straight to the summit!
   * *Chemistry (Magnet / Frost):* Freeze wet conductive floors with **Frost** (`frost > 0.5` breaks wet circuits!) or magnetize steel beams (`Charge + Steel`) to yank distant perched relics straight across overhanging gaps!
   * *Build + Launch:* Spray anchor ledges and stair switchbacks between broken masonry ribs, shatter brittle `Glass` partitions with blasts/thermal shock, or rocket straight up the exterior with stacked `Jet` / `Backdraft` / `Spanning Ribbon` relics.
+* **Shipped Set-Piece & Local Props:** `ELECTRIC_CAGE` = barred enclosure on the upper collar deck with `1.8 m` bar spacing (~1.3 m clear gap > 0.76 m chest slide width), wet non-magnetic stone/concrete bars, a `Glass` back panel, and an `ENCASED_VISIBLE` chest. `ToyProps`'s `CageCharge` emitter stamps live `charge 1.0` + `wetness 0.8` over the cage, adds `RubberBumperToy` + `CryoTankToy` outside, and spawns 2 persistent loose `Mat.STEEL` fragments outside the cage for siphon (H1 bypass) or in-place charging. `Magnet` prefers player-built (`city.built`) or charged loose-fragment steel over ambient static steel.
 
 ---
 
@@ -122,13 +130,17 @@ Every generated seed (`CityTerrain::lay_out` + `Landmarks::deal` + `Pickups::dea
 3. **Scarce Resource Floor:** Every seed places explicit **Rubber fender pockets** on ≥3 Sunken Islands and ≥3 Smoldering Freighters, and **unlit Oil pools + Fuel drums** on ≥3 Smoldering Freighters (plus ≥2 small high-altitude Rubber caches on Floating Islands/Spire).
 4. **Per-POI Relic Guarantee:** Every non-skyline POI receives its guaranteed quota (`2` Island/Ruin, `3` Freighter/Seawall/Floating Island, `4` Spire; `~60–72` relics total per seed) plus the single Starter Pier `Bloody Burn`, with `4` guaranteed `Intake` relics (`>= 2` below `45 m`, including `1` on the anchor Sunken Island). Primary relics spawn apex-first (true visual apex spots), preserving the ~1/3 pedestal invariant.
 5. **Clear Start Sightline:** `35 m` clear-water central bay around `(0, 0, 0)` with the **Starter Pier** at the center (pier head `[-4, 4]`, arm to `r = 12 m`, plinth `r = 10.5 m`) and the Dawn 1 wreck `~20 m` off the pier facing across the pier and `Bloody Burn` toward the anchor Island, with at least 1 Ruin Cluster within `250 m`.
+6. **Distinct Challenge Anchors, Lock Modes & Toy Combos:** Every non-skyline POI emits its archetype's challenge anchor(s) above; challenge chests carry `lock_mode` `0`/`1`/`2`; and `ToyProps` stages guaranteed complete ignition + coolant combo pairs at every anchor plus 1–2 approach toys per Island/Ruin/Ship/Seawall. Per-POI chest quotas and all 4 guaranteed `Intake` relics remain intact.
 
 ---
 
-## 6. Implementation Deltas vs. Current Codebase
+## 6. Implementation Notes & Shipped Deltas
 
-1. **`city_terrain.cpp` Scale Adjustment:** Change `WORLD_SCALE` from `4.0f` → **`1.5f`**; lift `FLOATING_ISLAND` `by_lo/hi` so tops land cleanly in `135–195 m` above `y = 0` (surviving Night 5 flood).
-2. **Scarce Material Stamping (`city_terrain.cpp` & `loot.gd`):** Add deterministic `Mat.RUBBER` pier/hull fenders on Islands and Ships, unlit `oil`-field pools adjacent to Freighter boilers (replacing pre-lit oil), and sparse high `Rubber` caches on Floating Islands/Spire; keep Dawn flotsam strictly `Foam`/`Timber`.
-3. **Relic Pedestal Rigging (`pickups.gd` / `city_terrain.cpp`):** Place select relic spawn points atop thin `Timber` rigging or `Rubble` pillars so 6-connected loosening drops them cleanly when undermined, burned, or blasted.
-4. **Glass Placement (`city_terrain.cpp`):** Enable `CITY_GLASS` panes on Seawalls, Floating Islands, and the Beacon Spire (currently comment says "the city places none").
-5. **Live Source Flood Death (`landmark.gd`):** Verify each landmark permanently extinguishes (`alive = false`) when `city.flood.level >= global_position.y`, matching the permanent flood rule.
+1. **`city_terrain.cpp` Scale Adjustment:** `WORLD_SCALE` is **`1.5f`**; `FLOATING_ISLAND` `by_lo/hi` is lifted so tops land cleanly in `135–195 m` above `y = 0` (surviving Night 5 flood).
+2. **Scarce Material Stamping (`city_terrain.cpp` & `loot.gd`):** Deterministic `Mat.RUBBER` pier/hull fenders on Islands and Ships, unlit `oil`-field pools adjacent to Freighter boilers, and sparse high `Rubber` caches on Floating Islands/Spire; Dawn flotsam stays strictly `Foam`/`Timber`.
+3. **Relic Pedestal Rigging (`pickups.gd` / `city_terrain.cpp`):** Select relic spawn points sit atop thin `Timber` rigging or `Rubble` pillars so 6-connected loosening drops them cleanly when undermined, burned, or blasted.
+4. **Glass Placement (`city_terrain.cpp`):** `CITY_GLASS` panes are placed on Seawalls, Floating Islands, and the Beacon Spire.
+5. **Live Source Flood Death (`landmark.gd`):** Each landmark permanently extinguishes (`alive = false`) when `city.flood.level >= global_position.y`; `boiler`/`embers` keep a permanent `Mat.FOUNDATION` core with an `8.0 s` replenishing `Mat.CHAR` collar and tight `1.0 m` flame stamp.
+6. **Six POI SDF Challenges (`city_terrain.{h,cpp}`):** `place_challenges()` emits `CityChallengeAnchor` records (`CRANE`, `SEA_CAVE`, `VAULT`, `CHASM`, `STEAM_SHAFT`, `CARGO_HOLD`, `ICE_LOCK`, `WALL_TUNNEL`, `SKYLIGHT_VAULT`, `ELECTRIC_CAGE`, `SHOWCASE_BAY`), expands carved chamber bounds into `poi.bmin`/`poi.bmax` before `feature_ceiling`, preserves safe Lipschitz bounds, and writes `lock_mode` chest plans (`0` OPEN_AIR, `1` BURIED_MOUND, `2` ENCASED_VISIBLE). `TerrainGenerator.get_challenge_anchors()` exposes `{pos, approach, kind, poi_index, chest_index}` and `get_chest_spots()` includes `lock_mode`.
+7. **Authored Toy Props (`game/world/toys/`, `game/world/toy_props.gd`):** Five `.tscn` scenes + `ToyProp` subclasses stamp real voxels/chemistry and expose Layer-5 `SiphonArea` (`collision_layer = 16`, `collision_mask = 0`); cel-safe material overrides clamp `roughness <= 0.80`, `metallic = 0.0`, `SPECULAR_DISABLED`. `ToyProps` keeps proxies to ~85 m, live spawns within ~40 m, and clears `CageCharge`/loose steel on `lay()`.
+8. **Steam Geysers & Chemistry Tuning:** `Geyser.erupt` fires from both terrain and sea contacts with a `0.8 s` per-spot cooldown (`Geyser.reset_cooldowns()` on city setup/reset); `25_frost.cpp` `WET_GROW = 3.5` makes 1–2 Water+Frost splashes crack H3 Concrete/Brick into H1 Rubble; `26_thermal_shock.cpp` cracks Glass at `Δ250°C` and Concrete/Stone at `Δ500°C` in one tick.
