@@ -179,6 +179,13 @@ func siphon_once() -> int:
 	var terrain: Dictionary = city.world.raycast(from, dir, span)
 	var d_phys := from.distance_to(phys.position) if not phys.is_empty() else INF
 	var d_terr := from.distance_to(terrain.position) if not terrain.is_empty() else INF
+	var toy_hit := _cast_toy(space, from, from + dir * span)
+	if not toy_hit.is_empty():
+		var d_toy := from.distance_to(toy_hit.position)
+		if d_toy <= minf(d_phys, d_terr) + 0.85:
+			var prop := _toy_prop_of(toy_hit.collider)
+			if prop != null and prop.can_siphon():
+				return _siphon_toy(prop, toy_hit.position)
 	var d_water := INF
 	if from.y > city.flood.level and dir.y < -0.0001:
 		var t := (city.flood.level - from.y) / dir.y
@@ -544,6 +551,46 @@ func _siphon_terrain(terrain: Dictionary) -> int:
 	var inside := point - normal * 0.25
 	var world := player.city.world
 	return _store_dig(&"terrain", point, normal, world.get_chemistry(inside), world.dig_sphere(point, dig_radius(), carve_hardness()), mat)
+
+
+## Area ray on the dedicated Layer-5 toy-prop siphon layer.
+func _cast_toy(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(from, to, ToyProp.SIPHON_LAYER)
+	q.collide_with_areas = true
+	q.collide_with_bodies = false
+	q.exclude = [player.get_rid()]
+	return space.intersect_ray(q)
+
+
+func _toy_prop_of(col: Object) -> ToyProp:
+	var n := col as Node
+	while n != null:
+		if n is ToyProp:
+			return n as ToyProp
+		n = n.get_parent()
+	return null
+
+
+## Takes one authored scoop from a toy prop into the tank, with the same feel as a debris collect.
+func _siphon_toy(prop: ToyProp, point: Vector3) -> int:
+	var payload := prop.siphon_scoop()
+	if payload.is_empty():
+		return 0
+	var mat := int(payload.get("material", -1))
+	if mat < 0:
+		return 0
+	var amount := int(payload.get("amount", 1))
+	var st: Dictionary = payload.get("state", {})
+	var before := tank.total()
+	var gained := tank.fill(mat, st, amount)
+	if gained <= 0:
+		return 0
+	if player.siphon_vfx != null:
+		player.siphon_vfx.emit_debris_collect(point, mat, gained)
+	if player.camera_feel != null:
+		player.camera_feel.add_trauma(0.12, &"siphon", 0.25, 0.07)
+		player.camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3(0.0, 0.0, -0.008))
+	return _finish_pulse(&"toy", point, {}, {mat: gained}, maxi(before + gained - tank.total(), 0))
 
 
 func _siphon_flood(point: Vector3) -> int:

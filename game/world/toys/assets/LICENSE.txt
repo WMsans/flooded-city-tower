@@ -1,0 +1,15 @@
+Low-poly toy prop models in this directory are CC0 1.0 Universal (public domain),
+downloaded from the mintdotgg/free-low-poly-models collection (https://github.com/mintdotgg/free-low-poly-models),
+which redistributes CC0 models by Quaternius (https://quaternius.com) and Kenney (https://kenney.nl).
+
+The original plan referenced models from /home/jeremy/Pictures/slops/low poly/, which does not
+exist on this machine; these CC0 files are the authorized substitutes with equivalent silhouettes.
+
+- brazier_standing.glb  <- glb/burning-campfire.glb       (Quaternius, CC0-1.0)
+- barel.glb             <- glb/wooden-barrel.glb          (Quaternius, CC0-1.0)
+- pressure_plate.glb    <- glb/round-push-button.glb      (Quaternius, CC0-1.0)
+- crystal_pillar.glb    <- glb/purple-crystal.glb         (Quaternius, CC0-1.0)
+- 6v_battery.glb        <- glb/battery.glb                (Quaternius, CC0-1.0)
+- GasCan.glb            <- glb/gas-can.glb                (Quaternius, CC0-1.0)
+
+CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
