@@ -64,6 +64,7 @@ func restart(same_seed: bool) -> Node:
 	var fresh: Node = load("res://game/main.tscn").instantiate()
 	(fresh.get_node("City") as CityWorld).run_seed = city.run_seed if same_seed else _new_seed(city.run_seed)
 	var parent := get_parent()
+	parent.remove_child(self) # leave the tree now: the fresh run must not wire to this one before it frees
 	queue_free()
 	parent.add_child.call_deferred(fresh)
 	return fresh
