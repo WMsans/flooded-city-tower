@@ -316,7 +316,7 @@ func try_wall(intent: Dictionary, look_pitch: float, from_water: bool) -> bool:
 		if _try_edge_descend(intent):
 			_jump_buffer = 0.0
 			return true
-	var allow_down_air := not on_floor and _player.velocity.y <= AIR_DOWN_MAX_VY
+	var allow_down_air := not from_water and not on_floor and _player.velocity.y <= AIR_DOWN_MAX_VY
 	var min_pitch := AIR_LATCH_DOWN_PITCH if allow_down_air else MAX_LATCH_DOWN_PITCH
 	if look_pitch <= min_pitch:
 		return false
@@ -462,7 +462,7 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 	var extra_slide := wall_right * _slide_vel.x + wall_up * _slide_vel.y
 	var moving := _tangent_vel.length() > 0.15
 	var down_speed := maxf(-_tangent_vel.dot(wall_up), 0.0)
-	var fast_sliding := m.y > 0.25 and not lunge_active and down_speed >= SLIDE_DOWN_MIN_SPEED
+	var fast_sliding := not lunge_active and down_speed >= SLIDE_DOWN_MIN_SPEED
 	var slide_target := clampf((down_speed - SLIDE_DOWN_MIN_SPEED) / maxf(CLIMB_DOWN_SPEED - SLIDE_DOWN_MIN_SPEED, 0.1), 0.0, 1.0) if fast_sliding else 0.0
 	_slide_down_feel = move_toward(_slide_down_feel, slide_target, 10.0 * dt)
 	var feel := _feel()
@@ -634,7 +634,7 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 			_climb_normal = prev_anchor_normal
 			_wall = prev_wall
 			_store_wall_local()
-	var sliding_down := slip_vel.y < -0.5 or clutch_slide.y < -0.5
+	var sliding_down := slip_vel.y < -0.5 or clutch_slide.y < -0.5 or -_tangent_vel.dot(wall_up) > 0.5
 	if _player.is_on_floor() and (m.y > 0.35 or sliding_down):
 		release(0.15)
 		_player.velocity.y = maxf(_player.velocity.y, -0.5)
@@ -1186,6 +1186,8 @@ func _try_edge_descend(intent: Dictionary) -> bool:
 		if wish.length_squared() > 0.0001:
 			dir = wish.normalized()
 	for ahead: float in DESCEND_LOOKS:
+		if not _line_check(from + Vector3.UP * 0.45, from + Vector3.UP * 0.45 + dir * ahead, 0.18).is_empty():
+			break
 		if not _line_check(from + Vector3.UP * 0.9, from + Vector3.UP * 0.9 + dir * ahead, 0.18).is_empty():
 			break
 		if not _line_check(from + Vector3.UP * 1.55, from + Vector3.UP * 1.55 + dir * ahead, 0.18).is_empty():
@@ -1233,6 +1235,8 @@ func _validate_descend(from: Vector3, hit: Dictionary) -> Dictionary:
 	if not space.intersect_shape(_clearance_q, 1).is_empty():
 		return {}
 	var apex := Vector3(target_feet.x, maxf(from.y + 0.04, target_feet.y + 0.25), target_feet.z)
+	if not _line_check(from + Vector3.UP * 0.45, apex + Vector3.UP * 0.45, 0.18).is_empty():
+		return {}
 	if not _line_check(from + Vector3.UP * 1.1, apex + Vector3.UP * 1.1, 0.18).is_empty():
 		return {}
 	if not _line_check(apex + Vector3.UP * 1.0, target_feet + Vector3.UP * 1.0, 0.18).is_empty():
@@ -1242,15 +1246,21 @@ func _validate_descend(from: Vector3, hit: Dictionary) -> Dictionary:
 
 func _begin_descend(cand: Dictionary) -> bool:
 	var hit: Dictionary = cand.hit
+	var start_pos := _player.global_position
+	var apex_pos: Vector3 = cand.apex
 	var end_pos: Vector3 = cand.end
+	var horiz_dist := Vector2(apex_pos.x - start_pos.x, apex_pos.z - start_pos.z).length()
+	var drop_dist := maxf(apex_pos.y - end_pos.y, 0.0)
+	var t1 := maxf(DESCEND_DURATION * DESCEND_RISE_FRAC, horiz_dist / 7.5)
+	var t2 := maxf(DESCEND_DURATION * (1.0 - DESCEND_RISE_FRAC), drop_dist / 7.5)
 	_mantle_active = true
 	_mantle_to_climb = true
 	_mantle_wall_hit = hit
-	_mantle_start = _player.global_position
-	_mantle_apex = cand.apex
+	_mantle_start = start_pos
+	_mantle_apex = apex_pos
 	_mantle_end = end_pos
-	_mantle_rise_frac = DESCEND_RISE_FRAC
-	_mantle_duration = DESCEND_DURATION
+	_mantle_duration = t1 + t2
+	_mantle_rise_frac = t1 / maxf(_mantle_duration, 0.01)
 	_mantle_t = 0.0
 	_mantle_stuck_t = 0.0
 	_mantle_collider = hit.get("collider")
