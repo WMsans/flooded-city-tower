@@ -2247,6 +2247,7 @@ CityTerrain::CityTerrain(uint32_t p_seed) : seed(p_seed) {
 	instance_id = next_id.fetch_add(1, std::memory_order_relaxed);
 	for (uint32_t a = 0; a < ATTEMPTS && !fair; a++) fair = lay_out(a);
 	for (CityPOI &poi : pois) scatter_poi_props(poi, seed);
+	place_challenges();
 	place_pedestals();
 	place_chests();
 	// Conservative global vertical bounds from the finished layout (props include scattered, pedestal and mound props).
@@ -2267,6 +2268,8 @@ int CityTerrain::uniform_region(const Vec3 &lo, const Vec3 &hi) const {
 
 bool CityTerrain::lay_out(uint32_t attempt) {
 	pois.clear();
+	challenge_anchors.clear();
+	challenge_chest_plans.clear();
 	const uint32_t s = seed * 2654435761u + attempt * 40503u + SEED_LAYOUT;
 	const float turn = unit(hash3(0, 0, 0, s)) * 2.0f * PI_F;
 
@@ -2901,6 +2904,746 @@ std::unique_ptr<SdfSampler> CityTerrain::make_sdf_sampler(const Vec3 &lo, const 
 	return std::make_unique<Sampler>(this, lo, hi);
 }
 
+// Six distinct pure-systemic POI set-pieces plus the Anchor Island Dawn-1 showcase. Emits CityChallengeAnchor
+// records, reserves challenge chest spots, and bakes all structural geometry into the analytic SDF before
+// feature_ceiling is computed.
+void CityTerrain::place_challenges() {
+	challenge_anchors.clear();
+	challenge_chest_plans.clear();
+
+	auto to_world = [](const CityPOI &poi, const Vec3 &l) {
+		const float cy = std::cos(poi.yaw), sy = std::sin(poi.yaw);
+		return Vec3(poi.center.x + cy * l.x - sy * l.z, l.y, poi.center.z + sy * l.x + cy * l.z);
+	};
+	auto local_dir = [](const CityPOI &poi, const Vec3 &v) {
+		const float cy = std::cos(poi.yaw), sy = std::sin(poi.yaw);
+		return Vec3(cy * v.x - sy * v.z, v.y, sy * v.x + cy * v.z);
+	};
+	auto world_dir_local = [](const CityPOI &poi, const Vec3 &w) {
+		const float cy = std::cos(poi.yaw), sy = std::sin(poi.yaw);
+		return Vec3(cy * w.x + sy * w.z, w.y, -sy * w.x + cy * w.z);
+	};
+	auto norm_h = [](Vec3 v, Vec3 fallback = Vec3(1, 0, 0)) {
+		v.y = 0.0f;
+		const float l = std::sqrt(v.x * v.x + v.z * v.z);
+		return l > 1e-4f ? Vec3(v.x / l, 0.0f, v.z / l) : fallback;
+	};
+	auto orient_basis = [](const Vec3 &ex, const Vec3 &ey, const Vec3 &ez, Vec3 &axis, float &angle) {
+		const float tr = ex.x + ey.y + ez.z;
+		const float ca = std::clamp((tr - 1.0f) * 0.5f, -1.0f, 1.0f);
+		angle = std::acos(ca);
+		if (angle < 1e-4f) { axis = Vec3(0, 1, 0); angle = 0.0f; return; }
+		const float s = 2.0f * std::sin(angle);
+		axis = Vec3((ey.z - ez.y) / s, (ez.x - ex.z) / s, (ex.y - ey.x) / s);
+		const float al = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+		axis = al > 1e-5f ? Vec3(axis.x / al, axis.y / al, axis.z / al) : Vec3(0, 1, 0);
+	};
+	auto push_prop = [&](CityPOI &poi, CityProp pr) {
+		finalize_prop_bounds(pr);
+		poi.props.push_back(pr);
+		const CityProp &b = poi.props.back();
+		poi.bmin.x = std::min(poi.bmin.x, b.bmin.x);
+		poi.bmin.y = std::min(poi.bmin.y, b.bmin.y);
+		poi.bmin.z = std::min(poi.bmin.z, b.bmin.z);
+		poi.bmax.x = std::max(poi.bmax.x, b.bmax.x);
+		poi.bmax.y = std::max(poi.bmax.y, b.bmax.y);
+		poi.bmax.z = std::max(poi.bmax.z, b.bmax.z);
+	};
+	auto push_obb = [&](CityPOI &poi, const Vec3 &wpos, const Vec3 &he, uint8_t mat, bool carve,
+			const Vec3 &ex, const Vec3 &ey, const Vec3 &ez) {
+		CityProp pr;
+		pr.shape = CityProp::OBB;
+		pr.pos = wpos;
+		pr.half_extents = he;
+		pr.material = mat;
+		pr.carve = carve;
+		orient_basis(ex, ey, ez, pr.rot_axis, pr.rot_angle);
+		push_prop(poi, pr);
+	};
+	auto add_local_obb = [&](CityPOI &poi, const Vec3 &lc, const Vec3 &he, uint8_t mat, bool carve = false,
+			float local_angle = 0.0f) {
+		const float a = poi.yaw + local_angle;
+		push_obb(poi, to_world(poi, lc), he, mat, carve,
+				Vec3(std::cos(a), 0, std::sin(a)), Vec3(0, 1, 0), Vec3(-std::sin(a), 0, std::cos(a)));
+	};
+	auto add_brace = [&](CityPOI &poi, const Vec3 &a, const Vec3 &b, float thick, uint8_t mat) {
+		Vec3 d(b.x - a.x, b.y - a.y, b.z - a.z);
+		const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+		if (len < 0.05f) return;
+		d = Vec3(d.x / len, d.y / len, d.z / len);
+		CityProp pr;
+		pr.shape = CityProp::OBB;
+		pr.pos = Vec3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f);
+		pr.half_extents = Vec3(thick, len * 0.5f, thick);
+		pr.material = mat;
+		const Vec3 up(0, 1, 0);
+		Vec3 axis(up.y * d.z - up.z * d.y, up.z * d.x - up.x * d.z, up.x * d.y - up.y * d.x);
+		const float al = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+		if (al < 1e-4f) {
+			pr.rot_axis = Vec3(1, 0, 0);
+			pr.rot_angle = d.y >= 0.0f ? 0.0f : 3.14159265f;
+		} else {
+			pr.rot_axis = Vec3(axis.x / al, axis.y / al, axis.z / al);
+			pr.rot_angle = std::acos(std::clamp(d.y, -1.0f, 1.0f));
+		}
+		push_prop(poi, pr);
+	};
+	auto push_anchor = [&](CityChallengeAnchor::Kind kind, const Vec3 &pos, const Vec3 &approach, int poi_idx) {
+		CityChallengeAnchor a;
+		a.kind = kind;
+		a.pos = pos;
+		a.approach = approach;
+		a.poi_index = poi_idx;
+		a.chest_index = -1;
+		challenge_anchors.push_back(a);
+		return (int)challenge_anchors.size() - 1;
+	};
+	auto push_chest_plan = [&](int anchor_idx, int poi_idx, uint8_t tier, const Vec3 &pos, uint8_t lock_mode, float yaw) {
+		ChallengeChestPlan p;
+		p.anchor_index = anchor_idx;
+		p.spot.pos = pos;
+		p.spot.tier = tier;
+		p.spot.buried = false;
+		p.spot.lock_mode = lock_mode;
+		p.spot.yaw = yaw;
+		p.spot.poi_index = poi_idx;
+		challenge_chest_plans.push_back(p);
+	};
+
+	int anchor_idx = -1;
+	float anchor_d2 = 1e30f;
+	for (int i = 0; i < (int)pois.size(); i++) {
+		if (pois[i].kind != CityPOI::ISLAND) continue;
+		const float d2 = pois[i].center.x * pois[i].center.x + pois[i].center.z * pois[i].center.z;
+		if (d2 < anchor_d2) { anchor_d2 = d2; anchor_idx = i; }
+	}
+
+	for (int poi_idx = 0; poi_idx < (int)pois.size(); poi_idx++) {
+		CityPOI &poi = pois[poi_idx];
+		if (poi.kind == CityPOI::SKYLINE) continue;
+		uint8_t tier = 1;
+		if (poi.kind == CityPOI::SHIP || poi.kind == CityPOI::WALL) tier = 2;
+		else if (poi.kind == CityPOI::FLOATING_ISLAND || poi.kind == CityPOI::SPIRE) tier = 3;
+		const size_t base_prop_count = poi.props.size();
+		size_t scatter_count = base_prop_count;
+
+		std::vector<const CityPOI *> near;
+		std::vector<CityPOI> sky_buf;
+		{
+			const float lo[2] = {poi.bmin.x - 6.0f, poi.bmin.z - 6.0f};
+			const float hi[2] = {poi.bmax.x + 6.0f, poi.bmax.z + 6.0f};
+			near_pois_ptrs(lo, hi, near, sky_buf);
+		}
+		std::vector<ActivePOI> active_buf;
+		auto eval_point = [&](const Vec3 &p, uint8_t *mat_out) -> bool {
+			const size_t n = gather_active(near, p.x - 0.5f, p.y - 0.5f, p.z - 0.5f, p.x + 0.5f, p.y + 0.5f,
+					p.z + 0.5f, active_buf);
+			Nearest nr;
+			add_ground(nr, p, seed, starter_pier_yaw);
+			for (size_t k = 0; k < n; k++) add_poi_active(nr, active_buf[k], p);
+			if (mat_out) *mat_out = nr.m;
+			return nr.sd <= 0.0f;
+		};
+		auto is_sol_w = [&](const Vec3 &p) { return eval_point(p, nullptr); };
+		auto macro_eval = [&](const Vec3 &p, uint8_t *mat_out) -> bool {
+			Nearest l;
+			eval_poi_macro(l, poi, p);
+			if (mat_out) *mat_out = l.m;
+			return l.sd <= 0.0f;
+		};
+		auto clear_scatter_obb = [&](const Vec3 &wpos, const Vec3 &he, const Vec3 &ex, const Vec3 &ey,
+				const Vec3 &ez, float pad) {
+			CityProp probe;
+			probe.shape = CityProp::OBB;
+			probe.pos = wpos;
+			probe.half_extents = Vec3(he.x + pad, he.y + pad, he.z + pad);
+			probe.material = CITY_RUBBLE;
+			orient_basis(ex, ey, ez, probe.rot_axis, probe.rot_angle);
+			finalize_prop_bounds(probe);
+			std::vector<CityProp> kept;
+			kept.reserve(poi.props.size());
+			size_t kept_scatter = 0;
+			for (size_t i = 0; i < poi.props.size(); i++) {
+				CityProp pr = poi.props[i];
+				if (i >= scatter_count) { kept.push_back(pr); continue; }
+				float b = 0.0f;
+				const float d = eval_prop(probe, pr.pos, b);
+				const float rr = std::max(pr.half_extents.x, std::max(pr.half_extents.y, pr.half_extents.z)) * 1.25f +
+						pr.noise_amp + pr.blend_k * 0.4f;
+				if (d <= rr) continue;
+				kept.push_back(pr);
+				kept_scatter++;
+			}
+			poi.props.swap(kept);
+			scatter_count = kept_scatter;
+		};
+		auto clear_scatter_local = [&](const Vec3 &lc, const Vec3 &he, float local_angle, float pad) {
+			const float a = poi.yaw + local_angle;
+			clear_scatter_obb(to_world(poi, lc), he, Vec3(std::cos(a), 0, std::sin(a)), Vec3(0, 1, 0),
+					Vec3(-std::sin(a), 0, std::cos(a)), pad);
+		};
+		auto refine_sol = [&](float lx, float lz, float ys) {
+			float lo = ys, hi = ys + 0.5f;
+			for (int it = 0; it < 4; it++) {
+				const float mid = (lo + hi) * 0.5f;
+				if (is_sol_w(to_world(poi, Vec3(lx, mid, lz)))) lo = mid; else hi = mid;
+			}
+			return lo;
+		};
+		auto refine_macro = [&](float lx, float lz, float ys) {
+			float lo = ys, hi = ys + 0.5f;
+			for (int it = 0; it < 4; it++) {
+				const float mid = (lo + hi) * 0.5f;
+				if (macro_eval(to_world(poi, Vec3(lx, mid, lz)), nullptr)) lo = mid; else hi = mid;
+			}
+			return lo;
+		};
+		auto top_col = [&](float lx, float lz, float y_hi, float y_lo, bool require_clear) -> float {
+			for (float y = y_hi; y >= y_lo; y -= 0.5f) {
+				const Vec3 w = to_world(poi, Vec3(lx, y, lz));
+				if (!is_sol_w(w)) continue;
+				if (!require_clear) return refine_sol(lx, lz, y);
+				if (!is_sol_w(to_world(poi, Vec3(lx, y + 0.6f, lz))) &&
+						!is_sol_w(to_world(poi, Vec3(lx, y + 1.5f, lz))))
+					return refine_sol(lx, lz, y);
+				return -999.0f;
+			}
+			return -999.0f;
+		};
+		auto macro_top_col = [&](float lx, float lz, float y_hi, float y_lo, bool require_clear) -> float {
+			for (float y = y_hi; y >= y_lo; y -= 0.5f) {
+				const Vec3 w = to_world(poi, Vec3(lx, y, lz));
+				if (!macro_eval(w, nullptr)) continue;
+				if (require_clear && (macro_eval(to_world(poi, Vec3(lx, y + 0.6f, lz)), nullptr) ||
+						macro_eval(to_world(poi, Vec3(lx, y + 1.5f, lz)), nullptr)))
+					return -999.0f;
+				return refine_macro(lx, lz, y);
+			}
+			return -999.0f;
+		};
+
+		switch (poi.kind) {
+			case CityPOI::ISLAND: {
+				const float rx = poi.size.x * 0.5f, rz = poi.size.z * 0.5f;
+				const float plaza_y = (4.5f + (float)(poi.id % 4)) * S;
+				const bool anchor_island = poi_idx == anchor_idx;
+				const Vec3 to_origin_w = norm_h(Vec3(-poi.center.x, 0, -poi.center.z), Vec3(1, 0, 0));
+				const Vec3 to_origin_l = world_dir_local(poi, to_origin_w);
+				const float theta_origin = std::atan2(to_origin_l.z, to_origin_l.x);
+				const float base_ang = unit(hash3(poi_idx, 1001, (int)poi.id, seed)) * 2.0f * PI_F;
+				const bool build_crane = anchor_island || (poi.id % 2u == 0u);
+				const bool build_cave = anchor_island || (poi.id % 2u == 1u);
+				const float crane_ang = anchor_island ? theta_origin + 2.2f : base_ang;
+				const float cave_ang = anchor_island ? theta_origin - 2.2f : base_ang;
+				Vec3 crane_chest_w(0, 0, 0);
+				bool have_crane_chest = false;
+
+				if (build_crane) {
+					bool placed = false;
+					float gy = 0, clx = 0, clz = 0;
+					for (int a = 0; a < 15 && !placed; a++) {
+						const float off = (a == 0) ? 0.0f : ((a & 1) ? 1.0f : -1.0f) * ((a + 1) / 2) * 0.22f;
+						const float th = crane_ang + off;
+						for (float frac : {0.60f, 0.70f, 0.50f, 0.78f, 0.40f, 0.84f}) {
+							const float lx = rx * frac * std::cos(th), lz = rz * frac * std::sin(th);
+							const float found = macro_top_col(lx, lz, plaza_y + 1.5f, std::max(1.5f, plaza_y - 3.6f), true);
+							if (found < -900.0f || found < plaza_y - 3.2f || found > plaza_y + 0.8f) continue;
+							bool clear = true;
+							for (float dx : {-1.0f, 0.0f, 1.0f}) {
+								for (float dz : {-1.0f, 0.0f, 1.0f}) {
+									for (float dy : {0.8f, 2.6f, 4.6f})
+										if (macro_eval(to_world(poi, Vec3(lx + dx, found + dy, lz + dz)), nullptr)) clear = false;
+									if (!clear) break;
+								}
+								if (!clear) break;
+							}
+							if (!clear) continue;
+							if (macro_eval(to_world(poi, Vec3(lx, found + 6.2f, lz)), nullptr) ||
+									macro_eval(to_world(poi, Vec3(lx, found + 7.0f, lz)), nullptr) ||
+									macro_eval(to_world(poi, Vec3(lx, found + 7.8f, lz)), nullptr) ||
+									macro_eval(to_world(poi, Vec3(lx, found + 8.6f, lz)), nullptr))
+								continue;
+							gy = found; clx = lx; clz = lz; placed = true;
+							break;
+						}
+					}
+					if (placed) {
+						clear_scatter_local(Vec3(clx, gy + 4.2f, clz), Vec3(1.6f, 4.2f, 1.6f), 0.0f, 0.2f);
+						for (float sx : {-0.825f, 0.825f})
+							for (float sz : {-0.825f, 0.825f})
+								add_local_obb(poi, Vec3(clx + sx, gy + 2.5f, clz + sz), Vec3(0.275f, 3.0f, 0.275f), CITY_TIMBER);
+						for (float sx : {-0.825f, 0.825f}) {
+							add_brace(poi, to_world(poi, Vec3(clx + sx, gy + 0.2f, clz - 0.825f)),
+									to_world(poi, Vec3(clx + sx, gy + 5.2f, clz + 0.825f)), 0.16f, CITY_OVERGROWTH);
+							add_brace(poi, to_world(poi, Vec3(clx - 0.825f, gy + 0.2f, clz + sx)),
+									to_world(poi, Vec3(clx + 0.825f, gy + 5.2f, clz + sx)), 0.16f, CITY_OVERGROWTH);
+						}
+						add_local_obb(poi, Vec3(clx, gy + 5.75f, clz), Vec3(1.1f, 0.25f, 1.1f), CITY_TIMBER);
+						crane_chest_w = to_world(poi, Vec3(clx, gy + 6.0f, clz));
+						const Vec3 approach = norm_h(Vec3(crane_chest_w.x - poi.center.x, 0, crane_chest_w.z - poi.center.z),
+								local_dir(poi, Vec3(1, 0, 0)));
+						const int ai = push_anchor(CityChallengeAnchor::CRANE, to_world(poi, Vec3(clx, gy, clz)), approach, poi_idx);
+						push_chest_plan(ai, poi_idx, tier, crane_chest_w, 0, std::atan2(approach.x, approach.z));
+						have_crane_chest = true;
+					}
+				}
+
+				if (build_cave) {
+					auto find_face_r = [&](float th, float y) -> float {
+						const float dx = std::cos(th), dz = std::sin(th);
+						const float rmax = std::max(rx, rz) * 1.25f;
+						for (float r = rmax; r >= 0.5f; r -= 0.25f)
+							if (macro_eval(to_world(poi, Vec3(r * dx, y, r * dz)), nullptr)) return r;
+						return -1.0f;
+					};
+					bool placed = false;
+					const int NS = 31;
+					for (int ai_s = 0; ai_s < NS && !placed; ai_s++) {
+						const int k = (ai_s == 0) ? 0 : ((ai_s & 1) ? (ai_s + 1) / 2 : -(ai_s / 2));
+						const float th = cave_ang + k * 0.18f;
+						const float dx = std::cos(th), dz = std::sin(th);
+						const float face_probe = find_face_r(th, 2.8f);
+						if (face_probe < 4.0f) continue;
+						const float top_y = macro_top_col((face_probe - 0.6f) * dx, (face_probe - 0.6f) * dz,
+								plaza_y + 2.0f, 1.5f, true);
+						if (top_y < 3.0f) continue;
+						const float y_center = std::clamp(top_y - 2.0f, 2.0f, 3.2f);
+						const float face_r = find_face_r(th, y_center);
+						if (face_r < 4.0f) continue;
+						const float floor_y = y_center - 1.6f;
+						// The pocket floor must stay rooted in the cliff across its whole footprint.
+						bool footing_ok = true;
+						const float px_l = -dz, pz_l = dx;
+						for (float rr : {face_r - 1.0f, face_r - 1.9f, face_r - 2.8f}) {
+							for (float tt : {-1.1f, 0.0f, 1.1f}) {
+								const Vec3 wp = to_world(poi, Vec3(rr * dx + tt * px_l, floor_y - 0.35f, rr * dz + tt * pz_l));
+								if (!macro_eval(wp, nullptr)) footing_ok = false;
+							}
+						}
+						if (!footing_ok) continue;
+						const Vec3 chest_w = to_world(poi, Vec3((face_r - 1.9f) * dx, floor_y + 0.03f, (face_r - 1.9f) * dz));
+						if (have_crane_chest) {
+							const float ddx = chest_w.x - crane_chest_w.x, ddy = chest_w.y - crane_chest_w.y, ddz = chest_w.z - crane_chest_w.z;
+							if (ddx * ddx + ddy * ddy + ddz * ddz < 14.2f * 14.2f) continue;
+						}
+						clear_scatter_local(Vec3((face_r - 1.7f) * dx, y_center, (face_r - 1.7f) * dz),
+								Vec3(1.8f, 1.6f, 1.8f), th, 0.45f);
+						add_local_obb(poi, Vec3((face_r - 1.7f) * dx, y_center, (face_r - 1.7f) * dz), Vec3(1.8f, 1.6f, 1.8f),
+								CITY_RUBBLE, true, th);
+						const uint8_t plug_m = ((poi.id + (uint32_t)ai_s) & 1u) ? CITY_SAND : CITY_RUBBLE;
+						add_local_obb(poi, Vec3((face_r - 0.15f) * dx, y_center - 0.5f, (face_r - 0.15f) * dz),
+								Vec3(0.4f, 1.1f, 1.8f), plug_m, false, th);
+						const Vec3 out_w = norm_h(local_dir(poi, Vec3(dx, 0, dz)));
+						const Vec3 mouth_w = local_dir(poi, Vec3(dx, 0, dz));
+						float anchor_lx = (face_r - 0.8f) * dx, anchor_lz = (face_r - 0.8f) * dz, anchor_y = -999.0f;
+						for (float tt : {3.0f, -3.0f, 3.8f, -3.8f, 2.6f, -2.6f}) {
+							const float alx = (face_r - 1.0f) * dx + tt * px_l;
+							const float alz = (face_r - 1.0f) * dz + tt * pz_l;
+							const float ay = macro_top_col(alx, alz, plaza_y + 2.0f, 1.5f, true);
+							if (ay < 2.0f) continue;
+							if (!macro_eval(to_world(poi, Vec3(alx, ay - 0.35f, alz)), nullptr)) continue;
+							anchor_lx = alx; anchor_lz = alz; anchor_y = ay; break;
+						}
+						if (anchor_y < 0.0f) anchor_y = top_y;
+						clear_scatter_local(Vec3(anchor_lx, anchor_y + 0.5f, anchor_lz), Vec3(0.7f, 0.9f, 0.7f), 0.0f, 0.2f);
+						const Vec3 anchor_pos = to_world(poi, Vec3(anchor_lx, anchor_y, anchor_lz));
+						const int ai = push_anchor(CityChallengeAnchor::SEA_CAVE, anchor_pos, out_w, poi_idx);
+						push_chest_plan(ai, poi_idx, tier, chest_w, 2, std::atan2(mouth_w.x, mouth_w.z));
+						placed = true;
+					}
+				}
+
+				if (anchor_island) {
+					// Shoreline showcase bay on the side facing (0, 0, 0).
+					const float rmax = std::max(rx, rz) * 1.1f;
+					bool showcase_ok = false;
+					for (float da : {0.0f, 0.16f, -0.16f, 0.32f, -0.32f, 0.5f, -0.5f, 0.8f, -0.8f, 1.1f, -1.1f}) {
+						if (showcase_ok) break;
+						const float th = theta_origin + da;
+						const float dx = std::cos(th), dz = std::sin(th);
+						for (float r = rmax; r >= 3.0f && !showcase_ok; r -= 0.7f) {
+							const float sh_x = r * dx, sh_z = r * dz;
+							const float sy = macro_top_col(sh_x, sh_z, poi.roof_y + 3.0f, 1.5f, true);
+							if (sy < 1.5f || sy > plaza_y + 1.6f) continue;
+							if (!macro_eval(to_world(poi, Vec3(sh_x, sy - 0.35f, sh_z)), nullptr)) continue;
+							clear_scatter_local(Vec3(sh_x, sy + 0.5f, sh_z), Vec3(0.8f, 0.9f, 0.8f), 0.0f, 0.2f);
+							const Vec3 anchor_pos = to_world(poi, Vec3(sh_x, sy, sh_z));
+							push_anchor(CityChallengeAnchor::SHOWCASE_BAY, anchor_pos, to_origin_w, poi_idx);
+							const Vec3 perp_l(-dz, 0, dx);
+							bool block_done = false;
+							for (float ps : {1.0f, -1.0f}) {
+								const float blx = sh_x - dx * 1.4f + perp_l.x * 1.8f * ps;
+								const float blz = sh_z - dz * 1.4f + perp_l.z * 1.8f * ps;
+								const float by = macro_top_col(blx, blz, poi.roof_y + 3.0f, 1.5f, true);
+								if (by > 1.0f && by <= plaza_y + 1.6f && macro_eval(to_world(poi, Vec3(blx, by - 0.35f, blz)), nullptr)) {
+									clear_scatter_local(Vec3(blx, by + 0.4f, blz), Vec3(0.8f, 0.6f, 0.8f), 0.0f, 0.15f);
+									add_local_obb(poi, Vec3(blx, by + 0.35f, blz), Vec3(0.7f, 0.4f, 0.7f), CITY_CONCRETE);
+									block_done = true;
+									break;
+								}
+							}
+							showcase_ok = true;
+							(void)block_done;
+						}
+					}
+				}
+				break;
+			}
+			case CityPOI::RUIN_CLUSTER: {
+				const float rx = poi.size.x * 0.5f, rz = poi.size.z * 0.5f;
+				const bool is_vault = (poi.id % 2u == 0u);
+				if (is_vault) {
+					const float mw = rx * 1.1f, md = rz * 1.1f;
+					Vec3 axis(0, 1, 0);
+					float tilt = 0.0f;
+					const bool tilted = building_tilt(0.0f, 0.0f, poi.id, 0.22f, false, axis, tilt);
+					Vec3 face_l(1.0f, 4.2f, -md * 0.5f);
+					if (tilted) face_l = rotate_axis(face_l, axis, -tilt);
+					const float y_f = face_l.y;
+					const float floor_y = y_f - 1.75f;
+					const Vec3 out_l = tilted ? rotate_axis(Vec3(0, 0, -1), axis, -tilt) : Vec3(0, 0, -1);
+					const Vec3 out_w = norm_h(local_dir(poi, out_l), local_dir(poi, Vec3(0, 0, -1)));
+					clear_scatter_local(Vec3(face_l.x, y_f, face_l.z + 1.8f), Vec3(2.0f, 1.75f, 2.0f), 0.0f, 0.5f);
+					add_local_obb(poi, Vec3(face_l.x, y_f, face_l.z + 1.8f), Vec3(2.0f, 1.75f, 2.0f), CITY_RUBBLE, true);
+					const uint8_t wall_m = ((poi.id >> 3) & 1u) ? CITY_BRICK : CITY_CONCRETE;
+					add_local_obb(poi, Vec3(face_l.x, floor_y + 1.1f, face_l.z + 0.1f), Vec3(2.0f, 1.1f, 0.6f), wall_m);
+					add_local_obb(poi, Vec3(face_l.x, floor_y + 2.8f, face_l.z + 0.1f), Vec3(2.0f, 0.6f, 0.6f), CITY_GLASS);
+					const Vec3 chest_w = to_world(poi, Vec3(face_l.x, floor_y + 0.03f, face_l.z + 2.4f));
+					Vec3 anchor_pos(0, 1.8f, 0);
+					bool have_anchor = false;
+					for (float od : {2.2f, 3.0f, 2.6f, 3.6f}) {
+						for (float lat : {0.0f, 1.2f, -1.2f, 2.0f, -2.0f}) {
+							const float ax = face_l.x + lat, az = face_l.z - od;
+							const float ay = top_col(ax, az, std::max(3.5f, floor_y + 1.0f), 1.0f, true);
+							if (ay > -900.0f) { anchor_pos = to_world(poi, Vec3(ax, ay, az)); have_anchor = true; break; }
+						}
+						if (have_anchor) break;
+					}
+					if (!have_anchor) anchor_pos = to_world(poi, Vec3(face_l.x, 1.8f, face_l.z - 2.5f));
+					const int ai = push_anchor(CityChallengeAnchor::VAULT, anchor_pos, out_w, poi_idx);
+					push_chest_plan(ai, poi_idx, tier, chest_w, 2, std::atan2(out_w.x, out_w.z));
+				} else {
+					struct TowerInfo { float cx, cz, roof_h; Vec3 axis; float tilt; bool tilted; };
+					auto get_tower = [&](int which) -> TowerInfo {
+						const uint32_t h = which == 0 ? hash3(1, 7, (int)poi.id, 509u) : hash3(2, 7, (int)poi.id, 509u);
+						const uint32_t bid = which == 0 ? (h | 1u) : (h | 2u);
+						TowerInfo t;
+						t.cx = which == 0 ? (-rx + 5.5f * S) : (rx - 5.5f * S);
+						t.cz = which == 0 ? (-rz + 5.5f * S) : (rz - 5.5f * S);
+						t.roof_h = which == 0 ? poi.roof_y * 0.72f : poi.roof_y * 0.58f;
+						t.tilted = building_tilt(t.cx, t.cz, bid, 0.42f, true, t.axis, t.tilt);
+						return t;
+					};
+					auto tower_nom = [&](const TowerInfo &t) {
+						if (t.tilted) {
+							const Vec3 r = rotate_axis(Vec3(0, t.roof_h, 0), t.axis, -t.tilt);
+							return Vec3(t.cx + r.x, r.y, t.cz + r.z);
+						}
+						return Vec3(t.cx, t.roof_h, t.cz);
+					};
+					auto find_top_spot = [&](const Vec3 &center, float y_nom, float y_lo, float y_hi) -> Vec3 {
+						std::vector<std::pair<float, std::pair<float, float>>> offs;
+						for (int dz = -4; dz <= 4; dz++)
+							for (int dx = -4; dx <= 4; dx++)
+								offs.push_back({(float)(dx * dx + dz * dz), {(float)dx, (float)dz}});
+						std::sort(offs.begin(), offs.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+						for (const auto &o : offs) {
+							const float lx = center.x + o.second.first, lz = center.z + o.second.second;
+							for (float y = poi.roof_y + 10.0f; y >= y_lo; y -= 0.5f) {
+								const Vec3 w = to_world(poi, Vec3(lx, y, lz));
+								if (!macro_eval(w, nullptr)) continue;
+								if (y > y_hi) break;
+								const float ry = refine_macro(lx, lz, y);
+								if (macro_eval(to_world(poi, Vec3(lx, ry + 0.6f, lz)), nullptr) ||
+										macro_eval(to_world(poi, Vec3(lx, ry + 1.5f, lz)), nullptr))
+									break;
+								bool floor_ok = true;
+								for (float dd = 0.05f; dd <= 1.0001f; dd += 0.05f)
+									if (!macro_eval(to_world(poi, Vec3(lx, ry - dd, lz)), nullptr)) { floor_ok = false; break; }
+								if (!floor_ok) break;
+								return Vec3(lx, ry, lz);
+							}
+						}
+						return Vec3(-999, -999, -999);
+					};
+					Vec3 chest_l(-999, -999, -999);
+					for (int which = 0; which < 2 && chest_l.x < -900.0f; which++) {
+						const TowerInfo t = get_tower(which);
+						const Vec3 nom = tower_nom(t);
+						chest_l = find_top_spot(nom, t.roof_h,
+								which == 0 ? poi.roof_y * 0.42f : poi.roof_y * 0.34f,
+								which == 0 ? poi.roof_y * 0.82f : poi.roof_y * 0.72f);
+					}
+					if (chest_l.x > -900.0f) {
+						auto find_lip = [&](float y_lo, float y_hi) -> Vec3 {
+							for (int k = 0; k < 36; k++) {
+								const float ang = k * (2.0f * PI_F / 36.0f);
+								for (float rad : {14.0f, 13.0f, 15.0f, 12.0f, 16.0f}) {
+									const float lx = chest_l.x + rad * std::cos(ang);
+									const float lz = chest_l.z + rad * std::sin(ang);
+									if (std::fabs(lx) > rx * 1.25f || std::fabs(lz) > rz * 1.25f) continue;
+									for (float y = poi.roof_y + 10.0f; y >= y_lo; y -= 0.5f) {
+										const Vec3 w = to_world(poi, Vec3(lx, y, lz));
+										if (!macro_eval(w, nullptr)) continue;
+										if (y > y_hi) break;
+										const float ry = refine_macro(lx, lz, y);
+										if (macro_eval(to_world(poi, Vec3(lx, ry + 0.6f, lz)), nullptr) ||
+												macro_eval(to_world(poi, Vec3(lx, ry + 1.5f, lz)), nullptr))
+											break;
+										bool floor_ok = true;
+										for (float dd = 0.05f; dd <= 1.0001f; dd += 0.05f)
+											if (!macro_eval(to_world(poi, Vec3(lx, ry - dd, lz)), nullptr)) { floor_ok = false; break; }
+										if (!floor_ok) break;
+										return Vec3(lx, ry, lz);
+									}
+								}
+							}
+							return Vec3(-999, -999, -999);
+						};
+						Vec3 lip_l = find_lip(poi.roof_y * 0.82f, poi.roof_y + 8.0f);
+						if (lip_l.x < -900.0f) lip_l = find_lip(poi.roof_y * 0.34f, poi.roof_y * 0.72f);
+						if (lip_l.x > -900.0f) {
+							const Vec3 chest_w = to_world(poi, chest_l);
+							const Vec3 lip_w = to_world(poi, lip_l);
+							clear_scatter_local(Vec3(chest_l.x, chest_l.y + 0.5f, chest_l.z), Vec3(0.75f, 0.9f, 0.75f), 0.0f, 0.2f);
+							clear_scatter_local(Vec3(lip_l.x, lip_l.y + 0.5f, lip_l.z), Vec3(0.75f, 0.9f, 0.75f), 0.0f, 0.2f);
+							const Vec3 approach = norm_h(Vec3(chest_w.x - lip_w.x, 0, chest_w.z - lip_w.z));
+							const int ai = push_anchor(CityChallengeAnchor::CHASM, lip_w, approach, poi_idx);
+							push_chest_plan(ai, poi_idx, tier, chest_w, 0, std::atan2(approach.x, approach.z));
+						}
+					}
+				}
+				break;
+			}
+			case CityPOI::SHIP: {
+				const float hl = poi.size.x * 0.5f, hb = poi.size.z * 0.5f;
+				const float deck_y = (9.5f + (float)(poi.id % 3)) * S;
+				const float roll = (((poi.id & 1u) ? 1.0f : -1.0f) * (0.09f + 0.08f * unit(poi.id >> 8)));
+				const float pitch = (((poi.id & 2u) ? 1.0f : -1.0f) * (0.04f + 0.05f * unit(poi.id >> 16)));
+				const float cr = std::cos(roll), sr = std::sin(roll), cp = std::cos(pitch), sp = std::sin(pitch);
+				const float pivot = 6.0f * S;
+				auto sp_to_lp = [&](const Vec3 &v) {
+					const float sy = v.y - pivot;
+					const float ry1 = cr * sy + sr * v.z;
+					const float lz = -sr * sy + cr * v.z;
+					const float lx = cp * v.x + sp * ry1;
+					const float ly = -sp * v.x + cp * ry1 + pivot;
+					return Vec3(lx, ly, lz);
+				};
+				auto sp_axis = [&](const Vec3 &v) {
+					const float ry1 = cr * v.y + sr * v.z;
+					const float lz = -sr * v.y + cr * v.z;
+					const float lx = cp * v.x + sp * ry1;
+					const float ly = -sp * v.x + cp * ry1;
+					return local_dir(poi, Vec3(lx, ly, lz));
+				};
+				auto sp_to_w = [&](const Vec3 &v) { return to_world(poi, sp_to_lp(v)); };
+				auto add_sp_obb = [&](const Vec3 &spc, const Vec3 &he, uint8_t mat, bool carve = false) {
+					push_obb(poi, sp_to_w(spc), he, mat, carve, sp_axis(Vec3(1, 0, 0)), sp_axis(Vec3(0, 1, 0)),
+							sp_axis(Vec3(0, 0, 1)));
+				};
+				auto deck_surface = [&](float sx, float sz, float y_nom) -> Vec3 {
+					const Vec3 base = sp_to_w(Vec3(sx, y_nom, sz));
+					for (float y = base.y + 1.5f; y >= base.y - 1.8f; y -= 0.25f) {
+						const Vec3 p(base.x, y, base.z);
+						if (!is_sol_w(p)) continue;
+						if (!is_sol_w(Vec3(base.x, y + 0.6f, base.z)) && !is_sol_w(Vec3(base.x, y + 1.5f, base.z)))
+							return p;
+						return Vec3(base.x, base.y, base.z);
+					}
+					return Vec3(base.x, base.y, base.z);
+				};
+
+				// STEAM_SHAFT: foremast cross-yard chest + boiler stand point on the open deck below.
+				const float fx = hl * 0.32f;
+				const float zsign = ((poi.id >> 5) & 1u) ? 1.0f : -1.0f;
+				const float z_chest = zsign * 5.4f;
+				const Vec3 shaft_chest = sp_to_w(Vec3(fx, deck_y + 7.9f * S + 0.02f, z_chest));
+				const float h2z = hb * 0.52f;
+				const float beam_here = std::max(1.2f, hb * (1.0f - 0.85f * 0.04f));
+				float boiler_z = zsign * std::min(beam_here - 1.0f, h2z + 1.5f);
+				Vec3 boiler_pos = deck_surface(fx, boiler_z, deck_y);
+				if (boiler_pos.y < 1.0f || is_sol_w(Vec3(boiler_pos.x, boiler_pos.y + 1.0f, boiler_pos.z)) ||
+						is_sol_w(Vec3(boiler_pos.x, boiler_pos.y + 2.0f, boiler_pos.z))) {
+					boiler_z = -boiler_z;
+					boiler_pos = deck_surface(fx, boiler_z, deck_y);
+				}
+				const Vec3 shaft_approach = Vec3(shaft_chest.x - boiler_pos.x, shaft_chest.y - boiler_pos.y,
+						shaft_chest.z - boiler_pos.z);
+				const float shaft_len = std::sqrt(shaft_approach.x * shaft_approach.x + shaft_approach.y * shaft_approach.y +
+						shaft_approach.z * shaft_approach.z);
+				const Vec3 shaft_app = shaft_len > 1e-4f ? Vec3(shaft_approach.x / shaft_len,
+						shaft_approach.y / shaft_len, shaft_approach.z / shaft_len) : Vec3(0, 1, 0);
+				const int shaft_ai = push_anchor(CityChallengeAnchor::STEAM_SHAFT, boiler_pos, shaft_app, poi_idx);
+				push_chest_plan(shaft_ai, poi_idx, tier, shaft_chest, 0, std::atan2(shaft_app.x, shaft_app.z));
+
+				// CARGO_HOLD: capped midship hold h1 with a chest on its floor.
+				const float h1_half = hb * 0.58f;
+				const float h1_x0 = -hl * 0.22f, h1_x1 = hl * 0.08f;
+				const float h1_cx = (h1_x0 + h1_x1) * 0.5f;
+				const float beam_hx = (h1_x1 - h1_x0) * 0.5f + 0.2f;
+				const float side_hz = (h1_half - 0.5f) * 0.5f;
+				const float side_cz = 0.5f + side_hz;
+				clear_scatter_obb(sp_to_w(Vec3(h1_cx, deck_y + 0.5f, 0.0f)), Vec3(beam_hx, 2.2f, h1_half),
+						sp_axis(Vec3(1, 0, 0)), sp_axis(Vec3(0, 1, 0)), sp_axis(Vec3(0, 0, 1)), 0.3f);
+				for (float side : {-1.0f, 1.0f}) {
+					const uint8_t bm = side > 0.0f ? CITY_TIMBER : CITY_BROKEN_CONCRETE;
+					add_sp_obb(Vec3(h1_cx, deck_y + 0.5f, side * side_cz), Vec3(beam_hx, 0.5f, side_hz), bm);
+				}
+				const Vec3 cargo_chest = sp_to_w(Vec3(-hl * 0.17f, deck_y - 2.0f * S + 0.03f, 0.0f));
+				const float rim_z = ((poi.id >> 6) & 1u) ? 1.0f : -1.0f;
+				float rim_abs = std::min(hb * 0.94f, h1_half + 1.5f);
+				Vec3 rim_pos = deck_surface(h1_cx, rim_z * rim_abs, deck_y);
+				if (is_sol_w(Vec3(rim_pos.x, rim_pos.y + 1.0f, rim_pos.z))) {
+					rim_abs = h1_half + 2.0f;
+					rim_pos = deck_surface(h1_cx, -rim_z * rim_abs, deck_y);
+				}
+				const Vec3 cargo_app = norm_h(Vec3(cargo_chest.x - rim_pos.x, 0, cargo_chest.z - rim_pos.z),
+						local_dir(poi, Vec3(0, 0, -rim_z)));
+				const int cargo_ai = push_anchor(CityChallengeAnchor::CARGO_HOLD, rim_pos, cargo_app, poi_idx);
+				push_chest_plan(cargo_ai, poi_idx, tier, cargo_chest, 2, std::atan2(cargo_app.x, cargo_app.z));
+				break;
+			}
+			case CityPOI::WALL: {
+				const float hx = poi.size.x * 0.5f, hz = poi.size.z * 0.5f;
+				const float crown_y = poi.roof_y - 2.0f;
+				const float y_probe = 8.5f;
+				const float hf = std::clamp((y_probe - BED) / (crown_y - BED), 0.0f, 1.0f);
+				const float thick_probe = hz * (1.0f - 0.16f * hf);
+				const float bd_probe = std::min(1.8f, thick_probe * 0.30f);
+				const float pz_probe = thick_probe - bd_probe - 0.15f;
+				struct Bay { float x; float side; };
+				std::vector<Bay> bays;
+				for (int k = -5; k <= 5; k++) {
+					const float xb = 7.5f + 15.0f * k;
+					if (std::fabs(xb) > hx - 3.5f) continue;
+					for (float side : {1.0f, -1.0f}) {
+						uint8_t m = 255;
+						const Vec3 gw = to_world(poi, Vec3(xb, y_probe, side * pz_probe));
+						if (macro_eval(gw, &m) && m == CITY_GLASS) bays.push_back({xb, side});
+					}
+				}
+				if (!bays.empty()) {
+					const int bi = (int)(hash3(poi_idx, 1101, (int)poi.id, seed) % (uint32_t)bays.size());
+					const float xb = bays[bi].x, side = bays[bi].side;
+					const float target_y = crown_y * 0.55f;
+					const float seg_half = 1.4f, step = 2.2f;
+					int seg = 0;
+					for (float y = 6.0f + seg_half; y <= target_y + 0.5f; y += step, seg++) {
+						const float hf_s = std::clamp((y - BED) / (crown_y - BED), 0.0f, 1.0f);
+						const float thick_s = hz * (1.0f - 0.16f * hf_s);
+						const float bd_s = std::min(1.8f, thick_s * 0.30f);
+						const float zc = side * (thick_s - bd_s - 0.65f);
+						const float xoff = 0.4f * ((seg & 1) ? 1.0f : -1.0f);
+						const uint8_t sm = ((seg + (int)(poi.id & 1u)) & 1) ? CITY_SNOW : CITY_RUBBLE;
+						add_local_obb(poi, Vec3(xb + xoff, y, zc), Vec3(1.3f, seg_half, 0.75f), sm);
+					}
+					const float walk_y = crown_y * 0.52f;
+					const float hf_w = std::clamp((walk_y - BED) / (crown_y - BED), 0.0f, 1.0f);
+					const float thick_w = hz * (1.0f - 0.16f * hf_w);
+					const float wz = side * (thick_w + 1.2f);
+					float wy = top_col(xb, wz, walk_y + 2.5f, walk_y - 2.5f, true);
+					if (wy < -900.0f) wy = walk_y + 0.7f;
+					const Vec3 anchor_pos = to_world(poi, Vec3(xb, wy, wz));
+					const float tangent = xb > 0.0f ? -1.0f : 1.0f;
+					const Vec3 approach = local_dir(poi, Vec3(tangent, 0, 0));
+					push_anchor(CityChallengeAnchor::WALL_TUNNEL, anchor_pos, approach, poi_idx);
+
+					// ICE_LOCK on the adjacent walkway bay.
+					float x_ice = xb + 15.0f * tangent;
+					if (std::fabs(x_ice) > hx - 3.5f) x_ice = xb - 15.0f * tangent;
+					if (std::fabs(x_ice) > hx - 3.5f) x_ice = xb;
+					const float hf_i = std::clamp((walk_y - BED) / (crown_y - BED), 0.0f, 1.0f);
+					const float thick_i = hz * (1.0f - 0.16f * hf_i);
+					float iz = side * (thick_i + 0.85f);
+					float iy = top_col(x_ice, iz, walk_y + 2.5f, walk_y - 2.5f, true);
+					if (iy < -900.0f) {
+						iz = -side * (thick_i + 0.85f);
+						iy = top_col(x_ice, iz, walk_y + 2.5f, walk_y - 2.5f, true);
+					}
+					if (iy < -900.0f) iy = walk_y + 0.7f;
+					const Vec3 ice_chest_w = to_world(poi, Vec3(x_ice, iy, iz));
+					clear_scatter_local(Vec3(x_ice, iy + 1.1f, iz), Vec3(1.4f, 1.4f, 1.4f), 0.0f, 0.15f);
+					add_local_obb(poi, Vec3(x_ice, iy + 1.1f, iz), Vec3(1.4f, 1.4f, 1.4f), CITY_ICE);
+					const Vec3 ice_app = local_dir(poi, Vec3(x_ice >= 0.0f ? -1.0f : 1.0f, 0, 0));
+					const int ice_ai = push_anchor(CityChallengeAnchor::ICE_LOCK, ice_chest_w, ice_app, poi_idx);
+					push_chest_plan(ice_ai, poi_idx, tier, ice_chest_w, 2, std::atan2(ice_app.x, ice_app.z));
+				}
+				break;
+			}
+			case CityPOI::FLOATING_ISLAND: {
+				const float rx = poi.size.x * 0.5f;
+				const float top_y = poi.base_y + poi.size.y * 0.68f;
+				const float sky_side = ((poi.id >> 3) & 1u) ? 1.0f : -1.0f;
+				const float sx = sky_side * 0.64f * rx;
+				clear_scatter_local(Vec3(sx, top_y - 2.2f, 0.0f), Vec3(2.25f, 2.4f, 2.25f), 0.0f, 0.35f);
+				add_local_obb(poi, Vec3(sx, top_y - 2.6f, 0.0f), Vec3(2.25f, 1.9f, 2.25f), CITY_RUBBLE, true);
+				add_local_obb(poi, Vec3(sx, top_y - 0.15f, 0.0f), Vec3(1.6f, 0.75f, 1.6f), CITY_RUBBLE, true);
+				add_local_obb(poi, Vec3(sx, top_y - 0.1f, 0.0f), Vec3(1.6f, 0.35f, 1.6f), CITY_GLASS);
+				const Vec3 sky_chest_w = to_world(poi, Vec3(sx, top_y - 4.5f + 0.03f, 0.0f));
+				float ax = sx - sky_side * 3.2f;
+				float az = 0.0f;
+				float ay = top_col(ax, az, top_y + 3.0f, top_y - 1.5f, true);
+				if (ay < -900.0f) {
+					for (float dx : {0.0f, -0.8f, 0.8f, -1.6f, 1.6f}) {
+						for (float dz : {0.0f, 0.9f, -0.9f, 1.5f, -1.5f}) {
+							const float ty = top_col(ax + dx, dz, top_y + 2.0f, top_y - 1.0f, true);
+							if (ty > -900.0f) { ax += dx; az = dz; ay = ty; break; }
+						}
+						if (ay > -900.0f) break;
+					}
+				}
+				if (ay < -900.0f) ay = top_y + 0.4f;
+				const Vec3 sky_anchor = to_world(poi, Vec3(ax, ay, az));
+				const Vec3 sky_app = local_dir(poi, Vec3(sky_side, 0, 0));
+				const int sky_ai = push_anchor(CityChallengeAnchor::SKYLIGHT_VAULT, sky_anchor, sky_app, poi_idx);
+				push_chest_plan(sky_ai, poi_idx, tier, sky_chest_w, 2, std::atan2(sky_app.x, sky_app.z));
+
+				// Sky-chasm launch lip on the outer deck edge.
+				const float edge_side = ((poi.id >> 4) & 1u) ? 1.0f : -1.0f;
+				float ex = edge_side * (0.88f * rx - 0.8f);
+				float ey = top_col(ex, 0.0f, top_y + 3.0f, top_y - 1.5f, true);
+				if (ey < -900.0f) {
+					for (float dx : {0.0f, -1.2f, 1.2f, -2.4f}) {
+						for (float dz : {0.0f, 1.0f, -1.0f}) {
+							const float ty = top_col(ex + dx, dz, top_y + 2.0f, top_y - 1.0f, true);
+							if (ty > -900.0f) { ex += dx; ey = ty; break; }
+						}
+						if (ey > -900.0f) break;
+					}
+				}
+				if (ey < -900.0f) ey = top_y + 0.4f;
+				const Vec3 chasm_pos = to_world(poi, Vec3(ex, ey, 0.0f));
+				const Vec3 chasm_app = local_dir(poi, Vec3(edge_side, 0, 0));
+				push_anchor(CityChallengeAnchor::CHASM, chasm_pos, chasm_app, poi_idx);
+				break;
+			}
+			case CityPOI::SPIRE: {
+				const float crown_y = poi.roof_y - 18.0f * S;
+				const float deck_top = crown_y + 0.5f;
+				const float floor_top = deck_top + 0.3f;
+				clear_scatter_local(Vec3(0.0f, floor_top + 1.7f, 0.0f), Vec3(2.3f, 1.8f, 2.3f), 0.0f, 0.2f);
+				add_local_obb(poi, Vec3(0, deck_top + 0.15f, 0), Vec3(2.2f, 0.15f, 2.2f), CITY_CONCRETE);
+				for (float sx : {-1.8f, 0.0f, 1.8f}) {
+					for (float sz : {-1.8f, 0.0f, 1.8f}) {
+						if (sx == 0.0f && sz == 0.0f) continue;
+						add_local_obb(poi, Vec3(sx, floor_top + 1.7f, sz), Vec3(0.25f, 1.7f, 0.25f),
+								((sx == 0.0f || sz == 0.0f) ? CITY_CONCRETE : CITY_WEATHERED_STONE));
+					}
+				}
+				add_local_obb(poi, Vec3(0, floor_top + 1.2f, -1.8f), Vec3(1.8f, 1.2f, 0.15f), CITY_GLASS);
+				const Vec3 cage_chest_w = to_world(poi, Vec3(0.0f, floor_top + 0.03f, 0.0f));
+				const Vec3 cage_app = norm_h(local_dir(poi, Vec3(0, 0, -1)), local_dir(poi, Vec3(0, 0, 1)));
+				const int cage_ai = push_anchor(CityChallengeAnchor::ELECTRIC_CAGE, cage_chest_w, cage_app, poi_idx);
+				push_chest_plan(cage_ai, poi_idx, tier, cage_chest_w, 2, std::atan2(cage_app.x, cage_app.z));
+				break;
+			}
+			default:
+				break;
+		}
+	}
+}
+
 // Thin 1 m wide Timber/Rubble support columns under about one in three crate_low/crate_mid spots, so undermining a
 // column drops the relic standing on it.
 void CityTerrain::place_pedestals() {
@@ -2914,7 +3657,8 @@ void CityTerrain::place_pedestals() {
 	std::vector<Camp> camps;
 	int low_total = 0, mid_total = 0;
 	for (CityPOI &poi : pois) {
-		const bool low = poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER;
+		// Islands use their CRANE / SEA_CAVE set-pieces instead of pedestal fallbacks.
+		const bool low = poi.kind == CityPOI::RUIN_CLUSTER;
 		const bool mid = poi.kind == CityPOI::SHIP || poi.kind == CityPOI::WALL;
 		if (!low && !mid) continue;
 		const int want = low ? 2 : ((std::sqrt(poi.center.x * poi.center.x + poi.center.z * poi.center.z) > 280.0f * S) ? 4 : 3);
@@ -2969,6 +3713,18 @@ void CityTerrain::place_pedestals() {
 				for (const Vec3 &prev : poi.pedestal_tops) {
 					const float dx = px - prev.x, dz = pz - prev.z;
 					if (dx * dx + dz * dz < 9.0f) near_ped = true;
+				}
+				if (near_ped) continue;
+				const int pidx = (int)(&poi - pois.data());
+				for (const ChallengeChestPlan &plan : challenge_chest_plans) {
+					if (plan.spot.poi_index != pidx) continue;
+					const float dx = px - plan.spot.pos.x, dz = pz - plan.spot.pos.z;
+					if (dx * dx + dz * dz < 20.25f) near_ped = true;
+				}
+				for (const CityChallengeAnchor &a : challenge_anchors) {
+					if (a.poi_index != pidx) continue;
+					const float dx = px - a.pos.x, dz = pz - a.pos.z;
+					if (dx * dx + dz * dz < 20.25f) near_ped = true;
 				}
 				if (near_ped) continue;
 				const size_t n_active = gather_active(near, px - 1.5f, y_lo - 2.0f, pz - 1.5f, px + 1.5f,
@@ -3050,6 +3806,18 @@ void CityTerrain::place_chests() {
 		if (d2 < anchor_d2) { anchor_d2 = d2; anchor_idx = i; }
 	}
 
+	// Reserve the set-piece challenge chest slots before the regular visible/buried passes.
+	std::vector<int> reserved_per_poi(pois.size(), 0);
+	for (const ChallengeChestPlan &plan : challenge_chest_plans) {
+		const int idx = (int)chest_spots.size();
+		chest_spots.push_back(plan.spot);
+		if (plan.anchor_index >= 0 && plan.anchor_index < (int)challenge_anchors.size())
+			challenge_anchors[plan.anchor_index].chest_index = idx;
+		visible_positions.push_back(plan.spot.pos);
+		if (plan.spot.poi_index >= 0 && plan.spot.poi_index < (int)reserved_per_poi.size())
+			reserved_per_poi[plan.spot.poi_index]++;
+	}
+
 	for (int poi_idx = 0; poi_idx < (int)pois.size(); poi_idx++) {
 		CityPOI &poi = pois[poi_idx];
 		uint8_t tier = 0;
@@ -3081,6 +3849,12 @@ void CityTerrain::place_chests() {
 				break;
 			default:
 				continue;
+		}
+		{
+			const int reserved = reserved_per_poi[poi_idx];
+			const int take_visible = std::min(target_visible, reserved);
+			target_visible -= take_visible;
+			target_buried = std::max(0, target_buried - (reserved - take_visible));
 		}
 
 		const float lo[2] = {poi.bmin.x - 2.0f, poi.bmin.z - 2.0f};
@@ -3292,6 +4066,7 @@ void CityTerrain::place_chests() {
 				spot.pos = base;
 				spot.tier = tier;
 				spot.buried = true;
+				spot.lock_mode = 1;
 				spot.yaw = range(h >> 4, 0.0f, 2.0f * PI_F);
 				spot.tilt_x = range(h >> 12, -0.10f, 0.10f);
 				spot.tilt_z = range(h >> 20, -0.10f, 0.10f);
