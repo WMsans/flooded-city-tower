@@ -116,12 +116,16 @@ func _collect_pulse_mats() -> void:
 		if node is MeshInstance3D:
 			var mi := node as MeshInstance3D
 			if mi.material_override is StandardMaterial3D:
-				_pulse_mats.append(mi.material_override as StandardMaterial3D)
-			if mi.mesh != null:
+				var dup := (mi.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
+				mi.material_override = dup
+				_pulse_mats.append(dup)
+			elif mi.mesh != null:
 				for i in mi.mesh.get_surface_count():
 					var mat := mi.get_active_material(i)
 					if mat is StandardMaterial3D:
-						_pulse_mats.append(mat as StandardMaterial3D)
+						var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						mi.set_surface_override_material(i, dup)
+						_pulse_mats.append(dup)
 		for child in node.get_children():
 			stack.append(child)
 
