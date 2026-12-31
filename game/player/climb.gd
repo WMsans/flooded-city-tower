@@ -22,7 +22,8 @@ const SAMPLE_BACK := 1.00 ## PEAK backTarget: wraps around convex corners and ov
 const SAMPLE_RADII: Array[float] = [0.0, 0.10, 0.20, 0.30, 0.40]
 const GRAB_RADII: Array[float] = [0.0, 0.06, 0.14]
 const SUBSTEP_MAX := 0.18
-const LOST_WALL_GRACE := 0.05
+const LOST_WALL_GRACE := 0.12
+const CEIL_LUNGE_MIN_Y := -0.40 ## Steep overhead faces that clamp upward lunge bursts before outward slide-off
 
 const MANTLE_MAX := 1.65
 const MANTLE_MIN_GROUND := 0.25
@@ -92,6 +93,8 @@ var _sphere := SphereShape3D.new()
 var _shape_q := PhysicsShapeQueryParameters3D.new()
 var _clearance_capsule := CapsuleShape3D.new()
 var _clearance_q := PhysicsShapeQueryParameters3D.new()
+var _body_probe := PhysicsTestMotionParameters3D.new()
+var _body_probe_res := PhysicsTestMotionResult3D.new()
 
 var _wall: Object
 var _climb_pos := Vector3.ZERO
@@ -137,6 +140,8 @@ var _mantle_collider: Object
 var _mantle_end_local := Vector3.ZERO
 var _mantle_point := Vector3.ZERO
 var _mantle_to_climb := false
+var _mantle_from_climb := false
+var _mantle_fallback_normal := Vector3.ZERO
 var _mantle_wall_hit := {}
 var _mantle_wall_local_pos := Vector3.ZERO
 var _mantle_wall_local_normal := Vector3.ZERO
@@ -332,6 +337,8 @@ func release(cooldown := RELATCH_CD) -> void:
 	var was_mantle := _mantle_active
 	_mantle_active = false
 	_mantle_to_climb = false
+	_mantle_from_climb = false
+	_mantle_fallback_normal = Vector3.ZERO
 	_mantle_wall_hit = {}
 	_mantle_collider = null
 	_mantle_stuck_t = 0.0
@@ -357,6 +364,8 @@ func release(cooldown := RELATCH_CD) -> void:
 func reset_on_death() -> void:
 	_mantle_active = false
 	_mantle_to_climb = false
+	_mantle_from_climb = false
+	_mantle_fallback_normal = Vector3.ZERO
 	_mantle_wall_hit = {}
 	_mantle_collider = null
 	_mantle_stuck_t = 0.0
@@ -609,15 +618,32 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 	var prev_anchor_pos := _climb_pos
 	var prev_anchor_normal := _climb_normal
 	var prev_wall := _wall
+	var clamp_up := false
+	var up_step := total_step.dot(wall_up)
+	if up_step > 0.001:
+		var ceil_ny := CEIL_LUNGE_MIN_Y if lunge_active else OVERHANG_MIN_Y
+		var ceil_probe := wall_up * (up_step + 0.06)
+		var ceil_hit := _check_ceiling_ahead(ceil_probe, ceil_ny, wall_up)
+		if ceil_hit.is_empty() and absf(total_step.dot(wall_right)) > 0.02:
+			ceil_probe = total_step + wall_up * 0.06
+			ceil_hit = _check_ceiling_ahead(ceil_probe, ceil_ny, wall_up)
+		if not ceil_hit.is_empty():
+			clamp_up = true
+			var safe_up := maxf((up_step + 0.06) * float(ceil_hit.safe_fraction) - 0.02, 0.0)
+			var trim := maxf(up_step - safe_up, 0.0)
+			if trim > 0.0:
+				total_step -= wall_up * trim
+			_clamp_upward_lunge(wall_up, wall_right)
+			lunge_active = _lunge_timer > 0.0
+			lunge_up = lunge_active and _lunge_dir.dot(wall_up) > 0.1
 	var substeps := maxi(1, int(ceilf(total_step.length() / SUBSTEP_MAX)))
 	var step_chunk := total_step / float(substeps)
-	var clamp_up := false
 	for _s in substeps:
 		var sample := _sample_wall(_climb_pos + step_chunk)
 		var kind: String = sample.get("kind", "miss")
 		if kind == "walkable":
 			var hit_pos: Vector3 = sample.position
-			if pushing_down and hit_pos.y <= _player.global_position.y + 0.55:
+			if pushing_down and hit_pos.y <= _player.global_position.y + 0.55 and _has_walkable_floor_under_feet():
 				release(0.15)
 				_player.velocity.y = maxf(_player.velocity.y, -0.5)
 				return
@@ -629,10 +655,9 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 					_adopt_sample(cont, dt / float(substeps))
 					_lost_wall_timer = 0.0
 					continue
-				# Smooth round-slope crest: if we are already on a sloped face with clear headroom,
-				# step directly into WALK instead of stalling on the 50-degree boundary.
-				var head_clear := _cast(_player.global_position + Vector3.UP * CHEST, _player.global_position + Vector3.UP * (CAPSULE_HEIGHT + 0.2)).is_empty()
-				if head_clear and (_smooth_normal.y >= 0.20 or hit_pos.y <= _player.global_position.y + 0.65):
+				# Smooth round-slope crest: only step into WALK when on a genuine sloped face
+				# with verified full capsule headroom and walkable ground ahead.
+				if _smooth_normal.y >= 0.20 and _can_step_onto_crest(into):
 					var exit_vel := into * 3.5 + Vector3.UP * 2.2
 					release(0.18)
 					_player.velocity = exit_vel
@@ -653,15 +678,13 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 		else:
 			if pushing_up and _try_mantle_ahead(into, true):
 				return
-			if lunge_active:
-				var fling_vel := total_vel.limit_length(6.5)
-				release(0.15)
-				_player.velocity = fling_vel
-				return
 			var hold := _verify_current_anchor()
 			if not hold.is_empty():
 				_adopt_sample(hold, dt / float(substeps))
 				_lost_wall_timer = 0.0
+				if lunge_active and not _lunge_is_clutch:
+					_lunge_timer = 0.0
+					lunge_active = false
 				_tangent_vel *= 0.25
 				total_vel *= 0.25
 				break
@@ -669,14 +692,19 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 			if _lost_wall_timer >= LOST_WALL_GRACE:
 				if _try_mantle_ahead(into, true):
 					return
+				var fling_vel := total_vel.limit_length(6.5) if lunge_active else Vector3.ZERO
 				release(0.15)
+				if fling_vel.length_squared() > 0.0001:
+					_player.velocity = fling_vel
 				return
 			break
 	if clamp_up:
 		_tangent_vel -= wall_up * maxf(_tangent_vel.dot(wall_up), 0.0)
 		_slide_vel.y = minf(_slide_vel.y, 0.0)
 		total_vel -= wall_up * maxf(total_vel.dot(wall_up), 0.0)
-	if pushing_up and _head_cleared_lip(wall_up, into):
+		_clamp_upward_lunge(wall_up, wall_right)
+		lunge_active = _lunge_timer > 0.0
+	if pushing_up and not clamp_up and _head_cleared_lip(wall_up, into):
 		if _try_mantle_ahead(into, true):
 			return
 	var target_standoff := _target_standoff(_smooth_normal)
@@ -691,29 +719,44 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 		sync_vel = tangent_err.normalized() * minf((err_len - 0.22) * 5.0, 3.0)
 		if _player.is_on_floor() and sync_vel.y < 0.0:
 			sync_vel.y = 0.0
+		if clamp_up and sync_vel.y > 0.0:
+			sync_vel.y = 0.0
 	var carry := _carry(_wall, _climb_pos)
 	var prev_pos := _player.global_position
 	_player.velocity = total_vel + normal_vel + sync_vel + carry
 	_player.move_and_slide()
 	var moved := _player.global_position.distance_to(prev_pos)
 	_step_dist += moved
+	var hit_ceiling := _player.is_on_ceiling()
+	if not hit_ceiling:
+		var post_ceil_ny := CEIL_LUNGE_MIN_Y if lunge_active else OVERHANG_MIN_Y
+		for i in _player.get_slide_collision_count():
+			if _player.get_slide_collision(i).get_normal().y < post_ceil_ny:
+				hit_ceiling = true
+				break
+	if hit_ceiling:
+		_tangent_vel -= wall_up * maxf(_tangent_vel.dot(wall_up), 0.0)
+		_slide_vel.y = minf(_slide_vel.y, 0.0)
+		_clamp_upward_lunge(wall_up, wall_right)
+		lunge_active = _lunge_timer > 0.0
 	var chest_after := _player.global_position + Vector3.UP * CHEST
 	var anchor_gap := (_climb_pos + _smooth_normal * target_standoff) - chest_after
-	if _since_latch > 0.20 and anchor_gap.length() > 1.65:
-		release(0.15)
-		return
 	var tangent_drift := (_climb_pos - chest_after) - _smooth_normal * (_climb_pos - chest_after).dot(_smooth_normal)
-	if tangent_drift.length() > 0.50:
-		var reanchor := _line_check(chest_after, chest_after - _smooth_normal * (target_standoff + 0.65), 0.08)
-		if not reanchor.is_empty() and reanchor.normal.y < _floor_cos() and reanchor.normal.y >= OVERHANG_MIN_Y:
+	if hit_ceiling or tangent_drift.length() > 0.35 or anchor_gap.length() > 1.25:
+		var reanchor := _reanchor_from_body(chest_after)
+		if not reanchor.is_empty():
 			_adopt_sample(reanchor, dt)
-		elif prev_wall != null and is_instance_valid(prev_wall) and tangent_drift.length() > 0.75:
+		elif prev_wall != null and is_instance_valid(prev_wall) and (hit_ceiling or tangent_drift.length() > 0.35):
 			_climb_pos = prev_anchor_pos
 			_climb_normal = prev_anchor_normal
 			_wall = prev_wall
 			_store_wall_local()
+		anchor_gap = (_climb_pos + _smooth_normal * _target_standoff(_smooth_normal)) - chest_after
+	if _since_latch > 0.20 and anchor_gap.length() > 1.65:
+		release(0.15)
+		return
 	var sliding_down := slip_vel.y < -0.5 or clutch_slide.y < -0.5 or -_tangent_vel.dot(wall_up) > 0.5
-	if _player.is_on_floor() and (m.y > 0.35 or sliding_down):
+	if _player.is_on_floor() and (m.y > 0.35 or (sliding_down and _has_walkable_floor_under_feet())):
 		release(0.15)
 		_player.velocity.y = maxf(_player.velocity.y, -0.5)
 		return
@@ -739,6 +782,8 @@ func step_mantle(dt: float, intent: Dictionary) -> void:
 	if _mantle_to_climb and (_mantle_collider == null or not is_instance_valid(_mantle_collider)):
 		_mantle_active = false
 		_mantle_to_climb = false
+		_mantle_from_climb = false
+		_mantle_fallback_normal = Vector3.ZERO
 		_mantle_wall_hit = {}
 		_mantle_collider = null
 		_player.state = Player.WALK
@@ -778,15 +823,24 @@ func step_mantle(dt: float, intent: Dictionary) -> void:
 	if wanted > 0.01 and moved < wanted * 0.15:
 		_mantle_stuck_t += dt
 		if _mantle_stuck_t >= MANTLE_STUCK_LIMIT:
+			var recover_climb := not _mantle_to_climb and _mantle_from_climb and not _player.is_on_floor()
+			var fallback_n := _mantle_fallback_normal
 			_mantle_active = false
 			_mantle_to_climb = false
+			_mantle_from_climb = false
+			_mantle_fallback_normal = Vector3.ZERO
 			_mantle_wall_hit = {}
 			_mantle_collider = null
+			if feel != null:
+				feel.clear_channel(&"climb_mantle")
+			if recover_climb:
+				var recover := _reanchor_from_body(_player.global_position + Vector3.UP * CHEST, fallback_n)
+				if not recover.is_empty():
+					_enter_climb(recover, false, 0.0)
+					return
 			_player.state = Player.WALK
 			_player.velocity = Vector3.ZERO
 			_player.peak_y = _player.global_position.y
-			if feel != null:
-				feel.clear_channel(&"climb_mantle")
 			return
 	else:
 		_mantle_stuck_t = 0.0
@@ -796,6 +850,8 @@ func step_mantle(dt: float, intent: Dictionary) -> void:
 		var wall_hit := _mantle_wall_hit
 		_mantle_active = false
 		_mantle_to_climb = false
+		_mantle_from_climb = false
+		_mantle_fallback_normal = Vector3.ZERO
 		_mantle_wall_hit = {}
 		_mantle_collider = null
 		if feel != null:
@@ -1035,10 +1091,11 @@ func _probe_eye_grab(min_eye_y: float, wall_only: bool) -> Dictionary:
 	return {}
 
 
-## PEAK SampleWall(requested_pos): starts from anchor + normal * 0.42, probes front (inner corners)
-## then back (flat walls, slopes, convex corners, top ledges) with expanding spherecasts 0 -> 0.4 m.
+## PEAK SampleWall(requested_pos): starts from an unobstructed point outside the current face,
+## probes front (inner corners) then back (flat walls, slopes, convex corners, top ledges)
+## with expanding spherecasts 0 -> 0.4 m.
 func _sample_wall(requested_pos: Vector3) -> Dictionary:
-	var origin := _climb_pos + _climb_normal * ANCHOR_RAY_OUT
+	var origin := _safe_anchor_origin()
 	var front_target := requested_pos + _climb_normal * SAMPLE_FRONT
 	var back_target := requested_pos - _climb_normal * SAMPLE_BACK
 	var hit := _line_check(origin, front_target, 0.0)
@@ -1064,9 +1121,19 @@ func _sample_wall(requested_pos: Vector3) -> Dictionary:
 	}
 
 
+func _safe_anchor_origin() -> Vector3:
+	var start := _climb_pos + _climb_normal * 0.04
+	var desired := _climb_pos + _climb_normal * ANCHOR_RAY_OUT
+	var block := _cast(start, desired)
+	if not block.is_empty():
+		var dist := start.distance_to(block.position as Vector3)
+		return start + _climb_normal * maxf(dist - 0.05, 0.0)
+	return desired
+
+
 func _verify_current_anchor() -> Dictionary:
-	var origin := _climb_pos + _climb_normal * ANCHOR_RAY_OUT
-	var target := _climb_pos - _climb_normal * 0.55
+	var origin := _safe_anchor_origin()
+	var target := _climb_pos - _climb_normal * 0.65
 	for r: float in [0.0, 0.12]:
 		var hit := _line_check(origin, target, r)
 		if not hit.is_empty() and hit.normal.y < _floor_cos() and hit.normal.y >= OVERHANG_MIN_Y:
@@ -1077,7 +1144,111 @@ func _verify_current_anchor() -> Dictionary:
 				"collider": hit.collider,
 				"hit": hit,
 			}
+	return _reanchor_from_body(_player.global_position + Vector3.UP * CHEST)
+
+
+func _reanchor_from_body(chest: Vector3, hint_normal := Vector3.ZERO) -> Dictionary:
+	var n := hint_normal if hint_normal.length_squared() > 0.0001 else _smooth_normal
+	if n.length_squared() < 0.0001:
+		n = -_forward_flat()
+	else:
+		n = n.normalized()
+	var max_dist := _target_standoff(n) + 0.95
+	var origins: Array[Vector3] = [
+		chest,
+		chest - Vector3.UP * 0.35,
+		chest + Vector3.UP * 0.25,
+	]
+	for origin: Vector3 in origins:
+		var to := origin - n * max_dist
+		for r: float in [0.0, 0.08, 0.18]:
+			var hit := _line_check(origin, to, r)
+			if not hit.is_empty() and hit.normal.y < _floor_cos() and hit.normal.y >= OVERHANG_MIN_Y:
+				return {
+					"kind": "climbable",
+					"position": hit.position,
+					"normal": hit.normal,
+					"collider": hit.collider,
+					"hit": hit,
+				}
+	if _wall != null and is_instance_valid(_wall):
+		var dir := _climb_pos - chest
+		var d := dir.length()
+		if d > 0.05 and d <= max_dist + 0.4:
+			var to := chest + dir.normalized() * (d + 0.35)
+			for r: float in [0.0, 0.10]:
+				var hit := _line_check(chest, to, r)
+				if not hit.is_empty() and hit.normal.y < _floor_cos() and hit.normal.y >= OVERHANG_MIN_Y:
+					return {
+						"kind": "climbable",
+						"position": hit.position,
+						"normal": hit.normal,
+						"collider": hit.collider,
+						"hit": hit,
+					}
 	return {}
+
+
+func _check_ceiling_ahead(motion: Vector3, min_ceil_ny: float, up_dir: Vector3) -> Dictionary:
+	if _player == null or motion.length_squared() < 0.000001:
+		return {}
+	_body_probe.from = _player.global_transform
+	_body_probe.motion = motion
+	_body_probe.max_collisions = 4
+	if not PhysicsServer3D.body_test_motion(_player.get_rid(), _body_probe, _body_probe_res):
+		return {}
+	for i in _body_probe_res.get_collision_count():
+		var n := _body_probe_res.get_collision_normal(i)
+		if n.y < min_ceil_ny and n.dot(up_dir) < -0.25:
+			return {
+				"normal": n,
+				"safe_fraction": _body_probe_res.get_collision_safe_fraction(),
+			}
+	return {}
+
+
+func _clamp_upward_lunge(wall_up: Vector3, wall_right: Vector3) -> void:
+	if _lunge_timer <= 0.0:
+		return
+	var up_comp := _lunge_dir.dot(wall_up)
+	if up_comp <= 0.05:
+		return
+	var side_comp := _lunge_dir.dot(wall_right)
+	if absf(side_comp) > 0.25:
+		_lunge_dir = wall_right * signf(side_comp)
+	elif not _lunge_is_clutch:
+		_lunge_timer = 0.0
+
+
+func _has_walkable_floor_under_feet() -> bool:
+	if _player == null:
+		return false
+	var from := _player.global_position + Vector3.UP * 0.25
+	var to := _player.global_position - Vector3.UP * 0.35
+	for r: float in [0.0, 0.14]:
+		var hit := _line_check(from, to, r)
+		if not hit.is_empty() and hit.normal.y >= _floor_cos():
+			return true
+	return false
+
+
+func _can_step_onto_crest(into: Vector3) -> bool:
+	if _player == null:
+		return false
+	var from := _player.global_position
+	var step_pos := from + into * 0.45 + Vector3.UP * 0.20
+	var head_y := CAPSULE_HEIGHT - CAPSULE_RADIUS
+	if not _line_check(from + Vector3.UP * head_y, step_pos + Vector3.UP * head_y, 0.28).is_empty():
+		return false
+	var floor_hit := _cast(step_pos + Vector3.UP * 0.25, step_pos - Vector3.UP * 0.65)
+	if floor_hit.is_empty() or (floor_hit.normal as Vector3).y < _floor_cos():
+		return false
+	var land_feet := (floor_hit.position as Vector3) + Vector3.UP * 0.08
+	var space := _player.get_world_3d().direct_space_state
+	_clearance_q.transform = Transform3D(Basis.IDENTITY, land_feet + Vector3.UP * (CAPSULE_HEIGHT * 0.5))
+	_clearance_q.motion = Vector3.ZERO
+	_clearance_q.margin = 0.0
+	return space.intersect_shape(_clearance_q, 1).is_empty()
 
 
 ## Steps past tiny mid-wall voxel shelves that lack standing room for a full mantle.
@@ -1184,25 +1355,50 @@ func _validate_landing(land_pos: Vector3, land_normal: Vector3, collider: Object
 			break
 	if not fits:
 		return {}
-	# Confirm the vault corridor isn't sealed by a solid ceiling slab.
+	# Confirm full-height capsule clearance at the vault apex and head/chest corridor from start -> apex -> landing.
 	var from := _player.global_position
-	var back_off := (_smooth_normal * 0.12) if (from_climb and _smooth_normal.length_squared() > 0.0001) else (-fwd * 0.12)
-	var start_head := from + Vector3.UP * 1.35 + back_off
-	var apex_head := Vector3(start_head.x, maxf(start_head.y, fit_pos.y + 0.95), start_head.z)
-	var end_head := fit_pos + Vector3.UP * 0.95
-	if start_head.distance_to(apex_head) > 0.08:
-		if not _line_check(start_head, apex_head, 0.18).is_empty():
-			return {}
-	if apex_head.distance_to(end_head) > 0.08:
-		if not _line_check(apex_head, end_head, 0.18).is_empty():
-			return {}
-	return {"position": fit_pos, "collider": collider}
+	var rise := maxf(fit_pos.y - from.y, 0.0)
+	var base_apex := (from.lerp(fit_pos, 0.2) + Vector3.UP * 0.05) if rise <= 0.15 else Vector3(from.x, fit_pos.y + 0.06, from.z)
+	var out_dir := Vector3(_smooth_normal.x, 0.0, _smooth_normal.z) if from_climb else Vector3(-fwd.x, 0.0, -fwd.z)
+	out_dir = out_dir.normalized() if out_dir.length_squared() > 0.0001 else Vector3.ZERO
+	var head_y := CAPSULE_HEIGHT - CAPSULE_RADIUS
+	var valid_apex := Vector3.ZERO
+	var apex_ok := false
+	for out_shift: float in [0.0, 0.14, 0.28]:
+		var cand_apex := base_apex + out_dir * out_shift
+		_clearance_q.transform = Transform3D(Basis.IDENTITY, cand_apex + Vector3.UP * (CAPSULE_HEIGHT * 0.5))
+		_clearance_q.motion = Vector3.ZERO
+		_clearance_q.margin = 0.0
+		if not space.intersect_shape(_clearance_q, 1).is_empty():
+			continue
+		var start_head := from + Vector3.UP * head_y
+		var apex_head := cand_apex + Vector3.UP * head_y
+		var end_head := fit_pos + Vector3.UP * head_y
+		if start_head.distance_to(apex_head) > 0.06:
+			if not _line_check(start_head, apex_head, 0.28).is_empty():
+				continue
+		if apex_head.distance_to(end_head) > 0.06:
+			if not _line_check(apex_head, end_head, 0.28).is_empty():
+				continue
+		var apex_chest := cand_apex + Vector3.UP * 0.90
+		var end_chest := fit_pos + Vector3.UP * 0.90
+		if apex_chest.distance_to(end_chest) > 0.06:
+			if not _line_check(apex_chest, end_chest, 0.24).is_empty():
+				continue
+		valid_apex = cand_apex
+		apex_ok = true
+		break
+	if not apex_ok:
+		return {}
+	return {"position": fit_pos, "apex": valid_apex, "collider": collider}
 
 
 func _begin_mantle(cand: Dictionary) -> bool:
 	var from := _player.global_position
 	var end_pos: Vector3 = cand.position
 	var rise := maxf(end_pos.y - from.y, 0.0)
+	_mantle_from_climb = _player.state == Player.CLIMB
+	_mantle_fallback_normal = _smooth_normal
 	_mantle_active = true
 	_mantle_to_climb = false
 	_mantle_wall_hit = {}
@@ -1210,11 +1406,11 @@ func _begin_mantle(cand: Dictionary) -> bool:
 	_mantle_end = end_pos
 	if rise <= 0.15:
 		_mantle_rise_frac = 0.15
-		_mantle_apex = from.lerp(end_pos, 0.2) + Vector3.UP * 0.05
+		_mantle_apex = cand.get("apex", from.lerp(end_pos, 0.2) + Vector3.UP * 0.05)
 		_mantle_duration = 0.16
 	else:
 		_mantle_rise_frac = 0.55
-		_mantle_apex = Vector3(from.x, end_pos.y + 0.06, from.z)
+		_mantle_apex = cand.get("apex", Vector3(from.x, end_pos.y + 0.06, from.z))
 		_mantle_duration = clampf(0.22 + rise * 0.07, 0.22, 0.34)
 	_mantle_t = 0.0
 	_mantle_stuck_t = 0.0
@@ -1342,6 +1538,8 @@ func _begin_descend(cand: Dictionary) -> bool:
 	var t2 := maxf(DESCEND_DURATION * (1.0 - DESCEND_RISE_FRAC), drop_dist / 7.5)
 	_mantle_active = true
 	_mantle_to_climb = true
+	_mantle_from_climb = false
+	_mantle_fallback_normal = Vector3.ZERO
 	_mantle_wall_hit = hit
 	_mantle_start = start_pos
 	_mantle_apex = apex_pos
