@@ -1,7 +1,7 @@
 class_name ToyProps
 extends Loot
-## Stages the five elemental toy props in combo sightlines at challenge anchors and POI approaches, keeps lightweight
-## distant proxies out to 85 m, and owns the Spire's live cage charge emitter + loose steel chunks.
+## Deterministically scatters the five low-poly physics toy props across safe flat surfaces on non-skyline POIs,
+## maintaining lightweight distant proxies out to 85 m until players enter Loot.NEAR (40 m).
 
 const SCENES := {
 	&"brazier": preload("res://game/world/toys/blazing_brazier.tscn"),
@@ -12,72 +12,74 @@ const SCENES := {
 }
 const PROXY_RANGE := 85.0
 const PROXY_MARGIN := 15.0
-const MIN_SPACING := 2.2
+const MIN_SPACING := 4.0 ## m horizontal between any two toys
+const CHEST_SPACING := 2.5 ## m 3D between any toy and any chest spot
+const REACTIVE_SAFE_DIST := 10.0 ## m 3D separating fuel_drum from brazier, spark_box, or hot/charged Landmarks
+const TIMBER_CHEST_SPACING := 5.0 ## m 3D separating brazier from chests sitting on Mat.TIMBER
+const MATERIAL_PROBE_RADIUS := 1.5 ## m horizontal ring radius for reactive footing-material checks
+const FLAT_RADIUS := 0.55 ## m cardinal neighbor radius for footing flatness check
+const FLAT_MAX_DELTA := 0.45 ## m max neighbor height difference from center footing
+const DRY_MIN_Y := 1.2 ## m min elevation (dry above Dawn 1 flood)
+const SCAN_ATTEMPTS := 48
+const INWARD_MARGIN := 1.5 ## m shrunk inward from POI AABB horizontally when scanning candidates
+const SURFACE_STEP := 0.25
+const HEADROOM_LOW := 0.7
+const HEADROOM_HIGH := 1.4
 
-var _proxies := {} ## int plan index -> Node3D distant toy proxy
-var _bodies: Array[Node] = [] ## persistent loose steel chunks spawned for the Magnetic Heist
+const ANCHOR_TRIO: Array[StringName] = [&"brazier", &"rubber_pad", &"fuel_drum"]
+const SAFE_FALLBACKS: Array[StringName] = [&"rubber_pad", &"cryo_tank"]
+const HAZARD_LANDMARKS: Array[StringName] = [&"boiler", &"embers", &"mast"]
+
+const SPARK_FORBIDDEN: Array[int] = [Mat.STEEL, Mat.RUSTED_STEEL]
+const BRAZIER_FORBIDDEN: Array[int] = [
+	Mat.TIMBER, Mat.OVERGROWTH, Mat.FOLIAGE, Mat.CHAR, Mat.FUEL, Mat.ICE, Mat.SNOW, Mat.PERMAFROST,
+]
+const FUEL_FORBIDDEN: Array[int] = [Mat.CHAR, Mat.FUEL]
+
+const POOLS := {
+	&"island": [
+		{"kind": &"brazier", "w": 30},
+		{"kind": &"fuel_drum", "w": 30},
+		{"kind": &"rubber_pad", "w": 25},
+		{"kind": &"cryo_tank", "w": 8},
+		{"kind": &"spark_box", "w": 7},
+	],
+	&"ship": [
+		{"kind": &"fuel_drum", "w": 40},
+		{"kind": &"rubber_pad", "w": 30},
+		{"kind": &"spark_box", "w": 20},
+		{"kind": &"cryo_tank", "w": 10},
+	],
+	&"ruin_cluster": [
+		{"kind": &"fuel_drum", "w": 25},
+		{"kind": &"rubber_pad", "w": 25},
+		{"kind": &"spark_box", "w": 20},
+		{"kind": &"brazier", "w": 15},
+		{"kind": &"cryo_tank", "w": 15},
+	],
+	&"wall": [
+		{"kind": &"cryo_tank", "w": 30},
+		{"kind": &"brazier", "w": 25},
+		{"kind": &"fuel_drum", "w": 25},
+		{"kind": &"rubber_pad", "w": 20},
+	],
+	&"floating_island": [
+		{"kind": &"rubber_pad", "w": 35},
+		{"kind": &"spark_box", "w": 25},
+		{"kind": &"fuel_drum", "w": 20},
+		{"kind": &"cryo_tank", "w": 20},
+	],
+	&"spire": [
+		{"kind": &"rubber_pad", "w": 40},
+		{"kind": &"cryo_tank", "w": 30},
+		{"kind": &"spark_box", "w": 20},
+		{"kind": &"fuel_drum", "w": 10},
+	],
+}
+
+var _proxies := {} ## int plan index -> ToyProp distant proxy
 var _proxy_root: Node3D
 var _proxy_clock := 0.0
-
-
-## Live charge emitter covering the Spire electric cage floor and bars.
-class CageCharge extends Node3D:
-	const HALF := Vector3(2.2, 1.7, 2.2)
-	const EVERY := 0.5
-	const LIFETIME := 1.2
-	const RATE := 20.0
-
-	var city: CityWorld
-	var yaw := 0.0
-	var _clock := 0.0
-	var _arc: GPUParticles3D
-
-
-	func _ready() -> void:
-		_arc = GPUParticles3D.new()
-		_arc.amount = 24
-		_arc.lifetime = 0.35
-		_arc.visibility_range_end = 70.0
-		_arc.position = Vector3(0.0, 1.7, 0.0)
-		var proc := ParticleProcessMaterial.new()
-		proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		proc.emission_sphere_radius = 1.9
-		proc.direction = Vector3(0, 1, 0)
-		proc.spread = 180.0
-		proc.initial_velocity_min = 0.4
-		proc.initial_velocity_max = 1.4
-		proc.gravity = Vector3.ZERO
-		_arc.process_material = proc
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-		mat.roughness = 0.8
-		mat.metallic = 0.0
-		mat.albedo_color = Color(0.55, 0.82, 1.0, 0.95)
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		mat.billboard_keep_scale = true
-		var quad := QuadMesh.new()
-		quad.material = mat
-		quad.size = Vector2(0.07, 0.07)
-		_arc.draw_pass_1 = quad
-		add_child(_arc)
-		_stamp()
-
-
-	func _stamp() -> void:
-		if city == null or not is_instance_valid(city.world):
-			return
-		city.world.add_element_box(Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3.UP * 1.67),
-			HALF, {"charge": 1.0, "wetness": 0.8}, LIFETIME, RATE)
-
-
-	func _physics_process(dt: float) -> void:
-		_clock -= dt
-		if _clock > 0.0:
-			return
-		_clock = EVERY
-		_stamp()
 
 
 func _ready() -> void:
@@ -91,10 +93,6 @@ func lay() -> void:
 	for child in get_children():
 		if child != _proxy_root:
 			child.free()
-	for b in _bodies:
-		if is_instance_valid(b):
-			b.queue_free()
-	_bodies.clear()
 	_proxies.clear()
 	spawned = 0
 	plan = deal(city.generator)
@@ -107,7 +105,7 @@ func lay() -> void:
 		if not SCENES.has(kind):
 			continue
 		var proxy := (SCENES[kind] as PackedScene).instantiate() as ToyProp
-		_configure(proxy, e)
+		proxy.position = e.at
 		proxy.setup(city, e.get("approach", Vector3.FORWARD), true)
 		_set_visibility_range(proxy)
 		_proxy_root.add_child(proxy)
@@ -119,12 +117,6 @@ func _ensure_proxy_root() -> void:
 		_proxy_root = Node3D.new()
 		_proxy_root.name = &"Proxies"
 		add_child(_proxy_root)
-
-
-static func _configure(prop: ToyProp, e: Dictionary) -> void:
-	prop.position = e.at
-	if prop is RubberBumperToy:
-		(prop as RubberBumperToy).tilt_deg = float(e.get("tilt_deg", 0.0))
 
 
 func _set_visibility_range(root: Node) -> void:
@@ -139,149 +131,284 @@ func _set_visibility_range(root: Node) -> void:
 			stack.append(c)
 
 
-## The layout for a city: [{kind, at, approach, tilt_deg?}]. Per-anchor staged toy sets plus 2 approach toys for
-## each Island, Ruin Cluster, Ship, and Seawall.
+## The organic scatter layout for a city: [{kind: StringName, at: Vector3, approach: Vector3}].
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var placed: Array[Vector3] = []
-	var anchors: Array = g.get_challenge_anchors()
 	var pois: Array = g.get_pois()
-	var anchor_by_poi := {}
-	for a_v in anchors:
-		var a: Dictionary = a_v
-		var pos: Vector3 = a.get("pos", Vector3.ZERO)
-		var app := _flat_dir(a.get("approach", Vector3.ZERO), Vector3.FORWARD)
-		var side := Vector3(-app.z, 0.0, app.x)
-		var kind: StringName = a.get("kind", &"")
-		var poi_index := int(a.get("poi_index", -1))
-		if poi_index >= 0 and not anchor_by_poi.has(poi_index):
-			anchor_by_poi[poi_index] = {"pos": pos, "approach": app}
-		match kind:
-			&"showcase_bay":
-				_add_toy(out, placed, g, &"brazier", pos, app, 0.8, 2.0, -app)
-				_add_toy(out, placed, g, &"rubber_pad", pos, -app, 2.2, 3.6, -app, 30.0)
-				_add_toy(out, placed, g, &"fuel_drum", pos, side, 2.2, 4.2, side)
-			&"crane":
-				_add_toy(out, placed, g, &"brazier", pos, side, 2.4, 4.0, -side)
-				_add_toy(out, placed, g, &"rubber_pad", pos, app, 2.2, 4.0, -app, 30.0)
-			&"sea_cave":
-				_add_toy(out, placed, g, &"fuel_drum", pos, app, 2.0, 3.6, -app)
-				_add_toy(out, placed, g, &"spark_box", pos, side, 2.4, 4.0, -side)
-			&"vault":
-				_add_toy(out, placed, g, &"fuel_drum", pos, app, 2.0, 4.0, -app)
-				_add_toy(out, placed, g, &"spark_box", pos, side, 2.4, 4.5, -side)
-				_add_toy(out, placed, g, &"cryo_tank", pos, -side, 2.4, 4.5, side)
-			&"chasm":
-				_add_toy(out, placed, g, &"rubber_pad", pos, -app, 0.8, 2.0, app, 30.0)
-				_add_toy(out, placed, g, &"spark_box", pos, side, 2.2, 3.6, -side)
-			&"steam_shaft":
-				_add_toy(out, placed, g, &"rubber_pad", pos, side, 2.5, 4.5, -side)
-			&"cargo_hold":
-				_add_toy(out, placed, g, &"fuel_drum", pos, side, 1.2, 2.4, -side)
-				_add_toy(out, placed, g, &"spark_box", pos, -side, 2.4, 3.8, side)
-			&"ice_lock":
-				_add_toy(out, placed, g, &"brazier", pos, app, 7.5, 11.5, app)
-				_add_toy(out, placed, g, &"fuel_drum", pos, app, 2.0, 3.6, -app)
-			&"wall_tunnel":
-				_add_toy(out, placed, g, &"brazier", pos, app, 2.0, 4.0, app)
-				_add_toy(out, placed, g, &"fuel_drum", pos, side, 2.2, 4.0, -side)
-				_add_toy(out, placed, g, &"cryo_tank", pos, -side, 2.2, 4.0, side)
-			&"skylight_vault":
-				_add_toy(out, placed, g, &"fuel_drum", pos, app, 2.2, 4.0, -app)
-				_add_toy(out, placed, g, &"brazier", pos, side, 2.4, 4.5, -side)
-				_add_toy(out, placed, g, &"spark_box", pos, -side, 2.4, 4.5, side)
-			&"electric_cage":
-				out.append({"kind": &"cage_charge", "at": pos, "approach": app, "yaw": atan2(-app.x, -app.z)})
-				_add_toy(out, placed, g, &"rubber_pad", pos, app, 2.8, 4.8, -app)
-				_add_toy(out, placed, g, &"cryo_tank", pos, side, 2.8, 4.8, -side)
-				_add_toy(out, placed, g, &"loose_steel", pos, -side, 2.8, 4.8, side)
-				_add_toy(out, placed, g, &"loose_steel", pos, -app, 2.8, 4.8, app)
+	if pois.is_empty():
+		return out
 
-	for i in pois.size():
-		var poi: Dictionary = pois[i]
+	var landmarks: Array[Vector3] = []
+	for lm: Dictionary in Landmarks.deal(g):
+		var lm_kind: StringName = lm.get("kind", &"")
+		if HAZARD_LANDMARKS.has(lm_kind):
+			landmarks.append(lm.at)
+
+	var chests: Array[Vector3] = []
+	var timber_chests: Array[Vector3] = []
+	for spot_v in g.get_chest_spots():
+		var spot: Dictionary = spot_v
+		var at: Vector3 = spot.get("at", Vector3.ZERO)
+		chests.append(at)
+		if g.get_material(at + Vector3.DOWN * 0.35, 0.5) == Mat.TIMBER:
+			timber_chests.append(at)
+
+	var anchor_idx := _find_anchor_island(pois)
+	for poi_idx in pois.size():
+		var poi: Dictionary = pois[poi_idx]
 		var pk: StringName = poi.get("kind", &"")
-		if pk != &"island" and pk != &"ruin_cluster" and pk != &"ship" and pk != &"wall":
+		if not POOLS.has(pk):
 			continue
-		var origin: Dictionary = anchor_by_poi.get(i, {})
-		if origin.is_empty():
-			continue
-		var opos: Vector3 = origin.pos
-		var oapp: Vector3 = origin.approach
-		var oside := Vector3(-oapp.z, 0.0, oapp.x)
-		_add_toy(out, placed, g, &"brazier", opos, oapp, 4.5, 7.5, -oapp)
-		_add_toy(out, placed, g, &"rubber_pad", opos, oside, 4.5, 7.5, -oside, 30.0)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(hash([g.seed, poi_idx]))
+		if poi_idx == anchor_idx:
+			_place_anchor_island(out, g, poi, rng, chests, landmarks, timber_chests)
+		else:
+			_place_poi_scatter(out, g, poi, pk, rng, chests, landmarks, timber_chests)
 	return out
 
 
-static func _add_toy(out: Array[Dictionary], placed: Array[Vector3], g: CityTerrainGenerator,
-		kind: StringName, origin: Vector3, dir: Vector3, min_r: float, max_r: float,
-		approach: Vector3, tilt_deg := 0.0) -> void:
-	var at := _find_footing(g, origin, dir, min_r, max_r, placed)
-	if at == Vector3.INF:
-		at = _nudged_footing(g, origin, placed)
-	if at == Vector3.INF:
-		if not _clear_of(origin, placed):
-			push_warning("ToyProps: skipping overlapping fallback for %s at %s" % [kind, origin])
-			return
-		push_warning("ToyProps: no footing for %s near %s; using anchor origin" % [kind, origin])
-		at = origin
-	placed.append(at)
-	var e := {"kind": kind, "at": at, "approach": approach}
-	if tilt_deg != 0.0:
-		e["tilt_deg"] = tilt_deg
-	out.append(e)
-
-
-static func _find_footing(g: CityTerrainGenerator, origin: Vector3, dir: Vector3, min_r: float, max_r: float,
-		avoid: Array[Vector3] = []) -> Vector3:
-	var d := _flat_dir(dir, Vector3.FORWARD)
-	var side := Vector3(-d.z, 0.0, d.x)
-	for pass_i in 2:
-		var r := min_r
-		while r <= max_r + 0.001:
-			if pass_i == 0:
-				for lat: float in [0.0, 1.2, -1.2, 2.4, -2.4]:
-					var c := origin + d * r + side * lat
-					var p := _footing_at(g, c, origin.y)
-					if p != Vector3.INF and _clear_of(p, avoid):
-						return p
-			else:
-				for k in 12:
-					var rd := d.rotated(Vector3.UP, TAU * float(k) / 12.0)
-					var c := origin + rd * r
-					var p := _footing_at(g, c, origin.y)
-					if p != Vector3.INF and _clear_of(p, avoid):
-						return p
-			r += 0.5
-	return Vector3.INF
-
-
-static func _nudged_footing(g: CityTerrainGenerator, origin: Vector3, avoid: Array[Vector3]) -> Vector3:
+## Returns true if the terrain material in a 1.5 m neighborhood around `p` is safe for spawning `kind`.
+static func is_footing_safe_for(g: CityTerrainGenerator, kind: StringName, p: Vector3) -> bool:
+	var forbidden: Array[int]
+	match kind:
+		&"spark_box":
+			forbidden = SPARK_FORBIDDEN
+		&"brazier":
+			forbidden = BRAZIER_FORBIDDEN
+		&"fuel_drum":
+			forbidden = FUEL_FORBIDDEN
+		_:
+			return true
+	if forbidden.has(g.get_material(p + Vector3.DOWN * 0.25, 0.5)):
+		return false
+	if forbidden.has(g.get_material(p + Vector3.UP * 0.25, 0.5)):
+		return false
 	for k in 8:
-		var rd := Vector3.FORWARD.rotated(Vector3.UP, TAU * float(k) / 8.0)
-		for dist: float in [MIN_SPACING, MIN_SPACING * 2.0]:
-			var c := origin + rd * dist
-			var p := _footing_at(g, c, origin.y)
-			if p != Vector3.INF and _clear_of(p, avoid):
-				return p
+		var ang := TAU * float(k) / 8.0
+		var ox := cos(ang) * MATERIAL_PROBE_RADIUS
+		var oz := sin(ang) * MATERIAL_PROBE_RADIUS
+		if forbidden.has(g.get_material(Vector3(p.x + ox, p.y - 0.25, p.z + oz), 0.5)):
+			return false
+		if forbidden.has(g.get_material(Vector3(p.x + ox, p.y + 0.5, p.z + oz), 0.5)):
+			return false
+	return true
+
+
+static func _find_anchor_island(pois: Array) -> int:
+	var best_idx := -1
+	var best_dist := INF
+	for i in pois.size():
+		var poi: Dictionary = pois[i]
+		if poi.get("kind", &"") != &"island":
+			continue
+		var c: Vector3 = (poi.aabb as AABB).get_center()
+		var d := Vector2(c.x, c.z).length()
+		if d < best_dist:
+			best_dist = d
+			best_idx = i
+	return best_idx
+
+
+static func _place_anchor_island(out: Array[Dictionary], g: CityTerrainGenerator, poi: Dictionary,
+		rng: RandomNumberGenerator, chests: Array[Vector3], landmarks: Array[Vector3],
+		timber_chests: Array[Vector3]) -> void:
+	var box: AABB = poi.aabb
+	var center := box.get_center()
+	var y_lo := maxf(box.position.y, DRY_MIN_Y)
+	var y_hi := box.end.y
+	var y_mid := lerpf(y_lo, y_hi, 0.55)
+	var to_origin := _flat_dir(-center, Vector3.FORWARD)
+	for slot in ANCHOR_TRIO.size():
+		var kind: StringName = ANCHOR_TRIO[slot]
+		var at := Vector3.INF
+		var app := to_origin
+		match kind:
+			&"brazier":
+				at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_mid, timber_chests, to_origin)
+				if at == Vector3.INF:
+					at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests, to_origin)
+				app = to_origin
+			&"rubber_pad":
+				at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks,
+					lerpf(y_lo, y_hi, 0.2), lerpf(y_lo, y_hi, 0.85), timber_chests)
+				app = _flat_dir(center - at, to_origin) if at != Vector3.INF else to_origin
+			&"fuel_drum":
+				at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests, -to_origin)
+				app = -to_origin
+		if at == Vector3.INF:
+			at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests)
+		if at != Vector3.INF:
+			out.append({"kind": kind, "at": at, "approach": app})
+		elif kind == &"brazier":
+			_try_safe_fallback(out, g, poi, rng, chests, landmarks, timber_chests, y_lo, y_hi)
+
+
+static func _place_poi_scatter(out: Array[Dictionary], g: CityTerrainGenerator, poi: Dictionary,
+		pk: StringName, rng: RandomNumberGenerator, chests: Array[Vector3], landmarks: Array[Vector3],
+		timber_chests: Array[Vector3]) -> void:
+	var budget := (3 + (rng.randi() % 2)) if (pk == &"ship" or pk == &"spire") else (2 + (rng.randi() % 2))
+	var box: AABB = poi.aabb
+	var center := box.get_center()
+	var y_lo := maxf(box.position.y, DRY_MIN_Y)
+	var y_hi := box.end.y
+	if y_hi < y_lo:
+		return
+	var bands: Array[Vector2] = _elevation_bands(pk, y_lo, y_hi, budget)
+	var pool: Array = POOLS[pk]
+	for i in budget:
+		var band: Vector2 = bands[i % bands.size()]
+		var kind := _roll_kind(pool, rng)
+		var at := _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, band.x, band.y, timber_chests)
+		if at == Vector3.INF and (band.x > y_lo or band.y < y_hi):
+			at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests)
+		if at != Vector3.INF:
+			out.append({"kind": kind, "at": at, "approach": _flat_dir(center - at, Vector3.FORWARD)})
+		elif kind == &"spark_box" or kind == &"brazier":
+			_try_safe_fallback(out, g, poi, rng, chests, landmarks, timber_chests, y_lo, y_hi)
+
+
+static func _try_safe_fallback(out: Array[Dictionary], g: CityTerrainGenerator, poi: Dictionary,
+		rng: RandomNumberGenerator, chests: Array[Vector3], landmarks: Array[Vector3],
+		timber_chests: Array[Vector3], y_lo: float, y_hi: float) -> void:
+	var center := (poi.aabb as AABB).get_center()
+	for fb: StringName in SAFE_FALLBACKS:
+		var at := _find_flat_footing(g, poi, rng, fb, out, chests, landmarks, y_lo, y_hi, timber_chests)
+		if at != Vector3.INF:
+			out.append({"kind": fb, "at": at, "approach": _flat_dir(center - at, Vector3.FORWARD)})
+			return
+
+
+static func _elevation_bands(pk: StringName, y_lo: float, y_hi: float, budget: int) -> Array[Vector2]:
+	var span := y_hi - y_lo
+	if span < 6.0 or (pk != &"ruin_cluster" and pk != &"wall" and pk != &"spire"):
+		return [Vector2(y_lo, y_hi)]
+	if budget >= 3:
+		return [
+			Vector2(y_lo, y_lo + span * 0.42),
+			Vector2(y_lo + span * 0.30, y_lo + span * 0.72),
+			Vector2(y_lo + span * 0.58, y_hi),
+		]
+	return [
+		Vector2(y_lo, y_lo + span * 0.52),
+		Vector2(y_lo + span * 0.42, y_hi),
+	]
+
+
+static func _roll_kind(pool: Array, rng: RandomNumberGenerator) -> StringName:
+	var total := 0
+	for item_v in pool:
+		total += int((item_v as Dictionary).w)
+	var pick := rng.randi() % maxi(total, 1)
+	var acc := 0
+	for item_v in pool:
+		var item: Dictionary = item_v
+		acc += int(item.w)
+		if pick < acc:
+			return item.kind
+	return (pool[0] as Dictionary).kind
+
+
+static func _find_flat_footing(g: CityTerrainGenerator, poi: Dictionary, rng: RandomNumberGenerator,
+		kind: StringName, placed: Array[Dictionary], chests: Array[Vector3], landmarks: Array[Vector3],
+		y_band_lo: float, y_band_hi: float, timber_chests: Array[Vector3] = [],
+		bias_dir := Vector3.ZERO) -> Vector3:
+	var box: AABB = poi.aabb
+	var y_lo := maxf(y_band_lo, DRY_MIN_Y)
+	if y_band_hi < y_lo:
+		return Vector3.INF
+	var pad_x := minf(INWARD_MARGIN, maxf(box.size.x * 0.25, 0.0))
+	var pad_z := minf(INWARD_MARGIN, maxf(box.size.z * 0.25, 0.0))
+	var x_lo := box.position.x + pad_x
+	var x_hi := box.end.x - pad_x
+	var z_lo := box.position.z + pad_z
+	var z_hi := box.end.z - pad_z
+	if x_hi <= x_lo or z_hi <= z_lo:
+		return Vector3.INF
+	var center := box.get_center()
+	var has_bias := bias_dir.length_squared() > 1e-6
+	var bias := bias_dir.normalized() if has_bias else Vector3.ZERO
+
+	var sampled := 0
+	var tries := 0
+	while sampled < SCAN_ATTEMPTS and tries < SCAN_ATTEMPTS * 3:
+		tries += 1
+		var cx := rng.randf_range(x_lo, x_hi)
+		var cz := rng.randf_range(z_lo, z_hi)
+		if has_bias:
+			var offset := Vector3(cx - center.x, 0.0, cz - center.z)
+			if offset.dot(bias) < 0.0:
+				continue
+		sampled += 1
+		var p := _surface_at(g, cx, cz, y_lo, y_band_hi)
+		if p == Vector3.INF:
+			continue
+		if not _is_flat(g, p):
+			continue
+		if not _is_spaced_ok(kind, p, placed, chests, landmarks, timber_chests):
+			continue
+		if not is_footing_safe_for(g, kind, p):
+			continue
+		return p
 	return Vector3.INF
 
 
-static func _footing_at(g: CityTerrainGenerator, base: Vector3, ref_y: float) -> Vector3:
-	var y := ref_y + 1.5
-	var y_lo := maxf(ref_y - 3.0, 0.5)
-	while y >= y_lo:
-		var p := Vector3(base.x, y, base.z)
-		if g.is_solid(p) and not g.is_solid(p + Vector3.UP * 1.2):
+static func _surface_at(g: CityTerrainGenerator, x: float, z: float, y_lo: float, y_hi: float) -> Vector3:
+	var lo := maxf(y_lo, DRY_MIN_Y)
+	var y := y_hi
+	while y >= lo:
+		var p := Vector3(x, y, z)
+		if g.is_solid(p) and not g.is_solid(p + Vector3.UP * HEADROOM_LOW) and not g.is_solid(p + Vector3.UP * HEADROOM_HIGH):
 			return p
-		y -= 0.25
+		y -= SURFACE_STEP
 	return Vector3.INF
 
 
-static func _clear_of(p: Vector3, avoid: Array[Vector3]) -> bool:
-	for q in avoid:
+static func _is_flat(g: CityTerrainGenerator, p: Vector3) -> bool:
+	var y_lo := maxf(p.y - FLAT_MAX_DELTA, 0.0)
+	var y_hi := p.y + FLAT_MAX_DELTA
+	for d: Vector2 in [Vector2(FLAT_RADIUS, 0.0), Vector2(-FLAT_RADIUS, 0.0),
+			Vector2(0.0, FLAT_RADIUS), Vector2(0.0, -FLAT_RADIUS)]:
+		var nx := p.x + d.x
+		var nz := p.z + d.y
+		var found := false
+		var y := y_hi
+		while y >= y_lo - 0.001:
+			var np := Vector3(nx, y, nz)
+			if g.is_solid(np) and not g.is_solid(np + Vector3.UP * HEADROOM_LOW):
+				if absf(np.y - p.y) <= FLAT_MAX_DELTA:
+					found = true
+					break
+			y -= 0.15
+		if not found:
+			return false
+	return true
+
+
+static func _is_spaced_ok(kind: StringName, p: Vector3, placed: Array[Dictionary],
+		chests: Array[Vector3], landmarks: Array[Vector3], timber_chests: Array[Vector3]) -> bool:
+	for e: Dictionary in placed:
+		var q: Vector3 = e.at
 		if Vector2(p.x - q.x, p.z - q.z).length() < MIN_SPACING:
 			return false
+		var q_kind: StringName = e.kind
+		if kind == &"fuel_drum" and (q_kind == &"brazier" or q_kind == &"spark_box"):
+			if p.distance_to(q) < REACTIVE_SAFE_DIST:
+				return false
+		elif (kind == &"brazier" or kind == &"spark_box") and q_kind == &"fuel_drum":
+			if p.distance_to(q) < REACTIVE_SAFE_DIST:
+				return false
+	for c: Vector3 in chests:
+		if p.distance_to(c) < CHEST_SPACING:
+			return false
+	if kind == &"fuel_drum":
+		for lm: Vector3 in landmarks:
+			if p.distance_to(lm) < REACTIVE_SAFE_DIST:
+				return false
+	elif kind == &"brazier":
+		for tc: Vector3 in timber_chests:
+			if p.distance_to(tc) < TIMBER_CHEST_SPACING:
+				return false
 	return true
 
 
@@ -321,22 +448,9 @@ func _spawn(e: Dictionary) -> void:
 			(proxy as Node3D).free()
 		_proxies.erase(idx)
 	var kind: StringName = e.get("kind", &"")
-	var at: Vector3 = e.at
-	match kind:
-		&"cage_charge":
-			var charge := CageCharge.new()
-			charge.city = city
-			charge.position = at
-			charge.yaw = float(e.get("yaw", 0.0))
-			add_child(charge)
-		&"loose_steel":
-			var body := city.bodies.spawn(at + Vector3.UP * 0.6, 0.55, Mat.STEEL)
-			if body != null:
-				_bodies.append(body)
-		_:
-			if not SCENES.has(kind):
-				return
-			var prop := (SCENES[kind] as PackedScene).instantiate() as ToyProp
-			_configure(prop, e)
-			prop.setup(city, e.get("approach", Vector3.FORWARD), false)
-			add_child(prop)
+	if not SCENES.has(kind):
+		return
+	var prop := (SCENES[kind] as PackedScene).instantiate() as ToyProp
+	prop.position = e.at
+	prop.setup(city, e.get("approach", Vector3.FORWARD), false)
+	add_child(prop)
