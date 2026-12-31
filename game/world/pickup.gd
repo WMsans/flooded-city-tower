@@ -13,6 +13,7 @@ const WALL_RADIUS := 0.38 ## horizontal clearance radius when sliding under magn
 const FLOOR_CLEARANCE := 0.02 ## flush resting clearance on top of ground
 const GRAVITY := 24.0 ## m/s^2 fall acceleration when unsupported
 const COVER_CHECK_INTERVAL := 0.15 ## s between voxel lid-clearance checks for buried chests
+const TERRAIN_CHECK_INTERVAL := 0.15 ## s between streamed-collision readiness checks while unsupported
 const LOOK_RANGE := 6.0 ## m from the local camera the open-chest description appears
 const CLOSE_LOOK_RANGE := 2.6 ## m within which the viewing cone widens for close-up inspection
 const LOOK_ANGLE_FAR := deg_to_rad(22.0) ## aiming cone at LOOK_RANGE
@@ -36,6 +37,8 @@ var _velocity := Vector3.ZERO
 var _covered := false
 var _uncovered := false
 var _cover_clock := 0.0
+var _terrain_clock := 0.0
+var _terrain_loaded := true
 @onready var _label: Label3D = $Label
 @onready var _pose: Node3D = $Pose
 @onready var _emblem: MeshInstance3D = $RelicEmblem
@@ -185,6 +188,14 @@ func _supported() -> bool:
 	return not world3d.direct_space_state.intersect_ray(q).is_empty()
 
 
+## Chunk collision only streams in near the player, so a chest left behind has no collider under it.
+func _terrain_ready() -> bool:
+	if city == null or city.world == null:
+		return true
+	var at := global_position
+	return city.world.is_area_ready(AABB(at - Vector3(0.6, 0.6, 0.6), Vector3(1.2, 1.2, 1.2)), true)
+
+
 func _update_label() -> void:
 	if _label == null:
 		return
@@ -246,7 +257,19 @@ func _physics_process(dt: float) -> void:
 		return
 	var on_ground := _supported()
 	if not on_ground:
+		_terrain_clock -= dt
+		if _terrain_clock <= 0.0:
+			_terrain_clock = TERRAIN_CHECK_INTERVAL
+			_terrain_loaded = _terrain_ready()
+		if not _terrain_loaded:
+			# Unloaded ground reads as unsupported: hold the chest in place until collision streams back.
+			pull = Vector3.ZERO
+			_velocity = Vector3.ZERO
+			return
 		_velocity.y -= GRAVITY * dt
+	else:
+		_terrain_clock = 0.0
+		_terrain_loaded = true
 	if pull == Vector3.ZERO and _velocity == Vector3.ZERO:
 		return
 	_velocity += pull * dt
