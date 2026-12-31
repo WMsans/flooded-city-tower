@@ -105,6 +105,9 @@ struct CityTerrain : Generator {
 	std::vector<Vec3> feature_points(const std::string &kind) const;
 
 private:
+	// Thread-local 16 m cell cache of the near POIs and the props that reach the cell, for point queries
+	// (solid/material/voxel). The cached box is a superset of every point inside the cell.
+	void query_point(Vec3 p, bool &is_solid, uint8_t &mat) const;
 	float feature_ceiling = 0.0f; // highest possible solid/SDF surface y, with safety margin
 	float solid_floor = 0.0f; // below this y the field is provably solid everywhere
 	struct Sampler;

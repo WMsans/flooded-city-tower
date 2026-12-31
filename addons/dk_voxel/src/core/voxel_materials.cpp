@@ -5,17 +5,27 @@
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
+#include <godot_cpp/classes/time.hpp>
+#include <cstdlib>
 #include <godot_cpp/classes/texture2d_array.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/callable_method_pointer.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <thread>
+#include <vector>
 
 using namespace godot;
 
 namespace {
+
+// Packed arrays survive a world rebuild (restart / creative room) as long as the same material set is used.
+uint64_t g_packed_fingerprint = 0;
+Ref<Texture2DArray> g_packed_arrays[4];
 
 // Every layer of a Texture2DArray shares one size and format.
 constexpr int TEXTURE_ARRAY_SIZE = 1024;
@@ -28,11 +38,11 @@ Ref<Image> flat_image(const Color &color) {
 	return img;
 }
 
-// One array layer from a Texture2D, resized to the array's size. Never mutates the game's image.
-Ref<Image> layer_image(const Ref<Texture2D> &tex, const Ref<Image> &fallback) {
+// One array layer from a source image, resized to the array's size. Never mutates the game's image.
+// Pure Image work: safe to run on worker threads (each thread owns its image).
+Ref<Image> prepare_layer_image(const Ref<Image> &raw, const Ref<Image> &fallback) {
 	Ref<Image> src;
-	if (tex.is_valid()) src = tex->get_image();
-	if (src.is_valid()) src = src->duplicate();
+	if (raw.is_valid()) src = raw->duplicate();
 	if (src.is_null()) src = fallback->duplicate();
 	if (src->is_compressed()) src->decompress();
 	if (src->get_format() != Image::FORMAT_RGBA8) src->convert(Image::FORMAT_RGBA8);
@@ -40,6 +50,31 @@ Ref<Image> layer_image(const Ref<Texture2D> &tex, const Ref<Image> &fallback) {
 		src->resize(TEXTURE_ARRAY_SIZE, TEXTURE_ARRAY_SIZE, Image::INTERPOLATE_LANCZOS);
 	src->generate_mipmaps();
 	return src;
+}
+
+// Runs `jobs.size()` layer preparations across a small pool of threads, writing results into `out`.
+void run_prepare_jobs(const std::vector<Ref<Image>> &raws, const std::vector<Ref<Image>> &fallbacks,
+		std::vector<Ref<Image>> &out) {
+	const int n = (int)raws.size();
+	out.resize(n);
+	const int hw = (int)std::thread::hardware_concurrency();
+	const int threads = std::max(1, std::min(n, std::min(hw > 0 ? hw : 4, 8)));
+	if (threads <= 1) {
+		for (int i = 0; i < n; i++) out[i] = prepare_layer_image(raws[i], fallbacks[i]);
+		return;
+	}
+	std::atomic<int> next{0};
+	std::vector<std::thread> pool;
+	pool.reserve(threads);
+	for (int t = 0; t < threads; t++)
+		pool.emplace_back([&]() {
+			for (;;) {
+				const int i = next.fetch_add(1, std::memory_order_relaxed);
+				if (i >= n) break;
+				out[i] = prepare_layer_image(raws[i], fallbacks[i]);
+			}
+		});
+	for (std::thread &th : pool) th.join();
 }
 
 // Cheap identity of the set's textures, so a colour-only change does not rebuild four arrays.
@@ -65,6 +100,11 @@ Ref<VoxelMaterialDef> dkv::material_def(const Ref<VoxelMaterialSet> &set, int id
 	if (!m.is_valid() && !mats.is_empty()) m = mats[0]; // missing id (or a null entry): entry 0
 	if (!m.is_valid()) m.instantiate(); // no set, or an empty one: grey default
 	return m;
+}
+
+void dkv::clear_array_cache() {
+	for (Ref<Texture2DArray> &a : g_packed_arrays) a.unref();
+	g_packed_fingerprint = 0;
 }
 
 void dkv::apply_material_rules(WorldState &st) {
@@ -153,20 +193,32 @@ void dkv::apply_material_set(WorldState &st) {
 	const uint64_t fingerprint = texture_fingerprint(st.material_set);
 	if (fingerprint != st.material_fingerprint || st.material_arrays[0].is_null()) {
 		st.material_fingerprint = fingerprint;
-		const Ref<Image> grey = flat_image(Color(0.5f, 0.5f, 0.5f)), flat = flat_image(Color(0.5f, 0.5f, 1.0f)),
-				one = flat_image(Color(1.0f, 1.0f, 1.0f));
-		// One Texture2DArray per texture kind, layer = material id.
-		auto pack = [&](int k, Ref<Texture2D> (VoxelMaterialDef::*get)() const, const Ref<Image> &fallback) {
-			TypedArray<Ref<Image>> layers;
-			for (int i = 0; i < MATERIAL_SLOTS; i++) layers.push_back(layer_image((material_def(st.material_set, i).ptr()->*get)(), fallback));
-			Ref<Texture2DArray> array;
-			array.instantiate();
-			if (array->create_from_images(layers) == OK) st.material_arrays[k] = array;
-		};
-		pack(0, &VoxelMaterialDef::get_albedo, grey);
-		pack(1, &VoxelMaterialDef::get_normal, flat);
-		pack(2, &VoxelMaterialDef::get_roughness_map, one);
-		pack(3, &VoxelMaterialDef::get_ao_map, one);
+		if (fingerprint != g_packed_fingerprint || g_packed_arrays[0].is_null()) {
+			const Ref<Image> fallback_img[4] = { flat_image(Color(0.5f, 0.5f, 0.5f)), flat_image(Color(0.5f, 0.5f, 1.0f)),
+					flat_image(Color(1.0f, 1.0f, 1.0f)), flat_image(Color(1.0f, 1.0f, 1.0f)) };
+			Ref<Texture2D> (VoxelMaterialDef::*getters[4])() const = { &VoxelMaterialDef::get_albedo, &VoxelMaterialDef::get_normal,
+					&VoxelMaterialDef::get_roughness_map, &VoxelMaterialDef::get_ao_map };
+			// Pull every source image on the main thread, prepare all 4 x 32 layers on worker threads (decompress,
+			// convert, mipmaps), then create the four Texture2DArrays back on the main thread.
+			std::vector<Ref<Image>> raws((size_t)MATERIAL_SLOTS * 4), fallbacks((size_t)MATERIAL_SLOTS * 4), prepared;
+			for (int k = 0; k < 4; k++)
+				for (int i = 0; i < MATERIAL_SLOTS; i++) {
+					const size_t idx = (size_t)k * MATERIAL_SLOTS + i;
+					Ref<Texture2D> tex = (material_def(st.material_set, i).ptr()->*getters[k])();
+					raws[idx] = tex.is_valid() ? tex->get_image() : Ref<Image>();
+					fallbacks[idx] = fallback_img[k];
+				}
+			run_prepare_jobs(raws, fallbacks, prepared);
+			for (int k = 0; k < 4; k++) {
+				TypedArray<Ref<Image>> layers;
+				for (int i = 0; i < MATERIAL_SLOTS; i++) layers.push_back(prepared[(size_t)k * MATERIAL_SLOTS + i]);
+				Ref<Texture2DArray> array;
+				array.instantiate();
+				if (array->create_from_images(layers) == OK) g_packed_arrays[k] = array;
+			}
+			g_packed_fingerprint = fingerprint;
+		}
+		for (int k = 0; k < 4; k++) st.material_arrays[k] = g_packed_arrays[k];
 	} else if (rid == st.material_pushed && frag == st.fragment_pushed) {
 		return;
 	}

@@ -49,6 +49,7 @@ var _rng := RandomNumberGenerator.new()
 var _city: CityWorld
 var _laid := false
 var _time := 0.0
+var _pool_time := -1.0
 var _last_usec := 0
 var _flood_clock := 0.0
 var _arc_timer := 3.0
@@ -57,16 +58,19 @@ var _smoke_node: MultiMeshInstance3D
 var _smoke_mm: MultiMesh
 var _smoke_mat: ShaderMaterial
 var _smoke_anchors: Array[Dictionary] = []
+var _smoke_buf: PackedFloat32Array
 
 var _mist_node: MultiMeshInstance3D
 var _mist_mm: MultiMesh
 var _mist_mat: ShaderMaterial
 var _mist_anchors: Array[Dictionary] = []
+var _mist_buf: PackedFloat32Array
 
 var _storm_node: MultiMeshInstance3D
 var _storm_mm: MultiMesh
 var _storm_mat: ShaderMaterial
 var _storm_anchors: Array[Dictionary] = []
+var _storm_buf: PackedFloat32Array
 
 var _arc_root: Node3D
 
@@ -216,6 +220,8 @@ func lay(city: CityWorld) -> void:
 			0.90, 0.02, 0.34, 0.46, 0.16, 0.04, 0.10, 6.0, 2, 0.56
 		)
 		_smoke_mm = _make_multimesh(smoke_count)
+		_smoke_buf = _make_buffer(smoke_count)
+		_smoke_mm.buffer = _smoke_buf
 		_smoke_node = _make_pool_node(&"PoiSootSmoke", _smoke_mm, _smoke_mat, _compute_pool_aabb(_smoke_anchors, 130.0, 14.0, 120.0))
 		add_child(_smoke_node)
 
@@ -225,6 +231,8 @@ func lay(city: CityWorld) -> void:
 			0.78, 0.03, 0.34, 0.48, 0.24, 0.02, 0.09, 7.5, 2, 0.72
 		)
 		_mist_mm = _make_multimesh(mist_count)
+		_mist_buf = _make_buffer(mist_count)
+		_mist_mm.buffer = _mist_buf
 		_mist_node = _make_pool_node(&"PoiPaleMist", _mist_mm, _mist_mat, _compute_pool_aabb(_mist_anchors, 130.0, 24.0, 65.0))
 		add_child(_mist_node)
 
@@ -234,6 +242,8 @@ func lay(city: CityWorld) -> void:
 			0.86, 0.02, 0.28, 0.48, 0.18, -0.035, 0.10, 10.0, 3, 0.54
 		)
 		_storm_mm = _make_multimesh(storm_count)
+		_storm_buf = _make_buffer(storm_count)
+		_storm_mm.buffer = _storm_buf
 		_storm_node = _make_pool_node(&"PoiStormCollar", _storm_mm, _storm_mat, _compute_pool_aabb(_storm_anchors, 95.0, 38.0, 70.0))
 		add_child(_storm_node)
 
@@ -295,17 +305,33 @@ func update_state(s: AtmosphereState) -> void:
 	var fog_tint := s.fog_world_color
 	var flood_clip := s.flood_level - 0.15
 
-	if _smoke_mm != null and _smoke_mat != null:
+	# The plumes drift at 0.08-0.13 cycles a second: a 30 Hz buffer refresh is visually identical and
+	# costs a fraction of the per-frame GDScript math, especially uncapped.
+	var pool_due := _pool_time < 0.0 or _time - _pool_time >= 0.0333
+	if pool_due:
+		_pool_time = _time
+		var cam := get_viewport().get_camera_3d()
+		var frustum: Array[Plane] = cam.get_frustum() if cam != null else ([] as Array[Plane])
+
+		if _smoke_mm != null and _smoke_mat != null:
+			if _update_smoke_pool(s, wind_xz, wind_perp, wind_speed, day_tint, daylight, frustum):
+				_smoke_mm.buffer = _smoke_buf
+
+		if _mist_mm != null and _mist_mat != null:
+			if _update_mist_pool(s, wind_xz, wind_perp, wind_speed, sky_lit, sky_base, fog_tint, daylight, sun_white, frustum):
+				_mist_mm.buffer = _mist_buf
+
+		if _storm_mm != null and _storm_mat != null:
+			if _update_storm_pool(s, wind_xz, wind_perp, wind_speed, frustum):
+				_storm_mm.buffer = _storm_buf
+
+	if _smoke_mat != null:
 		_smoke_mat.set_shader_parameter(&"flood_y", flood_clip)
 		_smoke_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(s.sun_color, 0.5 * sun_white) * clampf(daylight, 0.14, 1.15))
-		_update_smoke_pool(s, wind_xz, wind_perp, wind_speed, day_tint, daylight)
-
-	if _mist_mm != null and _mist_mat != null:
+	if _mist_mat != null:
 		_mist_mat.set_shader_parameter(&"flood_y", flood_clip)
 		_mist_mat.set_shader_parameter(&"rim_color", s.cloud0_rim.lerp(s.sun_color, 0.4 * sun_white) * clampf(daylight, 0.12, 1.2))
-		_update_mist_pool(s, wind_xz, wind_perp, wind_speed, sky_lit, sky_base, fog_tint, daylight, sun_white)
-
-	if _storm_mm != null and _storm_mat != null:
+	if _storm_mat != null:
 		_storm_mat.set_shader_parameter(&"flood_y", flood_clip)
 		var storm_light := clampf(daylight, 0.10, 1.0)
 		var storm_base := Color(0.06, 0.07, 0.14).lerp(s.cloud0_shadow, 0.22) * lerpf(0.26, 1.0, storm_light)
@@ -313,7 +339,7 @@ func update_state(s: AtmosphereState) -> void:
 		_storm_mat.set_shader_parameter(&"base_color", storm_base)
 		_storm_mat.set_shader_parameter(&"lit_color", storm_lit)
 		_storm_mat.set_shader_parameter(&"rim_color", Color(0.52, 0.62, 0.92).lerp(s.cloud0_rim, 0.22) * lerpf(0.14, 1.0, storm_light))
-		_update_storm_pool(s, wind_xz, wind_perp, wind_speed)
+	if _storm_anchors.size() > 0:
 		_update_crown_arcs(s, dt)
 
 
@@ -322,6 +348,7 @@ func clear() -> void:
 	_city = null
 	_laid = false
 	_time = 0.0
+	_pool_time = -1.0
 	_last_usec = 0
 	_flood_clock = 0.0
 	_arc_timer = 3.0
@@ -336,16 +363,19 @@ func clear() -> void:
 	_smoke_mm = null
 	_smoke_mat = null
 	_smoke_anchors.clear()
+	_smoke_buf = PackedFloat32Array()
 
 	_mist_node = null
 	_mist_mm = null
 	_mist_mat = null
 	_mist_anchors.clear()
+	_mist_buf = PackedFloat32Array()
 
 	_storm_node = null
 	_storm_mm = null
 	_storm_mat = null
 	_storm_anchors.clear()
+	_storm_buf = PackedFloat32Array()
 
 	_arc_root = null
 
@@ -419,7 +449,9 @@ func _check_flood_submergence(flood_level: float) -> void:
 
 
 func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
-		wind_speed: float, day_tint: Color, daylight: float) -> void:
+		wind_speed: float, day_tint: Color, daylight: float, frustum: Array[Plane]) -> bool:
+	var buf := _smoke_buf
+	var changed := false
 	var day_mul := lerpf(0.30, 1.02, clampf(daylight, 0.0, 1.0))
 	var charcoal := Color(0.055, 0.06, 0.075) * day_mul
 	var charcoal_hi := Color(0.20, 0.20, 0.22).lerp(day_tint * 0.28, 0.26) * lerpf(0.32, 1.0, clampf(daylight, 0.0, 1.0))
@@ -433,15 +465,23 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 		var count: int = anchor.count
 		var puffs: Array = anchor.puffs
 		var origin: Vector3 = anchor.pos
-
-		if bool(anchor.dead) or bool(anchor.get("paused", false)):
-			_hide_anchor(_smoke_mm, base_idx, puffs)
+		var visible := not bool(anchor.dead) and not bool(anchor.get("paused", false))
+		var dist_fade := 0.0
+		if visible:
+			dist_fade = _range_fade(s.cam_pos.distance_to(origin), float(anchor.range))
+			visible = dist_fade > 0.004
+		if visible and not frustum.is_empty():
+			var kind_r: int = anchor.kind
+			var c := origin + Vector3(0.0, 36.0 if kind_r == SmokeKind.BOILER else 18.0, 0.0)
+			visible = _in_frustum(frustum, c, 125.0 if kind_r == SmokeKind.BOILER else 62.0)
+		if not visible:
+			if bool(anchor.get("shown", true)):
+				_hide_anchor_buf(buf, base_idx, puffs)
+				anchor["shown"] = false
+				changed = true
 			continue
-
-		var dist_fade := _range_fade(s.cam_pos.distance_to(origin), float(anchor.range))
-		if dist_fade <= 0.004:
-			_hide_anchor(_smoke_mm, base_idx, puffs)
-			continue
+		anchor["shown"] = true
+		changed = true
 
 		var kind: int = anchor.kind
 		if kind == SmokeKind.BOILER:
@@ -454,7 +494,7 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 				var env := _smoothstep(0.0, 0.10, t) * (1.0 - _smoothstep(0.76, 1.0, t))
 				var alpha := env * dist_fade * 0.76
 				if alpha <= 0.003:
-					_hide_instance(_smoke_mm, base_idx + i, phase)
+					_hide_instance_buf(buf, base_idx + i, phase)
 					continue
 
 				var curl := _curl_drift(_time, phase, float(p.freq), 0.7 + t * 5.2, wind_xz, wind_perp)
@@ -468,7 +508,7 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 					var flicker := 0.84 + 0.16 * sin(_time * 6.5 + phase * 3.0)
 					col = col.lerp(furnace_glow, glow_k * glow_k * 0.56 * flicker)
 				col.a = 1.0
-				_set_instance(_smoke_mm, base_idx + i, pos, sc, Color(phase, t * 0.74, _smoothstep(0.25, 0.92, t), alpha), col)
+				_set_instance_buf(buf, base_idx + i, pos, sc, Color(phase, t * 0.74, _smoothstep(0.25, 0.92, t), alpha), col)
 		else:
 			# Sunken island embers: BotW campfire soot-to-cream airy column.
 			var cycle_rate := 0.110 + minf(wind_speed, 14.0) * 0.004
@@ -480,7 +520,7 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 				var env := _smoothstep(0.0, 0.12, t) * (1.0 - _smoothstep(0.72, 1.0, t))
 				var alpha := env * dist_fade * 0.58
 				if alpha <= 0.003:
-					_hide_instance(_smoke_mm, base_idx + i, phase)
+					_hide_instance_buf(buf, base_idx + i, phase)
 					continue
 
 				var curl := _curl_drift(_time * 1.2, phase, float(p.freq), 0.3 + t * 2.2, wind_xz, wind_perp)
@@ -491,11 +531,15 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 				if t < 0.24:
 					col = col.lerp(ember_warm, (1.0 - t / 0.24) * 0.42)
 				col.a = 1.0
-				_set_instance(_smoke_mm, base_idx + i, pos, sc, Color(phase, t * 0.78, _smoothstep(0.18, 0.82, t), alpha), col)
+				_set_instance_buf(buf, base_idx + i, pos, sc, Color(phase, t * 0.78, _smoothstep(0.18, 0.82, t), alpha), col)
+	return changed
 
 
 func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
-		wind_speed: float, sky_lit: Color, sky_base: Color, fog_tint: Color, daylight: float, sun_white: float) -> void:
+		wind_speed: float, sky_lit: Color, sky_base: Color, fog_tint: Color, daylight: float, sun_white: float,
+		frustum: Array[Plane]) -> bool:
+	var buf := _mist_buf
+	var changed := false
 	var frost_col := Color(0.68, 0.92, 1.0).lerp(sky_lit, 0.20) * lerpf(0.32, 1.02, sun_white)
 	var halo_col := sky_lit.lerp(Color.WHITE, 0.28 * sun_white) * lerpf(0.32, 1.02, sun_white)
 	var surf_col := Color(0.86, 0.94, 1.0).lerp(fog_tint, 0.30) * lerpf(0.24, 1.04, clampf(daylight, 0.0, 1.0))
@@ -507,17 +551,49 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 		var puffs: Array = anchor.puffs
 		var origin: Vector3 = anchor.pos
 		var kind: int = anchor.kind
-
-		if bool(anchor.dead):
-			_hide_anchor(_mist_mm, base_idx, puffs)
-			continue
-
-		var dist_fade := _range_fade(s.cam_pos.distance_to(origin), float(anchor.range))
-		if dist_fade <= 0.004:
-			_hide_anchor(_mist_mm, base_idx, puffs)
-			continue
-
 		var aabb: AABB = anchor.aabb
+
+		var visible := not bool(anchor.dead)
+		var dist_fade := 0.0
+		if visible:
+			dist_fade = _range_fade(s.cam_pos.distance_to(origin), float(anchor.range))
+			visible = dist_fade > 0.004
+		# Anchor-specific fast rejects, then the frustum test.
+		var flood_fade := 1.0
+		if visible:
+			match kind:
+				MistKind.CRYO:
+					if not frustum.is_empty() and not _in_frustum(frustum, aabb.get_center(), aabb.size.length() * 0.5 + 42.0):
+						visible = false
+				MistKind.FLOATING:
+					flood_fade = 1.0 - _smoothstep(aabb.end.y - 6.0, aabb.end.y + 4.0, s.flood_level)
+					if flood_fade <= 0.004:
+						visible = false
+					elif not frustum.is_empty() and not _in_frustum(frustum, origin, float(anchor.radius) * 1.2 + 50.0):
+						visible = false
+				MistKind.SURF:
+					var crest_y := aabb.end.y - 2.0
+					flood_fade = 1.0 - _smoothstep(crest_y - 4.0, crest_y, s.flood_level)
+					if flood_fade <= 0.004:
+						visible = false
+					elif not frustum.is_empty() and not _in_frustum(frustum, origin, float(anchor.radius) + 20.0):
+						visible = false
+				MistKind.RUIN:
+					var band_lo := aabb.position.y + aabb.size.y * 0.35
+					flood_fade = 1.0 - _smoothstep(band_lo, aabb.position.y + aabb.size.y * 0.72, s.flood_level)
+					if flood_fade <= 0.004:
+						visible = false
+					elif not frustum.is_empty() and not _in_frustum(frustum, origin, float(anchor.radius) + 24.0):
+						visible = false
+		if not visible:
+			if bool(anchor.get("shown", true)):
+				_hide_anchor_buf(buf, base_idx, puffs)
+				anchor["shown"] = false
+				changed = true
+			continue
+		anchor["shown"] = true
+		changed = true
+
 		match kind:
 			MistKind.CRYO:
 				# Cascading pale-glacial frost vapor pouring continuously off both seawall faces to waterline.
@@ -534,7 +610,7 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 					var env := _smoothstep(0.0, 0.10, t) * (1.0 - _smoothstep(0.76, 1.0, t))
 					var alpha := env * dist_fade * 0.72
 					if alpha <= 0.003:
-						_hide_instance(_mist_mm, base_idx + i, phase)
+						_hide_instance_buf(buf, base_idx + i, phase)
 						continue
 
 					var side := 1.0 if (i % 2 == 0) else -1.0
@@ -547,14 +623,10 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 					var sc := lerpf(13.0, 27.0, t) * float(p.scale_mul)
 					var col := frost_col
 					col.a = 1.0
-					_set_instance(_mist_mm, base_idx + i, pos, sc, Color(phase, t * 0.50, 0.65, alpha), col)
+					_set_instance_buf(buf, base_idx + i, pos, sc, Color(phase, t * 0.50, 0.65, alpha), col)
 
 			MistKind.FLOATING:
 				# Wide sunlit cloud/mist halo cradling the underside collar with wispy downwind tails.
-				var flood_fade := 1.0 - _smoothstep(aabb.end.y - 6.0, aabb.end.y + 4.0, s.flood_level)
-				if flood_fade <= 0.004:
-					_hide_anchor(_mist_mm, base_idx, puffs)
-					continue
 				var radius: float = float(anchor.radius)
 				var tail_len := 8.5 + minf(wind_speed, 18.0) * 1.45
 				for i in count:
@@ -570,19 +642,14 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 					var sc := lerpf(20.0, 38.0, float(p.scale_t)) * float(p.scale_mul)
 					var alpha := dist_fade * flood_fade * lerpf(0.36, 0.44, 1.0 - downwind_bias * 0.28)
 					if alpha <= 0.003:
-						_hide_instance(_mist_mm, base_idx + i, phase)
+						_hide_instance_buf(buf, base_idx + i, phase)
 						continue
 					var col := halo_col
 					col.a = 1.0
-					_set_instance(_mist_mm, base_idx + i, pos, sc, Color(phase, 0.10 + downwind_bias * 0.22, 0.72, alpha), col)
+					_set_instance_buf(buf, base_idx + i, pos, sc, Color(phase, 0.10 + downwind_bias * 0.22, 0.72, alpha), col)
 
 			MistKind.SURF:
 				# Continuous low coastal surf mist ringing the waterline; fades cleanly when island crest drowns.
-				var crest_y := aabb.end.y - 2.0
-				var flood_fade := 1.0 - _smoothstep(crest_y - 4.0, crest_y, s.flood_level)
-				if flood_fade <= 0.004:
-					_hide_anchor(_mist_mm, base_idx, puffs)
-					continue
 				var water_y := maxf(s.flood_level, 1.0) + 1.5
 				var radius: float = float(anchor.radius)
 				for i in count:
@@ -597,20 +664,16 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 					var sc := lerpf(10.0, 18.0, float(p.scale_t)) * float(p.scale_mul)
 					var alpha := dist_fade * flood_fade * (0.32 + 0.06 * sin(_time * 0.45 + phase * 1.7))
 					if alpha <= 0.003:
-						_hide_instance(_mist_mm, base_idx + i, phase)
+						_hide_instance_buf(buf, base_idx + i, phase)
 						continue
 					var col := surf_col
 					col.a = 1.0
-					_set_instance(_mist_mm, base_idx + i, pos, sc, Color(phase, 0.14, 0.5, alpha), col)
+					_set_instance_buf(buf, base_idx + i, pos, sc, Color(phase, 0.14, 0.5, alpha), col)
 
 			MistKind.RUIN:
 				# Broad diffuse urban canyon haze nestled at 0.35..0.60 of cluster height; fades as Day-3 flood rises.
 				var band_lo := aabb.position.y + aabb.size.y * 0.35
 				var band_hi := aabb.position.y + aabb.size.y * 0.60
-				var flood_fade := 1.0 - _smoothstep(band_lo, aabb.position.y + aabb.size.y * 0.72, s.flood_level)
-				if flood_fade <= 0.004:
-					_hide_anchor(_mist_mm, base_idx, puffs)
-					continue
 				var radius: float = float(anchor.radius)
 				for i in count:
 					var p: Dictionary = puffs[i]
@@ -623,28 +686,39 @@ func _update_mist_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3,
 					var sc := lerpf(20.0, 38.0, float(p.scale_t)) * float(p.scale_mul)
 					var alpha := dist_fade * flood_fade * 0.38
 					if alpha <= 0.003:
-						_hide_instance(_mist_mm, base_idx + i, phase)
+						_hide_instance_buf(buf, base_idx + i, phase)
 						continue
 					var col := canyon_col
 					col.a = 1.0
-					_set_instance(_mist_mm, base_idx + i, pos, sc, Color(phase, 0.14, 0.60, alpha), col)
+					_set_instance_buf(buf, base_idx + i, pos, sc, Color(phase, 0.14, 0.60, alpha), col)
+	return changed
 
 
-func _update_storm_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3, wind_speed: float) -> void:
+func _update_storm_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3, wind_speed: float,
+		frustum: Array[Plane]) -> bool:
+	var buf := _storm_buf
+	var changed := false
 	for anchor: Dictionary in _storm_anchors:
 		var base_idx: int = anchor.offset
 		var count: int = anchor.count
 		var puffs: Array = anchor.puffs
 		var origin: Vector3 = anchor.pos
 
-		if bool(anchor.dead):
-			_hide_anchor(_storm_mm, base_idx, puffs)
+		var visible := not bool(anchor.dead)
+		var dist_fade := 0.0
+		if visible:
+			dist_fade = _range_fade(s.cam_pos.distance_to(origin), float(anchor.range))
+			visible = dist_fade > 0.004
+		if visible and not frustum.is_empty():
+			visible = _in_frustum(frustum, origin + Vector3(0.0, 4.0, 0.0), 68.0)
+		if not visible:
+			if bool(anchor.get("shown", true)):
+				_hide_anchor_buf(buf, base_idx, puffs)
+				anchor["shown"] = false
+				changed = true
 			continue
-
-		var dist_fade := _range_fade(s.cam_pos.distance_to(origin), float(anchor.range))
-		if dist_fade <= 0.004:
-			_hide_anchor(_storm_mm, base_idx, puffs)
-			continue
+		anchor["shown"] = true
+		changed = true
 
 		var swirl_speed := 0.20 + minf(wind_speed, 20.0) * 0.011
 		var lean := wind_xz * minf(wind_speed * 0.55, 10.0)
@@ -659,7 +733,8 @@ func _update_storm_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 			var pos := origin + Vector3(cos(ang) * ring_r, y_off, sin(ang) * ring_r) + lean * h_t + curl
 			var sc := lerpf(32.0, 52.0, float(p.scale_t)) * float(p.scale_mul)
 			var alpha := dist_fade * lerpf(0.62, 0.72, 1.0 - h_t * 0.22)
-			_set_instance(_storm_mm, base_idx + i, pos, sc, Color(phase, 0.12 + 0.14 * sin(_time * 0.3 + phase), 0.35, alpha), Color.WHITE)
+			_set_instance_buf(buf, base_idx + i, pos, sc, Color(phase, 0.12 + 0.14 * sin(_time * 0.3 + phase), 0.35, alpha), Color.WHITE)
+	return changed
 
 
 func _update_crown_arcs(s: AtmosphereState, dt: float) -> void:
@@ -759,11 +834,22 @@ func _make_multimesh(count: int) -> MultiMesh:
 	mm.use_custom_data = true
 	mm.mesh = quad
 	mm.instance_count = count
-	for i in count:
-		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
-		mm.set_instance_color(i, Color.WHITE)
-		mm.set_instance_custom_data(i, Color(0.1, 1.0, 0.0, 0.0))
 	return mm
+
+
+## One 20-float slot per instance (12 transform, 4 color, 4 custom), hidden by a zero transform.
+static func _make_buffer(count: int) -> PackedFloat32Array:
+	var buf := PackedFloat32Array()
+	buf.resize(count * 20)
+	for i in count:
+		var b := i * 20
+		buf[b + 12] = 1.0
+		buf[b + 13] = 1.0
+		buf[b + 14] = 1.0
+		buf[b + 15] = 1.0
+		buf[b + 16] = 0.1
+		buf[b + 17] = 1.0
+	return buf
 
 
 func _make_pool_node(node_name: StringName, mm: MultiMesh, mat: ShaderMaterial, bounds: AABB) -> MultiMeshInstance3D:
@@ -796,21 +882,53 @@ func _compute_pool_aabb(anchors: Array[Dictionary], pad_xz: float, pad_down: flo
 	return box if has_any else AABB(Vector3(-1200.0, -50.0, -1200.0), Vector3(2400.0, 600.0, 2400.0))
 
 
-func _set_instance(mm: MultiMesh, idx: int, pos: Vector3, scale_val: float, custom: Color, col: Color) -> void:
-	mm.set_instance_transform(idx, Transform3D(Basis.from_scale(Vector3(scale_val, scale_val, 1.0)), pos))
-	mm.set_instance_custom_data(idx, custom)
-	mm.set_instance_color(idx, col)
+static func _set_instance_buf(buf: PackedFloat32Array, idx: int, pos: Vector3, scale_val: float,
+		custom: Color, col: Color) -> void:
+	var b := idx * 20
+	buf[b] = scale_val
+	buf[b + 1] = 0.0
+	buf[b + 2] = 0.0
+	buf[b + 3] = pos.x
+	buf[b + 4] = 0.0
+	buf[b + 5] = scale_val
+	buf[b + 6] = 0.0
+	buf[b + 7] = pos.y
+	buf[b + 8] = 0.0
+	buf[b + 9] = 0.0
+	buf[b + 10] = 1.0
+	buf[b + 11] = pos.z
+	buf[b + 12] = col.r
+	buf[b + 13] = col.g
+	buf[b + 14] = col.b
+	buf[b + 15] = col.a
+	buf[b + 16] = custom.r
+	buf[b + 17] = custom.g
+	buf[b + 18] = custom.b
+	buf[b + 19] = custom.a
 
 
-func _hide_instance(mm: MultiMesh, idx: int, phase: float) -> void:
-	mm.set_instance_transform(idx, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
-	mm.set_instance_custom_data(idx, Color(maxf(phase, 0.01), 1.0, 0.0, 0.0))
+static func _hide_instance_buf(buf: PackedFloat32Array, idx: int, phase: float) -> void:
+	var b := idx * 20
+	for k in 11:
+		buf[b + k] = 0.0
+	buf[b + 11] = 0.0 # column-major rows: zero scale, zero origin
+	buf[b + 16] = maxf(phase, 0.01)
+	buf[b + 17] = 1.0
+	buf[b + 18] = 0.0
+	buf[b + 19] = 0.0
 
 
-func _hide_anchor(mm: MultiMesh, base_idx: int, puffs: Array) -> void:
+static func _hide_anchor_buf(buf: PackedFloat32Array, base_idx: int, puffs: Array) -> void:
 	for i in puffs.size():
 		var p: Dictionary = puffs[i]
-		_hide_instance(mm, base_idx + i, float(p.phase))
+		_hide_instance_buf(buf, base_idx + i, float(p.phase))
+
+
+static func _in_frustum(frustum: Array[Plane], center: Vector3, radius: float) -> bool:
+	for pl: Plane in frustum:
+		if pl.distance_to(center) > radius:
+			return false
+	return true
 
 
 static func _find_wall_aabb(pois: Array, at: Vector3) -> AABB:

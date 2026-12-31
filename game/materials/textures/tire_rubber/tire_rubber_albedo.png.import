@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ce8oy42l5ht65"
-path="res://.godot/imported/tire_rubber_albedo.png-13e77d430d28a1ab24516e2b011e8a04.ctex"
+path.s3tc="res://.godot/imported/tire_rubber_albedo.png-13e77d430d28a1ab24516e2b011e8a04.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://game/materials/textures/tire_rubber/tire_rubber_albedo.png"
-dest_files=["res://.godot/imported/tire_rubber_albedo.png-13e77d430d28a1ab24516e2b011e8a04.ctex"]
+dest_files=["res://.godot/imported/tire_rubber_albedo.png-13e77d430d28a1ab24516e2b011e8a04.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

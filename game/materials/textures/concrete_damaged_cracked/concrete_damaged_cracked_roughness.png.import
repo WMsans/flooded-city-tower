@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cmtxn1ic3qxlm"
-path="res://.godot/imported/concrete_damaged_cracked_roughness.png-2d5645d45987e401f9f30edae15761c6.ctex"
+path.s3tc="res://.godot/imported/concrete_damaged_cracked_roughness.png-2d5645d45987e401f9f30edae15761c6.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://game/materials/textures/concrete_damaged_cracked/concrete_damaged_cracked_roughness.png"
-dest_files=["res://.godot/imported/concrete_damaged_cracked_roughness.png-2d5645d45987e401f9f30edae15761c6.ctex"]
+dest_files=["res://.godot/imported/concrete_damaged_cracked_roughness.png-2d5645d45987e401f9f30edae15761c6.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

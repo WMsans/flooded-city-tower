@@ -44,6 +44,20 @@ var _full_mesh: PlaneMesh
 var _half_mesh: PlaneMesh
 var _pool: Array[MeshInstance3D] = []
 var _active_count := 0
+var _pk_key := PackedInt64Array() # per pool slot: last patch cell/LOD/mesh key applied
+var _pk_live := PackedByteArray() # slot has an applied patch this frame
+var _st_cx := PackedFloat64Array() # traversal stack
+var _st_cz := PackedFloat64Array()
+var _st_size := PackedFloat64Array()
+var _st_lod := PackedInt32Array()
+var _st_half := PackedByteArray()
+var _snap_x := NAN
+var _snap_z := NAN
+var _planes := PackedFloat32Array() # 6 planes packed x, y, z, d per frame
+var _last_cam_xform := Transform3D()
+var _has_cam_xform := false
+var _last_cam_fov := -1.0
+var _last_level := NAN
 var _tween: Tween
 
 
@@ -127,62 +141,153 @@ func _process(dt: float) -> void:
 	if cam == null:
 		_emit_fallback_root()
 		return
+	var cam_xform := cam.global_transform
+	if _has_cam_xform and level == _last_level and cam_xform == _last_cam_xform and cam.fov == _last_cam_fov:
+		return # nothing in view moved: the patches from last frame are still exact
+	_last_level = level
+	_has_cam_xform = true
+	_last_cam_xform = cam_xform
+	_last_cam_fov = cam.fov
 	var cam_pos := cam.global_position
-	position.x = snappedf(cam_pos.x, SNAP)
-	position.z = snappedf(cam_pos.z, SNAP)
-	_active_count = 0
-	var frustum := cam.get_frustum()
-	_select_lod(position.x, position.z, ROOT_SIZE, MAX_LOD, cam_pos, frustum)
+	var sx := snappedf(cam_pos.x, SNAP)
+	var sz := snappedf(cam_pos.z, SNAP)
+	if sx != _snap_x or sz != _snap_z:
+		_snap_x = sx
+		_snap_z = sz
+		position.x = sx
+		position.z = sz
+		for i in _pk_live.size():
+			_pk_live[i] = 0 # local positions moved with the snap
+	_select_lod(cam, cam_pos)
 	for i in range(_active_count, _pool.size()):
-		_pool[i].visible = false
+		if _pool[i].visible:
+			_pool[i].visible = false
+		if i < _pk_live.size():
+			_pk_live[i] = 0
 
 
 func _emit_fallback_root() -> void:
 	_active_count = 0
 	_emit_patch(position.x, position.z, ROOT_SIZE, MAX_LOD, false)
 	for i in range(_active_count, _pool.size()):
-		_pool[i].visible = false
+		if _pool[i].visible:
+			_pool[i].visible = false
+		if i < _pk_live.size():
+			_pk_live[i] = 0
+	_has_cam_xform = false
 
 
-func _select_lod(cx: float, cz: float, size: float, lod: int, cam_pos: Vector3, frustum: Array[Plane]) -> void:
-	var half := size * 0.5
-	var aabb := AABB(Vector3(cx - half, level - AABB_HALF_Y, cz - half), Vector3(size, AABB_HALF_Y * 2.0, size))
-	if not _aabb_in_frustum(aabb, frustum):
-		return
-	if lod == 0 or not _within_sphere(cam_pos, aabb, RANGES[lod - 1]):
-		_emit_patch(cx, cz, size, lod, false)
-		return
-	var child_size := half
-	var q_off := size * 0.25
-	var child_half := q_off
-	for ox: float in [-1.0, 1.0]:
+# Quadtree LOD selection over the camera frustum. The traversal is iterative and allocation-free (an explicit
+# stack in packed arrays), planes live in a flat float array, and each patch slot remembers one integer key so
+# unchanged patches cost a single compare. The scene is a flat sea plane: all patches sit at the same level y.
+func _select_lod(cam: Camera3D, cam_pos: Vector3) -> void:
+	var f: Array[Plane] = cam.get_frustum()
+	var np := f.size()
+	_planes.resize(np * 4)
+	for i in np:
+		var pl: Plane = f[i]
+		_planes[i * 4] = pl.normal.x
+		_planes[i * 4 + 1] = pl.normal.y
+		_planes[i * 4 + 2] = pl.normal.z
+		_planes[i * 4 + 3] = pl.d
+	var y0 := level - AABB_HALF_Y
+	var y1 := level + AABB_HALF_Y
+	var cx := position.x
+	var cz := position.z
+	var cam_x := cam_pos.x
+	var cam_y := cam_pos.y
+	var cam_z := cam_pos.z
+	# Explicit stack of (cx, cz, size, lod, is_half); the root is size ROOT_SIZE at MAX_LOD.
+	_st_cx.resize(64)
+	_st_cz.resize(64)
+	_st_size.resize(64)
+	_st_lod.resize(64)
+	_st_half.resize(64)
+	var top := 1
+	_st_cx[0] = cx
+	_st_cz[0] = cz
+	_st_size[0] = ROOT_SIZE
+	_st_lod[0] = MAX_LOD
+	_st_half[0] = 0
+	_active_count = 0
+	while top > 0:
+		top -= 1
+		var px := _st_cx[top]
+		var pz := _st_cz[top]
+		var size := _st_size[top]
+		var lod := _st_lod[top]
+		var is_half := _st_half[top] != 0
+		var half := size * 0.5
+		if not _box_in_frustum(px - half, y0, pz - half, px + half, y1, pz + half, np):
+			continue
+		var r := RANGES[lod - 1] if lod > 0 else 0.0
+		var qx0 := clampf(cam_x, px - half, px + half)
+		var qy0 := clampf(cam_y, y0, y1)
+		var qz0 := clampf(cam_z, pz - half, pz + half)
+		var inside := lod > 0 and (cam_x - qx0) * (cam_x - qx0) + (cam_y - qy0) * (cam_y - qy0) + (cam_z - qz0) * (cam_z - qz0) <= r * r
+		if not inside:
+			_emit_patch(px, pz, size, lod, is_half)
+			continue
+		var cs := half
+		var off := size * 0.25
 		for oz: float in [-1.0, 1.0]:
-			var qx := cx + ox * q_off
-			var qz := cz + oz * q_off
-			var q_aabb := AABB(
-				Vector3(qx - child_half, level - AABB_HALF_Y, qz - child_half),
-				Vector3(child_size, AABB_HALF_Y * 2.0, child_size)
-			)
-			if not _aabb_in_frustum(q_aabb, frustum):
-				continue
-			if _within_sphere(cam_pos, q_aabb, RANGES[lod - 1]):
-				_select_lod(qx, qz, child_size, lod - 1, cam_pos, frustum)
-			else:
-				_emit_patch(qx, qz, child_size, lod, true)
+			var qz := pz + oz * off
+			for ox: float in [-1.0, 1.0]:
+				var qx := px + ox * off
+				if top >= _st_cx.size():
+					_st_cx.resize(top + 16)
+					_st_cz.resize(top + 16)
+					_st_size.resize(top + 16)
+					_st_lod.resize(top + 16)
+					_st_half.resize(top + 16)
+				_st_cx[top] = qx
+				_st_cz[top] = qz
+				_st_size[top] = cs
+				_st_lod[top] = lod - 1
+				_st_half[top] = 1
+				top += 1
+
+
+func _box_in_frustum(minx: float, miny: float, minz: float, maxx: float, maxy: float, maxz: float, nplanes: int) -> bool:
+	for i in nplanes:
+		var nx := _planes[i * 4]
+		var ny := _planes[i * 4 + 1]
+		var nz := _planes[i * 4 + 2]
+		var px := minx if nx >= 0.0 else maxx
+		var py := miny if ny >= 0.0 else maxy
+		var pz := minz if nz >= 0.0 else maxz
+		if nx * px + ny * py + nz * pz - _planes[i * 4 + 3] > 0.0:
+			return false
+	return true
 
 
 func _emit_patch(cx: float, cz: float, size: float, lod: int, is_half: bool) -> void:
-	var m: MeshInstance3D
-	if _active_count < _pool.size():
-		m = _pool[_active_count]
-	else:
-		m = MeshInstance3D.new()
-		m.name = &"Patch_%d" % _active_count
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		m.material_override = material
-		add_child(m)
-		_pool.append(m)
+	var idx := _active_count
 	_active_count += 1
+	# Cell index in 32 m units relative to the snapped root centre, plus lod and mesh kind, packs into one int.
+	var key := (lod << 20) | ((1 if is_half else 0) << 19) | ((int(round((cx - position.x) * 0.03125)) & 511) << 10) | (int(round((cz - position.z) * 0.03125)) & 511)
+	if idx < _pool.size():
+		if _pk_live[idx] == 1 and _pk_key[idx] == key:
+			return
+		var m0 := _pool[idx]
+		_pk_live[idx] = 1
+		_pk_key[idx] = key
+		_apply_patch(m0, cx, cz, size, lod, is_half)
+		return
+	var m := MeshInstance3D.new()
+	m.name = &"Patch_%d" % idx
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.material_override = material
+	add_child(m)
+	_pool.append(m)
+	_pk_key.resize(idx + 1)
+	_pk_live.resize(idx + 1)
+	_pk_live[idx] = 1
+	_pk_key[idx] = key
+	_apply_patch(m, cx, cz, size, lod, is_half)
+
+
+func _apply_patch(m: MeshInstance3D, cx: float, cz: float, size: float, lod: int, is_half: bool) -> void:
 	m.mesh = _half_mesh if is_half else _full_mesh
 	if m.material_override != material:
 		m.material_override = material
@@ -195,24 +300,5 @@ func _emit_patch(cx: float, cz: float, size: float, lod: int, is_half: bool) -> 
 	m.set_instance_shader_parameter(&"patch_grid_res", float(VERTEX_RES / 2 if is_half else VERTEX_RES))
 	m.set_instance_shader_parameter(&"min_lod_morph_distance", min_d)
 	m.set_instance_shader_parameter(&"max_lod_morph_distance", max_d)
-	m.visible = true
-
-
-## Exact frustum-AABB overlap check (Godot Camera3D.get_frustum() plane normals point outward).
-static func _aabb_in_frustum(aabb: AABB, frustum: Array[Plane]) -> bool:
-	var pmin := aabb.position
-	var pmax := aabb.end
-	for plane: Plane in frustum:
-		var n := plane.normal
-		var neg := Vector3(
-			pmin.x if n.x >= 0.0 else pmax.x,
-			pmin.y if n.y >= 0.0 else pmax.y,
-			pmin.z if n.z >= 0.0 else pmax.z
-		)
-		if plane.distance_to(neg) > 0.0:
-			return false
-	return true
-
-
-static func _within_sphere(center: Vector3, aabb: AABB, radius: float) -> bool:
-	return center.clamp(aabb.position, aabb.end).distance_squared_to(center) <= radius * radius
+	if not m.visible:
+		m.visible = true

@@ -16,6 +16,8 @@ func set_tint(kind: StringName, amount: float) -> void:
 	if not kind in KINDS:
 		return
 	var v := clampf(amount, 0.0, 1.0)
+	if _tints.has(kind) and is_equal_approx(float(_tints[kind]), v):
+		return # unchanged: skip the shader parameter push
 	_tints[kind] = v
 	var mat := material as ShaderMaterial
 	if mat:

@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ct2ifepfs34dl"
-path="res://.godot/imported/cliff_stone_01_albedo.png-1664673ccda1c2527bbf5221a998ead5.ctex"
+path.s3tc="res://.godot/imported/cliff_stone_01_albedo.png-1664673ccda1c2527bbf5221a998ead5.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://game/materials/textures/cliff_stone_01/cliff_stone_01_albedo.png"
-dest_files=["res://.godot/imported/cliff_stone_01_albedo.png-1664673ccda1c2527bbf5221a998ead5.ctex"]
+dest_files=["res://.godot/imported/cliff_stone_01_albedo.png-1664673ccda1c2527bbf5221a998ead5.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

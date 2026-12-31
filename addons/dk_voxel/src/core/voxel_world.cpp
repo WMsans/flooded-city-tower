@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstring>
 #include <thread>
+#include <cstdlib>
 
 using namespace godot;
 
@@ -597,6 +598,7 @@ VoxelWorld::~VoxelWorld() {
 	for (dkv::WorldState::Chunk &c : st->chunks) free_chunk(*st, c);
 	dkv::free_far(*st);
 	dkv::free_mesh_pool(*st);
+	dkv::clear_array_cache(); // drop the shared packed arrays so their RIDs free with the window, not after it
 }
 
 Error VoxelWorld::save() { return dkv::save_world(*st); }
@@ -640,6 +642,7 @@ void VoxelWorld::reset() {
 	st->chem_size = 0.0f;
 	st->chem_tex_uploaded = false;
 	dkv::push_chemistry_params(*st);
+	if (st->material_arrays[0].is_null()) dkv::apply_material_set(*st); // a world built with no set at all still gets defaults
 }
 
 void VoxelWorld::_process(double delta) {
@@ -1868,7 +1871,7 @@ void VoxelWorld::set_material(const Ref<Material> &m) {
 	st->fragment_material.unref(); // copied from the old one
 	for (dkv::WorldState::Chunk &c : st->chunks)
 		if (c.mesh.is_valid()) RenderingServer::get_singleton()->mesh_surface_set_material(c.mesh, 0, m.is_valid() ? m->get_rid() : RID());
-	dkv::apply_material_set(*st);
+	if (st->material_set.is_valid()) dkv::apply_material_set(*st); // no set yet: set_material_set packs once it arrives
 }
 void VoxelWorld::set_water_material(const Ref<Material> &m) {
 	st->water_material = m;

@@ -200,6 +200,8 @@ Ref<VoxelMaterialDef> material_def(const Ref<VoxelMaterialSet> &set, int id);
 // water id (the first liquid def; a second is reported and ignored) on every volume and the Sim, remeshing all
 // loaded chunks when it changed.
 void apply_material_rules(WorldState &st);
+// Drops the process-wide packed texture-array cache (called when a world goes, so RIDs free before engine exit).
+void clear_array_cache();
 // Copies the set's chemistry properties into the chemistry Sim's props (through ChemState: the Sim is the
 // chemistry thread's). Inert defaults for every entry, as if no set named chemistry at all.
 void apply_chem_props(WorldState &st);

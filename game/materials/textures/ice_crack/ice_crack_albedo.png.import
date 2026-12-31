@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://splnkyo8kyck"
-path="res://.godot/imported/ice_crack_albedo.png-232887c81d37a164148548895ba47f07.ctex"
+path.s3tc="res://.godot/imported/ice_crack_albedo.png-232887c81d37a164148548895ba47f07.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://game/materials/textures/ice_crack/ice_crack_albedo.png"
-dest_files=["res://.godot/imported/ice_crack_albedo.png-232887c81d37a164148548895ba47f07.ctex"]
+dest_files=["res://.godot/imported/ice_crack_albedo.png-232887c81d37a164148548895ba47f07.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

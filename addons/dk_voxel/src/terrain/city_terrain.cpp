@@ -2511,6 +2511,61 @@ Voxel CityTerrain::voxel_at(const Vec3 &p, float cell, const std::vector<const C
 	return {sdf_to_density(std::clamp(n.sd / cell, -2.0f, 2.0f)), n.m};
 }
 
+namespace {
+// Thread-local 16 m cell cache of the near POIs and their active props for point queries (solid/material/voxel):
+// placement scans probe the same cell thousands of times and walking every POI prop per probe cost ~1 s a boot.
+struct PointCellCache {
+	const CityTerrain *owner = nullptr;
+	uint64_t instance = 0;
+	int64_t cx = 0, cy = 0, cz = 0;
+	bool valid = false;
+	std::vector<const CityPOI *> near;
+	std::vector<CityPOI> sky;
+	std::vector<ActivePOI> active;
+	size_t active_count = 0;
+};
+thread_local PointCellCache g_point_cells[4];
+thread_local int g_point_next = 0;
+constexpr float POINT_CELL_M = 16.0f;
+} // namespace
+
+void CityTerrain::query_point(Vec3 p, bool &is_solid, uint8_t &mat) const {
+	const int64_t cx = (int64_t)std::floor(p.x / POINT_CELL_M);
+	const int64_t cy = (int64_t)std::floor(p.y / POINT_CELL_M);
+	const int64_t cz = (int64_t)std::floor(p.z / POINT_CELL_M);
+	PointCellCache *c = nullptr;
+	for (PointCellCache &cand : g_point_cells) {
+		if (cand.valid && cand.owner == this && cand.instance == instance_id && cand.cx == cx && cand.cy == cy && cand.cz == cz) {
+			c = &cand;
+			break;
+		}
+	}
+	if (!c) {
+		c = &g_point_cells[g_point_next];
+		g_point_next = (g_point_next + 1) & 3;
+		c->owner = this;
+		c->instance = instance_id;
+		c->cx = cx;
+		c->cy = cy;
+		c->cz = cz;
+		c->valid = true;
+		c->near.clear();
+		c->sky.clear();
+		const float lo[2] = {(float)cx * POINT_CELL_M - REACH_1, (float)cz * POINT_CELL_M - REACH_1};
+		const float hi[2] = {(float)cx * POINT_CELL_M + POINT_CELL_M + REACH_1, (float)cz * POINT_CELL_M + POINT_CELL_M + REACH_1};
+		near_pois_ptrs(lo, hi, c->near, c->sky);
+		const float x0 = (float)cx * POINT_CELL_M - REACH_1, x1 = (float)cx * POINT_CELL_M + POINT_CELL_M + REACH_1;
+		const float y0 = (float)cy * POINT_CELL_M - REACH_1, y1 = (float)cy * POINT_CELL_M + POINT_CELL_M + REACH_1;
+		const float z0 = (float)cz * POINT_CELL_M - REACH_1, z1 = (float)cz * POINT_CELL_M + POINT_CELL_M + REACH_1;
+		c->active_count = gather_active(c->near, x0, y0, z0, x1, y1, z1, c->active);
+	}
+	Nearest n;
+	add_ground(n, p, seed, starter_pier_yaw);
+	for (size_t i = 0; i < c->active_count; i++) add_poi_active(n, c->active[i], p);
+	is_solid = n.sd <= 0.0f;
+	mat = is_solid ? n.m : 255;
+}
+
 Voxel CityTerrain::voxel(int x, int y, int z, float cell) const {
 	const Vec3 p(x * cell, y * cell, z * cell);
 	const float lo[2] = {p.x - REACH_1, p.z - REACH_1}, hi[2] = {p.x + REACH_1, p.z + REACH_1};
@@ -2561,26 +2616,18 @@ void CityTerrain::generate_block(const int origin[3], float cell, Voxel out[512]
 
 bool CityTerrain::solid(Vec3 p, float cell) const {
 	(void)cell;
-	const float lo[2] = {p.x - REACH_1, p.z - REACH_1}, hi[2] = {p.x + REACH_1, p.z + REACH_1};
-	std::vector<const CityPOI *> near;
-	std::vector<CityPOI> sky_buf;
-	near_pois_ptrs(lo, hi, near, sky_buf);
-	Nearest n;
-	add_ground(n, p, seed, starter_pier_yaw);
-	for (const CityPOI *poi : near) add_poi(n, *poi, p);
-	return n.sd <= 0.0f;
+	bool is_solid = false;
+	uint8_t mat = 255;
+	query_point(p, is_solid, mat);
+	return is_solid;
 }
 
 uint8_t CityTerrain::material(Vec3 p, float cell) const {
 	(void)cell;
-	const float lo[2] = {p.x - REACH_1, p.z - REACH_1}, hi[2] = {p.x + REACH_1, p.z + REACH_1};
-	std::vector<const CityPOI *> near;
-	std::vector<CityPOI> sky_buf;
-	near_pois_ptrs(lo, hi, near, sky_buf);
-	Nearest n;
-	add_ground(n, p, seed, starter_pier_yaw);
-	for (const CityPOI *poi : near) add_poi(n, *poi, p);
-	return n.sd <= 0.0f ? n.m : 255;
+	bool is_solid = false;
+	uint8_t mat = 255;
+	query_point(p, is_solid, mat);
+	return mat;
 }
 
 // Chunk-scoped SDF sampler: caches the near POI list (plus skyline buildings in the chunk bounds) and the

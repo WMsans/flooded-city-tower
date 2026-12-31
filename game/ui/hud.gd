@@ -33,8 +33,11 @@ var _stacks := {} ## relic id -> stacks, as last drawn
 var _last_health := Player.MAX_HEALTH
 var _last_exposure := 0.0
 var _last_tank_total := 0
-var _health_sig := ""
-var _storage_sig := ""
+var _health_key := PackedInt64Array()
+var _storage_key := PackedInt32Array()
+var _chem_top := 0
+var _chem_any := 0
+var _slow_dt := 0.0
 var _relic_removal := false
 var _relic_clickable := false
 var _hurt_cd := 0.0
@@ -84,10 +87,16 @@ func _process(dt: float) -> void:
 	_spray_cd = maxf(_spray_cd - dt, 0.0)
 	_last_health = player.health
 	_last_exposure = _exposure_sum()
-	_update_health_bar()
-	_update_vignettes(dt)
-	_update_storage()
-	_update_chem_row()
+	# Bars, badges and vignettes read steady state, not motion: a 20 Hz refresh is visually identical and
+	# keeps their per-frame bookkeeping off the hot path.
+	_slow_dt += dt
+	if _slow_dt >= 0.05:
+		var slow := _slow_dt
+		_slow_dt = 0.0
+		_update_health_bar()
+		_update_vignettes(slow)
+		_update_storage()
+		_update_chem_row()
 	_update_climb_arc()
 	_sync_relic_clicks()
 	if _locator != null:
@@ -157,10 +166,10 @@ func _update_health_bar() -> void:
 		# 50 ms buckets limit updates while keeping the low-health red visibly pulsing.
 		var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec() / 50) * 0.5)
 		alive_color = UiTheme.HEALTH_LOW_TOP.lerp(UiTheme.HEALTH_LOW_BOT, pulse)
-	var sig := "%s|%.4f|%.4f|%.4f|%.4f" % [alive_color.to_html(), alive, injury, frost, scorch]
-	if sig == _health_sig:
+	var key := PackedInt64Array([alive_color.to_rgba32(), int(round(alive * 10000.0)), int(round(injury * 10000.0)), int(round(frost * 10000.0)), int(round(scorch * 10000.0))])
+	if key == _health_key:
 		return
-	_health_sig = sig
+	_health_key = key
 	_health_bar.set_segments([
 		{"id": &"alive", "fraction": alive, "color": alive_color, "side": &"left"},
 		{"id": &"injury", "fraction": injury, "color": UiTheme.INJURY_A, "side": &"right", "icon": &"injury"},
@@ -179,28 +188,29 @@ func _update_storage() -> void:
 	if _storage_bar.tick_count != ticks:
 		_storage_bar.tick_count = ticks
 
-	var segments: Array[Dictionary] = []
-	var sig_parts: Array[String] = []
 	var layers := tank.stack_layers()
+	var key := PackedInt32Array([cap, layers.size()])
 	for i in layers.size():
 		var layer: Dictionary = layers[i]
-		var m := int(layer.material)
-		var amount := int(layer.amount)
-		if amount <= 0:
-			continue
-		var frac := clampf(float(amount) / float(cap), 0.0, 1.0) if cap > 0 else 0.0
-		var fallback: VoxelMaterialDef = _materials[m] if m >= 0 and m < _materials.size() else null
-		var color := UiTheme.material_color(m, fallback)
-		segments.append({
-			"id": StringName("layer_%d_%d" % [i, m]),
-			"fraction": frac,
-			"color": color,
-			"side": &"left",
-		})
-		sig_parts.append("%d:%d:%d" % [i, m, amount])
-	var sig := "%d|%s" % [cap, ",".join(sig_parts)]
-	if sig != _storage_sig:
-		_storage_sig = sig
+		key.append(int(layer.material))
+		key.append(int(layer.amount))
+	if key != _storage_key:
+		_storage_key = key
+		var segments: Array[Dictionary] = []
+		for i in layers.size():
+			var layer: Dictionary = layers[i]
+			var m := int(layer.material)
+			var amount := int(layer.amount)
+			if amount <= 0:
+				continue
+			var frac := clampf(float(amount) / float(cap), 0.0, 1.0) if cap > 0 else 0.0
+			var fallback: VoxelMaterialDef = _materials[m] if m >= 0 and m < _materials.size() else null
+			segments.append({
+				"id": StringName("layer_%d_%d" % [i, m]),
+				"fraction": frac,
+				"color": UiTheme.material_color(m, fallback),
+				"side": &"left",
+			})
 		_storage_bar.set_segments(segments)
 
 	if total > _last_tank_total:
@@ -214,37 +224,46 @@ func _update_storage() -> void:
 	_last_tank_total = total
 
 
+const CHEM_ORDER: Array[StringName] = [&"fire", &"wet", &"oil", &"frost", &"charge"]
+
+
 func _update_chem_row() -> void:
 	if _chem_row == null or player == null:
 		return
 	var tank := player.sprayer.tank
-	var top_state: Dictionary = tank.top_layer().get("state", {})
-	var top_chem := _chem_from_state(top_state)
-	var any_chem := top_chem.duplicate()
-	for layer: Dictionary in tank.stack_layers():
-		var st: Dictionary = layer.get("state", {})
-		var c := _chem_from_state(st)
-		for kind: StringName in any_chem:
-			if bool(c.get(kind, false)):
-				any_chem[kind] = true
-	for kind: StringName in any_chem:
-		var badge := _chem_badges.get(kind) as Control
+	var layers := tank.stack_layers()
+	var top_mask := _chem_mask(tank.top_layer().get("state", {}))
+	var any_mask := top_mask
+	for layer: Dictionary in layers:
+		any_mask |= _chem_mask(layer.get("state", {}))
+	if (any_mask | (top_mask << 8)) == (_chem_any | (_chem_top << 8)):
+		return
+	_chem_any = any_mask
+	_chem_top = top_mask
+	for i in CHEM_ORDER.size():
+		var badge := _chem_badges.get(CHEM_ORDER[i]) as Control
 		if badge == null:
 			continue
-		var on := bool(any_chem[kind])
+		var bit := 1 << i
+		var on := (any_mask & bit) != 0
 		if badge.visible != on:
 			badge.visible = on
-		badge.modulate.a = 1.0 if bool(top_chem.get(kind, false)) else 0.40
+		badge.modulate.a = 1.0 if (top_mask & bit) != 0 else 0.40
 
 
-func _chem_from_state(s: Dictionary) -> Dictionary:
-	return {
-		&"fire": float(s.get(&"temperature", 20.0)) > HOT or float(s.get(&"fire_strength", 0.0)) > SHOWS,
-		&"wet": float(s.get(&"wetness", 0.0)) > SHOWS,
-		&"oil": float(s.get(&"oil", 0.0)) > SHOWS,
-		&"frost": float(s.get(&"frost", 0.0)) > SHOWS,
-		&"charge": float(s.get(&"charge", 0.0)) > SHOWS,
-	}
+static func _chem_mask(s: Dictionary) -> int:
+	var mask := 0
+	if float(s.get(&"temperature", 20.0)) > HOT or float(s.get(&"fire_strength", 0.0)) > SHOWS:
+		mask |= 1
+	if float(s.get(&"wetness", 0.0)) > SHOWS:
+		mask |= 2
+	if float(s.get(&"oil", 0.0)) > SHOWS:
+		mask |= 4
+	if float(s.get(&"frost", 0.0)) > SHOWS:
+		mask |= 8
+	if float(s.get(&"charge", 0.0)) > SHOWS:
+		mask |= 16
+	return mask
 
 
 func _update_vignettes(dt: float) -> void:

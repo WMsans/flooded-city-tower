@@ -3,19 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dddx868vt3o3y"
-path="res://.godot/imported/plastic_04_albedo.png-4b4c39bec5f8d37be0ef9f1c122ca38c.ctex"
+path.s3tc="res://.godot/imported/plastic_04_albedo.png-4b4c39bec5f8d37be0ef9f1c122ca38c.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://game/materials/textures/plastic_04/plastic_04_albedo.png"
-dest_files=["res://.godot/imported/plastic_04_albedo.png-4b4c39bec5f8d37be0ef9f1c122ca38c.ctex"]
+dest_files=["res://.godot/imported/plastic_04_albedo.png-4b4c39bec5f8d37be0ef9f1c122ca38c.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7

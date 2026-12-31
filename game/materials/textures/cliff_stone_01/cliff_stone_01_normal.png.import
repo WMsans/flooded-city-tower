@@ -3,26 +3,27 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://2q4jfb3h75c"
-path="res://.godot/imported/cliff_stone_01_normal.png-463fad94bac038926d3bb5d64b66347f.ctex"
+path.s3tc="res://.godot/imported/cliff_stone_01_normal.png-463fad94bac038926d3bb5d64b66347f.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://game/materials/textures/cliff_stone_01/cliff_stone_01_normal.png"
-dest_files=["res://.godot/imported/cliff_stone_01_normal.png-463fad94bac038926d3bb5d64b66347f.ctex"]
+dest_files=["res://.godot/imported/cliff_stone_01_normal.png-463fad94bac038926d3bb5d64b66347f.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=false
 mipmaps/limit=-1

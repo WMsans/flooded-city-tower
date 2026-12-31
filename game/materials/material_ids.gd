@@ -61,8 +61,15 @@ const COLORS := {
 }
 
 
+static var _cache: VoxelMaterialSet = null
+
+## Returns the shared city material set. Kept alive for the process: every load of the .tres re-reads its 92
+## textures (1.5 s), and the HUD, the city and its world all ask for it.
 static func set_() -> VoxelMaterialSet:
-	return load("res://game/materials/city_materials.tres")
+	if _cache != null:
+		return _cache
+	_cache = load("res://game/materials/city_materials.tres")
+	return _cache
 
 
 static func color(mat_id: int, fallback: VoxelMaterialDef = null, default_color := Color.WHITE) -> Color:

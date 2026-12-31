@@ -9,3 +9,4 @@ addons/dk_voxel/thirdparty/
 .sconsign.dblite
 .superpowers/
 tools/play/out/
+tools/perf/out/

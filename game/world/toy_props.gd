@@ -188,13 +188,13 @@ static func is_footing_safe_for(g: CityTerrainGenerator, kind: StringName, p: Ve
 static func _is_upper_walls_clear(g: CityTerrainGenerator, p: Vector3, forbidden: Array[int]) -> bool:
 	for h: float in [0.45, 1.05]:
 		var center_probe := Vector3(p.x, p.y + h, p.z)
-		if g.is_solid(center_probe) and forbidden.has(g.get_material(center_probe, 0.5)):
+		if forbidden.has(g.get_material(center_probe, 0.5)):
 			return false
 		for r: float in [INNER_PROBE_RADIUS, MATERIAL_PROBE_RADIUS]:
 			for k in 8:
 				var ang := TAU * float(k) / 8.0
 				var probe := Vector3(p.x + cos(ang) * r, p.y + h, p.z + sin(ang) * r)
-				if g.is_solid(probe) and forbidden.has(g.get_material(probe, 0.5)):
+				if forbidden.has(g.get_material(probe, 0.5)):
 					return false
 	return true
 
