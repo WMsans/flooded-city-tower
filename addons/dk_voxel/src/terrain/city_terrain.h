@@ -68,27 +68,6 @@ struct CityPOI {
 	std::vector<Vec3> pedestal_tops; // crate spot standing points atop this POI's thin support columns
 };
 
-struct CityChallengeAnchor {
-	enum Kind : uint8_t {
-		CRANE, // Island: high rigged timber platform (burn/undermine to drop, or bounce up)
-		SEA_CAVE, // Island: cliffside hollow pocket plugged by soft sand/rubble vein
-		VAULT, // Ruin Cluster: hollow chamber behind breachable concrete/brick + glass slit
-		CHASM, // Ruin Cluster / Floating Island: elevated gap launch lip
-		STEAM_SHAFT, // Ship: blazing boiler updraft below high mast/wheelhouse
-		CARGO_HOLD, // Ship: recessed midship hold capped by blastable/burnable hatch
-		ICE_LOCK, // Seawall: chest frozen inside solid CITY_ICE monolith
-		WALL_TUNNEL, // Seawall: recessed glass bay opening into rising interior snow/rubble vein
-		SKYLIGHT_VAULT, // Floating Island: hollow sub-deck belly under CITY_GLASS skylight floor
-		ELECTRIC_CAGE, // Spire: barred live-charged enclosure on upper collar deck
-		SHOWCASE_BAY, // Anchor Island: Dawn-1 shoreline trio (brazier-at-water + rubber + drum+wall)
-	};
-	Vec3 pos{0, 0, 0}; // world center of obstacle / chest target
-	Vec3 approach{0, 0, 0}; // world direction pointing outward toward player approach / gap target
-	Kind kind = VAULT;
-	int poi_index = -1;
-	int chest_index = -1; // index into chest_spots (-1 if purely traversal/showcase)
-};
-
 struct CityChestSpot {
 	Vec3 pos{0, 0, 0}; // resting surface base (visible) or recessed base inside SDF mound (buried)
 	uint8_t tier = 0; // 0 = starter_relic, 1 = crate_low, 2 = crate_mid, 3 = crate_high
@@ -105,7 +84,6 @@ struct CityTerrain : Generator {
 	uint64_t instance_id = 0;
 	std::vector<CityPOI> pois; // non-skyline POIs; dense building-triangle ranges are hashed on demand
 	std::vector<CityChestSpot> chest_spots; // deterministic chest spots (starter + spaced visible + SDF buried)
-	std::vector<CityChallengeAnchor> challenge_anchors; // deterministic POI set-piece anchors
 
 	bool fair = false; // the layout passed its clearance rules
 	float starter_pier_yaw = 0.0f; // local +X aims from (0, 0, 0) toward the closest island
@@ -130,13 +108,14 @@ private:
 	float feature_ceiling = 0.0f; // highest possible solid/SDF surface y, with safety margin
 	float solid_floor = 0.0f; // below this y the field is provably solid everywhere
 	struct Sampler;
-	struct ChallengeChestPlan {
-		int anchor_index = -1;
+	struct ObstacleChestPlan {
 		CityChestSpot spot;
+		Vec3 footprint_center{0, 0, 0};
+		float footprint_radius = 0.0f;
 	};
-	std::vector<ChallengeChestPlan> challenge_chest_plans;
+	std::vector<ObstacleChestPlan> obstacle_chest_plans;
 	bool lay_out(uint32_t attempt);
-	void place_challenges();
+	void place_natural_obstacles();
 	void place_pedestals();
 	void place_chests();
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;

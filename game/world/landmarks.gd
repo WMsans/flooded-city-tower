@@ -18,19 +18,9 @@ func lay() -> void:
 
 ## The layout for a city: [{kind: &"boiler" | &"cryo" | &"mast" | &"embers", at: Vector3}], `at` the core's centre.
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
-	var shafts := {} ## poi_index -> Steam Shaft boiler anchor position
-	for a_v in g.get_challenge_anchors():
-		var a: Dictionary = a_v
-		if StringName(a.get("kind", &"")) == &"steam_shaft":
-			shafts[int(a.get("poi_index", -1))] = a.get("pos", Vector3.ZERO)
 	var out: Array[Dictionary] = []
 	for e in pick(g.get_pois()):
-		var at: Vector3 = _stand(g, e.aabb)
-		var idx := int(e.get("poi_index", -1))
-		if StringName(e.kind) == &"boiler" and shafts.has(idx):
-			var shaft: Vector3 = shafts[idx]
-			at = shaft + Vector3.UP * Landmark.CORE
-		out.append({"kind": e.kind, "at": at})
+		out.append({"kind": e.kind, "at": _stand(g, e.aabb)})
 	return out
 
 
