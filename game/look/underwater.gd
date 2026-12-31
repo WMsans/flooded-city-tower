@@ -4,7 +4,8 @@ extends Node
 ## surface's unshaded variant. Everything is put back on surfacing.
 
 const SHADER := preload("res://game/look/atmosphere/flood_water.gdshader")
-const SHADER_UNDER := preload("res://addons/dk_voxel/water/voxel_water_under.gdshader")
+const SHADER_UNDER := preload("res://game/look/atmosphere/flood_water_under.gdshader")
+const FALLBACK_NORMAL_TEX: Texture2D = preload("res://addons/dk_voxel/water/water_normal.tres")
 const FOG_COLOR := Color(0.06, 0.28, 0.36)
 const FOG_DENSITY := 1.0 / 16.0
 
@@ -39,7 +40,8 @@ func _process(_dt: float) -> void:
 		effect.water_level = flood.level
 		effect.fog_density = FOG_DENSITY
 		effect.time = fmod(Time.get_ticks_usec() * 1e-6, 3600.0)
-		effect.normal_tex = flood.material.get_shader_parameter(&"water_normal_tex")
+		var ntex: Variant = flood.material.get_shader_parameter(&"water_normal_tex") if flood.material else null
+		effect.normal_tex = ntex if ntex is Texture2D else FALLBACK_NORMAL_TEX
 
 
 func _switch(on: bool) -> void:

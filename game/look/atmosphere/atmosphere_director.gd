@@ -48,6 +48,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.94, 0.89, 0.84), cloud_hi = Color(1.0, 0.96, 0.88),
 		cloud_sh = Color(0.50, 0.56, 0.72), cloud_rim = Color(1.0, 0.88, 0.66),
 		water_c = Color(0.045, 0.24, 0.34), caustics = 0.9, waves = 1.0,
+		sea_h = 0.28, sea_chop = 2.2, sea_spd = 0.52,
+		sea_crest = Color(0.32, 0.62, 0.48), sea_foam = 0.05,
 		cel_gain = 1.05, cel_scale = 0.98,
 		cel_sh = Color(0.96, 0.95, 1.0), cel_hi = Color(1.0, 0.97, 0.92),
 	},
@@ -67,6 +69,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.90, 0.93, 0.97), cloud_hi = Color(1.0, 0.99, 0.95),
 		cloud_sh = Color(0.54, 0.63, 0.79), cloud_rim = Color(1.0, 0.95, 0.82),
 		water_c = Color(0.045, 0.26, 0.36), caustics = 1.0, waves = 1.0,
+		sea_h = 0.26, sea_chop = 2.1, sea_spd = 0.50,
+		sea_crest = Color(0.34, 0.68, 0.52), sea_foam = 0.04,
 		cel_gain = 1.0, cel_scale = 1.0,
 		cel_sh = Color.WHITE, cel_hi = Color.WHITE,
 	},
@@ -86,6 +90,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.94, 0.83, 0.72), cloud_hi = Color(1.0, 0.92, 0.76),
 		cloud_sh = Color(0.48, 0.47, 0.64), cloud_rim = Color(1.0, 0.78, 0.52),
 		water_c = Color(0.04, 0.21, 0.30), caustics = 0.8, waves = 1.25,
+		sea_h = 0.38, sea_chop = 2.6, sea_spd = 0.65,
+		sea_crest = Color(0.36, 0.58, 0.44), sea_foam = 0.08,
 		cel_gain = 1.15, cel_scale = 0.94,
 		cel_sh = Color(0.92, 0.88, 0.98), cel_hi = Color(1.0, 0.93, 0.84),
 	},
@@ -105,6 +111,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.80, 0.52, 0.44), cloud_hi = Color(1.0, 0.72, 0.48),
 		cloud_sh = Color(0.30, 0.22, 0.38), cloud_rim = Color(1.0, 0.60, 0.32),
 		water_c = Color(0.035, 0.15, 0.23), caustics = 0.55, waves = 1.75,
+		sea_h = 0.58, sea_chop = 3.3, sea_spd = 0.88,
+		sea_crest = Color(0.30, 0.42, 0.40), sea_foam = 0.16,
 		cel_gain = 1.45, cel_scale = 0.78,
 		cel_sh = Color(0.80, 0.74, 0.96), cel_hi = Color(1.0, 0.86, 0.72),
 	},
@@ -124,6 +132,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.30, 0.26, 0.38), cloud_hi = Color(0.64, 0.42, 0.44),
 		cloud_sh = Color(0.13, 0.13, 0.24), cloud_rim = Color(0.84, 0.48, 0.36),
 		water_c = Color(0.025, 0.09, 0.15), caustics = 0.30, waves = 2.1,
+		sea_h = 0.76, sea_chop = 3.9, sea_spd = 1.08,
+		sea_crest = Color(0.18, 0.28, 0.38), sea_foam = 0.25,
 		cel_gain = 2.2, cel_scale = 0.52,
 		cel_sh = Color(0.68, 0.72, 0.95), cel_hi = Color(0.95, 0.82, 0.88),
 	},
@@ -143,6 +153,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.14, 0.19, 0.30), cloud_hi = Color(0.26, 0.34, 0.48),
 		cloud_sh = Color(0.06, 0.09, 0.16), cloud_rim = Color(0.46, 0.58, 0.82),
 		water_c = Color(0.015, 0.06, 0.11), caustics = 0.25, waves = 2.5,
+		sea_h = 0.95, sea_chop = 4.5, sea_spd = 1.30,
+		sea_crest = Color(0.12, 0.22, 0.36), sea_foam = 0.38,
 		cel_gain = 2.8, cel_scale = 0.36,
 		cel_sh = Color(0.62, 0.72, 0.98), cel_hi = Color(0.86, 0.92, 1.0),
 	},
@@ -162,6 +174,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.13, 0.18, 0.30), cloud_hi = Color(0.26, 0.35, 0.50),
 		cloud_sh = Color(0.055, 0.08, 0.16), cloud_rim = Color(0.50, 0.62, 0.86),
 		water_c = Color(0.015, 0.06, 0.11), caustics = 0.28, waves = 2.6,
+		sea_h = 1.05, sea_chop = 4.8, sea_spd = 1.42,
+		sea_crest = Color(0.11, 0.20, 0.36), sea_foam = 0.44,
 		cel_gain = 2.6, cel_scale = 0.38,
 		cel_sh = Color(0.60, 0.72, 1.0), cel_hi = Color(0.88, 0.94, 1.0),
 	},
@@ -181,6 +195,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.40, 0.34, 0.44), cloud_hi = Color(0.84, 0.58, 0.50),
 		cloud_sh = Color(0.17, 0.17, 0.28), cloud_rim = Color(0.96, 0.66, 0.48),
 		water_c = Color(0.03, 0.12, 0.20), caustics = 0.35, waves = 1.9,
+		sea_h = 0.65, sea_chop = 3.5, sea_spd = 0.92,
+		sea_crest = Color(0.24, 0.38, 0.42), sea_foam = 0.18,
 		cel_gain = 2.0, cel_scale = 0.56,
 		cel_sh = Color(0.76, 0.76, 0.95), cel_hi = Color(1.0, 0.88, 0.82),
 	},
@@ -200,6 +216,8 @@ const KEYS: Array[Dictionary] = [
 		cloud_base = Color(0.92, 0.84, 0.78), cloud_hi = Color(1.0, 0.93, 0.78),
 		cloud_sh = Color(0.48, 0.50, 0.68), cloud_rim = Color(1.0, 0.80, 0.54),
 		water_c = Color(0.04, 0.22, 0.32), caustics = 0.85, waves = 1.2,
+		sea_h = 0.36, sea_chop = 2.5, sea_spd = 0.62,
+		sea_crest = Color(0.32, 0.56, 0.46), sea_foam = 0.08,
 		cel_gain = 1.10, cel_scale = 0.94,
 		cel_sh = Color(0.94, 0.90, 0.98), cel_hi = Color(1.0, 0.94, 0.86),
 	},
@@ -215,7 +233,11 @@ var _atmo_fx: AtmosphereEffect
 var _sky_bound_mat: ShaderMaterial
 var _headless := false
 var _flat_room := false
+const SEA_FREQ := 0.135 ## fixed spatial frequency so day/night/weather transitions never scrub or reverse wave phase
+const SQUALL_WAVE_SLEW := 0.35 ## per-second ramp for squall wave surge (~2.8 s full transition)
+
 var _cloud_time := 0.0
+var _squall_blend := 0.0
 var _sky_flash := 0.0
 var _sky_flash_color := Color(0.86, 0.92, 1.0)
 var _fog_lum := 1.0
@@ -291,6 +313,7 @@ func clear() -> void:
 	_sky_flash = 0.0
 	_sky_flash_color = Color(0.86, 0.92, 1.0)
 	_cloud_time = 0.0
+	_squall_blend = 0.0
 	if local_fx != null:
 		local_fx.clear()
 	if poi_atmosphere != null:
@@ -458,9 +481,18 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 	state.cel_lum_gain = clampf(float(k.cel_gain) * float(prof[&"cel_lum_gain_mul"]), 0.8, 3.6)
 	state.cel_output_scale = clampf(float(k.cel_scale) * float(prof[&"cel_output_scale_mul"]), 0.28, 1.25)
 
+	_squall_blend = squall_f if dt <= 0.0 else move_toward(_squall_blend, squall_f, dt * SQUALL_WAVE_SLEW)
+	var wave_mul := float(prof[&"water_wave_mul"])
+	var storm_surge := lerpf(1.0, 1.18, _squall_blend * ramp)
 	state.water_color = k.water_c
-	state.water_waves = float(k.waves) * float(prof[&"water_wave_mul"])
+	state.water_waves = float(k.waves) * wave_mul
 	state.water_caustics = float(k.caustics)
+	state.sea_height = clampf(float(k.sea_h) * lerpf(1.0, wave_mul, 0.45) * storm_surge, 0.15, 1.35)
+	state.sea_choppy = clampf(float(k.sea_chop) * lerpf(1.0, wave_mul, 0.25) + _squall_blend * ramp * 0.35, 1.6, 5.2)
+	state.sea_speed = clampf(float(k.sea_spd) * lerpf(1.0, wave_mul, 0.35) * lerpf(1.0, 1.15, _squall_blend * ramp), 0.35, 1.85)
+	state.sea_freq = SEA_FREQ
+	state.sea_water_color = k.sea_crest
+	state.sea_foam = clampf(float(k.sea_foam) * lerpf(1.0, wave_mul, 0.65) + _squall_blend * ramp * 0.18, 0.0, 0.75)
 
 	state.wind_dir = wind_heading
 	state.wind_speed = wind_speed
@@ -509,6 +541,14 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 		wm.set_shader_parameter(&"sky_color", _with_flash(refl_top, flash_color, flash))
 		wm.set_shader_parameter(&"sky_horizon_color", _with_flash(refl_hor, flash_color, flash))
 		city.flood.set_base_water_color(state.water_color)
+		city.flood.set_wave_state(
+			state.sea_height,
+			state.sea_choppy,
+			state.sea_speed,
+			state.sea_freq,
+			state.sea_water_color,
+			state.sea_foam
+		)
 		wm.set_shader_parameter(&"caustic_strength", state.water_caustics)
 		wm.set_shader_parameter(&"wave_strength", state.water_waves)
 

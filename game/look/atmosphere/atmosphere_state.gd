@@ -95,6 +95,12 @@ var cel_output_scale := 1.0
 var water_color := Color(0.06, 0.28, 0.36)
 var water_waves := 1.0
 var water_caustics := 1.0
+var sea_height := 0.28
+var sea_choppy := 2.2
+var sea_speed := 0.52
+var sea_freq := 0.135
+var sea_water_color := Color(0.32, 0.62, 0.48)
+var sea_foam := 0.05
 
 # Wind, wetness, cloud shadows, shimmer, storm flashes
 var wind_dir := Vector3(1.0, 0.0, 0.0)
