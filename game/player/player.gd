@@ -36,7 +36,7 @@ const PICKUP_REACH := 2.2 ## metres from the chest a chest/pickup can be interac
 
 @export var is_local := true ## driven by this machine's input
 
-var city: CityWorld
+@export var city: CityWorld
 var active := false ## held still while false (the city is not ready)
 var state := WALK
 var health := MAX_HEALTH

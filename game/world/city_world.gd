@@ -133,3 +133,6 @@ func _build_look() -> void:
 		if effect is CelEffect:
 			effect.light(world.material, sun, environment)
 			moon.light_specular = 0.0
+		elif effect is VoxelSceneColorEffect and flood != null and flood.material != null:
+			# Flood duplicates its material in _ready, so point the copy at the live one for SSR/refraction.
+			effect.material = flood.material

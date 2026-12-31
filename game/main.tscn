@@ -61,7 +61,8 @@ script = ExtResource("3_itumj")
 city = NodePath("..")
 metadata/_custom_type_script = "uid://cikygxap5rgqn"
 
-[node name="Player" parent="." unique_id=1980384377 instance=ExtResource("player")]
+[node name="Player" parent="." unique_id=1980384377 node_paths=PackedStringArray("city") instance=ExtResource("player")]
+city = NodePath("../City")
 
 [node name="Flames" type="GPUParticles3D" parent="." unique_id=681094420 node_paths=PackedStringArray("world", "camera", "atmosphere")]
 emitting = false
@@ -76,8 +77,9 @@ atmosphere = NodePath("../Atmosphere")
 
 [node name="Creative" parent="." unique_id=1739613208 instance=ExtResource("creative")]
 
-[node name="RunClock" type="Node" parent="." unique_id=1361788723]
+[node name="RunClock" type="Node" parent="." unique_id=1361788723 node_paths=PackedStringArray("city")]
 script = ExtResource("clock")
+city = NodePath("../City")
 
 [node name="RunState" type="Node" parent="." unique_id=1613863881 node_paths=PackedStringArray("clock")]
 script = ExtResource("state")

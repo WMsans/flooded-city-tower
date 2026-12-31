@@ -1,6 +1,6 @@
 [gd_resource type="ShaderMaterial" format=3 uid="uid://cwt7h68pyab21"]
 
-[ext_resource type="Shader" path="res://game/look/atmosphere/flood_water.gdshader" id="1_shader"]
+[ext_resource type="Shader" uid="uid://bl5ue0hrd6xik" path="res://game/look/atmosphere/flood_water.gdshader" id="1_shader"]
 [ext_resource type="Texture2D" uid="uid://dp5uh6e8l57af" path="res://addons/dk_voxel/water/water_normal.tres" id="2_normal"]
 [ext_resource type="Texture2D" uid="uid://cj1yda5omghkm" path="res://addons/dk_voxel/water/water_height.tres" id="3_height"]
 
@@ -15,11 +15,6 @@ shader_parameter/sea_water_color = Color(0.32, 0.62, 0.48, 1)
 shader_parameter/sea_foam = 0.05
 shader_parameter/disp_fade_start = 350.0
 shader_parameter/disp_fade_end = 850.0
-shader_parameter/wave_speed = 1.0
-shader_parameter/wave_strength = 1.0
-shader_parameter/wave_scale = 0.05
-shader_parameter/water_normal_tex = ExtResource("2_normal")
-shader_parameter/water_height_tex = ExtResource("3_height")
 shader_parameter/water_color = Color(0.06, 0.28, 0.36, 1)
 shader_parameter/absorption = Vector3(0.3, 0.1, 0.07)
 shader_parameter/refraction_intensity = 2.0
@@ -33,3 +28,8 @@ shader_parameter/sky_color = Color(0.16, 0.36, 0.78, 1)
 shader_parameter/sky_horizon_color = Color(0.72, 0.82, 0.92, 1)
 shader_parameter/sky_curve = 0.15
 shader_parameter/caustic_strength = 1.0
+shader_parameter/wave_speed = 1.0
+shader_parameter/wave_strength = 1.0
+shader_parameter/wave_scale = 0.05
+shader_parameter/water_normal_tex = ExtResource("2_normal")
+shader_parameter/water_height_tex = ExtResource("3_height")
