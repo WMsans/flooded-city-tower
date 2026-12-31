@@ -251,7 +251,7 @@ func _update_terrain_ready() -> void:
 		_terrain_ready = false
 		freeze = true
 		return
-	if is_instance_valid(city.flood) and global_position.y <= city.flood.level - 0.5:
+	if is_instance_valid(city.flood) and (global_position.y <= city.flood.level - 0.5 or (buoyant and global_position.y <= city.flood.level + 0.6)):
 		_terrain_ready = true
 		freeze = false
 		return
@@ -280,7 +280,7 @@ func _physics_process(dt: float) -> void:
 					_deplete()
 					return
 		else:
-			if not is_instance_valid(city.flood) or global_position.y > city.flood.level - 0.5:
+			if not is_instance_valid(city.flood) or (global_position.y > city.flood.level - 0.5 and not (buoyant and global_position.y <= city.flood.level + 0.6)):
 				_ready_clock -= dt
 				if _ready_clock <= 0.0:
 					_ready_clock = READY_EVERY

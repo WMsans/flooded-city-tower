@@ -400,7 +400,7 @@ func _chill(hit: Dictionary, power: float) -> void:
 				{"temperature": COLD}, LIFE, COLD_RATE * power, -1) # chills; never warms what is colder
 
 
-## Blizzard squalls snuff unshielded, unroofed player fires while sparing live Landmarks and sheltered hearths.
+## Blizzard squalls snuff unshielded, unroofed burning terrain voxels while sparing sheltered hearths.
 func _quench_exposed_fires(players: Array, dt: float, power: float) -> void:
 	_quench_cd -= dt
 	if _quench_cd > 0.0 or power <= 0.0:
@@ -412,8 +412,6 @@ func _quench_exposed_fires(players: Array, dt: float, power: float) -> void:
 			continue
 		var box := AABB(p.global_position - Vector3.ONE * QUENCH_BOX, Vector3.ONE * QUENCH_BOX * 2.0)
 		for bp: Vector3 in city.world.get_burning_points(box, QUENCH_MAX):
-			if city.landmarks != null and city.landmarks.source_at(bp, Landmark.LIVE + 1.0) != null:
-				continue
 			var probe := bp + Vector3.UP * 0.3
 			if city.world.raycast(probe, Vector3.UP, QUENCH_ROOF_RAY).is_empty() and not WindCone.sheltered(city, probe, heading):
 				city.world.add_element_sphere(bp, 0.75, {"temperature": -25.0, "frost": 0.45}, 0.3, 12.0 * power)
@@ -453,27 +451,15 @@ func _heat_flare_superheat(players: Array, dt: float, power: float) -> void:
 					break
 
 
-## True when a player's FLARE_RADIUS box around `at` would overlap any live Cryo-Vault sanctuary (LIVE sphere + margin).
+## True when a player's FLARE_RADIUS box around `at` would overlap any active cryo toy sanctuary.
 func _near_cryo(at: Vector3) -> bool:
 	if is_inside_tree():
-		var toy_reach := FLARE_RADIUS + 3.0
 		for node in get_tree().get_nodes_in_group(&"cryo_toy"):
 			if node is CryoTankToy:
 				var c := node as CryoTankToy
-				if c.is_active_cooling() and c.global_position.distance_to(at) <= toy_reach:
+				var reach := maxf(CRYO_EXEMPT_REACH, FLARE_RADIUS + maxf(3.0, c.cooling_reach * 0.5))
+				if c.is_active_cooling() and c.global_position.distance_to(at) <= reach:
 					return true
-	if city == null or city.landmarks == null:
-		return false
-	var pad := Landmark.LIVE + 1.0
-	var reach := maxf(CRYO_EXEMPT_REACH, FLARE_RADIUS + pad)
-	for child in city.landmarks.get_children():
-		if child is Landmark:
-			var l := child as Landmark
-			if not l.alive or l.kind != &"cryo":
-				continue
-			var d := (l.global_position - at).abs()
-			if maxf(d.x, maxf(d.y, d.z)) <= reach:
-				return true
 	return false
 
 

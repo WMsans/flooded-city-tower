@@ -165,7 +165,7 @@ func _fire_near(at: Vector3, city: CityWorld) -> bool:
 		for node in get_tree().get_nodes_in_group(&"brazier_toy"):
 			if node is BlazingBrazier:
 				var b := node as BlazingBrazier
-				if b.is_lit() and b.global_position.distance_to(at) <= FIRE_REACH:
+				if b.is_lit() and b.global_position.distance_to(at) <= maxf(FIRE_REACH, b.warm_reach):
 					return true
 	var world := city.world
 	for d: Vector3 in PROBE_DIRS:
@@ -181,19 +181,13 @@ func _fire_near(at: Vector3, city: CityWorld) -> bool:
 	return false
 
 
-## A live Cryo-Vault landmark or cold/frosted voxel (temperature <= 0 C or frost >= 0.4) within COLD_REACH.
+## A live Cryo toy or cold/frosted voxel (temperature <= 0 C or frost >= 0.4) within COLD_REACH.
 func _cold_near(at: Vector3, city: CityWorld) -> bool:
 	if is_inside_tree():
 		for node in get_tree().get_nodes_in_group(&"cryo_toy"):
 			if node is CryoTankToy:
 				var c := node as CryoTankToy
-				if c.is_active_cooling() and c.global_position.distance_to(at) <= COLD_REACH:
-					return true
-	if city.landmarks != null:
-		for child in city.landmarks.get_children():
-			if child is Landmark:
-				var l := child as Landmark
-				if l.alive and l.kind == &"cryo" and l.global_position.distance_to(at) <= COLD_REACH:
+				if c.is_active_cooling() and c.global_position.distance_to(at) <= maxf(COLD_REACH, c.cooling_reach):
 					return true
 	var world := city.world
 	if _chilled(world.get_chemistry(at + Vector3.DOWN * 0.5)):
