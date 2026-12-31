@@ -47,7 +47,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 func _ready() -> void:
 	body = get_parent() as Node3D
 	_clock = randf() * EVERY # take turns
-	_ray.collision_mask = 1
+	_ray.collision_mask = 1 | ToyProp.BODY_LAYER
 	if body is CollisionObject3D:
 		_ray.exclude = [(body as CollisionObject3D).get_rid()]
 	_all.append(self)
@@ -225,7 +225,8 @@ func _look_round(span: float) -> void:
 		var so: float = s.get("oil", 0.0)
 		if so > maxf(0.3, oiled + 0.05): # only absorb oil stronger than what the body already carries (prevents self-smear loop)
 			add(&"oiled", minf(0.25, so - oiled))
-		_give(hit.position, s)
+		if not (hit.collider is ToyProp):
+			_give(hit.position, s)
 	if burning > WRITE or frozen > WRITE or oiled > WRITE: # charge passes on by itself (_pass_charge)
 		_to_neighbours()
 

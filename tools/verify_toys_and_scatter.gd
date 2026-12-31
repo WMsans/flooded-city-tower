@@ -70,11 +70,14 @@ func _verify_seeds() -> void:
 		# 1. Chest quotas & visible spacing & ICE_MONOLITH encasement
 		var counts := {}
 		var visible_spots: Array[Vector3] = []
+		var timber_chests: Array[Vector3] = []
 		for spot_v in spots:
 			var spot: Dictionary = spot_v
 			var poi_idx := int(spot.get("poi_index", -1))
 			var at: Vector3 = spot.get("at", Vector3.ZERO)
 			var lock_mode := int(spot.get("lock_mode", 0))
+			if g.get_material(at + Vector3.DOWN * 0.35, 0.5) == Mat.TIMBER:
+				timber_chests.append(at)
 			if poi_idx >= 0:
 				counts[poi_idx] = int(counts.get(poi_idx, 0)) + 1
 			if lock_mode != 1:
@@ -104,6 +107,14 @@ func _verify_seeds() -> void:
 				elif detected == &"HOLLOW_SHELL":
 					total_hollow_shells += 1
 					_mark_obstacle(obstacle_poi_kinds, detected, pk2)
+					var fwd_sh := Vector3(sin(yaw), 0.0, cos(yaw))
+					for z_off: float in [2.2, 2.45, 2.7]:
+						var gp := at + fwd_sh * z_off + Vector3.UP * 1.35
+						var g_solid := g.is_solid(gp)
+						var g_mat := g.get_material(gp, 0.5)
+						_check(g_solid and g_mat == Mat.GLASS,
+							"seed %d: HOLLOW_SHELL doorway glass gap at z_off=%.2f (%s) solid=%s mat=%d" % [
+								s, z_off, str(gp), str(g_solid), g_mat])
 
 		for i in visible_spots.size():
 			for j in range(i + 1, visible_spots.size()):
@@ -145,6 +156,12 @@ func _verify_seeds() -> void:
 			elif ka == &"brazier":
 				_check(not _has_forbidden_in_ring(g, pa, ToyProps.BRAZIER_FORBIDDEN),
 					"seed %d: brazier near flammable/meltable material at %s" % [s, str(pa)])
+				for tc in timber_chests:
+					if absf(pa.y - tc.y) <= 8.0:
+						var dtc := Vector2(pa.x - tc.x, pa.z - tc.z).length()
+						_check(dtc >= ToyProps.TIMBER_CHEST_SPACING,
+							"seed %d: brazier at %s too close horizontally to timber chest/tower at %s (%.2f m < %.2f m)" % [
+								s, str(pa), str(tc), dtc, ToyProps.TIMBER_CHEST_SPACING])
 			elif ka == &"fuel_drum":
 				_check(not _has_forbidden_in_ring(g, pa, ToyProps.FUEL_FORBIDDEN),
 					"seed %d: fuel_drum near char/fuel at %s" % [s, str(pa)])
@@ -241,14 +258,15 @@ func _has_forbidden_in_ring(g: CityTerrainGenerator, p: Vector3, forbidden: Arra
 		return true
 	if forbidden.has(g.get_material(p + Vector3.UP * 0.25, 0.5)):
 		return true
-	for k in 8:
-		var ang := TAU * float(k) / 8.0
-		var ox := cos(ang) * ToyProps.MATERIAL_PROBE_RADIUS
-		var oz := sin(ang) * ToyProps.MATERIAL_PROBE_RADIUS
-		if forbidden.has(g.get_material(Vector3(p.x + ox, p.y - 0.25, p.z + oz), 0.5)):
-			return true
-		if forbidden.has(g.get_material(Vector3(p.x + ox, p.y + 0.5, p.z + oz), 0.5)):
-			return true
+	for r: float in [ToyProps.INNER_PROBE_RADIUS, ToyProps.MATERIAL_PROBE_RADIUS]:
+		for k in 8:
+			var ang := TAU * float(k) / 8.0
+			var ox := cos(ang) * r
+			var oz := sin(ang) * r
+			if forbidden.has(g.get_material(Vector3(p.x + ox, p.y - 0.25, p.z + oz), 0.5)):
+				return true
+			if forbidden.has(g.get_material(Vector3(p.x + ox, p.y + 0.5, p.z + oz), 0.5)):
+				return true
 	return false
 
 
@@ -273,6 +291,15 @@ func _verify_toy_scenes() -> void:
 
 	var dummy_city := CityWorld.new()
 	dummy_city.bodies = Bodies.new()
+
+	# ChemBody downward probe ray must collide with both terrain (1) and ToyProp (4).
+	var chem_probe := ChemBody.new()
+	root.add_child(chem_probe)
+	var expected_mask := 1 | ToyProp.BODY_LAYER
+	_check(chem_probe._ray.collision_mask == expected_mask,
+		"ChemBody._ray.collision_mask expected %d (1 | ToyProp.BODY_LAYER), got %d" % [
+			expected_mask, chem_probe._ray.collision_mask])
+	chem_probe.free()
 	for kind: StringName in ToyProps.SCENES.keys():
 		var packed := ToyProps.SCENES[kind] as PackedScene
 		_check(packed != null, "scene %s failed to load" % String(kind))

@@ -35,7 +35,7 @@ func _on_shot(mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _splas
 func _on_submerged(depth: float, _dt: float) -> void:
 	if depth > 0.25 and depth < 3.0 and _water_shock_cd <= 0.0:
 		if is_instance_valid(city.hazards):
-			city.hazards.add(global_position, Mat.RUBBLE, {&"charge": 1.0}, 2.5)
+			city.hazards.add(global_position, Mat.WATER, {&"charge": 1.0}, 2.5)
 		_water_shock_cd = WATER_SHOCK_CD
 
 

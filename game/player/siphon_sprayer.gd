@@ -425,7 +425,7 @@ func _physics_process(dt: float) -> void:
 		if not pending_hit.is_empty():
 			hit = pending_hit
 			end_pos = hit.position
-		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or city.bodies.fragment_of(hit.collider) == null):
+		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or (city.bodies.fragment_of(hit.collider) == null and not (hit.collider is ToyProp))):
 			var dy := pos.y - end_pos.y
 			var t := clampf((pos.y - city.flood.level) / dy, 0.0, 1.0) if dy > 0.0001 else 0.0
 			var water_pos := pos.lerp(end_pos, t)
@@ -726,14 +726,14 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
 	var splash_r := maxf(stamp_r, splash_radius)
 	var build_at: Vector3 = hit.position + hit.normal * (radius * 0.5)
-	var hit_rubber := false
-	if city != null and city.charged_rubber != null and float(st.get(&"charge", st.get("charge", 0.0))) >= 0.5:
-		hit_rubber = Surface.read(city, col, -1, hit.position as Vector3).material == Mat.RUBBER
 	if col is ToyProp:
 		(col as ToyProp).receive_shot(mat, st, hit.position, hit.normal, vel, splash)
 		if not splash and mat != Mat.WATER and not free:
 			_refund(mat, st, cost)
 		return &"body"
+	var hit_rubber := false
+	if city != null and city.charged_rubber != null and float(st.get(&"charge", st.get("charge", 0.0))) >= 0.5:
+		hit_rubber = Surface.read(city, col, -1, hit.position as Vector3).material == Mat.RUBBER
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)

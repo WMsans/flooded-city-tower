@@ -6,8 +6,6 @@ const GROUP := &"rubber_toy"
 const CHARGE_LIFE := 20.0 ## seconds a pad stays energized
 const PROX_EVERY := 0.5 ## seconds between 2 Hz charged-floor checks
 
-@export var tilt_deg := 0.0 ## retained until Task 5 removes toy_props.gd assignment
-
 var _charge_left := 0.0
 var _prox_clock := 0.0
 

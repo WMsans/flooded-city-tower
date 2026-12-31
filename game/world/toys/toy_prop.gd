@@ -141,6 +141,8 @@ func end_hold(drop_vel: Vector3) -> void:
 	linear_damp = DEFAULT_LINEAR_DAMP
 	angular_damp = DEFAULT_ANGULAR_DAMP
 	linear_velocity = drop_vel
+	_prev_speed = drop_vel.length()
+	_ready_clock = 0.0
 	sleeping = false
 
 
@@ -283,7 +285,7 @@ func _physics_process(dt: float) -> void:
 
 
 func _on_body_entered(_body: Node) -> void:
-	if proxy_mode or depleted:
+	if proxy_mode or depleted or is_held():
 		return
 	_on_impact_collision(maxf(linear_velocity.length(), _prev_speed))
 

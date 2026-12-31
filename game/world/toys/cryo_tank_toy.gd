@@ -72,6 +72,8 @@ func _on_submerged(depth: float, _dt: float) -> void:
 	var slab := city.sea_ice.crust(global_position, excl)
 	if slab == null:
 		return
+	global_basis = Basis(Vector3.UP, global_rotation.y)
+	angular_velocity = Vector3.ZERO
 	global_position = Vector3(slab.global_position.x, city.flood.level + SeaIce.HALF_THICK + 0.12, slab.global_position.z)
 	linear_velocity.y = maxf(linear_velocity.y, 0.0)
 	_ice_cd = ICE_COOLDOWN
@@ -92,7 +94,7 @@ func _tick_live(dt: float) -> void:
 		paused = city.world.raycast(global_position + Vector3.UP * 0.5, Vector3.UP, Weather.ROOF_CHECK_RAY).is_empty()
 	_cooling_paused = paused
 	if cold_mist != null:
-		cold_mist.emitting = not _cooling_paused
+		cold_mist.emitting = is_active_cooling()
 
 
 func _siphon_payload() -> Dictionary:

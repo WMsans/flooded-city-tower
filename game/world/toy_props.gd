@@ -15,7 +15,8 @@ const PROXY_MARGIN := 15.0
 const MIN_SPACING := 4.0 ## m horizontal between any two toys
 const CHEST_SPACING := 2.5 ## m 3D between any toy and any chest spot
 const REACTIVE_SAFE_DIST := 10.0 ## m 3D separating fuel_drum from brazier, spark_box, or hot/charged Landmarks
-const TIMBER_CHEST_SPACING := 5.0 ## m 3D separating brazier from chests sitting on Mat.TIMBER
+const TIMBER_CHEST_SPACING := 5.0 ## m horizontal separating brazier from chests sitting on Mat.TIMBER
+const INNER_PROBE_RADIUS := 0.75 ## m inner horizontal probe ring for reactive footing-material checks
 const MATERIAL_PROBE_RADIUS := 1.5 ## m horizontal ring radius for reactive footing-material checks
 const FLAT_RADIUS := 0.55 ## m cardinal neighbor radius for footing flatness check
 const FLAT_MAX_DELTA := 0.45 ## m max neighbor height difference from center footing
@@ -184,14 +185,15 @@ static func is_footing_safe_for(g: CityTerrainGenerator, kind: StringName, p: Ve
 		return false
 	if forbidden.has(g.get_material(p + Vector3.UP * 0.25, 0.5)):
 		return false
-	for k in 8:
-		var ang := TAU * float(k) / 8.0
-		var ox := cos(ang) * MATERIAL_PROBE_RADIUS
-		var oz := sin(ang) * MATERIAL_PROBE_RADIUS
-		if forbidden.has(g.get_material(Vector3(p.x + ox, p.y - 0.25, p.z + oz), 0.5)):
-			return false
-		if forbidden.has(g.get_material(Vector3(p.x + ox, p.y + 0.5, p.z + oz), 0.5)):
-			return false
+	for r: float in [INNER_PROBE_RADIUS, MATERIAL_PROBE_RADIUS]:
+		for k in 8:
+			var ang := TAU * float(k) / 8.0
+			var ox := cos(ang) * r
+			var oz := sin(ang) * r
+			if forbidden.has(g.get_material(Vector3(p.x + ox, p.y - 0.25, p.z + oz), 0.5)):
+				return false
+			if forbidden.has(g.get_material(Vector3(p.x + ox, p.y + 0.5, p.z + oz), 0.5)):
+				return false
 	return true
 
 
@@ -359,6 +361,16 @@ static func _surface_at(g: CityTerrainGenerator, x: float, z: float, y_lo: float
 	while y >= lo:
 		var p := Vector3(x, y, z)
 		if g.is_solid(p) and not g.is_solid(p + Vector3.UP * HEADROOM_LOW) and not g.is_solid(p + Vector3.UP * HEADROOM_HIGH):
+			var solid_y := y
+			var air_y := y + SURFACE_STEP
+			if air_y <= y_hi and not g.is_solid(Vector3(x, air_y, z)):
+				for _i in 4:
+					var mid := (solid_y + air_y) * 0.5
+					if g.is_solid(Vector3(x, mid, z)):
+						solid_y = mid
+					else:
+						air_y = mid
+				return Vector3(x, solid_y, z)
 			return p
 		y -= SURFACE_STEP
 	return Vector3.INF
@@ -407,7 +419,7 @@ static func _is_spaced_ok(kind: StringName, p: Vector3, placed: Array[Dictionary
 				return false
 	elif kind == &"brazier":
 		for tc: Vector3 in timber_chests:
-			if p.distance_to(tc) < TIMBER_CHEST_SPACING:
+			if absf(p.y - tc.y) <= 8.0 and Vector2(p.x - tc.x, p.z - tc.z).length() < TIMBER_CHEST_SPACING:
 				return false
 	return true
 
@@ -451,6 +463,6 @@ func _spawn(e: Dictionary) -> void:
 	if not SCENES.has(kind):
 		return
 	var prop := (SCENES[kind] as PackedScene).instantiate() as ToyProp
-	prop.position = e.at
+	prop.position = e.at + Vector3.UP * 0.12
 	prop.setup(city, e.get("approach", Vector3.FORWARD), false)
 	add_child(prop)

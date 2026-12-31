@@ -49,7 +49,6 @@ var _probe := PhysicsTestMotionParameters3D.new()
 var _probe_result := PhysicsTestMotionResult3D.new()
 var climb: ClimbController
 var held_toy: ToyProp = null
-var _dive_was := false
 var _look_pitch := 0.0
 var _wind_phase := 0.0
 
@@ -248,7 +247,6 @@ func heal_full() -> void:
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
 		_release_held_toy(false)
-		_dive_was = false
 		peak_y = global_position.y
 		if climb != null:
 			climb.clear_prompts()
@@ -289,13 +287,14 @@ func _physics_process(dt: float) -> void:
 		else:
 			_walk(dt)
 	var dive_held := bool(intent.get("dive", false))
-	if state == WALK:
+	var mantling := climb != null and climb.is_mantling()
+	if state == WALK and not mantling:
 		if held_toy != null:
 			if not is_instance_valid(held_toy) or held_toy.depleted:
 				_release_held_toy(false)
 			elif not dive_held:
 				_release_held_toy(true)
-			elif not held_toy.step_hold(dt, camera, get_world_3d().direct_space_state):
+			elif get_world_3d() == null or not held_toy.step_hold(dt, camera, get_world_3d().direct_space_state):
 				_release_held_toy(false)
 		elif dive_held:
 			var pick := nearest_carryable_toy()
@@ -304,7 +303,6 @@ func _physics_process(dt: float) -> void:
 				held_toy.begin_hold(self)
 	elif held_toy != null:
 		_release_held_toy(false)
-	_dive_was = dive_held
 	if state != DEAD and camera_feel != null:
 		var wind := _active_wind()
 		var wind_len := wind.length()
@@ -418,16 +416,20 @@ func _walk(dt: float) -> void:
 	var falling := -velocity.y
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	move_and_slide()
+	var pushed_toys := {}
 	for i in get_slide_collision_count():
 		var col_info := get_slide_collision(i)
 		var collider := col_info.get_collider()
 		if collider is ToyProp:
 			var toy := collider as ToyProp
+			if pushed_toys.has(toy):
+				continue
 			if toy != held_toy and is_instance_valid(toy) and not toy.depleted and not toy.freeze and absf(col_info.get_normal().y) < 0.55:
 				var n := col_info.get_normal()
 				var horiz_n := Vector3(n.x, 0.0, n.z)
 				if horiz_n.length_squared() > 0.0001:
 					horiz_n = horiz_n.normalized()
+					pushed_toys[toy] = true
 					toy.sleeping = false
 					toy.apply_central_impulse(-horiz_n * minf(horiz_speed * 2.2, 18.0) * dt * toy.mass)
 	if city and is_on_floor() and not was_on_floor:
@@ -545,7 +547,7 @@ func nearest_carryable_toy() -> ToyProp:
 
 ## Whether the player can start holding a toy under the crosshair right now.
 func can_hold_toy() -> bool:
-	return active and state == WALK and (held_toy == null or not is_instance_valid(held_toy)) and nearest_carryable_toy() != null
+	return active and state == WALK and not (climb != null and climb.is_mantling()) and (held_toy == null or not is_instance_valid(held_toy)) and nearest_carryable_toy() != null
 
 
 ## Clears the held toy if it matches `toy` (used by ToyProp._deplete()).

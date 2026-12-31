@@ -3235,14 +3235,14 @@ void CityTerrain::place_natural_obstacles() {
 					add_yaw_obb(poi, pos, yaw, Vec3(-2.1f, 2.05f, 2.4f), Vec3(0.7f, 1.75f, 0.4f), shell_mat);
 					add_yaw_obb(poi, pos, yaw, Vec3(2.1f, 2.05f, 2.4f), Vec3(0.7f, 1.75f, 0.4f), shell_mat);
 					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 3.45f, 2.4f), Vec3(1.4f, 0.35f, 0.4f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 1.70f, 2.6f), Vec3(1.4f, 1.4f, 0.2f), CITY_GLASS);
-					// Roof slab (+3.80 m to +4.40 m) with two open 1.6 x 1.6 m skylight "eye holes"
-					// at local (-1.05, 4.0, 0.0) and (+1.05, 4.0, 0.0).
+					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 1.70f, 2.45f), Vec3(1.4f, 1.4f, 0.35f), CITY_GLASS);
+					// Roof slab (+3.80 m to +4.40 m) with two open 1.5 x 1.6 m skylight "eye holes"
+					// at local (-1.10, 4.0, 0.0) and (+1.10, 4.0, 0.0).
 					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 4.10f, -1.8f), Vec3(2.8f, 0.30f, 1.0f), shell_mat);
 					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 4.10f, 1.8f), Vec3(2.8f, 0.30f, 1.0f), shell_mat);
 					add_yaw_obb(poi, pos, yaw, Vec3(-2.325f, 4.10f, 0.0f), Vec3(0.475f, 0.30f, 0.8f), shell_mat);
 					add_yaw_obb(poi, pos, yaw, Vec3(2.325f, 4.10f, 0.0f), Vec3(0.475f, 0.30f, 0.8f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 4.10f, 0.0f), Vec3(0.25f, 0.30f, 0.8f), shell_mat);
+					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 4.10f, 0.0f), Vec3(0.35f, 0.30f, 0.8f), shell_mat);
 					push_obstacle_plan(poi_idx, tier, Vec3(pos.x, pos.y + 0.35f, pos.z), 0, chest_yaw, pos, fp);
 					break;
 				}
@@ -3418,7 +3418,7 @@ void CityTerrain::place_chests() {
 		if (d2 < anchor_d2) { anchor_d2 = d2; anchor_idx = i; }
 	}
 
-	// Reserve the set-piece challenge chest slots before the regular visible/buried passes.
+	// Reserve the modular obstacle chest slots before the regular visible/buried passes.
 	std::vector<int> reserved_per_poi(pois.size(), 0);
 	for (const ObstacleChestPlan &plan : obstacle_chest_plans) {
 		chest_spots.push_back(plan.spot);
