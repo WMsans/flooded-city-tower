@@ -657,17 +657,21 @@ func _verify_live_world_soak_and_reactions() -> void:
 		if is_instance_valid(test_drum):
 			test_drum.free()
 
-	# Positive intentional reaction #3: Floating IceCoreToy freezes one SeaIce crust and respects budget guard.
+	# Positive intentional reaction #3: Floating IceCoreToy freezes one SeaIce crust, lifts cleanly onto it,
+	# respects the budget guard, and backs off when crust() returns null.
 	var open_water := Vector3(18.0, city.flood.level - 0.35, 18.0)
 	var float_ice := (Landmarks.SCENES[&"cryo"] as PackedScene).instantiate() as IceCoreToy
 	float_ice.position = open_water
 	root.add_child(float_ice)
 	float_ice.setup(city, Vector3.FORWARD, false)
-	for _f in 6:
+	for _f in 12:
 		await physics_frame
 	_check(not float_ice.freeze, "Floating IceCoreToy on open floodwater must remain unfrozen")
 	_check(city.sea_ice.has_crust_near(float_ice.global_position, IceCoreToy.FLOE_CHECK_RADIUS),
 		"Floating IceCoreToy must freeze a SeaIce crust on open floodwater")
+	_check(float_ice.global_basis.y.y >= 0.85 and float_ice.global_position.y >= city.flood.level + SeaIce.HALF_THICK - 0.15,
+		"IceCoreToy must ride cleanly upright on its spawned SeaIce slab without depenetration kick (up.y=%.2f pos.y=%.2f flood=%.2f)" % [
+			float_ice.global_basis.y.y, float_ice.global_position.y, city.flood.level])
 	var crusts_before := city.sea_ice._crusts.size()
 	float_ice._ice_cd = 0.0
 	float_ice._on_floating(0.35, 0.016)
@@ -675,9 +679,19 @@ func _verify_live_world_soak_and_reactions() -> void:
 	_check(crusts_after == crusts_before,
 		"IceCoreToy must not stack overlapping SeaIce slabs when has_crust_near is true (before=%d after=%d)" % [
 			crusts_before, crusts_after])
+	# Verify retry backoff when crust() returns null (e.g. Bodies unavailable / capped).
+	var saved_bodies := city.bodies
+	city.bodies = null
+	float_ice.global_position = Vector3(-18.0, city.flood.level - 0.35, -18.0)
+	float_ice._ice_cd = 0.0
+	float_ice._on_floating(0.35, 0.016)
+	city.bodies = saved_bodies
+	_check(float_ice._ice_cd >= IceCoreToy.FLOE_RETRY_COOLDOWN - 0.01,
+		"IceCoreToy must apply retry backoff when SeaIce.crust() returns null (got _ice_cd=%.2f)" % float_ice._ice_cd)
 	float_ice.free()
 
-	# Positive intentional reaction #4 (Review Focus #1): Unvisited &"cryo" proxy floats with floodwater and spawns unfrozen.
+	# Positive intentional reaction #4 (Review Focus #1): Dry-edge &'cryo' stays dry until flood > at.y,
+	# then floats upward with floodwater and spawns unfrozen over deep water.
 	var cryo_idx := -1
 	for i in city.landmarks.plan.size():
 		var e: Dictionary = city.landmarks.plan[i]
@@ -687,6 +701,17 @@ func _verify_live_world_soak_and_reactions() -> void:
 	_check(cryo_idx >= 0, "Expected at least one unvisited &'cryo' proxy in seed 42")
 	if cryo_idx >= 0:
 		var init_at: Vector3 = (city.landmarks.plan[cryo_idx] as Dictionary).at
+		# Dry-edge check: flood at init_at.y - 0.3 must NOT trigger floating_cryo bypass when unmeshed.
+		city.flood.level = init_at.y - 0.3
+		var dry_probe := Node3D.new()
+		dry_probe.position = init_at + Vector3(6.0, 0.0, 0.0)
+		dry_probe.add_to_group(&"player")
+		root.add_child(dry_probe)
+		city.landmarks._process(0.6)
+		_check(city.landmarks.live_toy(cryo_idx) == null and city.landmarks._proxies.has(cryo_idx),
+			"Dry-edge &'cryo' (flood = at.y - 0.3) must wait for terrain collision instead of spawning submerged")
+		dry_probe.free()
+
 		var high_flood := init_at.y + 5.0
 		city.flood.level = high_flood
 		city.landmarks._process(0.6)

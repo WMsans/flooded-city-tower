@@ -311,6 +311,7 @@ func _process(dt: float) -> void:
 			if flood_y > at.y:
 				at.y = flood_y
 				e["at"] = at
+				e["floating"] = true
 				plan[idx] = e
 				(proxy as Node3D).position.y = flood_y
 		elif flood_y > at.y + 1.5:
@@ -329,10 +330,11 @@ func _process(dt: float) -> void:
 		var kind: StringName = e.get("kind", &"")
 		if not players.any(func(p: Node3D) -> bool: return p.global_position.distance_to(at) < NEAR):
 			continue
-		var floating_cryo := kind == &"cryo" and flood_y > at.y - 0.5
+		var floating_cryo := kind == &"cryo" and (bool(e.get("floating", false)) or flood_y > at.y)
 		if floating_cryo:
 			at.y = maxf(at.y, flood_y)
 			e["at"] = at
+			e["floating"] = true
 			plan[i] = e
 		elif not city.world.is_area_ready(AABB(at - Vector3(2, 2, 2), Vector3(4, 4, 4)), true):
 			continue
@@ -354,7 +356,7 @@ func _spawn(e: Dictionary) -> void:
 	var prop := (SCENES[kind] as PackedScene).instantiate() as ToyProp
 	var at: Vector3 = e.at
 	var flood_y := city.flood.level if city != null and city.flood != null else 0.0
-	if kind == &"cryo" and flood_y > at.y - 0.5:
+	if kind == &"cryo" and (bool(e.get("floating", false)) or flood_y > at.y):
 		prop.position = Vector3(at.x, maxf(at.y, flood_y) - 0.12, at.z)
 	else:
 		prop.position = at + Vector3.UP * 0.12
