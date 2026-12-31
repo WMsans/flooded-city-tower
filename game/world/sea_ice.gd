@@ -20,11 +20,11 @@ func _ready() -> void:
 
 
 ## Freezes a 2.5 m wide, 0.5 m thick Mat.ICE slab on the water at `at`. Null when no body can be spawned.
-func crust(at: Vector3) -> RigidBody3D:
+func crust(at: Vector3, exclude: Array[RID] = []) -> RigidBody3D:
 	if city == null or city.bodies == null or city.flood == null:
 		return null
 	var centre := Vector3(at.x, city.flood.level, at.z)
-	var body := city.bodies.spawn(centre, RADIUS, Mat.ICE)
+	var body := city.bodies.spawn(centre, RADIUS, Mat.ICE, exclude)
 	if body == null:
 		return null
 	var frag := city.bodies.fragment_of(body)

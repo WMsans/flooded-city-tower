@@ -1,15 +1,29 @@
 class_name ToyProp
-extends Node3D
-## Shared base for the five editor-authored elemental toys. Stamps a live voxel/chemistry payload into the city,
-## replenishes it while alive, and exposes a Layer-5 SiphonArea the Siphon-Sprayer can draw scoops from.
+extends RigidBody3D
+## Shared base for the five non-voxelized low-poly physics toys. Supports physical pushing, Zelda-style carry/drop,
+## flood buoyancy/sinking, terrain-ready freeze guarding, sprayer shot reactions, and Layer-5 SiphonArea scoops.
 
+const BODY_LAYER := 4 ## Layer 3, bit 4: loose physics toys
+const BODY_MASK := 15 ## Layers 1|2|3|4 (1|2|4|8): terrain, player, toys, debris
 const SIPHON_LAYER := 16 ## Layer 5, bit 16: queried only by SiphonSprayer.siphon_once()
-const CHECK_EVERY := 0.5 ## seconds between core-density checks
+const READY_EVERY := 0.2 ## seconds between terrain-ready collision polls
+const HOLD_REACH := 3.2 ## m from carry target before auto-releasing a snagged toy
+const HOLD_WALL_MARGIN := 0.45 ## m kept clear between a wall hit and the held toy
+const HOLD_GAIN := 14.0 ## spring gain driving held toy velocity toward target
+const HOLD_MAX_SPEED := 18.0 ## m/s max follow speed while held
+const DEFAULT_LINEAR_DAMP := 0.35
+const DEFAULT_ANGULAR_DAMP := 1.2
+const HOLD_LINEAR_DAMP := 8.0
+const HOLD_ANGULAR_DAMP := 10.0
+const SINK_DESPAWN_DEPTH := 8.0
 
 @export var max_scoops := 3
 @export var scoop_amount := 16
-@export var blast_clear_pad := 1.5
-@export var flood_clear_offset := 0.5
+@export var toy_mass := 15.0
+@export var buoyant := false
+@export var float_height := 0.35
+@export var carry_offset := Vector3(0.0, -0.25, -1.65)
+@export var upright_torque := 0.0
 
 var city: CityWorld
 var approach := Vector3.FORWARD
@@ -21,9 +35,13 @@ var depleted := false
 @onready var siphon_area: Area3D = get_node_or_null(^"SiphonArea") as Area3D
 @onready var vfx_root: Node3D = get_node_or_null(^"Vfx") as Node3D
 
-var _stamped := false
 var _cel_done := false
-var _density_clock := 0.0
+var _holder: Player = null
+var _ready_clock := 0.0
+var _terrain_ready := false
+var _prev_speed := 0.0
+var _weather: Weather
+var _physics_mat: PhysicsMaterial
 
 
 func _ready() -> void:
@@ -52,8 +70,90 @@ func siphon_scoop() -> Dictionary:
 	var payload := _siphon_payload()
 	_on_scooped()
 	if scoops_left <= 0:
-		_deplete(true)
+		_deplete()
 	return payload
+
+
+func is_held() -> bool:
+	return _holder != null and is_instance_valid(_holder)
+
+
+## Attaches this toy to the player's spring-follow carry rig.
+func begin_hold(p: Player) -> void:
+	if proxy_mode or depleted or p == null:
+		return
+	_holder = p
+	freeze = false
+	sleeping = false
+	add_collision_exception_with(p)
+	gravity_scale = 0.0
+	linear_damp = HOLD_LINEAR_DAMP
+	angular_damp = HOLD_ANGULAR_DAMP
+
+
+## Drives the held toy toward the camera carry offset. Returns false if it should auto-release.
+func step_hold(_dt: float, cam: Camera3D, space: PhysicsDirectSpaceState3D) -> bool:
+	if not is_held() or depleted or cam == null or space == null:
+		return false
+	var desired := cam.global_position + cam.global_basis * carry_offset
+	var target := desired
+	var excl: Array[RID] = [get_rid()]
+	if is_instance_valid(_holder):
+		excl.append(_holder.get_rid())
+	var q := PhysicsRayQueryParameters3D.create(cam.global_position, desired, 1)
+	q.exclude = excl
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		var hit_pos: Vector3 = hit.position
+		var to_desired := desired - cam.global_position
+		var full_len := to_desired.length()
+		if full_len > 0.001:
+			var dist := maxf(0.0, cam.global_position.distance_to(hit_pos) - HOLD_WALL_MARGIN)
+			target = cam.global_position + (to_desired / full_len) * dist
+	if global_position.distance_to(target) > HOLD_REACH:
+		return false
+	sleeping = false
+	linear_velocity = ((target - global_position) * HOLD_GAIN).limit_length(HOLD_MAX_SPEED)
+	var fwd := -cam.global_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() > 0.0001:
+		fwd = fwd.normalized()
+		var target_basis := Basis.looking_at(fwd, Vector3.UP)
+		var q_cur := global_basis.orthonormalized().get_rotation_quaternion()
+		var q_tgt := target_basis.orthonormalized().get_rotation_quaternion()
+		var q_err := q_tgt * q_cur.inverse()
+		if q_err.w < 0.0:
+			q_err = Quaternion(-q_err.x, -q_err.y, -q_err.z, -q_err.w)
+		var angle := q_err.get_angle()
+		if angle > 0.001:
+			angular_velocity = q_err.get_axis() * minf(angle * 10.0, 12.0)
+		else:
+			angular_velocity = Vector3.ZERO
+	return true
+
+
+## Releases this toy back to normal physics with `drop_vel`.
+func end_hold(drop_vel: Vector3) -> void:
+	if _holder != null and is_instance_valid(_holder):
+		remove_collision_exception_with(_holder)
+	_holder = null
+	gravity_scale = 1.0
+	linear_damp = DEFAULT_LINEAR_DAMP
+	angular_damp = DEFAULT_ANGULAR_DAMP
+	linear_velocity = drop_vel
+	sleeping = false
+
+
+## Called by SiphonSprayer when a projectile impacts this toy directly.
+func receive_shot(mat: int, st: Dictionary, hit_pos: Vector3, _hit_normal: Vector3, vel: Vector3, splash: bool) -> void:
+	if proxy_mode or depleted:
+		return
+	if not is_held() and freeze and _terrain_ready:
+		freeze = false
+	sleeping = false
+	if not freeze and vel.length_squared() > 0.0001:
+		apply_central_impulse(vel.normalized() * minf(mass * 0.45, 8.0))
+	_on_shot(mat, st, hit_pos, vel, splash)
 
 
 func _apply_mode() -> void:
@@ -61,6 +161,9 @@ func _apply_mode() -> void:
 		_cel_done = true
 		_enforce_cel_materials(visual_root)
 	if proxy_mode:
+		freeze = true
+		collision_layer = 0
+		collision_mask = 0
 		if siphon_area != null:
 			siphon_area.monitoring = false
 			siphon_area.monitorable = false
@@ -69,6 +172,19 @@ func _apply_mode() -> void:
 			vfx_root.visible = false
 		set_physics_process(false)
 		return
+	mass = toy_mass
+	collision_layer = BODY_LAYER
+	collision_mask = BODY_MASK
+	continuous_cd = true
+	contact_monitor = true
+	max_contacts_reported = 4
+	linear_damp = DEFAULT_LINEAR_DAMP
+	angular_damp = DEFAULT_ANGULAR_DAMP
+	if _physics_mat == null:
+		_physics_mat = PhysicsMaterial.new()
+		_physics_mat.friction = 0.85
+		_physics_mat.bounce = 0.1
+	physics_material_override = _physics_mat
 	if siphon_area != null:
 		siphon_area.collision_layer = SIPHON_LAYER
 		siphon_area.collision_mask = 0
@@ -76,16 +192,18 @@ func _apply_mode() -> void:
 		siphon_area.monitorable = true
 	if vfx_root != null:
 		vfx_root.visible = true
-	set_physics_process(true)
+	if not body_entered.is_connected(_on_body_entered):
+		body_entered.connect(_on_body_entered)
 	if is_instance_valid(city) and is_instance_valid(city.world):
 		if not city.world.exploded.is_connected(_on_exploded):
 			city.world.exploded.connect(_on_exploded)
-		if not _stamped:
-			_stamped = true
-			_stamp_world()
+	_ready_clock = READY_EVERY
+	_update_terrain_ready()
+	set_physics_process(true)
 
 
 ## Duplicates imported materials and clamps them below leaf_seed.glsl's 0.91 leaf mask.
+## Called strictly on Visual so the RigidBody3D root's CollisionShape3D is never touched.
 func _enforce_cel_materials(root: Node) -> void:
 	if root == null:
 		return
@@ -120,47 +238,89 @@ func _cel_safe(src: StandardMaterial3D) -> StandardMaterial3D:
 	return mat
 
 
+func _update_terrain_ready() -> void:
+	if not is_instance_valid(city) or not is_instance_valid(city.world):
+		_terrain_ready = false
+		freeze = true
+		return
+	if is_instance_valid(city.flood) and global_position.y <= city.flood.level - 0.5:
+		_terrain_ready = true
+		freeze = false
+		return
+	var box := AABB(global_position - Vector3(0.8, 1.2, 0.8), Vector3(1.6, 2.4, 1.6))
+	_terrain_ready = city.world.is_area_ready(box, true)
+	freeze = not _terrain_ready
+
+
 func _physics_process(dt: float) -> void:
 	if proxy_mode or depleted or not is_instance_valid(city):
 		return
-	if is_instance_valid(city.flood) and city.flood.level > global_position.y + flood_clear_offset:
-		_deplete(false)
-		return
+	if not is_held():
+		var depth := city.flood.depth_at(global_position) if is_instance_valid(city.flood) else 0.0
+		if depth > 0.0:
+			freeze = false
+			if buoyant:
+				var submersion := clampf(depth / maxf(float_height, 0.1), 0.0, 1.6)
+				apply_central_force(Vector3.UP * mass * 24.0 * submersion)
+				apply_central_force(-linear_velocity * mass * 3.5)
+				apply_torque(global_basis.y.cross(Vector3.UP) * mass * 6.0)
+			else:
+				apply_central_force(-linear_velocity * mass * 2.2)
+				_on_submerged(depth, dt)
+				if depth > SINK_DESPAWN_DEPTH:
+					_deplete()
+					return
+		else:
+			if not is_instance_valid(city.flood) or global_position.y > city.flood.level - 0.5:
+				_ready_clock -= dt
+				if _ready_clock <= 0.0:
+					_ready_clock = READY_EVERY
+					_update_terrain_ready()
+			if upright_torque > 0.0 and not freeze:
+				apply_torque(global_basis.y.cross(Vector3.UP) * mass * upright_torque)
 	_tick_live(dt)
-	_density_clock += dt
-	if _density_clock >= CHECK_EVERY:
-		_density_clock = 0.0
-		if _uses_density_check() and is_instance_valid(city.world) and city.world.get_density(_core_check_pos()) < 0.5:
-			_deplete(false)
+	_prev_speed = linear_velocity.length()
+
+
+func _on_body_entered(_body: Node) -> void:
+	if proxy_mode or depleted:
+		return
+	_on_impact_collision(maxf(linear_velocity.length(), _prev_speed))
 
 
 func _on_exploded(center: Vector3, radius: float, _res: Dictionary) -> void:
-	if depleted:
+	if proxy_mode or depleted:
 		return
-	if global_position.distance_to(center) <= radius + blast_clear_pad:
-		_deplete(false)
+	var reach := radius * Blast.REACH_SCALE
+	var delta := global_position - center
+	var dist := delta.length()
+	if dist > reach:
+		return
+	var falloff := clampf(1.0 - dist / maxf(reach, 0.01), 0.1, 1.0)
+	if not freeze and not is_held():
+		sleeping = false
+		var dir := delta / dist if dist > 0.01 else Vector3.UP
+		dir = (dir + Vector3.UP * 0.45).normalized()
+		apply_central_impulse(dir * minf(mass * 14.0, 350.0) * falloff)
+	_on_nearby_blast(center, radius, dist)
 
 
-func _deplete(clear_voxels: bool) -> void:
+func _deplete() -> void:
 	if depleted:
 		return
 	depleted = true
+	if _holder != null and is_instance_valid(_holder) and _holder.has_method(&"release_held_toy_if"):
+		_holder.call(&"release_held_toy_if", self)
+	_holder = null
 	set_physics_process(false)
+	freeze = true
+	collision_layer = 0
+	collision_mask = 0
 	if siphon_area != null:
 		siphon_area.monitoring = false
 		siphon_area.monitorable = false
 		siphon_area.collision_layer = 0
-	if clear_voxels:
-		_clear_world()
 	queue_free()
-
-
-func _stamp_world() -> void:
-	pass
-
-
-func _clear_world() -> void:
-	pass
 
 
 func _siphon_payload() -> Dictionary:
@@ -171,13 +331,34 @@ func _tick_live(_dt: float) -> void:
 	pass
 
 
-func _uses_density_check() -> bool:
-	return true
+func _on_submerged(_depth: float, _dt: float) -> void:
+	pass
 
 
-func _core_check_pos() -> Vector3:
-	return global_position + Vector3.UP * 0.45
+func _on_shot(_mat: int, _st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _splash: bool) -> void:
+	pass
+
+
+func _on_nearby_blast(_center: Vector3, _radius: float, _dist: float) -> void:
+	pass
+
+
+func _on_impact_collision(_speed: float) -> void:
+	pass
 
 
 func _on_scooped() -> void:
 	pass
+
+
+func _find_weather() -> Weather:
+	if is_instance_valid(_weather):
+		return _weather
+	var n: Node = city if is_instance_valid(city) else get_parent()
+	while n != null:
+		for child in n.get_children():
+			if child is Weather:
+				_weather = child as Weather
+				return _weather
+		n = n.get_parent()
+	return null

@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="PackedScene" path="res://game/world/toys/assets/pressure_plate.glb" id="1_model"]
 [ext_resource type="Script" path="res://game/world/toys/rubber_bumper_toy.gd" id="2_script"]
@@ -27,12 +27,26 @@ billboard_keep_scale = true
 material = SubResource("spark_mat")
 size = Vector2(0.07, 0.07)
 
+[sub_resource type="BoxShape3D" id="body_shape"]
+size = Vector3(1.25, 0.32, 1.25)
+
 [sub_resource type="SphereShape3D" id="siphon_shape"]
 radius = 1.05
 
-[node name="RubberBumperToy" type="Node3D"]
+[node name="RubberBumperToy" type="RigidBody3D"]
+collision_layer = 4
+collision_mask = 15
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, 0.08, 0)
 script = ExtResource("2_script")
 max_scoops = 2
+toy_mass = 16.0
+buoyant = true
+float_height = 0.18
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0)
+shape = SubResource("body_shape")
 
 [node name="Visual" type="Node3D" parent="."]
 

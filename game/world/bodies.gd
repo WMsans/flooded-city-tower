@@ -67,9 +67,9 @@ func tear_box(xf: Transform3D, half: Vector3, power := 0) -> RigidBody3D:
 ## A loose sphere of `material` at `at`, or the nearest spot within about its own diameter where it overlaps nothing.
 ## At MAX_BODIES it first retires the smallest body far from every player. Null when there is no such spot, or no
 ## room. Never touches terrain.
-func spawn(at: Vector3, radius: float, material: int) -> RigidBody3D:
+func spawn(at: Vector3, radius: float, material: int, exclude: Array[RID] = []) -> RigidBody3D:
 	var r := clampf(radius, 0.5, 8.0)
-	var p: Variant = _spot(at, r)
+	var p: Variant = _spot(at, r, exclude)
 	if p == null or (_fragment.size() >= MAX_BODIES and not _make_room()):
 		return null
 	return make(world.spawn_sphere(p, r, material), p)
@@ -96,7 +96,7 @@ func _make_room() -> bool:
 
 
 ## The nearest place to `at`, within about a diameter, where a ball of radius `r` overlaps nothing; null if none.
-func _spot(at: Vector3, r: float) -> Variant:
+func _spot(at: Vector3, r: float, exclude: Array[RID] = []) -> Variant:
 	var reach := 2.0 * r + NUDGE_STEP # a diameter, and the slack two hulls need to come apart
 	# ponytail: nearest spot by straight offset, so it can cross a wall thinner than the raft; path-check if that shows
 	for i in ceili(reach / NUDGE_STEP) + 1:
@@ -107,13 +107,13 @@ func _spot(at: Vector3, r: float) -> Variant:
 					if (i == 0) != (d == Vector3.ZERO):
 						continue
 					var p := at + d.normalized() * minf(i * NUDGE_STEP, reach)
-					if _fits(p, r):
+					if _fits(p, r, exclude):
 						return p
 	return null
 
 
 ## Whether a ball of radius `r` at `p` is clear of terrain (by density: far terrain has no collision) and of bodies.
-func _fits(p: Vector3, r: float) -> bool:
+func _fits(p: Vector3, r: float, exclude: Array[RID] = []) -> bool:
 	if world.get_density(p) > 0.5:
 		return false
 	for x: int in [-1, 0, 1]:
@@ -127,6 +127,7 @@ func _fits(p: Vector3, r: float) -> bool:
 	q.shape = ball
 	q.transform = Transform3D(Basis(), p)
 	q.collision_mask = 1 | 2 | 4 # terrain and fragments, players; loose debris gets pushed aside
+	q.exclude = exclude
 	return world.get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
