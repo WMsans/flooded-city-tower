@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://game/ui/system/bar.tscn" id="bar"]
 [ext_resource type="PackedScene" path="res://game/ui/chem_badge.tscn" id="chem_badge"]
 [ext_resource type="PackedScene" path="res://game/ui/chest_locator.tscn" id="chest_locator"]
+[ext_resource type="PackedScene" path="res://game/ui/key_prompts.tscn" id="key_prompts"]
 
 [node name="HUD" type="CanvasLayer"]
 script = ExtResource("hud")
@@ -97,3 +98,5 @@ offset_right = -28.0
 offset_bottom = -28.0
 grow_horizontal = 0
 grow_vertical = 0
+
+[node name="KeyPrompts" parent="." instance=ExtResource("key_prompts")]
