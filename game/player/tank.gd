@@ -3,7 +3,7 @@ extends RefCounted
 ## The Siphon-Sprayer's one tank: a run-length LIFO stack of material layers, each with its own blended chemistry state,
 ## under one shared capacity. The newest layer (index -1) is the active nozzle tip and sprays first.
 
-const BASE_CAPACITY := 80
+const BASE_CAPACITY := 100
 const UNIT_VOLUME := 0.52 ## m3 of one unit
 const FIELDS: Array[StringName] = [&"temperature", &"wetness", &"oil", &"fire_strength", &"frost", &"charge"]
 
