@@ -455,6 +455,13 @@ func _heat_flare_superheat(players: Array, dt: float, power: float) -> void:
 
 ## True when a player's FLARE_RADIUS box around `at` would overlap any live Cryo-Vault sanctuary (LIVE sphere + margin).
 func _near_cryo(at: Vector3) -> bool:
+	if is_inside_tree():
+		var toy_reach := FLARE_RADIUS + 3.0
+		for node in get_tree().get_nodes_in_group(&"cryo_toy"):
+			if node is CryoTankToy:
+				var c := node as CryoTankToy
+				if c.is_active_cooling() and c.global_position.distance_to(at) <= toy_reach:
+					return true
 	if city == null or city.landmarks == null:
 		return false
 	var pad := Landmark.LIVE + 1.0
@@ -660,6 +667,11 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 						city.world.dig_sphere(spot, CRATER, 4))
 			else:
 				city.world.dig_sphere(spot, CRATER, 4)
+	for node in get_tree().get_nodes_in_group(&"rubber_toy"):
+		if node is RubberBumperToy:
+			var pad := node as RubberBumperToy
+			if is_instance_valid(pad) and pad.global_position.distance_to(spot) <= PULSE_REACH:
+				pad.charge(RubberBumperToy.CHARGE_LIFE)
 	strike_resolved.emit(at)
 	CameraFeel.shake_at(get_tree(), at, 42.0, 0.52, 0.03, &"lightning")
 	var power := intensity()

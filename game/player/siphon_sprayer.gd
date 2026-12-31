@@ -729,6 +729,11 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	var hit_rubber := false
 	if city != null and city.charged_rubber != null and float(st.get(&"charge", st.get("charge", 0.0))) >= 0.5:
 		hit_rubber = Surface.read(city, col, -1, hit.position as Vector3).material == Mat.RUBBER
+	if col is ToyProp:
+		(col as ToyProp).receive_shot(mat, st, hit.position, hit.normal, vel, splash)
+		if not splash and mat != Mat.WATER and not free:
+			_refund(mat, st, cost)
+		return &"body"
 	if col is RigidBody3D:
 		var body := col as RigidBody3D
 		var frag := city.bodies.fragment_of(body)

@@ -33,6 +33,7 @@ const MAX_HEALTH := 100.0
 const DEEP := 1.5 ## water this deep breaks a fall
 const NIGHT_WATER := 14.0 ## HP/s lost while swimming in harmful night water
 const PICKUP_REACH := 2.2 ## metres from the chest a chest/pickup can be interacted with
+const CARRY_REACH := 2.6 ## metres from the camera a ToyProp can be picked up with Ctrl
 
 @export var is_local := true ## driven by this machine's input
 
@@ -47,6 +48,8 @@ var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": fal
 var _probe := PhysicsTestMotionParameters3D.new()
 var _probe_result := PhysicsTestMotionResult3D.new()
 var climb: ClimbController
+var held_toy: ToyProp = null
+var _dive_was := false
 var _look_pitch := 0.0
 var _wind_phase := 0.0
 
@@ -195,6 +198,7 @@ func check_vitality() -> void:
 func die() -> void:
 	state = DEAD
 	velocity = Vector3.ZERO
+	_release_held_toy(false)
 	if climb != null:
 		climb.reset_on_death()
 	if camera_feel != null:
@@ -243,6 +247,8 @@ func heal_full() -> void:
 
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
+		_release_held_toy(false)
+		_dive_was = false
 		peak_y = global_position.y
 		if climb != null:
 			climb.clear_prompts()
@@ -282,6 +288,23 @@ func _physics_process(dt: float) -> void:
 			_swim(dt)
 		else:
 			_walk(dt)
+	var dive_held := bool(intent.get("dive", false))
+	if state == WALK:
+		if held_toy != null:
+			if not is_instance_valid(held_toy) or held_toy.depleted:
+				_release_held_toy(false)
+			elif not dive_held:
+				_release_held_toy(true)
+			elif not held_toy.step_hold(dt, camera, get_world_3d().direct_space_state):
+				_release_held_toy(false)
+		elif dive_held:
+			var pick := nearest_carryable_toy()
+			if pick != null:
+				held_toy = pick
+				held_toy.begin_hold(self)
+	elif held_toy != null:
+		_release_held_toy(false)
+	_dive_was = dive_held
 	if state != DEAD and camera_feel != null:
 		var wind := _active_wind()
 		var wind_len := wind.length()
@@ -294,7 +317,7 @@ func _physics_process(dt: float) -> void:
 		camera_feel.step(dt)
 	_apply_camera()
 	if sprayer != null and state != DEAD: # a landing may have killed
-		var free := state != CLIMB and not (climb != null and climb.is_mantling()) # both hands are on the wall
+		var free := state != CLIMB and not (climb != null and climb.is_mantling()) and held_toy == null # both hands are on the wall or carrying a toy
 		sprayer.step(dt, free and bool(intent.get("siphon", false)), free and bool(intent.get("spray", false)))
 	if climb != null and state != DEAD:
 		climb.update_prompts(dt, intent, _look_pitch, state == SWIM)
@@ -365,13 +388,11 @@ func _walk(dt: float) -> void:
 	if was_on_floor and intent.get("jump", false):
 		var under := floor_contact()
 		var hit_pos: Vector3 = under.get("position", global_position)
-		var floor_mat: int = Surface.read(city, under.get("collider"), -1, hit_pos).material if city and not under.is_empty() else -1
-		if floor_mat == Mat.RUBBER:
-			if city and city.charged_rubber and city.charged_rubber.is_charged(hit_pos):
-				var normal := get_floor_normal()
-				if normal.length_squared() < 0.01:
-					normal = Vector3.UP
-				velocity = normal.normalized() * CHARGED_RUBBER_JUMP
+		var under_col: Object = under.get("collider")
+		if under_col is RubberBumperToy:
+			var pad := under_col as RubberBumperToy
+			if pad.is_charged():
+				velocity = pad.global_basis.y.normalized() * CHARGED_RUBBER_JUMP
 				peak_y = global_position.y
 				bounced.emit(&"charged_rubber")
 			else:
@@ -379,9 +400,36 @@ func _walk(dt: float) -> void:
 				peak_y = global_position.y
 				bounced.emit(&"rubber")
 		else:
-			velocity.y = maxf(velocity.y, JUMP)
+			var floor_mat: int = Surface.read(city, under_col, -1, hit_pos).material if city and not under.is_empty() else -1
+			if floor_mat == Mat.RUBBER:
+				if city and city.charged_rubber and city.charged_rubber.is_charged(hit_pos):
+					var normal := get_floor_normal()
+					if normal.length_squared() < 0.01:
+						normal = Vector3.UP
+					velocity = normal.normalized() * CHARGED_RUBBER_JUMP
+					peak_y = global_position.y
+					bounced.emit(&"charged_rubber")
+				else:
+					velocity.y = maxf(velocity.y, RUBBER_JUMP)
+					peak_y = global_position.y
+					bounced.emit(&"rubber")
+			else:
+				velocity.y = maxf(velocity.y, JUMP)
 	var falling := -velocity.y
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	move_and_slide()
+	for i in get_slide_collision_count():
+		var col_info := get_slide_collision(i)
+		var collider := col_info.get_collider()
+		if collider is ToyProp:
+			var toy := collider as ToyProp
+			if toy != held_toy and is_instance_valid(toy) and not toy.depleted and not toy.freeze and absf(col_info.get_normal().y) < 0.55:
+				var n := col_info.get_normal()
+				var horiz_n := Vector3(n.x, 0.0, n.z)
+				if horiz_n.length_squared() > 0.0001:
+					horiz_n = horiz_n.normalized()
+					toy.sleeping = false
+					toy.apply_central_impulse(-horiz_n * minf(horiz_speed * 2.2, 18.0) * dt * toy.mass)
 	if city and is_on_floor() and not was_on_floor:
 		var drop := maxf(peak_y - global_position.y, 0.0)
 		if drop > 0.05:
@@ -463,3 +511,50 @@ func interact() -> void:
 	var best := nearest_interactable()
 	if best != null:
 		best.interact(self)
+
+
+## Nearest carryable ToyProp along camera aim within CARRY_REACH, occluded by closer Layer-1 terrain.
+func nearest_carryable_toy() -> ToyProp:
+	if camera == null or not is_inside_tree():
+		return null
+	var w3d := get_world_3d()
+	if w3d == null:
+		return null
+	var space := w3d.direct_space_state
+	var from := camera.global_position
+	var to := from - camera.global_basis.z * CARRY_REACH
+	var excl: Array[RID] = [get_rid()]
+	var toy_q := PhysicsRayQueryParameters3D.create(from, to, ToyProp.BODY_LAYER)
+	toy_q.exclude = excl
+	var toy_hit := space.intersect_ray(toy_q)
+	if toy_hit.is_empty():
+		return null
+	var col: Object = toy_hit.collider
+	if not (col is ToyProp):
+		return null
+	var prop := col as ToyProp
+	if prop.depleted or prop.proxy_mode:
+		return null
+	var terr_q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	terr_q.exclude = excl
+	var terr_hit := space.intersect_ray(terr_q)
+	if not terr_hit.is_empty() and from.distance_to(terr_hit.position as Vector3) < from.distance_to(toy_hit.position as Vector3):
+		return null
+	return prop
+
+
+## Whether the player can start holding a toy under the crosshair right now.
+func can_hold_toy() -> bool:
+	return active and state == WALK and (held_toy == null or not is_instance_valid(held_toy)) and nearest_carryable_toy() != null
+
+
+## Clears the held toy if it matches `toy` (used by ToyProp._deplete()).
+func release_held_toy_if(toy: ToyProp) -> void:
+	if held_toy == toy:
+		_release_held_toy(false)
+
+
+func _release_held_toy(gentle_nudge := true) -> void:
+	if held_toy != null and is_instance_valid(held_toy):
+		held_toy.end_hold(velocity + (_forward() * 1.2 if gentle_nudge else Vector3.ZERO))
+	held_toy = null

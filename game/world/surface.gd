@@ -12,6 +12,9 @@ static func read(city: CityWorld, collider: Object, _shape: int, point: Vector3)
 	var part: RigidBody3D = collider as RigidBody3D
 	out.part = part
 	var f: VoxelFragment = city.bodies.fragment_of(part) if part else null
+	if part is RubberBumperToy:
+		out.material = Mat.RUBBER
+		return out
 	if part and not f:
 		return out # anything else that is not voxels
 	if f:
@@ -46,6 +49,9 @@ static func read_hit(city: CityWorld, hit: Dictionary, need_material := true) ->
 	var part: RigidBody3D = hit.collider as RigidBody3D
 	out.part = part
 	var f: VoxelFragment = city.bodies.fragment_of(part) if part else null
+	if part is RubberBumperToy:
+		out.material = Mat.RUBBER
+		return out
 	if part and not f:
 		return out
 	var chem: Dictionary

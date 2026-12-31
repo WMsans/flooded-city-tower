@@ -252,6 +252,8 @@ func is_slipping() -> bool:
 
 
 func can_edge_descend() -> bool:
+	if _player != null and (_player.held_toy != null or _player.can_hold_toy()):
+		return false
 	return _can_descend
 
 
@@ -1253,6 +1255,8 @@ func _mantle_position(t: float) -> Vector3:
 
 
 func _try_edge_descend(intent: Dictionary) -> bool:
+	if _player != null and (_player.held_toy != null or _player.can_hold_toy()):
+		return false
 	var cand := _find_edge_descend(intent)
 	return _begin_descend(cand) if not cand.is_empty() else false
 
