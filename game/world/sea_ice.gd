@@ -37,6 +37,20 @@ func crust(at: Vector3, exclude: Array[RID] = []) -> RigidBody3D:
 	return body
 
 
+## True when a live sea-ice crust already sits within `radius` metres horizontally of `at`.
+func has_crust_near(at: Vector3, radius: float) -> bool:
+	var r_sq := radius * radius
+	for entry: Dictionary in _crusts:
+		var body := (entry.body as WeakRef).get_ref() as RigidBody3D
+		if body == null or body.is_queued_for_deletion():
+			continue
+		var dx := body.global_position.x - at.x
+		var dz := body.global_position.z - at.z
+		if dx * dx + dz * dz <= r_sq:
+			return true
+	return false
+
+
 ## Forgets every crust: a restart starts with none.
 func clear() -> void:
 	_crusts.clear()

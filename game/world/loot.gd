@@ -1,6 +1,6 @@
 class_name Loot
 extends Node
-## What a seed lays out to find: fuel drums and hanging slabs. Each thing appears only once its ground is loaded with
+## What a seed lays out to find: hanging concrete slabs. Each thing appears only once its ground is loaded with
 ## collision, near a player.
 
 const NEAR := 40.0 ## metres from a player within which things appear (the viewers' collision distance)
@@ -22,11 +22,9 @@ func pending() -> int:
 	return _waiting.size()
 
 
-## The layout for a city: [{what: &"drum" | &"slab", at: Vector3}].
+## The layout for a city: [{what: &"slab", at: Vector3}].
 static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for at in g.get_spawn_points(&"drum"):
-		out.append({"what": &"drum", "at": at})
 	for at in g.get_spawn_points(&"slab"):
 		out.append({"what": &"slab", "at": at})
 	return out
@@ -53,7 +51,5 @@ func _process(dt: float) -> void:
 func _spawn(e: Dictionary) -> void:
 	var at: Vector3 = e.at
 	match e.what:
-		&"drum": # a fuel drum stamped into the city: it is voxels, so it burns and blows up as fuel does
-			city.world.build_cylinder(Transform3D(Basis(), at + Vector3(0, -0.15, 0)), 0.45, 0.6, Mat.FUEL, true)
 		&"slab": # a concrete slab hanging off the edge it stands on
 			city.world.build_box(Transform3D(Basis(), at + Vector3(0, 0.3, 0)), Vector3(1.5, 0.25, 1.0), Mat.CONCRETE, true)
