@@ -46,6 +46,7 @@ enum SmokeKind { BOILER, EMBERS }
 enum MistKind { CRYO, FLOATING, SURF, RUIN }
 
 var _rng := RandomNumberGenerator.new()
+var _city: CityWorld
 var _laid := false
 var _time := 0.0
 var _last_usec := 0
@@ -81,6 +82,7 @@ func lay(city: CityWorld) -> void:
 	if city.generator == null or city.landmarks == null:
 		return
 
+	_city = city
 	_rng.seed = int(city.run_seed) ^ 0x504F4941
 	_last_usec = Time.get_ticks_usec()
 	_arc_timer = _rng.randf_range(ARC_INTERVAL_MIN, ARC_INTERVAL_MAX)
@@ -92,8 +94,8 @@ func lay(city: CityWorld) -> void:
 	var flood_y := city.flood.level if city.flood != null else 0.0
 
 	# Landmark-tied signatures from landmarks.plan (independent of chunk streaming).
-	for entry_v in city.landmarks.plan:
-		var entry: Dictionary = entry_v
+	for i in city.landmarks.plan.size():
+		var entry: Dictionary = city.landmarks.plan[i]
 		var kind: StringName = entry.get("kind", &"")
 		var at: Vector3 = entry.get("at", Vector3.ZERO)
 		match kind:
@@ -101,11 +103,13 @@ func lay(city: CityWorld) -> void:
 				var puffs := _make_puff_seeds(BOILER_PUFFS)
 				_smoke_anchors.append({
 					"kind": SmokeKind.BOILER,
+					"plan_idx": i,
 					"pos": at,
 					"offset": smoke_count,
 					"count": BOILER_PUFFS,
 					"range": BOILER_RANGE,
-					"dead": flood_y > at.y + Landmark.CORE,
+					"dead": flood_y > at.y + Landmarks.DROWN_HEIGHT,
+					"paused": false,
 					"puffs": puffs,
 				})
 				smoke_count += BOILER_PUFFS
@@ -113,36 +117,41 @@ func lay(city: CityWorld) -> void:
 				var puffs := _make_puff_seeds(EMBERS_PUFFS)
 				_smoke_anchors.append({
 					"kind": SmokeKind.EMBERS,
+					"plan_idx": i,
 					"pos": at,
 					"offset": smoke_count,
 					"count": EMBERS_PUFFS,
 					"range": EMBERS_RANGE,
-					"dead": flood_y > at.y + Landmark.CORE,
+					"dead": flood_y > at.y + Landmarks.DROWN_HEIGHT,
+					"paused": false,
 					"puffs": puffs,
 				})
 				smoke_count += EMBERS_PUFFS
 			&"cryo":
 				var wall_aabb := _find_wall_aabb(city.generator.get_pois(), at)
 				var puffs := _make_puff_seeds(CRYO_PUFFS)
+				var cryo_pos := Vector3(at.x, maxf(at.y, flood_y), at.z)
 				_mist_anchors.append({
 					"kind": MistKind.CRYO,
-					"pos": at,
+					"plan_idx": i,
+					"pos": cryo_pos,
 					"aabb": wall_aabb,
 					"offset": mist_count,
 					"count": CRYO_PUFFS,
 					"range": CRYO_RANGE,
-					"dead": flood_y > at.y + Landmark.CORE,
+					"dead": false,
 					"puffs": puffs,
 				})
 				mist_count += CRYO_PUFFS
 			&"mast":
 				var puffs := _make_puff_seeds(SPIRE_PUFFS)
 				_storm_anchors.append({
+					"plan_idx": i,
 					"pos": at,
 					"offset": storm_count,
 					"count": SPIRE_PUFFS,
 					"range": SPIRE_RANGE,
-					"dead": flood_y > at.y + Landmark.CORE,
+					"dead": flood_y > at.y + Landmarks.DROWN_HEIGHT,
 					"puffs": puffs,
 				})
 				storm_count += SPIRE_PUFFS
@@ -260,6 +269,8 @@ func update_state(s: AtmosphereState) -> void:
 	_last_usec = now
 	_time += dt
 
+	_sync_live_landmarks()
+
 	# Permanent flood submergence check on a 0.5 s cadence (Review Focus #3).
 	_flood_clock += dt
 	if _flood_clock >= FLOOD_CHECK_INTERVAL:
@@ -308,6 +319,7 @@ func update_state(s: AtmosphereState) -> void:
 
 ## Releases all MultiMesh pools, crown arcs, and anchor state cleanly on restart.
 func clear() -> void:
+	_city = null
 	_laid = false
 	_time = 0.0
 	_last_usec = 0
@@ -338,23 +350,71 @@ func clear() -> void:
 	_arc_root = null
 
 
+func _sync_live_landmarks() -> void:
+	if _city == null or not is_instance_valid(_city) or _city.landmarks == null:
+		return
+	for anchor: Dictionary in _smoke_anchors:
+		var idx := int(anchor.get("plan_idx", -1))
+		if idx < 0:
+			continue
+		var toy := _city.landmarks.live_toy(idx)
+		if toy != null:
+			anchor["seen_live"] = true
+			var pos := toy.global_position
+			anchor.pos = pos
+			if _smoke_node != null and is_instance_valid(_smoke_node) and not _smoke_node.custom_aabb.has_point(pos):
+				_smoke_node.custom_aabb = _smoke_node.custom_aabb.expand(pos)
+			if toy is BlazingBrazier:
+				anchor.paused = not (toy as BlazingBrazier).is_lit()
+		elif bool(anchor.get("seen_live", false)):
+			anchor.dead = true
+	for anchor: Dictionary in _mist_anchors:
+		if int(anchor.kind) != MistKind.CRYO:
+			continue
+		var idx := int(anchor.get("plan_idx", -1))
+		if idx < 0:
+			continue
+		var toy := _city.landmarks.live_toy(idx)
+		if toy != null:
+			anchor["seen_live"] = true
+			var pos := toy.global_position
+			anchor.pos = pos
+			if _mist_node != null and is_instance_valid(_mist_node) and not _mist_node.custom_aabb.has_point(pos):
+				_mist_node.custom_aabb = _mist_node.custom_aabb.expand(pos)
+		elif bool(anchor.get("seen_live", false)):
+			anchor.dead = true
+	for anchor: Dictionary in _storm_anchors:
+		var idx := int(anchor.get("plan_idx", -1))
+		if idx < 0:
+			continue
+		var toy := _city.landmarks.live_toy(idx)
+		if toy != null:
+			anchor["seen_live"] = true
+			var pos := toy.global_position
+			anchor.pos = pos
+			if _storm_node != null and is_instance_valid(_storm_node) and not _storm_node.custom_aabb.has_point(pos):
+				_storm_node.custom_aabb = _storm_node.custom_aabb.expand(pos)
+		elif bool(anchor.get("seen_live", false)):
+			anchor.dead = true
+
+
 func _check_flood_submergence(flood_level: float) -> void:
 	for anchor: Dictionary in _smoke_anchors:
 		if not bool(anchor.dead):
 			var at: Vector3 = anchor.pos
-			if flood_level > at.y + Landmark.CORE:
+			if flood_level > at.y + Landmarks.DROWN_HEIGHT:
 				anchor.dead = true
 
 	for anchor: Dictionary in _mist_anchors:
 		if int(anchor.kind) == MistKind.CRYO and not bool(anchor.dead):
 			var at: Vector3 = anchor.pos
-			if flood_level > at.y + Landmark.CORE:
-				anchor.dead = true
+			if flood_level > at.y:
+				anchor.pos = Vector3(at.x, flood_level, at.z)
 
 	for anchor: Dictionary in _storm_anchors:
 		if not bool(anchor.dead):
 			var at: Vector3 = anchor.pos
-			if flood_level > at.y + Landmark.CORE:
+			if flood_level > at.y + Landmarks.DROWN_HEIGHT:
 				anchor.dead = true
 
 
@@ -374,7 +434,7 @@ func _update_smoke_pool(s: AtmosphereState, wind_xz: Vector3, wind_perp: Vector3
 		var puffs: Array = anchor.puffs
 		var origin: Vector3 = anchor.pos
 
-		if bool(anchor.dead):
+		if bool(anchor.dead) or bool(anchor.get("paused", false)):
 			_hide_anchor(_smoke_mm, base_idx, puffs)
 			continue
 

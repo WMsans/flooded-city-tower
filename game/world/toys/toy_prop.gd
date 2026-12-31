@@ -1,6 +1,6 @@
 class_name ToyProp
 extends RigidBody3D
-## Shared base for the five non-voxelized low-poly physics toys. Supports physical pushing, Zelda-style carry/drop,
+## Shared base for the non-voxelized low-poly physics toys. Supports physical pushing, Zelda-style carry/drop,
 ## flood buoyancy/sinking, terrain-ready freeze guarding, sprayer shot reactions, and Layer-5 SiphonArea scoops.
 
 const BODY_LAYER := 4 ## Layer 3, bit 4: loose physics toys
@@ -24,6 +24,7 @@ const SINK_DESPAWN_DEPTH := 8.0
 @export var float_height := 0.35
 @export var carry_offset := Vector3(0.0, -0.25, -1.65)
 @export var upright_torque := 0.0
+@export var sink_despawn_depth := SINK_DESPAWN_DEPTH
 
 var city: CityWorld
 var approach := Vector3.FORWARD
@@ -58,18 +59,23 @@ func setup(p_city: CityWorld, p_approach: Vector3, p_proxy := false) -> void:
 		_apply_mode()
 
 
+func has_unlimited_scoops() -> bool:
+	return max_scoops < 0
+
+
 func can_siphon() -> bool:
-	return not proxy_mode and not depleted and scoops_left > 0 and is_instance_valid(city)
+	return not proxy_mode and not depleted and (has_unlimited_scoops() or scoops_left > 0) and is_instance_valid(city)
 
 
 ## Takes one scoop of this toy's payload for the sprayer tank. Empty when it cannot give one.
 func siphon_scoop() -> Dictionary:
 	if not can_siphon():
 		return {}
-	scoops_left -= 1
 	var payload := _siphon_payload()
+	if not has_unlimited_scoops():
+		scoops_left -= 1
 	_on_scooped()
-	if scoops_left <= 0:
+	if not has_unlimited_scoops() and scoops_left <= 0:
 		_deplete()
 	return payload
 
@@ -245,7 +251,7 @@ func _update_terrain_ready() -> void:
 		_terrain_ready = false
 		freeze = true
 		return
-	if is_instance_valid(city.flood) and global_position.y <= city.flood.level - 0.5:
+	if is_instance_valid(city.flood) and (global_position.y <= city.flood.level - 0.5 or (buoyant and global_position.y <= city.flood.level + 0.6)):
 		_terrain_ready = true
 		freeze = false
 		return
@@ -266,14 +272,15 @@ func _physics_process(dt: float) -> void:
 				apply_central_force(Vector3.UP * mass * 24.0 * submersion)
 				apply_central_force(-linear_velocity * mass * 3.5)
 				apply_torque(global_basis.y.cross(Vector3.UP) * mass * 6.0)
+				_on_floating(depth, dt)
 			else:
 				apply_central_force(-linear_velocity * mass * 2.2)
 				_on_submerged(depth, dt)
-				if depth > SINK_DESPAWN_DEPTH:
+				if depth > sink_despawn_depth:
 					_deplete()
 					return
 		else:
-			if not is_instance_valid(city.flood) or global_position.y > city.flood.level - 0.5:
+			if not is_instance_valid(city.flood) or (global_position.y > city.flood.level - 0.5 and not (buoyant and global_position.y <= city.flood.level + 0.6)):
 				_ready_clock -= dt
 				if _ready_clock <= 0.0:
 					_ready_clock = READY_EVERY
@@ -334,6 +341,10 @@ func _tick_live(_dt: float) -> void:
 
 
 func _on_submerged(_depth: float, _dt: float) -> void:
+	pass
+
+
+func _on_floating(_depth: float, _dt: float) -> void:
 	pass
 
 

@@ -1,0 +1,93 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="PackedScene" path="res://game/world/toys/assets/campfire_burning.glb" id="1_lit"]
+[ext_resource type="PackedScene" path="res://game/world/toys/assets/campfire_unlit.glb" id="2_unlit"]
+[ext_resource type="Script" path="res://game/world/toys/campfire_toy.gd" id="3_script"]
+
+[sub_resource type="ParticleProcessMaterial" id="ember_process"]
+emission_shape = 1
+emission_sphere_radius = 0.34
+direction = Vector3(0, 1, 0)
+spread = 20.0
+initial_velocity_min = 0.55
+initial_velocity_max = 1.45
+gravity = Vector3(0, 0.85, 0)
+scale_min = 0.65
+scale_max = 1.35
+
+[sub_resource type="StandardMaterial3D" id="ember_mat"]
+transparency = 1
+shading_mode = 0
+specular_mode = 2
+albedo_color = Color(1, 0.54, 0.16, 0.95)
+roughness = 0.8
+billboard_mode = 1
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="ember_quad"]
+material = SubResource("ember_mat")
+size = Vector2(0.12, 0.12)
+
+[sub_resource type="CylinderShape3D" id="body_shape"]
+height = 0.45
+radius = 0.58
+
+[sub_resource type="SphereShape3D" id="siphon_shape"]
+radius = 1.1
+
+[node name="CampfireToy" type="RigidBody3D"]
+collision_layer = 4
+collision_mask = 15
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, 0.14, 0)
+script = ExtResource("3_script")
+max_scoops = -1
+toy_mass = 22.0
+buoyant = false
+carry_offset = Vector3(0, -0.32, -1.85)
+windproof = false
+warm_reach = 6.5
+fuel_ignite_reach = 1.8
+geyser_scale = 1.0
+heat_origin_y = 0.42
+side_probe_len = 0.85
+top_probe_len = 0.55
+submerge_extinguish_depth = 0.35
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.225, 0)
+shape = SubResource("body_shape")
+
+[node name="Visual" type="Node3D" parent="."]
+
+[node name="LitModel" parent="Visual" instance=ExtResource("1_lit")]
+transform = Transform3D(0.85, 0, 0, 0, 0.85, 0, 0, 0, 0.85, 0, 0.018, 0)
+
+[node name="UnlitModel" parent="Visual" instance=ExtResource("2_unlit")]
+visible = false
+transform = Transform3D(0.85, 0, 0, 0, 0.85, 0, 0, 0, 0.85, 0, 0.018, 0)
+
+[node name="Vfx" type="Node3D" parent="."]
+
+[node name="Embers" type="GPUParticles3D" parent="Vfx"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+amount = 28
+lifetime = 1.15
+visibility_range_end = 70.0
+process_material = SubResource("ember_process")
+draw_pass_1 = SubResource("ember_quad")
+
+[node name="FlameLight" type="OmniLight3D" parent="Vfx"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+light_color = Color(1, 0.6, 0.22, 1)
+light_energy = 1.6
+shadow_enabled = false
+omni_range = 7.0
+
+[node name="SiphonArea" type="Area3D" parent="."]
+collision_layer = 16
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="SiphonArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+shape = SubResource("siphon_shape")

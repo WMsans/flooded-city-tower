@@ -1,0 +1,87 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="PackedScene" path="res://game/world/toys/assets/boiler_firetube.glb" id="1_model"]
+[ext_resource type="Script" path="res://game/world/toys/ship_boiler_toy.gd" id="2_script"]
+
+[sub_resource type="ParticleProcessMaterial" id="ember_process"]
+emission_shape = 1
+emission_sphere_radius = 0.36
+direction = Vector3(0, 1, 0)
+spread = 22.0
+initial_velocity_min = 0.6
+initial_velocity_max = 1.6
+gravity = Vector3(0, 0.9, 0)
+scale_min = 0.7
+scale_max = 1.45
+
+[sub_resource type="StandardMaterial3D" id="ember_mat"]
+transparency = 1
+shading_mode = 0
+specular_mode = 2
+albedo_color = Color(1, 0.46, 0.14, 0.95)
+roughness = 0.8
+billboard_mode = 1
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="ember_quad"]
+material = SubResource("ember_mat")
+size = Vector2(0.13, 0.13)
+
+[sub_resource type="BoxShape3D" id="body_shape"]
+size = Vector3(0.84, 1.42, 1.42)
+
+[sub_resource type="SphereShape3D" id="siphon_shape"]
+radius = 1.25
+
+[node name="ShipBoilerToy" type="RigidBody3D"]
+collision_layer = 4
+collision_mask = 15
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, 0.3, 0)
+script = ExtResource("2_script")
+max_scoops = -1
+toy_mass = 36.0
+buoyant = false
+carry_offset = Vector3(0, -0.38, -2.15)
+windproof = true
+warm_reach = 8.0
+fuel_ignite_reach = 2.2
+geyser_scale = 1.0
+heat_origin_y = 0.8
+side_probe_len = 1.15
+top_probe_len = 0.65
+submerge_extinguish_depth = 0.55
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.71, 0)
+shape = SubResource("body_shape")
+
+[node name="Visual" type="Node3D" parent="."]
+
+[node name="BoilerModel" parent="Visual" instance=ExtResource("1_model")]
+transform = Transform3D(0.36, 0, 0, 0, 0.36, 0, 0, 0, 0.36, -0.12, 0, 0)
+
+[node name="Vfx" type="Node3D" parent="."]
+
+[node name="Embers" type="GPUParticles3D" parent="Vfx"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+amount = 30
+lifetime = 1.2
+visibility_range_end = 70.0
+process_material = SubResource("ember_process")
+draw_pass_1 = SubResource("ember_quad")
+
+[node name="FlameLight" type="OmniLight3D" parent="Vfx"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+light_color = Color(1, 0.52, 0.16, 1)
+light_energy = 1.8
+shadow_enabled = false
+omni_range = 8.0
+
+[node name="SiphonArea" type="Area3D" parent="."]
+collision_layer = 16
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="SiphonArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
+shape = SubResource("siphon_shape")

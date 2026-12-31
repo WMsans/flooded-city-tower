@@ -19,7 +19,8 @@ const TIMBER_CHEST_SPACING := 5.0 ## m horizontal separating brazier from chests
 const INNER_PROBE_RADIUS := 0.75 ## m inner horizontal probe ring for reactive footing-material checks
 const MATERIAL_PROBE_RADIUS := 1.5 ## m horizontal ring radius for reactive footing-material checks
 const FLAT_RADIUS := 0.55 ## m cardinal neighbor radius for footing flatness check
-const FLAT_MAX_DELTA := 0.45 ## m max neighbor height difference from center footing
+const FLAT_MAX_DELTA := 0.28 ## m max neighbor height difference from center footing on non-ship POIs
+const SHIP_FLAT_MAX_DELTA := 0.40 ## m max neighbor height difference on listed ship decks
 const DRY_MIN_Y := 1.2 ## m min elevation (dry above Dawn 1 flood)
 const SCAN_ATTEMPTS := 48
 const INWARD_MARGIN := 1.5 ## m shrunk inward from POI AABB horizontally when scanning candidates
@@ -32,9 +33,7 @@ const SAFE_FALLBACKS: Array[StringName] = [&"rubber_pad", &"cryo_tank"]
 const HAZARD_LANDMARKS: Array[StringName] = [&"boiler", &"embers", &"mast"]
 
 const SPARK_FORBIDDEN: Array[int] = [Mat.STEEL, Mat.RUSTED_STEEL]
-const BRAZIER_FORBIDDEN: Array[int] = [
-	Mat.TIMBER, Mat.OVERGROWTH, Mat.FOLIAGE, Mat.CHAR, Mat.FUEL, Mat.ICE, Mat.SNOW, Mat.PERMAFROST,
-]
+const BRAZIER_FORBIDDEN: Array[int] = [Mat.TIMBER, Mat.ICE, Mat.SNOW, Mat.CHAR, Mat.FUEL]
 const FUEL_FORBIDDEN: Array[int] = [Mat.CHAR, Mat.FUEL]
 
 const POOLS := {
@@ -139,11 +138,14 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 	if pois.is_empty():
 		return out
 
-	var landmarks: Array[Vector3] = []
+	var all_landmarks: Array[Vector3] = []
+	var hazard_landmarks: Array[Vector3] = []
 	for lm: Dictionary in Landmarks.deal(g):
+		var lm_at: Vector3 = lm.at
+		all_landmarks.append(lm_at)
 		var lm_kind: StringName = lm.get("kind", &"")
 		if HAZARD_LANDMARKS.has(lm_kind):
-			landmarks.append(lm.at)
+			hazard_landmarks.append(lm_at)
 
 	var chests: Array[Vector3] = []
 	var timber_chests: Array[Vector3] = []
@@ -163,24 +165,41 @@ static func deal(g: CityTerrainGenerator) -> Array[Dictionary]:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = int(hash([g.seed, poi_idx]))
 		if poi_idx == anchor_idx:
-			_place_anchor_island(out, g, poi, rng, chests, landmarks, timber_chests)
+			_place_anchor_island(out, g, poi, rng, chests, all_landmarks, hazard_landmarks, timber_chests)
 		else:
-			_place_poi_scatter(out, g, poi, pk, rng, chests, landmarks, timber_chests)
+			_place_poi_scatter(out, g, poi, pk, rng, chests, all_landmarks, hazard_landmarks, timber_chests)
 	return out
 
 
-## Returns true if the terrain material in a 1.5 m neighborhood around `p` is safe for spawning `kind`.
+## Returns true if the terrain material around `p` is safe for spawning `kind`:
+## brazier/spark_box check solid walls at bowl/terminal height (no downward leak), while fuel_drum checks footing + ring.
 static func is_footing_safe_for(g: CityTerrainGenerator, kind: StringName, p: Vector3) -> bool:
-	var forbidden: Array[int]
 	match kind:
 		&"spark_box":
-			forbidden = SPARK_FORBIDDEN
+			return _is_upper_walls_clear(g, p, SPARK_FORBIDDEN)
 		&"brazier":
-			forbidden = BRAZIER_FORBIDDEN
+			return _is_upper_walls_clear(g, p, BRAZIER_FORBIDDEN)
 		&"fuel_drum":
-			forbidden = FUEL_FORBIDDEN
+			return _is_footing_ring_clear(g, p, FUEL_FORBIDDEN)
 		_:
 			return true
+
+
+static func _is_upper_walls_clear(g: CityTerrainGenerator, p: Vector3, forbidden: Array[int]) -> bool:
+	for h: float in [0.45, 1.05]:
+		var center_probe := Vector3(p.x, p.y + h, p.z)
+		if g.is_solid(center_probe) and forbidden.has(g.get_material(center_probe, 0.5)):
+			return false
+		for r: float in [INNER_PROBE_RADIUS, MATERIAL_PROBE_RADIUS]:
+			for k in 8:
+				var ang := TAU * float(k) / 8.0
+				var probe := Vector3(p.x + cos(ang) * r, p.y + h, p.z + sin(ang) * r)
+				if g.is_solid(probe) and forbidden.has(g.get_material(probe, 0.5)):
+					return false
+	return true
+
+
+static func _is_footing_ring_clear(g: CityTerrainGenerator, p: Vector3, forbidden: Array[int]) -> bool:
 	if forbidden.has(g.get_material(p + Vector3.DOWN * 0.25, 0.5)):
 		return false
 	if forbidden.has(g.get_material(p + Vector3.UP * 0.25, 0.5)):
@@ -213,8 +232,8 @@ static func _find_anchor_island(pois: Array) -> int:
 
 
 static func _place_anchor_island(out: Array[Dictionary], g: CityTerrainGenerator, poi: Dictionary,
-		rng: RandomNumberGenerator, chests: Array[Vector3], landmarks: Array[Vector3],
-		timber_chests: Array[Vector3]) -> void:
+		rng: RandomNumberGenerator, chests: Array[Vector3], all_landmarks: Array[Vector3],
+		hazard_landmarks: Array[Vector3], timber_chests: Array[Vector3]) -> void:
 	var box: AABB = poi.aabb
 	var center := box.get_center()
 	var y_lo := maxf(box.position.y, DRY_MIN_Y)
@@ -227,28 +246,28 @@ static func _place_anchor_island(out: Array[Dictionary], g: CityTerrainGenerator
 		var app := to_origin
 		match kind:
 			&"brazier":
-				at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_mid, timber_chests, to_origin)
+				at = _find_flat_footing(g, poi, rng, kind, out, chests, all_landmarks, hazard_landmarks, y_lo, y_mid, timber_chests, to_origin)
 				if at == Vector3.INF:
-					at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests, to_origin)
+					at = _find_flat_footing(g, poi, rng, kind, out, chests, all_landmarks, hazard_landmarks, y_lo, y_hi, timber_chests, to_origin)
 				app = to_origin
 			&"rubber_pad":
-				at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks,
+				at = _find_flat_footing(g, poi, rng, kind, out, chests, all_landmarks, hazard_landmarks,
 					lerpf(y_lo, y_hi, 0.2), lerpf(y_lo, y_hi, 0.85), timber_chests)
 				app = _flat_dir(center - at, to_origin) if at != Vector3.INF else to_origin
 			&"fuel_drum":
-				at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests, -to_origin)
+				at = _find_flat_footing(g, poi, rng, kind, out, chests, all_landmarks, hazard_landmarks, y_lo, y_hi, timber_chests, -to_origin)
 				app = -to_origin
 		if at == Vector3.INF:
-			at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests)
+			at = _find_flat_footing(g, poi, rng, kind, out, chests, all_landmarks, hazard_landmarks, y_lo, y_hi, timber_chests)
 		if at != Vector3.INF:
 			out.append({"kind": kind, "at": at, "approach": app})
 		elif kind == &"brazier":
-			_try_safe_fallback(out, g, poi, rng, chests, landmarks, timber_chests, y_lo, y_hi)
+			_try_safe_fallback(out, g, poi, rng, chests, all_landmarks, hazard_landmarks, timber_chests, y_lo, y_hi)
 
 
 static func _place_poi_scatter(out: Array[Dictionary], g: CityTerrainGenerator, poi: Dictionary,
-		pk: StringName, rng: RandomNumberGenerator, chests: Array[Vector3], landmarks: Array[Vector3],
-		timber_chests: Array[Vector3]) -> void:
+		pk: StringName, rng: RandomNumberGenerator, chests: Array[Vector3], all_landmarks: Array[Vector3],
+		hazard_landmarks: Array[Vector3], timber_chests: Array[Vector3]) -> void:
 	var budget := (3 + (rng.randi() % 2)) if (pk == &"ship" or pk == &"spire") else (2 + (rng.randi() % 2))
 	var box: AABB = poi.aabb
 	var center := box.get_center()
@@ -261,21 +280,21 @@ static func _place_poi_scatter(out: Array[Dictionary], g: CityTerrainGenerator, 
 	for i in budget:
 		var band: Vector2 = bands[i % bands.size()]
 		var kind := _roll_kind(pool, rng)
-		var at := _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, band.x, band.y, timber_chests)
+		var at := _find_flat_footing(g, poi, rng, kind, out, chests, all_landmarks, hazard_landmarks, band.x, band.y, timber_chests)
 		if at == Vector3.INF and (band.x > y_lo or band.y < y_hi):
-			at = _find_flat_footing(g, poi, rng, kind, out, chests, landmarks, y_lo, y_hi, timber_chests)
+			at = _find_flat_footing(g, poi, rng, kind, out, chests, all_landmarks, hazard_landmarks, y_lo, y_hi, timber_chests)
 		if at != Vector3.INF:
 			out.append({"kind": kind, "at": at, "approach": _flat_dir(center - at, Vector3.FORWARD)})
 		elif kind == &"spark_box" or kind == &"brazier":
-			_try_safe_fallback(out, g, poi, rng, chests, landmarks, timber_chests, y_lo, y_hi)
+			_try_safe_fallback(out, g, poi, rng, chests, all_landmarks, hazard_landmarks, timber_chests, y_lo, y_hi)
 
 
 static func _try_safe_fallback(out: Array[Dictionary], g: CityTerrainGenerator, poi: Dictionary,
-		rng: RandomNumberGenerator, chests: Array[Vector3], landmarks: Array[Vector3],
-		timber_chests: Array[Vector3], y_lo: float, y_hi: float) -> void:
+		rng: RandomNumberGenerator, chests: Array[Vector3], all_landmarks: Array[Vector3],
+		hazard_landmarks: Array[Vector3], timber_chests: Array[Vector3], y_lo: float, y_hi: float) -> void:
 	var center := (poi.aabb as AABB).get_center()
 	for fb: StringName in SAFE_FALLBACKS:
-		var at := _find_flat_footing(g, poi, rng, fb, out, chests, landmarks, y_lo, y_hi, timber_chests)
+		var at := _find_flat_footing(g, poi, rng, fb, out, chests, all_landmarks, hazard_landmarks, y_lo, y_hi, timber_chests)
 		if at != Vector3.INF:
 			out.append({"kind": fb, "at": at, "approach": _flat_dir(center - at, Vector3.FORWARD)})
 			return
@@ -312,10 +331,11 @@ static func _roll_kind(pool: Array, rng: RandomNumberGenerator) -> StringName:
 
 
 static func _find_flat_footing(g: CityTerrainGenerator, poi: Dictionary, rng: RandomNumberGenerator,
-		kind: StringName, placed: Array[Dictionary], chests: Array[Vector3], landmarks: Array[Vector3],
-		y_band_lo: float, y_band_hi: float, timber_chests: Array[Vector3] = [],
+		kind: StringName, placed: Array[Dictionary], chests: Array[Vector3], all_landmarks: Array[Vector3],
+		hazard_landmarks: Array[Vector3], y_band_lo: float, y_band_hi: float, timber_chests: Array[Vector3] = [],
 		bias_dir := Vector3.ZERO) -> Vector3:
 	var box: AABB = poi.aabb
+	var max_delta := SHIP_FLAT_MAX_DELTA if poi.get("kind", &"") == &"ship" else FLAT_MAX_DELTA
 	var y_lo := maxf(y_band_lo, DRY_MIN_Y)
 	if y_band_hi < y_lo:
 		return Vector3.INF
@@ -345,9 +365,9 @@ static func _find_flat_footing(g: CityTerrainGenerator, poi: Dictionary, rng: Ra
 		var p := _surface_at(g, cx, cz, y_lo, y_band_hi)
 		if p == Vector3.INF:
 			continue
-		if not _is_flat(g, p):
+		if not _is_flat(g, p, max_delta):
 			continue
-		if not _is_spaced_ok(kind, p, placed, chests, landmarks, timber_chests):
+		if not _is_spaced_ok(kind, p, placed, chests, all_landmarks, hazard_landmarks, timber_chests):
 			continue
 		if not is_footing_safe_for(g, kind, p):
 			continue
@@ -376,9 +396,9 @@ static func _surface_at(g: CityTerrainGenerator, x: float, z: float, y_lo: float
 	return Vector3.INF
 
 
-static func _is_flat(g: CityTerrainGenerator, p: Vector3) -> bool:
-	var y_lo := maxf(p.y - FLAT_MAX_DELTA, 0.0)
-	var y_hi := p.y + FLAT_MAX_DELTA
+static func _is_flat(g: CityTerrainGenerator, p: Vector3, max_delta := FLAT_MAX_DELTA) -> bool:
+	var y_lo := maxf(p.y - max_delta, 0.0)
+	var y_hi := p.y + max_delta
 	for d: Vector2 in [Vector2(FLAT_RADIUS, 0.0), Vector2(-FLAT_RADIUS, 0.0),
 			Vector2(0.0, FLAT_RADIUS), Vector2(0.0, -FLAT_RADIUS)]:
 		var nx := p.x + d.x
@@ -388,7 +408,7 @@ static func _is_flat(g: CityTerrainGenerator, p: Vector3) -> bool:
 		while y >= y_lo - 0.001:
 			var np := Vector3(nx, y, nz)
 			if g.is_solid(np) and not g.is_solid(np + Vector3.UP * HEADROOM_LOW):
-				if absf(np.y - p.y) <= FLAT_MAX_DELTA:
+				if absf(np.y - p.y) <= max_delta:
 					found = true
 					break
 			y -= 0.15
@@ -398,7 +418,8 @@ static func _is_flat(g: CityTerrainGenerator, p: Vector3) -> bool:
 
 
 static func _is_spaced_ok(kind: StringName, p: Vector3, placed: Array[Dictionary],
-		chests: Array[Vector3], landmarks: Array[Vector3], timber_chests: Array[Vector3]) -> bool:
+		chests: Array[Vector3], all_landmarks: Array[Vector3], hazard_landmarks: Array[Vector3],
+		timber_chests: Array[Vector3]) -> bool:
 	for e: Dictionary in placed:
 		var q: Vector3 = e.at
 		if Vector2(p.x - q.x, p.z - q.z).length() < MIN_SPACING:
@@ -410,11 +431,14 @@ static func _is_spaced_ok(kind: StringName, p: Vector3, placed: Array[Dictionary
 		elif (kind == &"brazier" or kind == &"spark_box") and q_kind == &"fuel_drum":
 			if p.distance_to(q) < REACTIVE_SAFE_DIST:
 				return false
+	for lm: Vector3 in all_landmarks:
+		if Vector2(p.x - lm.x, p.z - lm.z).length() < MIN_SPACING:
+			return false
 	for c: Vector3 in chests:
 		if p.distance_to(c) < CHEST_SPACING:
 			return false
 	if kind == &"fuel_drum":
-		for lm: Vector3 in landmarks:
+		for lm: Vector3 in hazard_landmarks:
 			if p.distance_to(lm) < REACTIVE_SAFE_DIST:
 				return false
 	elif kind == &"brazier":
@@ -442,7 +466,7 @@ func _process(dt: float) -> void:
 	for key in _proxies.keys():
 		var idx := int(key)
 		var proxy: Variant = _proxies.get(idx)
-		if not (proxy is Node3D) or not is_instance_valid(proxy):
+		if not is_instance_valid(proxy) or not (proxy is Node3D):
 			_proxies.erase(idx)
 			continue
 		var at: Vector3 = (proxy as Node3D).position
@@ -456,7 +480,7 @@ func _spawn(e: Dictionary) -> void:
 	var idx := int(e.get("idx", -1))
 	if _proxies.has(idx):
 		var proxy: Variant = _proxies[idx]
-		if proxy is Node3D and is_instance_valid(proxy):
+		if is_instance_valid(proxy) and proxy is Node3D:
 			(proxy as Node3D).free()
 		_proxies.erase(idx)
 	var kind: StringName = e.get("kind", &"")
