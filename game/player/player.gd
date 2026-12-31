@@ -244,6 +244,8 @@ func heal_full() -> void:
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
 		peak_y = global_position.y
+		if climb != null:
+			climb.clear_prompts()
 		if camera_feel != null:
 			camera_feel.reset()
 		_apply_camera()
@@ -294,6 +296,8 @@ func _physics_process(dt: float) -> void:
 	if sprayer != null and state != DEAD: # a landing may have killed
 		var free := state != CLIMB and not (climb != null and climb.is_mantling()) # both hands are on the wall
 		sprayer.step(dt, free and bool(intent.get("siphon", false)), free and bool(intent.get("spray", false)))
+	if climb != null and state != DEAD:
+		climb.update_prompts(dt, intent, _look_pitch, state == SWIM)
 
 
 ## Blown at `accel` (m/s^2) for this physics frame and the next: walking or swimming drifts with it.
@@ -437,8 +441,10 @@ func _handle_sprayer_input(e: InputEvent) -> bool:
 	return false
 
 
-## Opens or claims the nearest interactable chest/pickup within PICKUP_REACH, if there is one.
-func interact() -> void:
+## Nearest interactable chest/pickup within PICKUP_REACH, or null if none can be interacted with.
+func nearest_interactable() -> Pickup:
+	if not active or state == DEAD or not is_inside_tree():
+		return null
 	var chest := global_position + Vector3.UP * CHEST
 	var best: Pickup = null
 	var reach := PICKUP_REACH
@@ -449,5 +455,11 @@ func interact() -> void:
 		if d <= reach:
 			best = p
 			reach = d
-	if best:
+	return best
+
+
+## Opens or claims the nearest interactable chest/pickup within PICKUP_REACH, if there is one.
+func interact() -> void:
+	var best := nearest_interactable()
+	if best != null:
 		best.interact(self)

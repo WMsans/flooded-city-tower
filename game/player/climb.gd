@@ -80,6 +80,8 @@ const CLUTCH_SLIP_SPEED := 1.2
 const WIND_DRAIN_SCALE := 35.0
 const WIND_STRIP_ACCEL := 18.0
 const SURF_INTERVAL := 0.1
+const PROMPT_PROBE_INTERVAL := 0.08
+const PROMPT_HYSTERESIS := 0.12
 
 var grip := 1.0
 var slip_factor := 0.0
@@ -143,6 +145,11 @@ var _step_dist := 0.0
 var _lunge_feel := 0.0
 var _slide_down_feel := 0.0
 var _fail_shudder := 0.0
+var _prompt_cd := 0.0
+var _can_descend := false
+var _descend_hold := 0.0
+var _can_grab := false
+var _grab_hold := 0.0
 
 
 func setup(p: Player) -> void:
@@ -244,6 +251,69 @@ func is_slipping() -> bool:
 	return _slip_burst > 0.0 or (is_climbing() and slip_factor >= 0.9)
 
 
+func can_edge_descend() -> bool:
+	return _can_descend
+
+
+func can_climb_grab() -> bool:
+	return _can_grab
+
+
+func can_climb_lunge() -> bool:
+	return is_climbing() and (grip > 0.0 or in_clutch())
+
+
+func is_lunge_ready() -> bool:
+	return can_climb_lunge() and _lunge_cd <= 0.0 and _lunge_timer <= 0.0
+
+
+func can_climb_kick() -> bool:
+	return is_climbing() and (grip > 0.0 or in_clutch())
+
+
+func can_climb_drop() -> bool:
+	return is_climbing()
+
+
+func clear_prompts() -> void:
+	_prompt_cd = 0.0
+	_can_descend = false
+	_descend_hold = 0.0
+	_can_grab = false
+	_grab_hold = 0.0
+
+
+func update_prompts(dt: float, intent: Dictionary, look_pitch: float, from_water: bool) -> void:
+	if _player == null or _player.city == null or not _player.active or _player.state == Player.DEAD \
+			or is_climbing() or is_mantling() or _relatch_cd > 0.0 or grip <= MIN_LATCH_GRIP \
+			or bool(intent.get("siphon", false)) or bool(intent.get("spray", false)):
+		clear_prompts()
+		return
+	var on_floor := not from_water and _player.is_on_floor()
+	var allow_down_air := not from_water and not on_floor and _player.velocity.y <= AIR_DOWN_MAX_VY
+	if not on_floor:
+		_can_descend = false
+		_descend_hold = 0.0
+	_descend_hold = maxf(_descend_hold - dt, 0.0)
+	_grab_hold = maxf(_grab_hold - dt, 0.0)
+	_prompt_cd = maxf(_prompt_cd - dt, 0.0)
+	if _prompt_cd <= 0.0:
+		_prompt_cd = PROMPT_PROBE_INTERVAL
+		if on_floor and not _find_edge_descend(intent).is_empty():
+			_can_descend = true
+			_descend_hold = PROMPT_HYSTERESIS
+		var min_pitch := AIR_LATCH_DOWN_PITCH if allow_down_air else MAX_LATCH_DOWN_PITCH
+		if look_pitch > min_pitch:
+			var hit := _probe_grab(_forward_flat(), allow_down_air)
+			if not hit.is_empty() and hit.normal.y < _floor_cos() and hit.normal.y >= OVERHANG_MIN_Y:
+				_can_grab = true
+				_grab_hold = PROMPT_HYSTERESIS
+	if _descend_hold <= 0.0:
+		_can_descend = false
+	if _grab_hold <= 0.0:
+		_can_grab = false
+
+
 func wall_contact() -> Dictionary:
 	if _wall != null and is_instance_valid(_wall):
 		return {"collider": _wall, "position": _climb_pos}
@@ -274,6 +344,7 @@ func release(cooldown := RELATCH_CD) -> void:
 	_slide_down_feel = 0.0
 	_relatch_cd = cooldown
 	_player.peak_y = _player.global_position.y
+	clear_prompts()
 	_clear_feel()
 
 
@@ -301,6 +372,7 @@ func reset_on_death() -> void:
 	_lunge_feel = 0.0
 	_slide_down_feel = 0.0
 	_fail_shudder = 0.0
+	clear_prompts()
 	_clear_feel()
 
 
@@ -767,6 +839,7 @@ func _enter_climb(hit: Dictionary, enter_clutch: bool, catch_slide: float) -> bo
 	_surf_cd = 0.0
 	_step_dist = 0.0
 	_slide_down_feel = 0.0
+	clear_prompts()
 	slip_factor = _read_slip(_wall_hit)
 	_slip_timer = _slip_interval()
 	if enter_clutch:
@@ -1154,6 +1227,7 @@ func _begin_mantle(cand: Dictionary) -> bool:
 	_slip_burst = 0.0
 	slip_factor = 0.0
 	_slide_down_feel = 0.0
+	clear_prompts()
 	var feel := _feel()
 	if feel != null:
 		feel.clear_channel(&"climb_bob")
@@ -1175,8 +1249,13 @@ func _mantle_position(t: float) -> Vector3:
 
 
 func _try_edge_descend(intent: Dictionary) -> bool:
+	var cand := _find_edge_descend(intent)
+	return _begin_descend(cand) if not cand.is_empty() else false
+
+
+func _find_edge_descend(intent: Dictionary) -> Dictionary:
 	if _player == null:
-		return false
+		return {}
 	var from := _player.global_position
 	var m: Vector2 = intent.get("move", Vector2.ZERO)
 	var dir := _forward_flat()
@@ -1211,15 +1290,15 @@ func _try_edge_descend(intent: Dictionary) -> bool:
 					continue
 				var cand := _validate_descend(from, hit)
 				if not cand.is_empty():
-					return _begin_descend(cand)
+					return cand
 		if not down_hit.is_empty():
 			var dn: Vector3 = down_hit.normal
 			var drop_y := from.y - (down_hit.position as Vector3).y
 			if dn.y < _floor_cos() and dn.y >= OVERHANG_MIN_Y and drop_y >= 0.35:
 				var cand := _validate_descend(from, down_hit)
 				if not cand.is_empty():
-					return _begin_descend(cand)
-	return false
+					return cand
+	return {}
 
 
 func _validate_descend(from: Vector3, hit: Dictionary) -> Dictionary:
@@ -1283,6 +1362,7 @@ func _begin_descend(cand: Dictionary) -> bool:
 	_slip_burst = 0.0
 	slip_factor = 0.0
 	_slide_down_feel = 0.0
+	clear_prompts()
 	var feel := _feel()
 	if feel != null:
 		feel.clear_channel(&"climb_bob")
