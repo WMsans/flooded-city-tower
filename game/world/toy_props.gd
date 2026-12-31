@@ -466,7 +466,7 @@ func _process(dt: float) -> void:
 	for key in _proxies.keys():
 		var idx := int(key)
 		var proxy: Variant = _proxies.get(idx)
-		if not (proxy is Node3D) or not is_instance_valid(proxy):
+		if not is_instance_valid(proxy) or not (proxy is Node3D):
 			_proxies.erase(idx)
 			continue
 		var at: Vector3 = (proxy as Node3D).position
@@ -480,7 +480,7 @@ func _spawn(e: Dictionary) -> void:
 	var idx := int(e.get("idx", -1))
 	if _proxies.has(idx):
 		var proxy: Variant = _proxies[idx]
-		if proxy is Node3D and is_instance_valid(proxy):
+		if is_instance_valid(proxy) and proxy is Node3D:
 			(proxy as Node3D).free()
 		_proxies.erase(idx)
 	var kind: StringName = e.get("kind", &"")

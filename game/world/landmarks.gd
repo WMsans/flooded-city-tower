@@ -68,7 +68,7 @@ func lay() -> void:
 ## Returns the live spawned ToyProp for `plan_idx`, or null if unspawned, freed, or depleted.
 func live_toy(plan_idx: int) -> ToyProp:
 	var toy: Variant = _live.get(plan_idx)
-	if toy is ToyProp and is_instance_valid(toy) and not (toy as ToyProp).depleted:
+	if is_instance_valid(toy) and toy is ToyProp and not (toy as ToyProp).depleted:
 		return toy as ToyProp
 	return null
 
@@ -300,7 +300,7 @@ func _process(dt: float) -> void:
 	for key in _proxies.keys():
 		var idx := int(key)
 		var proxy: Variant = _proxies.get(idx)
-		if not (proxy is Node3D) or not is_instance_valid(proxy):
+		if not is_instance_valid(proxy) or not (proxy is Node3D):
 			_proxies.erase(idx)
 			continue
 		if idx < 0 or idx >= plan.size():
@@ -326,9 +326,10 @@ func _process(dt: float) -> void:
 	for i in _waiting.duplicate():
 		var e: Dictionary = plan[i]
 		var at: Vector3 = e.at
+		var kind: StringName = e.get("kind", &"")
 		if not players.any(func(p: Node3D) -> bool: return p.global_position.distance_to(at) < NEAR):
 			continue
-		var floating_cryo := e.kind == &"cryo" and flood_y > at.y - 0.5
+		var floating_cryo := kind == &"cryo" and flood_y > at.y - 0.5
 		if floating_cryo:
 			at.y = maxf(at.y, flood_y)
 			e["at"] = at
@@ -344,7 +345,7 @@ func _spawn(e: Dictionary) -> void:
 	var idx := int(e.get("idx", -1))
 	if _proxies.has(idx):
 		var proxy: Variant = _proxies[idx]
-		if proxy is Node3D and is_instance_valid(proxy):
+		if is_instance_valid(proxy) and proxy is Node3D:
 			(proxy as Node3D).free()
 		_proxies.erase(idx)
 	var kind: StringName = e.get("kind", &"")
