@@ -59,13 +59,29 @@ func _deplete() -> void:
 
 
 func _on_shot(_mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _splash: bool) -> void:
-	var charge := float(st.get(&"charge", st.get("charge", 0.0)))
-	var temp := float(st.get(&"temperature", st.get("temperature", 20.0)))
-	var fire := float(st.get(&"fire_strength", st.get("fire_strength", 0.0)))
+	var frost := ToyProp.chem_field(st, &"frost", 0.0)
+	if frost > OIL_FROST_GEL:
+		if _fusing:
+			_defuse()
+		return
+	var charge := ToyProp.chem_field(st, &"charge", 0.0)
+	var temp := ToyProp.chem_field(st, &"temperature", 20.0)
+	var fire := ToyProp.chem_field(st, &"fire_strength", 0.0)
 	if charge >= 0.3:
 		ignite(0.25)
 	elif temp >= 200.0 or fire >= 0.3:
 		ignite(0.6)
+
+
+func _defuse() -> void:
+	_fusing = false
+	_fuse_left = 0.0
+	if fuse_sparks != null:
+		fuse_sparks.emitting = false
+	if visual_root != null:
+		visual_root.scale = _base_visual_scale
+	for mat in _pulse_mats:
+		mat.emission_enabled = false
 
 
 func _on_nearby_blast(_center: Vector3, _radius: float, _dist: float) -> void:
@@ -92,7 +108,8 @@ func _tick_live(dt: float) -> void:
 	if _prox_clock > 0.0:
 		return
 	_prox_clock = PROX_EVERY
-	if city.world.get_chemistry(global_position + Vector3.DOWN * 0.2).get("burning", false):
+	var floor_chem := city.world.get_chemistry(global_position + Vector3.DOWN * 0.2)
+	if float(floor_chem.get("frost", 0.0)) <= OIL_FROST_GEL and floor_chem.get("burning", false):
 		ignite(0.8)
 
 

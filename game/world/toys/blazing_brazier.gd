@@ -28,6 +28,9 @@ var lit := true:
 var _squall_grace := 0.0
 var _prox_clock := 0.0
 var _base_light_energy := 1.4
+var _oil_fuse_left := 0.0
+var _oil_fuse_level := 0.0
+var _oil_coat := 0.0
 
 @onready var lit_model: Node3D = get_node_or_null(^"Visual/LitModel") as Node3D
 @onready var unlit_model: Node3D = get_node_or_null(^"Visual/UnlitModel") as Node3D
@@ -43,6 +46,10 @@ func _ready() -> void:
 
 func is_lit() -> bool:
 	return lit and not proxy_mode and not depleted
+
+
+func is_oil_fusing() -> bool:
+	return _oil_fuse_left > 0.0 and not proxy_mode and not depleted
 
 
 func can_siphon() -> bool:
@@ -90,11 +97,26 @@ func _apply_lit_visuals() -> void:
 
 
 func _on_shot(mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _splash: bool) -> void:
-	var wetness := float(st.get(&"wetness", st.get("wetness", 0.0)))
-	var frost := float(st.get(&"frost", st.get("frost", 0.0)))
-	var temp := float(st.get(&"temperature", st.get("temperature", 20.0)))
-	var fire := float(st.get(&"fire_strength", st.get("fire_strength", 0.0)))
-	var charge := float(st.get(&"charge", st.get("charge", 0.0)))
+	var oil := ToyProp.shot_oil(mat, st)
+	var wetness := ToyProp.chem_field(st, &"wetness", 0.0)
+	var frost := ToyProp.chem_field(st, &"frost", 0.0)
+	var temp := ToyProp.chem_field(st, &"temperature", 20.0)
+	var fire := ToyProp.chem_field(st, &"fire_strength", 0.0)
+	var charge := ToyProp.chem_field(st, &"charge", 0.0)
+	if frost > OIL_FROST_GEL and (_oil_fuse_left > 0.0 or _oil_coat > 0.0):
+		_oil_fuse_left = 0.0
+		_oil_fuse_level = 0.0
+		_oil_coat = 0.0
+		_apply_lit_visuals()
+	if oil >= OIL_IGNITION and frost <= OIL_FROST_GEL:
+		if lit:
+			_ignite_oil(oil)
+		else:
+			_oil_coat = maxf(_oil_coat, oil)
+		return
+	if charge >= 0.3 and _oil_fuse_left > 0.0:
+		_detonate_oil()
+		return
 	if mat == Mat.WATER or wetness >= 0.5:
 		if lit:
 			Geyser.erupt(city, global_position + Vector3.UP * 0.5, geyser_scale)
@@ -102,18 +124,43 @@ func _on_shot(mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _splas
 		if lit:
 			Geyser.erupt(city, global_position + Vector3.UP * 0.5, 0.35 * geyser_scale)
 	elif temp >= 200.0 or fire >= 0.3 or charge >= 0.3:
-		try_relight()
+		if try_relight() and _oil_coat >= OIL_IGNITION:
+			var coat := _oil_coat
+			_oil_coat = 0.0
+			if charge >= 0.3:
+				_oil_fuse_level = maxf(_oil_fuse_level, coat)
+				_detonate_oil()
+			else:
+				_ignite_oil(coat)
 
 
 func _on_submerged(depth: float, _dt: float) -> void:
 	if lit and depth > submerge_extinguish_depth:
+		if is_instance_valid(city.hazards):
+			city.hazards.ignite(global_position)
 		Geyser.erupt(city, global_position, geyser_scale)
 		lit = false
 		_squall_grace = 0.0
+		_oil_fuse_left = 0.0
+		_oil_fuse_level = 0.0
+		_oil_coat = 0.0
 		_apply_lit_visuals()
 
 
 func _tick_live(dt: float) -> void:
+	if _oil_coat > 0.0:
+		_oil_coat = maxf(_oil_coat - 0.003 * dt, 0.0)
+	if _oil_fuse_left > 0.0:
+		_oil_fuse_left -= dt
+		var flare := 1.0 - clampf(_oil_fuse_left / OIL_FUSE, 0.0, 1.0)
+		if flame_light != null:
+			flame_light.visible = true
+			flame_light.light_energy = _base_light_energy * (1.8 + 2.2 * flare)
+		if embers != null:
+			embers.emitting = true
+			embers.speed_scale = 2.0 + 1.5 * flare
+		if _oil_fuse_left <= 0.0:
+			_detonate_oil()
 	if lit:
 		if _in_unsheltered_blizzard_squall():
 			_squall_grace += dt
@@ -150,9 +197,44 @@ func _tick_live(dt: float) -> void:
 	]
 	for probe: Array in probes:
 		var hit := city.world.raycast(probe[0] as Vector3, probe[1] as Vector3, float(probe[2]))
-		if not hit.is_empty() and MELT_MATS.has(int(hit.get("material", -1))):
-			city.world.add_element_sphere(hit.position as Vector3, heat_radius,
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit.position
+			var hit_mat := int(hit.get("material", -1))
+			var hit_nrm: Vector3 = hit.get("normal", Vector3.UP)
+			var oiled := _oil_fuse_left <= 0.0 and _has_unfrozen_oil(hit_pos - hit_nrm * 0.25)
+			if MELT_MATS.has(hit_mat) or oiled:
+				city.world.add_element_sphere(hit_pos, heat_radius,
+					{"temperature": 700.0, "fire_strength": 0.8}, 0.6, 20.0)
+	if _oil_fuse_left <= 0.0:
+		var under := global_position + Vector3.DOWN * 0.25
+		if _has_unfrozen_oil(under):
+			city.world.add_element_sphere(under, heat_radius,
 				{"temperature": 700.0, "fire_strength": 0.8}, 0.6, 20.0)
+
+
+func _ignite_oil(oil: float) -> void:
+	_oil_fuse_level = maxf(_oil_fuse_level, oil)
+	if _oil_fuse_left <= 0.0:
+		_oil_fuse_left = OIL_FUSE
+
+
+func _detonate_oil() -> void:
+	var level := _oil_fuse_level
+	_oil_fuse_left = 0.0
+	_oil_fuse_level = 0.0
+	_oil_coat = 0.0
+	_apply_lit_visuals()
+	if proxy_mode or depleted or not _world_ready():
+		return
+	var thick := level >= OIL_THICK
+	var radius := OIL_BLAST_THICK if thick else OIL_BLAST_THIN
+	var power := OIL_POWER_THICK if thick else OIL_POWER_THIN
+	city.world.explode(global_position, radius, power, OIL_BLAST_HEAT)
+
+
+func _has_unfrozen_oil(pos: Vector3) -> bool:
+	var chem := city.world.get_chemistry(pos)
+	return float(chem.get("oil", 0.0)) >= OIL_IGNITION and float(chem.get("frost", 0.0)) <= OIL_FROST_GEL
 
 
 func _in_unsheltered_blizzard_squall() -> bool:

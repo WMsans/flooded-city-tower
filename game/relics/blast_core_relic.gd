@@ -50,3 +50,5 @@ func on_impact(shot: Shot, hit: Dictionary) -> void:
 	var point: Vector3 = hit.get("position", Vector3.ZERO)
 	var radius := maxf(SiphonSprayer.STAMP_RADIUS, float(shot.radius) + 0.1)
 	city.world.add_element_sphere(point, radius, OIL_SPLASH, OIL_LIFE, OIL_RATE)
+	if sprayer.player.is_inside_tree() and sprayer.player.get_world_3d() != null:
+		ToyProp.splash_in_radius(sprayer.player.get_world_3d().direct_space_state, point, radius, -1, OIL_SPLASH)

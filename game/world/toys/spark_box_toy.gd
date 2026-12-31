@@ -18,6 +18,7 @@ const STEEL_MATS: Array[int] = [Mat.STEEL, Mat.RUSTED_STEEL]
 
 var _prox_clock := 0.0
 var _water_shock_cd := 0.0
+var _oil_blast_cd := 0.0
 
 
 func _apply_mode() -> void:
@@ -34,9 +35,22 @@ func _deplete() -> void:
 
 
 func _on_shot(mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _splash: bool) -> void:
-	var wetness := float(st.get(&"wetness", st.get("wetness", 0.0)))
-	if (mat == Mat.WATER or wetness >= 0.5) and _world_ready():
+	if not _world_ready():
+		return
+	var oil := ToyProp.shot_oil(mat, st)
+	var frost := ToyProp.chem_field(st, &"frost", 0.0)
+	if oil >= OIL_IGNITION and frost <= OIL_FROST_GEL:
+		if _oil_blast_cd <= 0.0:
+			_oil_blast_cd = OIL_FUSE
+			var thick := oil >= OIL_THICK
+			var radius := OIL_BLAST_THICK if thick else OIL_BLAST_THIN
+			var power := OIL_POWER_THICK if thick else OIL_POWER_THIN
+			city.world.explode(global_position, radius, power, OIL_BLAST_HEAT)
+		return
+	var wetness := ToyProp.chem_field(st, &"wetness", 0.0)
+	if mat == Mat.WATER or wetness >= 0.5:
 		city.world.add_element_sphere(global_position + Vector3.UP * 0.3, water_arc_radius, {"charge": 1.0}, 0.8, 20.0)
+		_energize_nearby_toys(water_arc_radius, water_arc_radius)
 
 
 func _on_submerged(depth: float, _dt: float) -> void:
@@ -48,22 +62,12 @@ func _on_submerged(depth: float, _dt: float) -> void:
 
 func _tick_live(dt: float) -> void:
 	_water_shock_cd = maxf(_water_shock_cd - dt, 0.0)
+	_oil_blast_cd = maxf(_oil_blast_cd - dt, 0.0)
 	_prox_clock -= dt
 	if _prox_clock > 0.0:
 		return
 	_prox_clock = PROX_EVERY
-	var tree := get_tree()
-	if tree != null:
-		for node in tree.get_nodes_in_group(&"rubber_toy"):
-			if node is RubberBumperToy:
-				var pad := node as RubberBumperToy
-				if not pad.depleted and not pad.proxy_mode and pad.global_position.distance_to(global_position) <= rubber_reach:
-					pad.charge(RubberBumperToy.CHARGE_LIFE)
-		for node in tree.get_nodes_in_group(&"fuel_drum_toy"):
-			if node is FuelDrumToy:
-				var drum := node as FuelDrumToy
-				if not drum.depleted and not drum.proxy_mode and drum.global_position.distance_to(global_position) <= fuel_reach:
-					drum.ignite(0.25)
+	_energize_nearby_toys(rubber_reach, fuel_reach)
 	if not _world_ready():
 		return
 	var bx := global_basis.x.normalized()
@@ -79,8 +83,38 @@ func _tick_live(dt: float) -> void:
 	]
 	for probe: Array in probes:
 		var hit := city.world.raycast(probe[0] as Vector3, probe[1] as Vector3, float(probe[2]))
-		if not hit.is_empty() and STEEL_MATS.has(int(hit.get("material", -1))):
-			city.world.add_element_sphere(hit.position as Vector3, 1.1, {"charge": 1.0}, 0.8, 20.0)
+		if not hit.is_empty():
+			var hit_pos: Vector3 = hit.position
+			var hit_mat := int(hit.get("material", -1))
+			var hit_nrm: Vector3 = hit.get("normal", Vector3.UP)
+			var oiled := _oil_blast_cd <= 0.0 and _has_unfrozen_oil(hit_pos - hit_nrm * 0.25)
+			if STEEL_MATS.has(hit_mat) or oiled:
+				city.world.add_element_sphere(hit_pos, 1.1, {"charge": 1.0}, 0.8, 20.0)
+	if _oil_blast_cd <= 0.0:
+		var under := global_position + Vector3.DOWN * 0.25
+		if _has_unfrozen_oil(under):
+			city.world.add_element_sphere(under, 1.1, {"charge": 1.0}, 0.8, 20.0)
+
+
+func _energize_nearby_toys(pad_reach: float, drum_reach: float) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	for node in tree.get_nodes_in_group(&"rubber_toy"):
+		if node is RubberBumperToy:
+			var pad := node as RubberBumperToy
+			if not pad.depleted and not pad.proxy_mode and pad.global_position.distance_to(global_position) <= pad_reach:
+				pad.charge(RubberBumperToy.CHARGE_LIFE)
+	for node in tree.get_nodes_in_group(&"fuel_drum_toy"):
+		if node is FuelDrumToy:
+			var drum := node as FuelDrumToy
+			if not drum.depleted and not drum.proxy_mode and drum.global_position.distance_to(global_position) <= drum_reach:
+				drum.ignite(0.25)
+
+
+func _has_unfrozen_oil(pos: Vector3) -> bool:
+	var chem := city.world.get_chemistry(pos)
+	return float(chem.get("oil", 0.0)) >= OIL_IGNITION and float(chem.get("frost", 0.0)) <= OIL_FROST_GEL
 
 
 func _siphon_payload() -> Dictionary:

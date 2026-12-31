@@ -74,6 +74,9 @@ static func deliver_cone(city: CityWorld, space: PhysicsDirectSpaceState3D, orig
 		var lateral := (to - dir * along).length()
 		if lateral > maxf(0.45, radius * (along / WIDE_COAT_RANGE)):
 			continue
+		if body is ToyProp:
+			(body as ToyProp).receive_shot(mat, state, body.global_position, -dir, Vector3.ZERO, true)
+			continue
 		var chem := body.get(&"chem") as ChemBody
 		if chem != null:
 			chem_fn.call(chem, mat, state)

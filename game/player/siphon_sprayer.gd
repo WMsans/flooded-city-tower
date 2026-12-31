@@ -677,6 +677,7 @@ func _extrude_ribbon(proj: Dictionary, target_pos: Vector3, trailing: float) -> 
 		city.world.build_sphere(from, shot.radius, shot.material)
 		city.built.mark(from, shot.radius)
 		_stamp_state(from, shot.material, shot.state, stamp_r)
+		_splash_toys(from, stamp_r, shot.material, shot.state)
 		_maybe_charge_rubber(city, from, shot.radius, shot.material, shot.state, false)
 	proj.ribbon_from = from
 	proj.ribbon_spent = spent
@@ -727,8 +728,17 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 	var splash_r := maxf(stamp_r, splash_radius)
 	var build_at: Vector3 = hit.position + hit.normal * (radius * 0.5)
 	if col is ToyProp:
-		(col as ToyProp).receive_shot(mat, st, hit.position, hit.normal, vel, splash)
-		if not splash and mat != Mat.WATER and not free:
+		var hit_toy := col as ToyProp
+		hit_toy.receive_shot(mat, st, hit.position, hit.normal, vel, splash)
+		var notify_r := splash_r if splash else stamp_r
+		_splash_toys(hit.position, notify_r, mat, st, hit_toy)
+		if splash or mat == Mat.WATER:
+			var oil_consumed := ToyProp.shot_oil(mat, st) >= ToyProp.OIL_IGNITION \
+				and ToyProp.chem_field(st, &"frost", 0.0) <= ToyProp.OIL_FROST_GEL \
+				and ((hit_toy is BlazingBrazier and (hit_toy as BlazingBrazier).is_lit()) or hit_toy is SparkBoxToy)
+			if not oil_consumed:
+				_stamp_state(hit.position, mat, st, notify_r)
+		elif not free:
 			_refund(mat, st, cost)
 		return &"body"
 	var hit_rubber := false
@@ -742,23 +752,28 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 			_try_steam_geyser(city, hit.position, mat, st, frag.get_chemistry(frag_inside), frag.get_material(frag_inside))
 		if splash:
 			_stamp_state(hit.position, mat, st, splash_r)
+			_splash_toys(hit.position, splash_r, mat, st)
 			_maybe_charge_rubber(city, hit.position, splash_r, mat, st, hit_rubber)
 			_push_rigid(body, vel)
 			return &"fragment" if frag != null else &"body"
 		if frag != null:
 			if mat == Mat.WATER:
 				_stamp_state(hit.position, mat, st, stamp_r)
+				_splash_toys(hit.position, stamp_r, mat, st)
 				_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 				_push_rigid(body, vel)
 				return &"fragment"
 			if veneer:
 				_paint_veneer(city, hit, radius * sqrt(maxf(veneer_scale, 0.0)), mat, st, cost, free)
+				_splash_toys(hit.position, stamp_r, mat, st)
 				_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 				return &"fragment"
 			if _grow_fragment(body, frag, build_at, hit.position, radius, mat, st, cost):
+				_splash_toys(hit.position, stamp_r, mat, st)
 				_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 			return &"fragment"
 		elif mat == Mat.WATER:
+			_splash_toys(hit.position, stamp_r, mat, st)
 			_push_rigid(body, vel)
 		return &"body"
 
@@ -769,14 +784,17 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		_try_steam_geyser(city, hit.position, mat, st, city.world.get_chemistry(world_inside), target_mat)
 		if splash:
 			_stamp_state(hit.position, mat, st, splash_r)
+			_splash_toys(hit.position, splash_r, mat, st)
 			_maybe_charge_rubber(city, hit.position, splash_r, mat, st, hit_rubber)
 			return &"terrain"
 		if mat == Mat.WATER:
 			_stamp_state(hit.position, mat, st, stamp_r)
+			_splash_toys(hit.position, stamp_r, mat, st)
 			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 			return &"terrain"
 		if veneer:
 			_paint_veneer(city, hit, radius * sqrt(maxf(veneer_scale, 0.0)), mat, st, cost, free)
+			_splash_toys(hit.position, stamp_r, mat, st)
 			_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 			return &"terrain"
 		if _overlaps_player_capsule(build_at, radius):
@@ -785,6 +803,7 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		city.world.build_sphere(build_at, radius, mat)
 		city.built.mark(build_at, radius)
 		_stamp_state(hit.position, mat, st, stamp_r)
+		_splash_toys(hit.position, stamp_r, mat, st)
 		_maybe_charge_rubber(city, hit.position, radius, mat, st, hit_rubber)
 		return &"terrain"
 	return &""
@@ -801,14 +820,17 @@ func _paint_veneer(city: CityWorld, hit: Dictionary, paint_r: float, mat: int, s
 
 ## A shot met the sea: what it does there, then the relics' on_impact.
 func _on_flood_impact(point: Vector3, shot: Shot, cost: int, _free: bool) -> void:
-	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer, shot.sinks, shot.splash)
+	_flood_impact(point, shot.material, shot.state, shot.radius, cost, shot.veneer, shot.sinks, shot.splash,
+		shot.splash_radius)
 	relics.emit(&"on_impact", [shot, {"kind": &"water", "position": point, "normal": Vector3.UP, "collider": null,
 		"material": shot.material, "units": cost}])
 
 
 func _flood_impact(point: Vector3, mat: int, st: Dictionary, radius: float, cost: int, veneer: bool, sinks := false,
-		splash := false) -> void:
+		splash := false, splash_radius := SPLASH_STAMP_RADIUS) -> void:
 	player.city.hazards.add(point, mat, st) # liquids leave a zone; anything burning lights a slick
+	var stamp_r := maxf(STAMP_RADIUS, radius + 0.1)
+	_splash_toys(point, maxf(stamp_r, splash_radius) if splash else stamp_r, mat, st)
 	var frosted := float(st.get(&"frost", 0.0)) >= 0.3
 	var in_oiled := mat == Mat.FUEL or float(st.get(&"oil", 0.0)) >= 0.2
 	var in_hot := (not in_oiled) and (float(st.get(&"fire_strength", 0.0)) >= 0.3 \
@@ -1000,6 +1022,15 @@ func _stamp_state(at: Vector3, mat: int, st: Dictionary, radius := STAMP_RADIUS)
 	var values := _element_values(mat, st)
 	if not values.is_empty():
 		player.city.world.add_element_sphere(at, radius, values, STAMP_LIFETIME, STAMP_RATE)
+
+
+func _splash_toys(at: Vector3, radius: float, mat: int, st: Dictionary, exclude: ToyProp = null) -> void:
+	if player == null or not player.is_inside_tree():
+		return
+	var w3d := player.get_world_3d()
+	if w3d == null:
+		return
+	ToyProp.splash_in_radius(w3d.direct_space_state, at, radius, mat, st, exclude)
 
 
 func _maybe_charge_rubber(city: CityWorld, at: Vector3, radius: float, mat: int, st: Dictionary, hit_rubber: bool) -> void:

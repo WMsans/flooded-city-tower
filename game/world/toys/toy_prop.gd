@@ -16,6 +16,15 @@ const DEFAULT_ANGULAR_DAMP := 1.2
 const HOLD_LINEAR_DAMP := 8.0
 const HOLD_ANGULAR_DAMP := 10.0
 const SINK_DESPAWN_DEPTH := 8.0
+const OIL_IGNITION := 0.2 ## matches dk_voxel chem::OIL_IGNITION
+const OIL_THICK := 0.5 ## matches dk_voxel chem::OIL_THICK
+const OIL_FROST_GEL := 0.3 ## matches dk_voxel chem::OIL_FROST_GEL
+const OIL_FUSE := 0.4 ## matches dk_voxel chem::OIL_FUSE
+const OIL_BLAST_THIN := 2.5 ## matches dk_voxel chem::OIL_BLAST_THIN
+const OIL_BLAST_THICK := 4.0 ## matches dk_voxel chem::OIL_BLAST_THICK
+const OIL_POWER_THIN := 3 ## matches dk_voxel chem::OIL_POWER_THIN
+const OIL_POWER_THICK := 4 ## matches dk_voxel chem::OIL_POWER_THICK
+const OIL_BLAST_HEAT := 800.0 ## matches VoxelWorld oil blast heat
 
 @export var max_scoops := 3
 @export var scoop_amount := 16
@@ -152,16 +161,70 @@ func end_hold(drop_vel: Vector3) -> void:
 	sleeping = false
 
 
-## Called by SiphonSprayer when a projectile impacts this toy directly.
+## Called by SiphonSprayer when a projectile impacts or splashes this toy.
 func receive_shot(mat: int, st: Dictionary, hit_pos: Vector3, _hit_normal: Vector3, vel: Vector3, splash: bool) -> void:
 	if proxy_mode or depleted:
 		return
 	if not is_held() and freeze and _terrain_ready:
 		freeze = false
-	sleeping = false
-	if not freeze and vel.length_squared() > 0.0001:
-		apply_central_impulse(vel.normalized() * minf(mass * 0.45, 8.0))
+	if vel.length_squared() > 0.0001:
+		sleeping = false
+		if not freeze:
+			apply_central_impulse(vel.normalized() * minf(mass * 0.45, 8.0))
 	_on_shot(mat, st, hit_pos, vel, splash)
+
+
+## Reads a chemistry field from `st`, accepting either StringName or String keys.
+static func chem_field(st: Dictionary, key: StringName, fallback := 0.0) -> float:
+	return float(st.get(key, st.get(String(key), fallback)))
+
+
+## Effective oil concentration carried by a shot of `mat` and `st`.
+static func shot_oil(mat: int, st: Dictionary) -> float:
+	var oil := chem_field(st, &"oil", 0.0)
+	return 1.0 if mat == Mat.FUEL else oil
+
+
+## True when a shot carries reactive chemistry or liquid/fuel that can affect toys on splash.
+static func has_reactive_chemistry(mat: int, st: Dictionary) -> bool:
+	if mat == Mat.WATER or mat == Mat.FUEL:
+		return true
+	if chem_field(st, &"oil", 0.0) >= OIL_IGNITION:
+		return true
+	if chem_field(st, &"wetness", 0.0) >= 0.5:
+		return true
+	if chem_field(st, &"frost", 0.0) > OIL_FROST_GEL or chem_field(st, &"temperature", 20.0) <= 0.0:
+		return true
+	if chem_field(st, &"temperature", 20.0) >= 200.0 or chem_field(st, &"fire_strength", 0.0) >= 0.3:
+		return true
+	if chem_field(st, &"charge", 0.0) >= 0.3:
+		return true
+	return false
+
+
+## Delivers a chemistry splash at `center` within `radius` to every live ToyProp overlapping the sphere.
+static func splash_in_radius(space: PhysicsDirectSpaceState3D, center: Vector3, radius: float,
+		mat: int, st: Dictionary, exclude: ToyProp = null) -> void:
+	if space == null or radius <= 0.0 or not has_reactive_chemistry(mat, st):
+		return
+	var ball := SphereShape3D.new()
+	ball.radius = radius
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.transform = Transform3D(Basis(), center)
+	q.collision_mask = BODY_LAYER
+	if exclude != null and is_instance_valid(exclude):
+		q.exclude = [exclude.get_rid()]
+	var seen := {}
+	for hit in space.intersect_shape(q, 32):
+		var col: Object = hit.collider
+		if not (col is ToyProp):
+			continue
+		var toy := col as ToyProp
+		if toy == exclude or seen.has(toy) or toy.proxy_mode or toy.depleted or toy.is_queued_for_deletion():
+			continue
+		seen[toy] = true
+		toy.receive_shot(mat, st, center, Vector3.UP, Vector3.ZERO, true)
 
 
 func _apply_mode() -> void:
