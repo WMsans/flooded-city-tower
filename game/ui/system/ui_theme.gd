@@ -101,6 +101,13 @@ static func toast(rim: Color) -> StyleBoxFlat:
 	return box
 
 
+static func keycap() -> StyleBoxFlat:
+	var box := _with_shadow(_box(CREAM, 8, 9.0, 3.0), 0.30, 6, Vector2(0, 3))
+	box.border_color = PAPER_DARK
+	box.border_width_bottom = 3
+	return box
+
+
 static func _button_normal() -> StyleBoxFlat:
 	return _with_shadow(_box(TEAL, 10, 18.0, 10.0), 0.27, 6, Vector2(0, 4))
 

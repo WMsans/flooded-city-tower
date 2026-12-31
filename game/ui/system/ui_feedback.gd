@@ -4,7 +4,7 @@ class_name UiFeedback
 ## the life of the process. Nothing here writes game state: a beat is motion and flash only.
 
 const KINDS: Array[StringName] = [
-	&"hurt", &"dawn_heal", &"siphon", &"spray", &"relic_pickup", &"hover", &"activate", &"locator_ping",
+	&"hurt", &"dawn_heal", &"siphon", &"spray", &"relic_pickup", &"hover", &"activate", &"locator_ping", &"prompt_pop",
 ]
 const PROFILE_DIR := "res://game/ui/system/profiles/"
 const BUTTON_PRESS_SCALE := 0.94
