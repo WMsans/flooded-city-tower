@@ -17,7 +17,7 @@ const LOOK_RANGE := 6.0 ## m from the local camera the open-chest description ap
 const CLOSE_LOOK_RANGE := 2.6 ## m within which the viewing cone widens for close-up inspection
 const LOOK_ANGLE_FAR := deg_to_rad(22.0) ## aiming cone at LOOK_RANGE
 const LOOK_ANGLE_NEAR := deg_to_rad(45.0) ## widened cone at pickup distance
-const OPEN_LABEL_HEIGHT := 1.48 ## m above chest base for relic Title + Blurb
+const OPEN_LABEL_OFFSET := 0.30 ## m above _emblem_pop_y where the bottom-aligned Title + Blurb begins
 const LID_SPRING_K := 260.0
 const LID_SPRING_D := 16.0
 
@@ -210,7 +210,7 @@ func _update_label() -> void:
 		_label.visible = false
 		return
 	_label.modulate = _color
-	_label.position.y = OPEN_LABEL_HEIGHT
+	_label.position.y = _emblem_pop_y + OPEN_LABEL_OFFSET
 	var text := "%s\n%s" % [_title, _blurb]
 	if _label.text != text:
 		_label.text = text

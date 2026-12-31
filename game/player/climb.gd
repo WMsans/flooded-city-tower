@@ -294,6 +294,10 @@ func update_prompts(dt: float, intent: Dictionary, look_pitch: float, from_water
 	if not on_floor:
 		_can_descend = false
 		_descend_hold = 0.0
+	var falling_too_fast := -_player.velocity.y > MAX_CATCH_SPEED
+	if falling_too_fast:
+		_can_grab = false
+		_grab_hold = 0.0
 	_descend_hold = maxf(_descend_hold - dt, 0.0)
 	_grab_hold = maxf(_grab_hold - dt, 0.0)
 	_prompt_cd = maxf(_prompt_cd - dt, 0.0)
@@ -303,7 +307,7 @@ func update_prompts(dt: float, intent: Dictionary, look_pitch: float, from_water
 			_can_descend = true
 			_descend_hold = PROMPT_HYSTERESIS
 		var min_pitch := AIR_LATCH_DOWN_PITCH if allow_down_air else MAX_LATCH_DOWN_PITCH
-		if look_pitch > min_pitch:
+		if not falling_too_fast and look_pitch > min_pitch:
 			var hit := _probe_grab(_forward_flat(), allow_down_air)
 			if not hit.is_empty() and hit.normal.y < _floor_cos() and hit.normal.y >= OVERHANG_MIN_Y:
 				_can_grab = true
