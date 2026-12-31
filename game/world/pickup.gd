@@ -1,8 +1,8 @@
 class_name Pickup
 extends Area3D
 ## One relic chest lying in the city (visible or buried inside diggable SDF terrain):
-## CLOSED -> press [E] once uncovered to spring the lid open and pop out the relic emblem + Title/Blurb;
-## OPEN   -> press [E] again to claim (or walk away to leave a Chaotic bargain);
+## CLOSED -> interact once uncovered to spring the lid open and pop out the relic emblem + Title/Blurb;
+## OPEN   -> interact again to claim (or walk away to leave a Chaotic bargain);
 ## EMPTY  -> stays open in the world as a looted prop, ignored by interact/magnets/locator.
 
 enum State { CLOSED, OPEN, EMPTY }
@@ -13,11 +13,11 @@ const WALL_RADIUS := 0.38 ## horizontal clearance radius when sliding under magn
 const FLOOR_CLEARANCE := 0.02 ## flush resting clearance on top of ground
 const GRAVITY := 24.0 ## m/s^2 fall acceleration when unsupported
 const COVER_CHECK_INTERVAL := 0.15 ## s between voxel lid-clearance checks for buried chests
-const LOOK_RANGE := 6.0 ## m from the local camera the label appears
-const LOOK_ANGLE := deg_to_rad(18.0) ## aiming cone around the local camera
-const PROMPT_RANGE := 2.6 ## m the [E] prompt is shown
-const CLOSED_LABEL_HEIGHT := 1.25 ## m above chest base for "[E] Open"
-const OPEN_LABEL_HEIGHT := 1.95 ## m above chest base for relic Title + Blurb
+const LOOK_RANGE := 6.0 ## m from the local camera the open-chest description appears
+const CLOSE_LOOK_RANGE := 2.6 ## m within which the viewing cone widens for close-up inspection
+const LOOK_ANGLE_FAR := deg_to_rad(22.0) ## aiming cone at LOOK_RANGE
+const LOOK_ANGLE_NEAR := deg_to_rad(45.0) ## widened cone at pickup distance
+const OPEN_LABEL_HEIGHT := 1.48 ## m above chest base for relic Title + Blurb
 const LID_SPRING_K := 260.0
 const LID_SPRING_D := 16.0
 
@@ -188,7 +188,7 @@ func _supported() -> bool:
 func _update_label() -> void:
 	if _label == null:
 		return
-	if state == State.EMPTY or (state == State.CLOSED and _covered):
+	if state != State.OPEN:
 		_label.visible = false
 		return
 	var cam := get_viewport().get_camera_3d()
@@ -196,32 +196,24 @@ func _update_label() -> void:
 		_label.visible = false
 		return
 	var from := cam.global_position
-	var target_h := 0.55 if state == State.CLOSED else _emblem_pop_y
-	var to := global_position + Vector3.UP * target_h
+	var to := global_position + Vector3.UP * _emblem_pop_y
 	var distance := from.distance_to(to)
-	var max_dist := PROMPT_RANGE if state == State.CLOSED else LOOK_RANGE
-	if distance > max_dist:
+	if distance > LOOK_RANGE:
 		_label.visible = false
 		return
 	var forward := -cam.global_transform.basis.z.normalized()
 	var dir := (to - from) / distance if distance > 0.001 else forward
 	var angle := acos(clampf(forward.dot(dir), -1.0, 1.0))
-	if angle > LOOK_ANGLE:
+	var close_t := clampf((distance - CLOSE_LOOK_RANGE) / maxf(LOOK_RANGE - CLOSE_LOOK_RANGE, 0.1), 0.0, 1.0)
+	var max_angle := lerpf(LOOK_ANGLE_NEAR, LOOK_ANGLE_FAR, close_t)
+	if angle > max_angle:
 		_label.visible = false
 		return
-	if state == State.CLOSED:
-		_label.modulate = UiTheme.CREAM
-		_label.position.y = CLOSED_LABEL_HEIGHT
-		if _label.text != "[E] Open":
-			_label.text = "[E] Open"
-	else:
-		_label.modulate = _color
-		_label.position.y = OPEN_LABEL_HEIGHT
-		var text := "%s\n%s" % [_title, _blurb]
-		if distance <= PROMPT_RANGE:
-			text += "  [E]"
-		if _label.text != text:
-			_label.text = text
+	_label.modulate = _color
+	_label.position.y = OPEN_LABEL_HEIGHT
+	var text := "%s\n%s" % [_title, _blurb]
+	if _label.text != text:
+		_label.text = text
 	_label.visible = true
 
 
