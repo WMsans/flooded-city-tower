@@ -47,7 +47,8 @@ Ruled out: reusing the weather Frost/Scorch meters. They empty in about 3 s.
 - Lava and cryo vents keep filling the weather meters as they do now, as well as their own type.
 
 ## Calls made by the builder (correct any of these)
-- Heatwave Scorch stays separate from burn and keeps its rules. It gets a sun icon; burn takes the flame.
+- Heatwave Scorch stays separate from burn and keeps its rules. It gets a sun icon and a lighter amber, because burn takes
+  its current flame and orange-red.
 - Frost damage and weather Frost share one cyan section; each keeps its own recovery speed.
 - Bloody Burn heals fall damage first, then the largest other type. It never heals flood, since nothing helps flood.
 - Colours: fall red, burn orange-red, flood deep blue, shock yellow, poison purple, bruise slate.
