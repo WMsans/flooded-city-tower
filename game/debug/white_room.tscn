@@ -14,7 +14,7 @@ flat_room = true
 
 [node name="Player" parent="." unique_id=730099687 instance=ExtResource("3")]
 
-[node name="Toys" type="Node3D" parent="."]
+[node name="Toys" type="Node3D" parent="." unique_id=238496325]
 
 [node name="Creative" parent="." unique_id=1399823680 instance=ExtResource("4")]
 
