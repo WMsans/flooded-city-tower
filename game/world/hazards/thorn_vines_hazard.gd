@@ -26,6 +26,8 @@ var _entry_cd := {} ## player instance_id -> remaining seconds
 var _vine_mats: Array[StandardMaterial3D] = []
 var _base_albedos: Array[Color] = []
 var _aligned_root: Node3D
+var _hit_shape: CollisionShape3D
+var _area_shape: CollisionShape3D
 
 
 func _init() -> void:
@@ -48,6 +50,7 @@ func _exit_tree() -> void:
 
 func _apply_mode() -> void:
 	super._apply_mode()
+	_apply_surface_alignment()
 	_collect_vine_mats()
 	var live := not proxy_mode and not cleared_flag
 	if _hazard_area != null:
@@ -129,24 +132,23 @@ func _build_visuals() -> void:
 	_aligned_root.add_child(mound)
 
 	# Shapes for hit_body (Layer 6 shots) and hazard_area (Player / Toy overlap)
-	var hit_shape := CollisionShape3D.new()
+	_hit_shape = CollisionShape3D.new()
 	var hit_box := BoxShape3D.new()
 	hit_box.size = EXTENTS
-	hit_shape.shape = hit_box
-	hit_shape.transform = Transform3D(align, align * Vector3(0.0, EXTENTS.y * 0.5, 0.0))
-	hit_body.add_child(hit_shape)
+	_hit_shape.shape = hit_box
+	hit_body.add_child(_hit_shape)
 
 	_hazard_area = Area3D.new()
 	_hazard_area.name = &"HazardArea"
 	_hazard_area.collision_layer = 0
 	_hazard_area.collision_mask = PLAYER_AND_TOY_MASK
 	add_child(_hazard_area)
-	var area_shape := CollisionShape3D.new()
+	_area_shape = CollisionShape3D.new()
 	var area_box := BoxShape3D.new()
 	area_box.size = EXTENTS
-	area_shape.shape = area_box
-	area_shape.transform = Transform3D(align, align * Vector3(0.0, EXTENTS.y * 0.5, 0.0))
-	_hazard_area.add_child(area_shape)
+	_area_shape.shape = area_box
+	_hazard_area.add_child(_area_shape)
+	_apply_surface_alignment()
 
 
 func _tick_live(dt: float) -> void:
@@ -311,6 +313,17 @@ func _collect_vine_mats() -> void:
 				_base_albedos.append(mat.albedo_color)
 		for child in node.get_children():
 			stack.append(child)
+
+
+func _apply_surface_alignment() -> void:
+	var align := _surface_basis()
+	var xform := Transform3D(align, align * Vector3(0.0, EXTENTS.y * 0.5, 0.0))
+	if _aligned_root != null:
+		_aligned_root.transform = Transform3D(align, Vector3.ZERO)
+	if _hit_shape != null:
+		_hit_shape.transform = xform
+	if _area_shape != null:
+		_area_shape.transform = xform
 
 
 func _surface_basis() -> Basis:

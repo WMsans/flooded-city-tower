@@ -16,11 +16,19 @@ const SCOOP_AMOUNT := 16
 var plugged := false
 
 var _tick_clock := 0.0
+var _pipe_root: Node3D
 var _plume: Node3D
+var _hit_shape: CollisionShape3D
+var _siphon_shape: CollisionShape3D
 
 
 func _init() -> void:
 	max_scoops = -1
+
+
+func _apply_mode() -> void:
+	super._apply_mode()
+	_apply_surface_alignment()
 
 
 func _build_visuals() -> void:
@@ -37,10 +45,10 @@ func _build_visuals() -> void:
 	frost_mat.emission_energy_multiplier = 0.65
 	frost_mat.roughness = 0.50
 
-	var pipe_root := Node3D.new()
-	pipe_root.name = &"PipeAligned"
-	pipe_root.transform = Transform3D(align, Vector3.ZERO)
-	visual_root.add_child(pipe_root)
+	_pipe_root = Node3D.new()
+	_pipe_root.name = &"PipeAligned"
+	_pipe_root.transform = Transform3D(align, Vector3.ZERO)
+	visual_root.add_child(_pipe_root)
 
 	var flange := MeshInstance3D.new()
 	var fm := CylinderMesh.new()
@@ -51,7 +59,7 @@ func _build_visuals() -> void:
 	flange.mesh = fm
 	flange.material_override = metal_mat
 	flange.position = Vector3(0.0, 0.11, 0.0)
-	pipe_root.add_child(flange)
+	_pipe_root.add_child(flange)
 
 	var nozzle := MeshInstance3D.new()
 	var nm := CylinderMesh.new()
@@ -62,7 +70,7 @@ func _build_visuals() -> void:
 	nozzle.mesh = nm
 	nozzle.material_override = frost_mat
 	nozzle.position = Vector3(0.0, 0.56, 0.0)
-	pipe_root.add_child(nozzle)
+	_pipe_root.add_child(nozzle)
 
 	# Translucent white mist cone VFX
 	_plume = Node3D.new()
@@ -88,22 +96,21 @@ func _build_visuals() -> void:
 	_plume.add_child(cone)
 
 	# Colliders for HitBody (Layer 6) and SiphonArea (Layer 5)
-	var col := CollisionShape3D.new()
+	_hit_shape = CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
 	cyl.radius = 0.55
 	cyl.height = 1.0
-	col.shape = cyl
-	col.transform = Transform3D(align, align * Vector3(0.0, 0.5, 0.0))
-	hit_body.add_child(col)
+	_hit_shape.shape = cyl
+	hit_body.add_child(_hit_shape)
 
 	if siphon_area != null:
-		var s_col := CollisionShape3D.new()
+		_siphon_shape = CollisionShape3D.new()
 		var s_cyl := CylinderShape3D.new()
 		s_cyl.radius = 0.72
 		s_cyl.height = 1.2
-		s_col.shape = s_cyl
-		s_col.transform = Transform3D(align, align * Vector3(0.0, 0.6, 0.0))
-		siphon_area.add_child(s_col)
+		_siphon_shape.shape = s_cyl
+		siphon_area.add_child(_siphon_shape)
+	_apply_surface_alignment()
 
 
 func _tick_live(dt: float) -> void:
@@ -159,6 +166,19 @@ func _siphon_payload() -> Dictionary:
 		"state": {"temperature": -40.0, "frost": 1.0},
 		"amount": SCOOP_AMOUNT,
 	}
+
+
+func _apply_surface_alignment() -> void:
+	var align := _surface_basis()
+	var base_xf := Transform3D(align, Vector3.ZERO)
+	if _pipe_root != null:
+		_pipe_root.transform = base_xf
+	if _plume != null:
+		_plume.transform = base_xf
+	if _hit_shape != null:
+		_hit_shape.transform = Transform3D(align, align * Vector3(0.0, 0.5, 0.0))
+	if _siphon_shape != null:
+		_siphon_shape.transform = Transform3D(align, align * Vector3(0.0, 0.6, 0.0))
 
 
 func _surface_basis() -> Basis:

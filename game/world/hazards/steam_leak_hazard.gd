@@ -17,11 +17,18 @@ const ICE_PLUG_RADIUS := 0.65
 var plugged := false
 
 var _tick_clock := 0.0
+var _pipe_root: Node3D
 var _jet: Node3D
+var _hit_shape: CollisionShape3D
 
 
 func _init() -> void:
 	max_scoops = 0
+
+
+func _apply_mode() -> void:
+	super._apply_mode()
+	_apply_surface_alignment()
 
 
 func _build_visuals() -> void:
@@ -35,10 +42,10 @@ func _build_visuals() -> void:
 	iron_mat.albedo_color = Color(0.28, 0.28, 0.30)
 	iron_mat.roughness = 0.72
 
-	var pipe_root := Node3D.new()
-	pipe_root.name = &"PipeAligned"
-	pipe_root.transform = Transform3D(align, Vector3.ZERO)
-	visual_root.add_child(pipe_root)
+	_pipe_root = Node3D.new()
+	_pipe_root.name = &"PipeAligned"
+	_pipe_root.transform = Transform3D(align, Vector3.ZERO)
+	visual_root.add_child(_pipe_root)
 
 	var flange := MeshInstance3D.new()
 	var fm := CylinderMesh.new()
@@ -49,7 +56,7 @@ func _build_visuals() -> void:
 	flange.mesh = fm
 	flange.material_override = iron_mat
 	flange.position = Vector3(0.0, 0.10, 0.0)
-	pipe_root.add_child(flange)
+	_pipe_root.add_child(flange)
 
 	var pipe := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
@@ -60,7 +67,7 @@ func _build_visuals() -> void:
 	pipe.mesh = pm
 	pipe.material_override = brass_mat
 	pipe.position = Vector3(0.0, 0.48, 0.0)
-	pipe_root.add_child(pipe)
+	_pipe_root.add_child(pipe)
 
 	# Steam jet plume under Vfx
 	_jet = Node3D.new()
@@ -86,13 +93,13 @@ func _build_visuals() -> void:
 	_jet.add_child(core_cone)
 
 	# HitBody shape on Layer 6
-	var col := CollisionShape3D.new()
+	_hit_shape = CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
 	cyl.radius = 0.5
 	cyl.height = 0.9
-	col.shape = cyl
-	col.transform = Transform3D(align, align * Vector3(0.0, 0.45, 0.0))
-	hit_body.add_child(col)
+	_hit_shape.shape = cyl
+	hit_body.add_child(_hit_shape)
+	_apply_surface_alignment()
 
 
 func _tick_live(dt: float) -> void:
@@ -139,6 +146,17 @@ func _on_shot(_mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _spla
 		if is_instance_valid(city.world):
 			city.world.build_sphere(global_position + surface_normal * ICE_PLUG_OFFSET, ICE_PLUG_RADIUS, Mat.ICE)
 		mark_cleared()
+
+
+func _apply_surface_alignment() -> void:
+	var align := _surface_basis()
+	var base_xf := Transform3D(align, Vector3.ZERO)
+	if _pipe_root != null:
+		_pipe_root.transform = base_xf
+	if _jet != null:
+		_jet.transform = base_xf
+	if _hit_shape != null:
+		_hit_shape.transform = Transform3D(align, align * Vector3(0.0, 0.45, 0.0))
 
 
 func _surface_basis() -> Basis:
