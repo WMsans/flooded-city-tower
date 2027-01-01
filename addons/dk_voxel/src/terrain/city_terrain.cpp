@@ -23,6 +23,7 @@ constexpr float FOUNDATION_CLEAR = 35.0f; // clear water radius around (0, 0) fo
 constexpr float SEA_GAP = 32.5f * S; // macro 2D water gap so worst-case diagonal post-scatter bounds stay >= 28 m apart
 constexpr float FLOAT_GAP = 25.0f * S; // macro 3D gap so post-scatter bounds stay >= 20 m apart
 constexpr float BLDG_FROM = 78.0f * S, BLDG_PITCH = 20.0f * S;
+static_assert(BLDG_PITCH == CityTerrain::TILE_PITCH, "CityTerrain::TILE_PITCH must match BLDG_PITCH");
 constexpr int ATTEMPTS = 64;
 
 constexpr uint32_t SEED_LAYOUT = 101, SEED_SKY = 211, SEED_BED = 701;
@@ -97,9 +98,11 @@ constexpr float BED_TOP_Y = BED + NOISE_BOUND; // highest possible sea bed zero 
 constexpr float LOW_MARGIN = 1.0f;
 constexpr float SOLID_BELOW_Y = BED - NOISE_BOUND - LOW_MARGIN; // provably solid below this
 constexpr float FEATURE_MARGIN = 8.0f; // clearance above the highest layout feature bound
-// Highest possible skyline roof_y + compute_poi_bounds y pad: 14 + 56*t^1.15*peak_scale + 11*peak_scale
-// <= 81 pre-snap at t = peak_scale = 1, snap <= 81*S + 0.5, plus y_pad_hi = 2.5*S.
-constexpr float SKYLINE_TOP_Y = 81.0f * S + 0.5f + 2.5f * S;
+// Highest possible skyline roof_y + compute_poi_bounds y pad + rooftop obstacle headroom:
+// 14 + 56*t^1.15*peak_scale + 11*peak_scale <= 81 pre-snap at t = peak_scale = 1, snap <= 81*S + 0.5,
+// plus y_pad_hi = 2.5*S, plus tallest Family 1-3 primitive (TALL_OVERHUNG_SPIRE = 16.5 m) + margin.
+constexpr float SKYLINE_OBSTACLE_HEADROOM = 20.0f;
+constexpr float SKYLINE_TOP_Y = 81.0f * S + 0.5f + 2.5f * S + SKYLINE_OBSTACLE_HEADROOM;
 // Smooth union can move a zero level further than k/4 metres through a non-metric ellipse field; subtract the full k.
 constexpr float SMOOTH_BOUND_PENALTY = 1.0f;
 
@@ -170,6 +173,23 @@ float snap(float v) { return std::floor(v + 0.5f); }
 
 // Compute world AABB for a yaw-rotated local box, padded for cantilevered/tilted/craggy macro features.
 void compute_poi_bounds(CityPOI &poi) {
+	if (poi.kind == CityPOI::OCEAN_SITE) {
+		if (poi.props.empty()) {
+			poi.bmin = poi.bmax = poi.center;
+		} else {
+			poi.bmin = poi.props[0].bmin;
+			poi.bmax = poi.props[0].bmax;
+			for (size_t i = 1; i < poi.props.size(); i++) {
+				poi.bmin.x = std::min(poi.bmin.x, poi.props[i].bmin.x);
+				poi.bmin.y = std::min(poi.bmin.y, poi.props[i].bmin.y);
+				poi.bmin.z = std::min(poi.bmin.z, poi.props[i].bmin.z);
+				poi.bmax.x = std::max(poi.bmax.x, poi.props[i].bmax.x);
+				poi.bmax.y = std::max(poi.bmax.y, poi.props[i].bmax.y);
+				poi.bmax.z = std::max(poi.bmax.z, poi.props[i].bmax.z);
+			}
+		}
+		return;
+	}
 	const float c = std::fabs(std::cos(poi.yaw)), s = std::fabs(std::sin(poi.yaw));
 	float pad = 0.0f;
 	if (poi.kind == CityPOI::SPIRE) pad = 4.0f * S;
@@ -927,7 +947,7 @@ void eval_poi_macro_probe(Nearest &local, const CityPOI &poi, const Vec3 &p, flo
 
 void scatter_poi_props(CityPOI &poi, uint32_t seed) {
 	poi.props.clear();
-	if (poi.kind == CityPOI::SKYLINE) return;
+	if (poi.kind == CityPOI::SKYLINE || poi.kind == CityPOI::OCEAN_SITE) return;
 	const uint32_t base_s = poi.id ^ (seed * 1664525u + 1013904223u);
 	const float cy = std::cos(poi.yaw), sy = std::sin(poi.yaw);
 	const Vec3 macro_bmin = poi.bmin, macro_bmax = poi.bmax;
@@ -2077,6 +2097,8 @@ void eval_poi_macro_probe(Nearest &local, const CityPOI &poi, const Vec3 &p, flo
 			probe_solid_building(local, lp, -hx, -hz, hx, hz, poi.base_y, poi.roof_y, poi.id, cell, 0.28f, false);
 			break;
 		}
+		case CityPOI::OCEAN_SITE:
+			break; // empty macro SDF; only stamped Family 4 props evaluate
 	}
 }
 
@@ -2156,6 +2178,8 @@ void eval_poi_macro(Nearest &local, const CityPOI &poi, const Vec3 &p) {
 			add_solid_building(local, lp, -hx, -hz, hx, hz, poi.base_y, poi.roof_y, poi.id, 0.28f, false);
 			break;
 		}
+		case CityPOI::OCEAN_SITE:
+			break; // empty macro SDF; only stamped Family 4 props evaluate
 	}
 }
 
@@ -2441,60 +2465,335 @@ bool CityTerrain::lay_out(uint32_t attempt) {
 	return true;
 }
 
-// World-wide noise-driven dense building-triangle field: everywhere `triangle_ridge_field()` rises above
-// the waterline threshold, individual leaning ruined buildings pack at high density (up to ~95%) with
-// heights stepping up toward the ridge peak, forming unique organic mountain-triangles across the entire map.
+// Unified pure, thread-safe, deterministic per-cell (gx, gz) evaluator shared by skyline() and tile_sites().
+// ridge >= 0.48 -> SKYLINE building (+ optional Family 1-3 rooftop/wall-flank primitive + site anchors).
+// ridge <  0.48 -> Open-Ocean landmark (OCEAN_SITE with empty macro SDF + Family 4 primitive, >= 38 m spacing).
+bool CityTerrain::eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *out_sites) const {
+	const uint32_t h = hash3(gx, 0, gz, seed + SEED_SKY);
+	const float cx = (gx + 0.5f) * BLDG_PITCH + (unit(h >> 2) * 2.0f - 1.0f) * 4.5f * S;
+	const float cz = (gz + 0.5f) * BLDG_PITCH + (unit(h >> 10) * 2.0f - 1.0f) * 4.5f * S;
+	const float dist_sq = cx * cx + cz * cz;
+	if (dist_sq < BLDG_FROM * BLDG_FROM) return false;
+	const float dist = std::sqrt(dist_sq);
+
+	// Keep a clean navigable water bay / airspace around every placed macro POI (including below Floating Islands).
+	const float poi_margin = 16.0f * S; // 24.0 m
+	for (const CityPOI &p : pois) {
+		if (cx >= p.bmin.x - poi_margin && cx <= p.bmax.x + poi_margin &&
+				cz >= p.bmin.z - poi_margin && cz <= p.bmax.z + poi_margin) {
+			return false;
+		}
+	}
+
+	// Keep a 24 m-wide arrival lane along starter_pier_yaw from origin to the closest island.
+	{
+		float lane_len = 0.0f;
+		for (const CityPOI &p : pois) {
+			if (p.kind != CityPOI::ISLAND) continue;
+			const float d = std::sqrt(p.center.x * p.center.x + p.center.z * p.center.z);
+			if (lane_len <= 0.0f || d < lane_len) lane_len = d;
+		}
+		if (lane_len > 0.0f) {
+			const float dx = std::cos(starter_pier_yaw);
+			const float dz = std::sin(starter_pier_yaw);
+			const float proj = cx * dx + cz * dz;
+			if (proj >= -12.0f && proj <= lane_len + 12.0f) {
+				const float perp = std::fabs(-cx * dz + cz * dx);
+				if (perp <= 12.0f) return false;
+			}
+		}
+	}
+
+	// Zero-allocation scratch buffers on the fast SDF path (out_sites == nullptr).
+	static thread_local std::vector<CityChestSpot> tl_chests;
+	static thread_local std::vector<CityHazardSite> tl_hazards;
+	static thread_local std::vector<CityToySite> tl_toys;
+	static thread_local std::vector<CityCollapsibleSite> tl_collapsibles;
+	static const std::string k_empty_prefix;
+
+	auto clear_scratch = [&]() {
+		tl_chests.clear();
+		tl_hazards.clear();
+		tl_toys.clear();
+		tl_collapsibles.clear();
+	};
+	auto append_sites = [&](const std::string &dom, bool clear_first) {
+		if (!out_sites) return;
+		if (clear_first) {
+			out_sites->gx = gx;
+			out_sites->gz = gz;
+			out_sites->domain = dom;
+		}
+		const std::string base = "tile_" + std::to_string(gx) + "_" + std::to_string(gz);
+		for (const CityChestSpot &cs : tl_chests) out_sites->chests.push_back(cs);
+		for (const CityHazardSite &hs : tl_hazards) {
+			CityHazardSite copy = hs;
+			copy.id = base + "_h" + std::to_string(out_sites->hazards.size());
+			out_sites->hazards.push_back(std::move(copy));
+		}
+		for (const CityToySite &ts : tl_toys) {
+			CityToySite copy = ts;
+			copy.id = base + "_t" + std::to_string(out_sites->toys.size());
+			out_sites->toys.push_back(std::move(copy));
+		}
+		for (const CityCollapsibleSite &co : tl_collapsibles) {
+			CityCollapsibleSite copy = co;
+			copy.id = base + "_col" + std::to_string(out_sites->collapsibles.size());
+			out_sites->collapsibles.push_back(std::move(copy));
+		}
+	};
+
+	const float ridge = triangle_ridge_field(cx, cz, seed);
+	const uint8_t tier = (dist > 340.0f) ? 3 : ((dist > 220.0f) ? 2 : 1);
+
+	if (ridge >= 0.48f) {
+		// Smooth spawn-basin ramp: keep inner foothills lower (r = 78-165 m) so no mountain spawns
+		// right in the player's face and hides the towering Beacon Spires from spawn.
+		const float spawn_ramp = std::clamp((dist - BLDG_FROM) / (90.0f * S), 0.0f, 1.0f);
+		const float t = std::clamp((ridge - 0.48f) / 0.36f, 0.0f, 1.0f);
+		// Density ramps sharply from 22% at triangle fringes to 96% at mountain peaks.
+		const float prob = (0.22f + 0.74f * std::pow(t, 0.7f)) * (0.35f + 0.65f * spawn_ramp);
+		if (unit(h) > prob) return false;
+
+		CityPOI b;
+		b.kind = CityPOI::SKYLINE;
+		b.center = Vec3(snap(cx), 0.0f, snap(cz));
+		const float w = snap((12.0f + 5.0f * t + 4.0f * unit(h >> 8)) * S);
+		const float d = snap((12.0f + 5.0f * t + 4.0f * unit(h >> 14)) * S);
+		b.size = Vec3(w, 0.0f, d);
+		b.base_y = BED - 4.0f;
+		const float jitter_h = range(h >> 18, -5.0f, 11.0f);
+		const float peak_scale = 0.25f + 0.75f * spawn_ramp;
+		b.roof_y = snap(std::max(12.0f, 14.0f + 56.0f * std::pow(t, 1.15f) * peak_scale + jitter_h * peak_scale) * S);
+		b.size.y = b.roof_y - b.base_y;
+		b.yaw = (unit(h >> 22) * 2.0f - 1.0f) * 0.45f;
+		b.tier = tier;
+		b.id = h;
+		compute_poi_bounds(b);
+
+		// Compute building-local -> world mapping matching add_solid_building().
+		const float py = std::max(b.base_y, 0.0f);
+		Vec3 tilt_axis(0.0f, 1.0f, 0.0f);
+		float tilt_angle = 0.0f;
+		const bool tilted = building_tilt(0.0f, 0.0f, b.id, 0.28f, false, tilt_axis, tilt_angle);
+		auto bldg_to_world = [&](const Vec3 &bp) -> Vec3 {
+			Vec3 lp = bp;
+			if (tilted) {
+				const Vec3 rel = rotate_axis(Vec3(bp.x, bp.y - py, bp.z), tilt_axis, -tilt_angle);
+				lp = Vec3(rel.x, py + rel.y, rel.z);
+			}
+			return obs_yaw_to_world(b.center, b.yaw, lp);
+		};
+		auto bldg_dir_to_world = [&](const Vec3 &bd) -> Vec3 {
+			Vec3 ld = tilted ? rotate_axis(bd, tilt_axis, -tilt_angle) : bd;
+			return obs_yaw_dir(b.yaw, ld);
+		};
+
+		const float inset = std::min(1.8f, std::min(w, d) * 0.16f);
+		const float step_y = b.base_y + (b.roof_y - b.base_y) * 0.65f;
+		const bool has_upper = b.roof_y > step_y + 1.0f;
+		const float roof_hw = has_upper ? (w * 0.5f - inset) : (w * 0.5f);
+		const float roof_hd = has_upper ? (d * 0.5f - inset) : (d * 0.5f);
+		const float min_roof_half = std::min(roof_hw, roof_hd);
+		const float brk = (noise3(0.0f, b.roof_y * 0.16f, 0.0f, b.id + 307u) - 0.22f) * 4.0f;
+		const float roof_top_y = b.roof_y - std::clamp(std::max(0.0f, brk), 0.0f, 3.0f);
+
+		bool stamped_prim = false;
+		bool emitted_prim_chest = false;
+		if ((hash3(gx, 9101, gz, seed) % 100u) < 35u) {
+			const uint32_t ph = hash3(gx, 9109, gz, seed);
+			ObstacleKind kind = (ObstacleKind)(ph % (uint32_t)OCEAN_HIGHWAY_PYLON);
+			Vec3 stamp_pos(0.0f, 0.0f, 0.0f);
+			float stamp_yaw = b.yaw + float((ph >> 6) & 3u) * (PI_F * 0.5f);
+			bool placed_on_flank = false;
+
+			if (kind == EXTERIOR_BUTTRESS || kind == CANTILEVER_UNDERSIDE) {
+				const uint32_t flank = (ph >> 8) & 3u;
+				const float mid_y = std::max(4.0f, step_y * 0.72f);
+				Vec3 local_flank(0.0f, mid_y, d * 0.5f + 1.1f);
+				if (flank == 0u) {
+					local_flank = Vec3(0.0f, mid_y, d * 0.5f + 1.1f);
+					stamp_yaw = b.yaw;
+				} else if (flank == 1u) {
+					local_flank = Vec3(0.0f, mid_y, -(d * 0.5f + 1.1f));
+					stamp_yaw = b.yaw + PI_F;
+				} else if (flank == 2u) {
+					local_flank = Vec3(w * 0.5f + 1.1f, mid_y, 0.0f);
+					stamp_yaw = b.yaw - PI_F * 0.5f;
+				} else {
+					local_flank = Vec3(-(w * 0.5f + 1.1f), mid_y, 0.0f);
+					stamp_yaw = b.yaw + PI_F * 0.5f;
+				}
+				stamp_pos = bldg_to_world(local_flank);
+				placed_on_flank = true;
+			}
+
+			if (!placed_on_flank) {
+				// Double-check rooftop primitive footprint fits cleanly within the building's upper roof.
+				if (obstacle_footprint_half(kind) > min_roof_half - 0.5f) {
+					kind = ENCASED_TOY_CRUST;
+				}
+				if (obstacle_footprint_half(kind) <= min_roof_half - 0.5f) {
+					stamp_pos = bldg_to_world(Vec3(0.0f, roof_top_y, 0.0f));
+					stamped_prim = true;
+				}
+			}
+
+			if (placed_on_flank || stamped_prim) {
+				clear_scratch();
+				stamp_obstacle_primitive(b, -1, kind, stamp_pos, stamp_yaw, tier, ph, k_empty_prefix,
+						tl_chests, tl_hazards, tl_toys, tl_collapsibles);
+				emitted_prim_chest = !tl_chests.empty();
+				append_sites("skyline", true);
+			}
+		}
+
+		if (out_sites) {
+			out_sites->gx = gx;
+			out_sites->gz = gz;
+			out_sites->domain = "skyline";
+			const std::string base = "tile_" + std::to_string(gx) + "_" + std::to_string(gz);
+
+			// Independently roll 0-2 rooftop/wall hazard anchors.
+			const uint32_t n_haz = hash3(gx, 9127, gz, seed) % 3u;
+			for (uint32_t i = 0; i < n_haz; i++) {
+				const uint32_t hh = hash3(gx, 9133 + (int)i * 17, gz, seed);
+				CityHazardSite hs;
+				hs.id = base + "_h" + std::to_string(out_sites->hazards.size());
+				hs.poi_index = -1;
+				if ((hh & 1u) == 0u) {
+					// Rooftop floor hazard anchor (offset toward perimeter when a rooftop primitive occupies center).
+					const float ang = unit(hh >> 8) * 2.0f * PI_F;
+					const float rad = stamped_prim ? (min_roof_half * 0.72f) : (range(hh >> 16, 0.0f, min_roof_half * 0.6f));
+					hs.pos = bldg_to_world(Vec3(std::cos(ang) * rad, roof_top_y + 0.02f, std::sin(ang) * rad));
+					hs.normal = bldg_dir_to_world(Vec3(0.0f, 1.0f, 0.0f));
+					hs.yaw = b.yaw + ang;
+					hs.slot = 2; // floor
+				} else {
+					// Outer wall hazard anchor on lower full-width shell.
+					const uint32_t flank = (hh >> 4) & 3u;
+					const float wy = std::max(4.0f, step_y * (0.35f + 0.35f * unit(hh >> 12)));
+					Vec3 lp(0.0f, wy, d * 0.5f + 0.08f);
+					Vec3 ln(0.0f, 0.0f, 1.0f);
+					float fyaw = b.yaw;
+					if (flank == 1u) {
+						lp = Vec3(0.0f, wy, -(d * 0.5f + 0.08f));
+						ln = Vec3(0.0f, 0.0f, -1.0f);
+						fyaw = b.yaw + PI_F;
+					} else if (flank == 2u) {
+						lp = Vec3(w * 0.5f + 0.08f, wy, 0.0f);
+						ln = Vec3(1.0f, 0.0f, 0.0f);
+						fyaw = b.yaw - PI_F * 0.5f;
+					} else if (flank == 3u) {
+						lp = Vec3(-(w * 0.5f + 0.08f), wy, 0.0f);
+						ln = Vec3(-1.0f, 0.0f, 0.0f);
+						fyaw = b.yaw + PI_F * 0.5f;
+					}
+					hs.pos = bldg_to_world(lp);
+					hs.normal = bldg_dir_to_world(ln);
+					hs.yaw = fyaw;
+					hs.slot = 3; // wall
+				}
+				out_sites->hazards.push_back(std::move(hs));
+			}
+
+			// Independently roll 0-2 rooftop utility toy anchors.
+			const uint32_t n_toy = hash3(gx, 9151, gz, seed) % 3u;
+			for (uint32_t i = 0; i < n_toy; i++) {
+				const uint32_t th = hash3(gx, 9157 + (int)i * 19, gz, seed);
+				const float ang = unit(th >> 8) * 2.0f * PI_F;
+				const float rad = stamped_prim ? (min_roof_half * 0.78f) : range(th >> 16, 1.0f, std::max(1.5f, min_roof_half * 0.65f));
+				CityToySite ts;
+				ts.id = base + "_t" + std::to_string(out_sites->toys.size());
+				ts.pos = bldg_to_world(Vec3(std::cos(ang) * rad, roof_top_y + 0.05f, std::sin(ang) * rad));
+				ts.approach = bldg_dir_to_world(Vec3(-std::cos(ang), 0.0f, -std::sin(ang)));
+				ts.slot = 0; // open
+				out_sites->toys.push_back(std::move(ts));
+			}
+
+			// Sparse (~20%) standalone rooftop chest when no primitive chest was emitted.
+			if (!emitted_prim_chest && (hash3(gx, 9173, gz, seed) % 100u) < 20u) {
+				const uint32_t ch = hash3(gx, 9181, gz, seed);
+				const float ang = unit(ch >> 8) * 2.0f * PI_F;
+				const float rad = stamped_prim ? (min_roof_half * 0.70f) : range(ch >> 16, 0.0f, min_roof_half * 0.45f);
+				CityChestSpot cs;
+				cs.pos = bldg_to_world(Vec3(std::cos(ang) * rad, roof_top_y + 0.02f, std::sin(ang) * rad));
+				cs.tier = tier;
+				cs.buried = false;
+				cs.lock_mode = 0;
+				cs.yaw = b.yaw + ang;
+				cs.poi_index = -1;
+				out_sites->chests.push_back(cs);
+			}
+		}
+
+		if (out_poi) *out_poi = std::move(b);
+		return true;
+	}
+
+	// Open Ocean (ridge < 0.48): sparse Family 4 landmarks spaced via ±1 cell hash priority (>= 46.5 m > 38 m).
+	const uint32_t oh = hash3(gx, 9203, gz, seed);
+	if ((oh % 100u) >= 14u) return false;
+	for (int dz = -1; dz <= 1; dz++) {
+		for (int dx = -1; dx <= 1; dx++) {
+			if (dx == 0 && dz == 0) continue;
+			const int nx = gx + dx, nz = gz + dz;
+			const uint32_t nh = hash3(nx, 9203, nz, seed);
+			if ((nh % 100u) >= 14u) continue;
+			if (nh > oh || (nh == oh && (nx < gx || (nx == gx && nz < gz)))) return false;
+		}
+	}
+
+	static const ObstacleKind ocean_kinds[4] = {
+		OCEAN_HIGHWAY_PYLON, OCEAN_SEA_CAGE, OCEAN_CRANE_GANTRY, OCEAN_SEA_STACK
+	};
+	const uint32_t sh = hash3(gx, 9209, gz, seed);
+	const ObstacleKind kind = ocean_kinds[sh & 3u];
+	const Vec3 pos(snap(cx), 0.0f, snap(cz));
+	const float yaw = unit(sh >> 4) * 2.0f * PI_F;
+
+	CityPOI b;
+	b.kind = CityPOI::OCEAN_SITE;
+	b.center = pos;
+	b.size = Vec3(0.0f, 0.0f, 0.0f);
+	b.base_y = BED;
+	b.roof_y = 0.0f;
+	b.yaw = yaw;
+	b.tier = std::max<uint8_t>(tier, 2);
+	b.id = oh;
+	b.bmin = Vec3(1e9f, 1e9f, 1e9f);
+	b.bmax = Vec3(-1e9f, -1e9f, -1e9f);
+
+	clear_scratch();
+	stamp_obstacle_primitive(b, -1, kind, pos, yaw, b.tier, sh, k_empty_prefix,
+			tl_chests, tl_hazards, tl_toys, tl_collapsibles);
+	compute_poi_bounds(b);
+	append_sites("ocean", true);
+	if (out_poi) *out_poi = std::move(b);
+	return true;
+}
+
+// World-wide noise-driven dense building-triangle field + sparse open-ocean landmarks.
 void CityTerrain::skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const {
 	const int gx0 = (int)std::floor(x0 / BLDG_PITCH) - 2, gx1 = (int)std::floor(x1 / BLDG_PITCH) + 2;
 	const int gz0 = (int)std::floor(z0 / BLDG_PITCH) - 2, gz1 = (int)std::floor(z1 / BLDG_PITCH) + 2;
 	for (int gz = gz0; gz <= gz1; gz++) {
 		for (int gx = gx0; gx <= gx1; gx++) {
-			const uint32_t h = hash3(gx, 0, gz, seed + SEED_SKY);
-			const float cx = (gx + 0.5f) * BLDG_PITCH + (unit(h >> 2) * 2.0f - 1.0f) * 4.5f * S;
-			const float cz = (gz + 0.5f) * BLDG_PITCH + (unit(h >> 10) * 2.0f - 1.0f) * 4.5f * S;
-			const float dist_sq = cx * cx + cz * cz;
-			if (dist_sq < BLDG_FROM * BLDG_FROM) continue;
-			const float dist = std::sqrt(dist_sq);
-			// Smooth spawn-basin ramp: keep inner foothills lower (r = 78-165 m) so no mountain spawns
-			// right in the player's face and hides the towering Beacon Spires from spawn.
-			const float spawn_ramp = std::clamp((dist - BLDG_FROM) / (90.0f * S), 0.0f, 1.0f);
-
-			const float ridge = triangle_ridge_field(cx, cz, seed);
-			if (ridge < 0.48f) continue;
-			const float t = std::clamp((ridge - 0.48f) / 0.36f, 0.0f, 1.0f);
-			// Density ramps sharply from 22% at triangle fringes to 96% at mountain peaks.
-			const float prob = (0.22f + 0.74f * std::pow(t, 0.7f)) * (0.35f + 0.65f * spawn_ramp);
-			if (unit(h) > prob) continue;
-
-			// Keep a clean navigable water bay / airspace around every placed macro POI (including below Floating Islands).
-			const float poi_margin = 16.0f * S;
-			bool near_poi = false;
-			for (const CityPOI &p : pois) {
-				if (cx >= p.bmin.x - poi_margin && cx <= p.bmax.x + poi_margin &&
-						cz >= p.bmin.z - poi_margin && cz <= p.bmax.z + poi_margin) {
-					near_poi = true;
-					break;
-				}
-			}
-			if (near_poi) continue;
-
 			CityPOI b;
-			b.kind = CityPOI::SKYLINE;
-			b.center = Vec3(snap(cx), 0.0f, snap(cz));
-			const float w = snap((12.0f + 5.0f * t + 4.0f * unit(h >> 8)) * S);
-			const float d = snap((12.0f + 5.0f * t + 4.0f * unit(h >> 14)) * S);
-			b.size = Vec3(w, 0.0f, d);
-			b.base_y = BED - 4.0f;
-			const float jitter_h = range(h >> 18, -5.0f, 11.0f);
-			const float peak_scale = 0.25f + 0.75f * spawn_ramp;
-			b.roof_y = snap(std::max(12.0f, 14.0f + 56.0f * std::pow(t, 1.15f) * peak_scale + jitter_h * peak_scale) * S);
-			b.size.y = b.roof_y - b.base_y;
-			b.yaw = (unit(h >> 22) * 2.0f - 1.0f) * 0.45f;
-			b.id = h;
-			compute_poi_bounds(b);
-			out.push_back(b);
+			if (eval_tile_cell(gx, gz, &b, nullptr)) {
+				out.push_back(std::move(b));
+			}
 		}
 	}
+}
+
+CityTerrain::TileSites CityTerrain::tile_sites(int gx, int gz) const {
+	TileSites sites;
+	sites.gx = gx;
+	sites.gz = gz;
+	CityPOI tmp;
+	eval_tile_cell(gx, gz, &tmp, &sites);
+	return sites;
 }
 
 void CityTerrain::near_pois_ptrs(const float lo[2], const float hi[2], std::vector<const CityPOI *> &out,
@@ -3062,7 +3361,7 @@ void CityTerrain::place_natural_obstacles() {
 
 	for (int poi_idx = 0; poi_idx < (int)pois.size(); poi_idx++) {
 		CityPOI &poi = pois[poi_idx];
-		if (poi.kind == CityPOI::SKYLINE) continue;
+		if (poi.kind == CityPOI::SKYLINE || poi.kind == CityPOI::OCEAN_SITE) continue;
 
 		const bool is_anchor = (poi_idx == anchor_idx);
 		const bool is_small = (poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER);

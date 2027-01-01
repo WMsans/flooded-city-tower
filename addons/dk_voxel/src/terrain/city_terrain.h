@@ -54,7 +54,7 @@ struct CityProp {
 };
 
 struct CityPOI {
-	enum Kind : uint8_t { ISLAND, SHIP, WALL, FLOATING_ISLAND, SPIRE, RUIN_CLUSTER, SKYLINE };
+	enum Kind : uint8_t { ISLAND, SHIP, WALL, FLOATING_ISLAND, SPIRE, RUIN_CLUSTER, SKYLINE, OCEAN_SITE };
 	Kind kind = ISLAND;
 	Vec3 center{0, 0, 0};
 	Vec3 size{16, 16, 16}; // local extents (x, y, z) before yaw rotation
@@ -103,6 +103,21 @@ struct CityCollapsibleSite {
 };
 
 struct CityTerrain : Generator {
+	static constexpr float TILE_PITCH = 30.0f; // matches BLDG_PITCH (20.0f * WORLD_SCALE)
+
+	struct TileSites {
+		int gx = 0;
+		int gz = 0;
+		std::string domain; // "skyline" or "ocean"
+		std::vector<CityChestSpot> chests;
+		std::vector<CityHazardSite> hazards;
+		std::vector<CityToySite> toys;
+		std::vector<CityCollapsibleSite> collapsibles;
+		bool empty() const {
+			return chests.empty() && hazards.empty() && toys.empty() && collapsibles.empty();
+		}
+	};
+
 	uint32_t seed = 0;
 	uint64_t instance_id = 0;
 	std::vector<CityPOI> pois; // non-skyline POIs; dense building-triangle ranges are hashed on demand
@@ -129,6 +144,8 @@ struct CityTerrain : Generator {
 	// waterline fender pocket on an island dock or ship hull, and "rubber_high" is the solid CITY_RUBBER voxel of a
 	// high cache on a spire crown or floating island.
 	std::vector<Vec3> feature_points(const std::string &kind) const;
+	// Pure deterministic per-tile sites (chests, hazards, toys, collapsibles) for SKYLINE and open-ocean cells.
+	TileSites tile_sites(int gx, int gz) const;
 
 private:
 	// Thread-local 16 m cell cache of the near POIs and the props that reach the cell, for point queries
@@ -147,6 +164,7 @@ private:
 	void place_natural_obstacles();
 	void place_pedestals();
 	void place_chests();
+	bool eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *out_sites) const;
 	void skyline(float x0, float z0, float x1, float z1, std::vector<CityPOI> &out) const;
 	void near_pois_ptrs(const float lo[2], const float hi[2], std::vector<const CityPOI *> &out,
 			std::vector<CityPOI> &sky_buf) const;

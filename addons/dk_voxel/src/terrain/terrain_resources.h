@@ -69,6 +69,12 @@ public:
 	PackedVector3Array get_spawn_points(const StringName &kind) const;
 	// Structured chest spots: {at: Vector3, tier: StringName, buried: bool, lock_mode: int, yaw: float, tilt: Vector2, poi_index: int}.
 	Array get_chest_spots() const;
+	// Pure deterministic tile sites for (gx, gz): {tile, domain, chests, hazards, toys, collapsibles}, or {} if empty.
+	Dictionary get_tile_sites(int gx, int gz) const;
+	// Deterministic POI-level sites: {hazards, toys, collapsibles}.
+	Dictionary get_poi_sites() const;
+	// Tile grid pitch in metres (matches BLDG_PITCH = 30.0).
+	float get_tile_pitch() const;
 	// Placed feature voxels, not standing points: rubber_pocket (waterline fender) or rubber_high (high cache).
 	PackedVector3Array get_feature_points(const StringName &kind) const;
 	// {aabb, kind (island, ship, wall, floating_island, spire, ruin_cluster), tier, center} for each non-skyline POI.
