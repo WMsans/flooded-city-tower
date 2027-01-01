@@ -32,6 +32,8 @@ const SWIM_DEPTH := 0.20 ## water this far above the chest floats the body (belo
 const MAX_HEALTH := 100.0
 const DEEP := 1.5 ## water this deep breaks a fall
 const NIGHT_WATER := 14.0 ## HP/s lost while swimming in harmful night water
+const REMEDY := 5.0 ## HP/s a wound fades at with its remedy: wet for burns, fire for frost, rubber underfoot for shock
+const ICE_REMEDY := 3.0 ## HP/s a burn fades at near ice or cold: better than nothing, worse than water
 const PICKUP_REACH := 2.2 ## metres from the chest a chest/pickup can be interacted with
 const CARRY_REACH := 2.6 ## metres from the camera a ToyProp can be picked up with Ctrl
 const THROW_SPEED := 14.0 ## m/s along camera aim when a held toy is thrown with Spray
@@ -227,6 +229,23 @@ func hurt(amount: float, type: int) -> void:
 	check_vitality()
 
 
+## HP/s a wound of `type` fades at here and now.
+func recovery_rate(type: int) -> float:
+	match type:
+		Wounds.BURN:
+			if chem.wet > 0.3:
+				return REMEDY
+			if exposure.near_cold():
+				return ICE_REMEDY
+		Wounds.FROST:
+			if exposure.near_fire():
+				return REMEDY
+		Wounds.SHOCK:
+			if exposure.on_rubber():
+				return REMEDY
+	return Wounds.FADE
+
+
 ## Mends wounds (falls first, never flood), keeping the weather's Frost/Scorch exposure intact.
 func heal(amount: float) -> void:
 	if state == DEAD or amount <= 0.0 or wounds.healable() <= 0.0:
@@ -282,6 +301,7 @@ func _physics_process(dt: float) -> void:
 		hurt(NIGHT_WATER * dt, Wounds.FLOOD)
 		if state == DEAD:
 			return
+	wounds.step(dt, recovery_rate) # no health_changed: the HUD polls, and a beat every frame would jitter the bar
 	if climb != null and climb.is_mantling():
 		peak_y = global_position.y
 		climb.step_mantle(dt, intent)

@@ -49,6 +49,7 @@ var _cold_clock := 0.0
 var _by_cold := false
 var _hazard_cold_hold := 0.0
 var _hazard_heat_hold := 0.0
+var _probes := {} ## remedy probe -> [physics frame it is good until, answer]
 
 
 func _physics_process(dt: float) -> void:
@@ -134,6 +135,34 @@ func hold_heat(duration := 0.4) -> void:
 	_hazard_heat_hold = maxf(_hazard_heat_hold, duration)
 
 
+## Whether live fire is near enough to thaw frost wounds.
+func near_fire() -> bool:
+	return _probed(&"fire", func(p: Player) -> bool: return _fire_near(p.global_position, p.city))
+
+
+## Whether live cold is near enough to soothe burns.
+func near_cold() -> bool:
+	return _probed(&"cold", func(p: Player) -> bool: return _cold_near(p.global_position, p.city))
+
+
+## Whether the player stands on or grips rubber.
+func on_rubber() -> bool:
+	return _probed(&"rubber", func(p: Player) -> bool: return int(_footing(p).get("material", -1)) == Mat.RUBBER)
+
+
+## The answer of `look`, looked up again only every PROBE_CHECK seconds.
+func _probed(key: StringName, look: Callable) -> bool:
+	var p := get_parent() as Player
+	if p == null or p.city == null:
+		return false
+	var now := Engine.get_physics_frames()
+	var last: Array = _probes.get(key, [-1, false])
+	if now >= int(last[0]):
+		last = [now + int(PROBE_CHECK * Engine.physics_ticks_per_second), bool(look.call(p))]
+		_probes[key] = last
+	return last[1]
+
+
 ## Clears both exposure meters and cached probe states.
 func clear() -> void:
 	cold = 0.0
@@ -144,6 +173,7 @@ func clear() -> void:
 	_by_cold = false
 	_hazard_cold_hold = 0.0
 	_hazard_heat_hold = 0.0
+	_probes.clear()
 
 
 ## Whether something solid shields the player from the night's wind.

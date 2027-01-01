@@ -1,6 +1,7 @@
 class_name BloodyBurnRelic
 extends Relic
-## Starter-only relic: restores 10 HP every minute while injured, never clears exposure.
+## Starter-only relic: restores 10 HP every minute, falls first, then the largest other wound. Never mends
+## flood wounds or clears exposure.
 
 
 const HEAL_AMOUNT := 10.0
@@ -40,7 +41,7 @@ func on_tick(dt: float) -> void:
 		_clock = 0.0
 		return
 	var p := sprayer.player
-	if p.state == Player.DEAD or p.health >= Player.MAX_HEALTH:
+	if p.state == Player.DEAD or p.wounds.healable() <= 0.0:
 		_clock = 0.0
 		return
 	_clock += dt
