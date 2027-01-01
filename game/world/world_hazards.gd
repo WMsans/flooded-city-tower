@@ -1,0 +1,479 @@
+class_name WorldHazards
+extends Node
+## Manages anchored POI hazards, edit-driven collapsibles, and rolling tile-window streaming
+## (~120 m entry radius, 165 m eviction hysteresis) across SKYLINE and Open-Ocean tiles.
+## Persistent _cleared_ids and _collapsed_ids ensure cleared hazards and collapsed structures
+## never respawn or re-register on tile eviction and re-entry.
+
+const TILE_RADIUS := 4 ## 4 * 30 m = 120 m active entry window around each player
+const EVICT_DIST := 165.0 ## m horizontal hysteresis distance before evicting a tile
+const NEAR := Loot.NEAR ## m from a player within which proxies promote to live instances
+const REACTIVE_SAFE_DIST := 6.0 ## m minimum separation between igniters and explosives/fuel
+const SCAN_INTERVAL := 0.5 ## s (2 Hz)
+const FUEL_VARIANT_CHANCE := 0.35 ## chance a SuspendedLoadHazard rolls the explosive fuel crate
+
+const HAZARD_SCRIPTS := {
+	&"thorn_vines": preload("res://game/world/hazards/thorn_vines_hazard.gd"),
+	&"lava_pool": preload("res://game/world/hazards/lava_pool_hazard.gd"),
+	&"arc_pylon": preload("res://game/world/hazards/arc_pylon_hazard.gd"),
+	&"cryo_vent": preload("res://game/world/hazards/cryo_vent_hazard.gd"),
+	&"oil_seep": preload("res://game/world/hazards/oil_seep_hazard.gd"),
+	&"steam_leak": preload("res://game/world/hazards/steam_leak_hazard.gd"),
+	&"brittle_slab": preload("res://game/world/hazards/brittle_slab_hazard.gd"),
+	&"electrified_grate": preload("res://game/world/hazards/electrified_grate_hazard.gd"),
+	&"suspended_load": preload("res://game/world/hazards/suspended_load_hazard.gd"),
+	&"balance_beam": preload("res://game/world/hazards/balance_beam_hazard.gd"),
+	&"wind_fan": preload("res://game/world/toys/wind_fan_toy.gd"),
+	&"heavy_steel_cap": preload("res://game/world/toys/heavy_steel_cap_toy.gd"),
+	&"pressure_tank": preload("res://game/world/toys/pressure_tank_toy.gd"),
+}
+
+const TOY_KINDS: Array[StringName] = [&"wind_fan", &"heavy_steel_cap", &"pressure_tank"]
+const IGNITER_KINDS: Array[StringName] = [&"lava_pool", &"arc_pylon", &"electrified_grate", &"brazier", &"spark_box"]
+const EXPLOSIVE_KINDS: Array[StringName] = [&"oil_seep", &"pressure_tank", &"fuel_drum"]
+
+const SLOT_POOLS := {
+	&"pit_cap": [&"heavy_steel_cap"],
+	&"den_interior": [&"wind_fan", &"lava_pool", &"arc_pylon", &"thorn_vines", &"pressure_tank"],
+	&"wall": [&"thorn_vines", &"cryo_vent", &"steam_leak", &"electrified_grate"],
+	&"bridge_gap": [&"brittle_slab", &"balance_beam"],
+	&"overhang": [&"suspended_load"],
+	&"floor": [
+		&"lava_pool",
+		&"arc_pylon",
+		&"cryo_vent",
+		&"oil_seep",
+		&"steam_leak",
+		&"electrified_grate",
+		&"thorn_vines",
+		&"wind_fan",
+		&"pressure_tank",
+		&"heavy_steel_cap",
+	],
+	&"ocean_deck": [
+		&"oil_seep",
+		&"arc_pylon",
+		&"steam_leak",
+		&"cryo_vent",
+		&"electrified_grate",
+		&"thorn_vines",
+		&"lava_pool",
+		&"wind_fan",
+		&"pressure_tank",
+	],
+}
+
+@export var city: CityWorld
+
+var _proxy_root: Node3D
+var _live_root: Node3D
+var _poi_entries: Dictionary = {} ## StringName site_id -> Dictionary entry
+var _loaded_tiles: Dictionary = {} ## Vector2i -> {entries: Array[Dictionary], collapsibles: Array[StringName]}
+var _cleared_ids: Dictionary = {} ## StringName -> true (persists across eviction/re-entry)
+var _collapsed_ids: Dictionary = {} ## StringName -> true (persists across eviction/re-entry)
+var _reactive_sites: Dictionary = {} ## StringName -> {at: Vector3, kind: StringName, fuel_variant: bool}
+var _clock := 0.0
+
+
+func _ready() -> void:
+	pass # the city calls lay() once its seed is set
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(city) and is_instance_valid(city.world):
+		if city.world.terrain_detached.is_connected(_on_terrain_detached):
+			city.world.terrain_detached.disconnect(_on_terrain_detached)
+
+
+func _ensure_roots() -> void:
+	if _proxy_root == null or not is_instance_valid(_proxy_root):
+		_proxy_root = Node3D.new()
+		_proxy_root.name = &"Proxies"
+		add_child(_proxy_root)
+	if _live_root == null or not is_instance_valid(_live_root):
+		_live_root = Node3D.new()
+		_live_root.name = &"Live"
+		add_child(_live_root)
+
+
+## Clears all existing proxies, live nodes, tiles, and persistence maps, then loads POI hazards & collapsibles.
+func lay() -> void:
+	_ensure_roots()
+	for child in _proxy_root.get_children():
+		child.free()
+	for child in _live_root.get_children():
+		child.free()
+	_poi_entries.clear()
+	_loaded_tiles.clear()
+	_cleared_ids.clear()
+	_collapsed_ids.clear()
+	_reactive_sites.clear()
+	_clock = 0.0
+
+	if city == null or city.generator == null or city.world == null:
+		return
+	if not city.world.terrain_detached.is_connected(_on_terrain_detached):
+		city.world.terrain_detached.connect(_on_terrain_detached)
+	city.world.clear_collapsibles()
+
+	var poi_sites: Dictionary = city.generator.get_poi_sites()
+	for c_v in poi_sites.get("collapsibles", []):
+		var c: Dictionary = c_v
+		var cid: StringName = c.get("id", &"")
+		if cid == &"" or _collapsed_ids.has(cid):
+			continue
+		city.world.register_collapsible(
+			cid,
+			c.get("support_aabb", AABB()),
+			c.get("upper_aabb", AABB()),
+			float(c.get("threshold", 0.10))
+		)
+
+	for h_v in poi_sites.get("hazards", []):
+		var h: Dictionary = h_v
+		var entry := _make_entry(h, Vector2i.ZERO, false)
+		if entry.is_empty():
+			continue
+		var sid: StringName = entry.id
+		_poi_entries[sid] = entry
+		_track_reactive(entry)
+		_spawn_proxy(entry)
+
+
+## True when `tile` is currently loaded in this manager's rolling window.
+func is_tile_loaded(tile: Vector2i) -> bool:
+	return _loaded_tiles.has(tile)
+
+
+## True when placing `kind` at `pos` stays at least `min_dist` m away from incompatible active hazards.
+func is_position_reactive_safe(kind: StringName, pos: Vector3, min_dist := REACTIVE_SAFE_DIST) -> bool:
+	var is_ign := is_igniter(kind)
+	var is_exp := is_explosive(kind)
+	if not is_ign and not is_exp:
+		return true
+	var min_sq := min_dist * min_dist
+	for sid in _reactive_sites:
+		if _cleared_ids.has(sid):
+			continue
+		var rec: Dictionary = _reactive_sites[sid]
+		var rkind: StringName = rec.kind
+		var rpos: Vector3 = rec.at
+		var conflict := (is_ign and (is_explosive(rkind) or bool(rec.fuel_variant))) \
+			or (is_exp and is_igniter(rkind))
+		if conflict and pos.distance_squared_to(rpos) < min_sq:
+			return false
+	return true
+
+
+static func is_igniter(kind: StringName) -> bool:
+	return IGNITER_KINDS.has(kind)
+
+
+static func is_explosive(kind: StringName) -> bool:
+	return EXPLOSIVE_KINDS.has(kind)
+
+
+static func _is_toy_kind(kind: StringName) -> bool:
+	return TOY_KINDS.has(kind)
+
+
+func _on_terrain_detached(_fragment: VoxelFragment, _edit_center: Vector3, collapsible_id: StringName) -> void:
+	if collapsible_id != &"":
+		_collapsed_ids[collapsible_id] = true
+
+
+func _on_hazard_cleared(site_id: StringName) -> void:
+	if site_id == &"":
+		return
+	_cleared_ids[site_id] = true
+	_reactive_sites.erase(site_id)
+
+
+func _on_toy_exiting(site_id: StringName, toy: ToyProp) -> void:
+	if is_instance_valid(toy) and toy.depleted:
+		_cleared_ids[site_id] = true
+		_reactive_sites.erase(site_id)
+
+
+func _process(dt: float) -> void:
+	_clock += dt
+	if _clock < SCAN_INTERVAL:
+		return
+	_clock = 0.0
+	if city == null or city.generator == null or city.world == null:
+		return
+	var players := get_tree().get_nodes_in_group(&"player")
+	if players.is_empty():
+		return
+	var pitch := city.generator.get_tile_pitch()
+	if pitch <= 0.0:
+		return
+
+	var player_positions: Array[Vector3] = []
+	for node in players:
+		if node is Node3D and is_instance_valid(node):
+			player_positions.append((node as Node3D).global_position)
+	if player_positions.is_empty():
+		return
+
+	_stream_tiles(player_positions, pitch)
+	_promote_entries(_poi_entries.values(), player_positions)
+	for tile_data_v in _loaded_tiles.values():
+		var tile_data: Dictionary = tile_data_v
+		_promote_entries(tile_data.entries, player_positions)
+
+
+func _stream_tiles(player_positions: Array[Vector3], pitch: float) -> void:
+	var enter_dist := float(TILE_RADIUS) * pitch + pitch * 0.5
+	var enter_sq := enter_dist * enter_dist
+	var evict_sq := EVICT_DIST * EVICT_DIST
+
+	# Enter new tiles inside the active window around each player.
+	for p in player_positions:
+		var base_gx := int(floor(p.x / pitch))
+		var base_gz := int(floor(p.z / pitch))
+		var p_xz := Vector2(p.x, p.z)
+		for dx in range(-TILE_RADIUS, TILE_RADIUS + 1):
+			for dz in range(-TILE_RADIUS, TILE_RADIUS + 1):
+				var tile := Vector2i(base_gx + dx, base_gz + dz)
+				if _loaded_tiles.has(tile):
+					continue
+				var ctr := Vector2((float(tile.x) + 0.5) * pitch, (float(tile.y) + 0.5) * pitch)
+				if p_xz.distance_squared_to(ctr) > enter_sq:
+					continue
+				_enter_tile(tile)
+
+	# Evict tiles strictly outside EVICT_DIST from every player.
+	var to_evict: Array[Vector2i] = []
+	for tile_v in _loaded_tiles:
+		var tile: Vector2i = tile_v
+		var ctr := Vector2((float(tile.x) + 0.5) * pitch, (float(tile.y) + 0.5) * pitch)
+		var keep := false
+		for p in player_positions:
+			if Vector2(p.x, p.z).distance_squared_to(ctr) <= evict_sq:
+				keep = true
+				break
+		if not keep:
+			to_evict.append(tile)
+	for tile in to_evict:
+		_evict_tile(tile)
+
+
+func _enter_tile(tile: Vector2i) -> void:
+	var sites: Dictionary = city.generator.get_tile_sites(tile.x, tile.y)
+	var entries: Array[Dictionary] = []
+	var collapsibles: Array[StringName] = []
+	if not sites.is_empty():
+		for c_v in sites.get("collapsibles", []):
+			var c: Dictionary = c_v
+			var cid: StringName = c.get("id", &"")
+			if cid == &"" or _collapsed_ids.has(cid):
+				continue
+			city.world.register_collapsible(
+				cid,
+				c.get("support_aabb", AABB()),
+				c.get("upper_aabb", AABB()),
+				float(c.get("threshold", 0.10))
+			)
+			collapsibles.append(cid)
+		for h_v in sites.get("hazards", []):
+			var h: Dictionary = h_v
+			var sid: StringName = h.get("id", &"")
+			if sid == &"" or _cleared_ids.has(sid):
+				continue
+			var entry := _make_entry(h, tile, true)
+			if entry.is_empty():
+				continue
+			entries.append(entry)
+			_track_reactive(entry)
+			_spawn_proxy(entry)
+	_loaded_tiles[tile] = {"entries": entries, "collapsibles": collapsibles}
+
+
+func _evict_tile(tile: Vector2i) -> void:
+	var tile_data: Dictionary = _loaded_tiles.get(tile, {})
+	for cid_v in tile_data.get("collapsibles", []):
+		var cid: StringName = cid_v
+		city.world.unregister_collapsible(cid)
+	for entry_v in tile_data.get("entries", []):
+		var entry: Dictionary = entry_v
+		var sid: StringName = entry.id
+		var live: Variant = entry.get("live")
+		if live != null and is_instance_valid(live):
+			if live is ToyProp and (live as ToyProp).depleted:
+				_cleared_ids[sid] = true
+			elif live is WorldHazard and (live as WorldHazard).cleared_flag:
+				_cleared_ids[sid] = true
+			(live as Node).free()
+		entry["live"] = null
+		var proxy: Variant = entry.get("proxy")
+		if proxy != null and is_instance_valid(proxy):
+			(proxy as Node).free()
+		entry["proxy"] = null
+		_reactive_sites.erase(sid)
+	_loaded_tiles.erase(tile)
+
+
+func _make_entry(h: Dictionary, tile: Vector2i, is_tile: bool) -> Dictionary:
+	var sid: StringName = h.get("id", &"")
+	if sid == &"" or _cleared_ids.has(sid):
+		return {}
+	var slot: StringName = h.get("slot", &"floor")
+	var at: Vector3 = h.get("at", Vector3.ZERO)
+	var normal: Vector3 = h.get("normal", Vector3.UP)
+	var yaw := float(h.get("yaw", 0.0))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(hash([city.generator.seed, sid, slot]))
+
+	var pool: Array = SLOT_POOLS.get(slot, SLOT_POOLS[&"floor"])
+	if pool.is_empty():
+		return {}
+	var kind := _pick_safe_kind(pool, at, rng)
+	if kind == &"" or not HAZARD_SCRIPTS.has(kind):
+		return {}
+
+	var fuel_variant := false
+	if kind == &"suspended_load" and rng.randf() < FUEL_VARIANT_CHANCE:
+		# Avoid spawning a suspended fuel crate directly above an igniter.
+		if is_position_reactive_safe(&"fuel_drum", at) \
+				and is_position_reactive_safe(&"fuel_drum", at + Vector3.UP * SuspendedLoadHazard.CRATE_Y):
+			fuel_variant = true
+
+	return {
+		"id": sid,
+		"kind": kind,
+		"slot": slot,
+		"at": at,
+		"normal": normal,
+		"yaw": yaw,
+		"fuel_variant": fuel_variant,
+		"is_toy": _is_toy_kind(kind),
+		"tile": tile,
+		"is_tile": is_tile,
+		"proxy": null,
+		"live": null,
+	}
+
+
+func _pick_safe_kind(pool: Array, at: Vector3, rng: RandomNumberGenerator) -> StringName:
+	var start := rng.randi() % pool.size()
+	for offset in pool.size():
+		var candidate: StringName = pool[(start + offset) % pool.size()]
+		if is_position_reactive_safe(candidate, at):
+			return candidate
+	return &""
+
+
+func _track_reactive(entry: Dictionary) -> void:
+	var kind: StringName = entry.kind
+	var fuel_variant := bool(entry.fuel_variant)
+	if is_igniter(kind) or is_explosive(kind) or fuel_variant:
+		_reactive_sites[entry.id] = {
+			"at": entry.at,
+			"kind": kind,
+			"fuel_variant": fuel_variant,
+		}
+
+
+func _spawn_proxy(entry: Dictionary) -> void:
+	_ensure_roots()
+	var kind: StringName = entry.kind
+	var script_cls: GDScript = HAZARD_SCRIPTS.get(kind) as GDScript
+	if script_cls == null:
+		return
+	var node: Node3D = script_cls.new() as Node3D
+	if node == null:
+		return
+	var at: Vector3 = entry.at
+	node.position = at
+	if entry.is_toy:
+		var yaw := float(entry.yaw)
+		node.rotation = Vector3(0.0, yaw, 0.0)
+		var approach := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		(node as ToyProp).setup(city, approach, true)
+		_proxy_root.add_child(node)
+		_set_visibility_range(node, WorldHazard.PROXY_RANGE, WorldHazard.PROXY_MARGIN)
+	else:
+		if kind == &"suspended_load" and entry.fuel_variant:
+			(node as SuspendedLoadHazard).set_fuel_variant(true)
+		(node as WorldHazard).setup(city, entry.id, entry.normal, float(entry.yaw), true)
+		_proxy_root.add_child(node)
+	entry["proxy"] = node
+
+
+func _promote_entries(entries: Array, player_positions: Array[Vector3]) -> void:
+	var near_sq := NEAR * NEAR
+	for entry_v in entries:
+		var entry: Dictionary = entry_v
+		var sid: StringName = entry.id
+		if _cleared_ids.has(sid):
+			_free_proxy(entry)
+			continue
+		var live: Variant = entry.get("live")
+		if live != null and is_instance_valid(live):
+			continue
+		entry["live"] = null
+		var at: Vector3 = entry.at
+		var in_range := false
+		for p in player_positions:
+			if p.distance_squared_to(at) < near_sq:
+				in_range = true
+				break
+		if not in_range:
+			continue
+		if not city.world.is_area_ready(AABB(at - Vector3(2.0, 2.0, 2.0), Vector3(4.0, 4.0, 4.0)), true):
+			continue
+		_spawn_live(entry)
+
+
+func _spawn_live(entry: Dictionary) -> void:
+	_ensure_roots()
+	_free_proxy(entry)
+	var kind: StringName = entry.kind
+	var script_cls: GDScript = HAZARD_SCRIPTS.get(kind) as GDScript
+	if script_cls == null:
+		return
+	var node: Node3D = script_cls.new() as Node3D
+	if node == null:
+		return
+	var sid: StringName = entry.id
+	var at: Vector3 = entry.at
+	if entry.is_toy:
+		var yaw := float(entry.yaw)
+		node.position = at + Vector3.UP * 0.12
+		node.rotation = Vector3(0.0, yaw, 0.0)
+		var approach := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		var toy := node as ToyProp
+		toy.setup(city, approach, false)
+		toy.tree_exiting.connect(_on_toy_exiting.bind(sid, toy))
+		_live_root.add_child(toy)
+		entry["live"] = toy
+	else:
+		node.position = at
+		var haz := node as WorldHazard
+		if kind == &"suspended_load" and entry.fuel_variant:
+			(haz as SuspendedLoadHazard).set_fuel_variant(true)
+		haz.setup(city, sid, entry.normal, float(entry.yaw), false)
+		haz.cleared.connect(_on_hazard_cleared)
+		_live_root.add_child(haz)
+		entry["live"] = haz
+
+
+func _free_proxy(entry: Dictionary) -> void:
+	var proxy: Variant = entry.get("proxy")
+	if proxy != null and is_instance_valid(proxy):
+		(proxy as Node).free()
+	entry["proxy"] = null
+
+
+static func _set_visibility_range(root: Node, dist: float, margin: float) -> void:
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is GeometryInstance3D:
+			var gi := n as GeometryInstance3D
+			gi.visibility_range_end = dist
+			gi.visibility_range_end_margin = margin
+		for c in n.get_children():
+			stack.append(c)

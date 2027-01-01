@@ -10,11 +10,19 @@ const SCENES := {
 	&"cryo_tank": preload("res://game/world/toys/cryo_tank_toy.tscn"),
 	&"spark_box": preload("res://game/world/toys/spark_box_toy.tscn"),
 }
+const SCRIPTS := {
+	&"wind_fan": preload("res://game/world/toys/wind_fan_toy.gd"),
+	&"pressure_tank": preload("res://game/world/toys/pressure_tank_toy.gd"),
+	&"heavy_steel_cap": preload("res://game/world/toys/heavy_steel_cap_toy.gd"),
+}
+const TILE_RADIUS := 4 ## 4 * 30 m = 120 m rolling entry window for SKYLINE & Open-Ocean toys
+const EVICT_DIST := 165.0 ## m horizontal eviction hysteresis
 const PROXY_RANGE := 85.0
 const PROXY_MARGIN := 15.0
 const MIN_SPACING := 4.0 ## m horizontal between any two toys
 const CHEST_SPACING := 2.5 ## m 3D between any toy and any chest spot
-const REACTIVE_SAFE_DIST := 10.0 ## m 3D separating fuel_drum from brazier, spark_box, or hot/charged Landmarks
+const REACTIVE_SAFE_DIST := 10.0 ## m 3D separating fuel_drum/pressure_tank from brazier, spark_box, or hot/charged Landmarks
+const HAZARD_SAFE_DIST := 6.0 ## m 3D cross-system anti-self-detonation distance vs WorldHazards
 const TIMBER_CHEST_SPACING := 5.0 ## m horizontal separating brazier from chests sitting on Mat.TIMBER
 const INNER_PROBE_RADIUS := 0.75 ## m inner horizontal probe ring for reactive footing-material checks
 const MATERIAL_PROBE_RADIUS := 1.5 ## m horizontal ring radius for reactive footing-material checks
@@ -45,39 +53,72 @@ const POOLS := {
 		{"kind": &"spark_box", "w": 7},
 	],
 	&"ship": [
-		{"kind": &"fuel_drum", "w": 40},
-		{"kind": &"rubber_pad", "w": 30},
-		{"kind": &"spark_box", "w": 20},
-		{"kind": &"cryo_tank", "w": 10},
+		{"kind": &"fuel_drum", "w": 32},
+		{"kind": &"rubber_pad", "w": 24},
+		{"kind": &"spark_box", "w": 16},
+		{"kind": &"cryo_tank", "w": 8},
+		{"kind": &"wind_fan", "w": 10},
+		{"kind": &"pressure_tank", "w": 10},
 	],
 	&"ruin_cluster": [
-		{"kind": &"fuel_drum", "w": 25},
-		{"kind": &"rubber_pad", "w": 25},
-		{"kind": &"spark_box", "w": 20},
-		{"kind": &"brazier", "w": 15},
-		{"kind": &"cryo_tank", "w": 15},
+		{"kind": &"fuel_drum", "w": 20},
+		{"kind": &"rubber_pad", "w": 20},
+		{"kind": &"spark_box", "w": 16},
+		{"kind": &"brazier", "w": 12},
+		{"kind": &"cryo_tank", "w": 12},
+		{"kind": &"wind_fan", "w": 10},
+		{"kind": &"pressure_tank", "w": 10},
 	],
 	&"wall": [
-		{"kind": &"cryo_tank", "w": 30},
-		{"kind": &"brazier", "w": 25},
-		{"kind": &"fuel_drum", "w": 25},
-		{"kind": &"rubber_pad", "w": 20},
+		{"kind": &"cryo_tank", "w": 24},
+		{"kind": &"brazier", "w": 20},
+		{"kind": &"fuel_drum", "w": 20},
+		{"kind": &"rubber_pad", "w": 16},
+		{"kind": &"wind_fan", "w": 10},
+		{"kind": &"pressure_tank", "w": 10},
 	],
 	&"floating_island": [
-		{"kind": &"rubber_pad", "w": 35},
-		{"kind": &"spark_box", "w": 25},
-		{"kind": &"fuel_drum", "w": 20},
-		{"kind": &"cryo_tank", "w": 20},
+		{"kind": &"rubber_pad", "w": 28},
+		{"kind": &"spark_box", "w": 20},
+		{"kind": &"fuel_drum", "w": 16},
+		{"kind": &"cryo_tank", "w": 16},
+		{"kind": &"wind_fan", "w": 10},
+		{"kind": &"pressure_tank", "w": 10},
 	],
 	&"spire": [
-		{"kind": &"rubber_pad", "w": 40},
-		{"kind": &"cryo_tank", "w": 30},
-		{"kind": &"spark_box", "w": 20},
-		{"kind": &"fuel_drum", "w": 10},
+		{"kind": &"rubber_pad", "w": 30},
+		{"kind": &"cryo_tank", "w": 24},
+		{"kind": &"spark_box", "w": 16},
+		{"kind": &"fuel_drum", "w": 8},
+		{"kind": &"wind_fan", "w": 12},
+		{"kind": &"pressure_tank", "w": 10},
 	],
 }
 
+const TILE_OPEN_POOL := [
+	{"kind": &"brazier", "w": 14},
+	{"kind": &"fuel_drum", "w": 16},
+	{"kind": &"rubber_pad", "w": 18},
+	{"kind": &"cryo_tank", "w": 12},
+	{"kind": &"spark_box", "w": 10},
+	{"kind": &"wind_fan", "w": 12},
+	{"kind": &"pressure_tank", "w": 10},
+	{"kind": &"heavy_steel_cap", "w": 8},
+]
+
+const TILE_ENCASED_POOL := [
+	{"kind": &"fuel_drum", "w": 22},
+	{"kind": &"rubber_pad", "w": 20},
+	{"kind": &"cryo_tank", "w": 18},
+	{"kind": &"spark_box", "w": 14},
+	{"kind": &"wind_fan", "w": 14},
+	{"kind": &"pressure_tank", "w": 12},
+]
+
 var _proxies := {} ## int plan index -> ToyProp distant proxy
+var _depleted_ids := {} ## StringName site_id -> true (persists across tile eviction/re-entry)
+var _loaded_tiles := {} ## Vector2i -> Array[StringName] toy site_ids loaded for that tile
+var _tile_entries := {} ## StringName site_id -> Dictionary toy entry
 var _proxy_root: Node3D
 var _proxy_clock := 0.0
 
@@ -94,6 +135,9 @@ func lay() -> void:
 		if child != _proxy_root:
 			child.free()
 	_proxies.clear()
+	_depleted_ids.clear()
+	_loaded_tiles.clear()
+	_tile_entries.clear()
 	spawned = 0
 	plan = deal(city.generator)
 	_waiting.assign(range(plan.size()))
@@ -102,14 +146,30 @@ func lay() -> void:
 		e["idx"] = i
 		plan[i] = e
 		var kind: StringName = e.kind
-		if not SCENES.has(kind):
+		var proxy := _instantiate_kind(kind)
+		if proxy == null:
 			continue
-		var proxy := (SCENES[kind] as PackedScene).instantiate() as ToyProp
 		proxy.position = e.at
 		proxy.setup(city, e.get("approach", Vector3.FORWARD), true)
 		_set_visibility_range(proxy)
 		_proxy_root.add_child(proxy)
 		_proxies[i] = proxy
+
+
+static func _instantiate_kind(kind: StringName) -> ToyProp:
+	if SCENES.has(kind):
+		return (SCENES[kind] as PackedScene).instantiate() as ToyProp
+	if SCRIPTS.has(kind):
+		return (SCRIPTS[kind] as GDScript).new() as ToyProp
+	return null
+
+
+static func _is_explosive_kind(kind: StringName) -> bool:
+	return kind == &"fuel_drum" or kind == &"pressure_tank"
+
+
+static func _is_igniter_kind(kind: StringName) -> bool:
+	return kind == &"brazier" or kind == &"spark_box"
 
 
 func _ensure_proxy_root() -> void:
@@ -179,7 +239,7 @@ static func is_footing_safe_for(g: CityTerrainGenerator, kind: StringName, p: Ve
 			return _is_upper_walls_clear(g, p, SPARK_FORBIDDEN)
 		&"brazier":
 			return _is_upper_walls_clear(g, p, BRAZIER_FORBIDDEN)
-		&"fuel_drum":
+		&"fuel_drum", &"pressure_tank":
 			return _is_footing_ring_clear(g, p, FUEL_FORBIDDEN)
 		_:
 			return true
@@ -425,10 +485,10 @@ static func _is_spaced_ok(kind: StringName, p: Vector3, placed: Array[Dictionary
 		if Vector2(p.x - q.x, p.z - q.z).length() < MIN_SPACING:
 			return false
 		var q_kind: StringName = e.kind
-		if kind == &"fuel_drum" and (q_kind == &"brazier" or q_kind == &"spark_box"):
+		if _is_explosive_kind(kind) and _is_igniter_kind(q_kind):
 			if p.distance_to(q) < REACTIVE_SAFE_DIST:
 				return false
-		elif (kind == &"brazier" or kind == &"spark_box") and q_kind == &"fuel_drum":
+		elif _is_igniter_kind(kind) and _is_explosive_kind(q_kind):
 			if p.distance_to(q) < REACTIVE_SAFE_DIST:
 				return false
 	for lm: Vector3 in all_landmarks:
@@ -437,7 +497,7 @@ static func _is_spaced_ok(kind: StringName, p: Vector3, placed: Array[Dictionary
 	for c: Vector3 in chests:
 		if p.distance_to(c) < CHEST_SPACING:
 			return false
-	if kind == &"fuel_drum":
+	if _is_explosive_kind(kind):
 		for lm: Vector3 in hazard_landmarks:
 			if p.distance_to(lm) < REACTIVE_SAFE_DIST:
 				return false
@@ -455,6 +515,11 @@ static func _flat_dir(v: Vector3, fallback: Vector3) -> Vector3:
 	return h.normalized()
 
 
+func _on_tile_toy_exiting(site_id: StringName, toy: ToyProp) -> void:
+	if is_instance_valid(toy) and toy.depleted:
+		_depleted_ids[site_id] = true
+
+
 func _process(dt: float) -> void:
 	super._process(dt)
 	_proxy_clock += dt
@@ -463,6 +528,7 @@ func _process(dt: float) -> void:
 	_proxy_clock = 0.0
 	if city == null:
 		return
+	var flood_level := city.flood.level if city.flood != null else -1e9
 	for key in _proxies.keys():
 		var idx := int(key)
 		var proxy: Variant = _proxies.get(idx)
@@ -470,10 +536,205 @@ func _process(dt: float) -> void:
 			_proxies.erase(idx)
 			continue
 		var at: Vector3 = (proxy as Node3D).position
-		if city.flood.level > at.y + 1.5:
+		if flood_level > at.y + 1.5:
 			(proxy as Node3D).free()
 			_proxies.erase(idx)
 			_waiting.erase(idx)
+	if city.generator != null and city.world != null:
+		_stream_tiles(flood_level)
+
+
+func _stream_tiles(flood_level: float) -> void:
+	var pitch := city.generator.get_tile_pitch()
+	if pitch <= 0.0:
+		return
+	var players := get_tree().get_nodes_in_group(&"player")
+	if players.is_empty():
+		return
+	var player_positions: Array[Vector3] = []
+	for node in players:
+		if node is Node3D and is_instance_valid(node):
+			player_positions.append((node as Node3D).global_position)
+	if player_positions.is_empty():
+		return
+
+	var enter_dist := float(TILE_RADIUS) * pitch + pitch * 0.5
+	var enter_sq := enter_dist * enter_dist
+	var evict_sq := EVICT_DIST * EVICT_DIST
+	for p in player_positions:
+		var base_gx := int(floor(p.x / pitch))
+		var base_gz := int(floor(p.z / pitch))
+		var p_xz := Vector2(p.x, p.z)
+		for dx in range(-TILE_RADIUS, TILE_RADIUS + 1):
+			for dz in range(-TILE_RADIUS, TILE_RADIUS + 1):
+				var tile := Vector2i(base_gx + dx, base_gz + dz)
+				if _loaded_tiles.has(tile):
+					continue
+				var ctr := Vector2((float(tile.x) + 0.5) * pitch, (float(tile.y) + 0.5) * pitch)
+				if p_xz.distance_squared_to(ctr) > enter_sq:
+					continue
+				_enter_tile(tile, flood_level)
+
+	var to_evict: Array[Vector2i] = []
+	for tile_v in _loaded_tiles:
+		var tile: Vector2i = tile_v
+		var ctr := Vector2((float(tile.x) + 0.5) * pitch, (float(tile.y) + 0.5) * pitch)
+		var keep := false
+		for p in player_positions:
+			if Vector2(p.x, p.z).distance_squared_to(ctr) <= evict_sq:
+				keep = true
+				break
+		if not keep:
+			to_evict.append(tile)
+	for tile in to_evict:
+		_evict_tile(tile)
+
+	var near_sq := NEAR * NEAR
+	for sid_v in _tile_entries:
+		var sid: StringName = sid_v
+		if _depleted_ids.has(sid):
+			continue
+		var e: Dictionary = _tile_entries[sid]
+		var live: Variant = e.get("live")
+		if live != null and is_instance_valid(live):
+			continue
+		e["live"] = null
+		var at: Vector3 = e.at
+		if flood_level > at.y + 1.5:
+			continue
+		var in_range := false
+		for p in player_positions:
+			if p.distance_squared_to(at) < near_sq:
+				in_range = true
+				break
+		if not in_range:
+			continue
+		if not city.world.is_area_ready(AABB(at - Vector3(2.0, 2.0, 2.0), Vector3(4.0, 4.0, 4.0)), true):
+			continue
+		_spawn_tile_toy(e)
+
+
+func _enter_tile(tile: Vector2i, flood_level: float) -> void:
+	var sites: Dictionary = city.generator.get_tile_sites(tile.x, tile.y)
+	var ids: Array[StringName] = []
+	if not sites.is_empty():
+		var hazard_positions: Array[Vector3] = []
+		for h_v in sites.get("hazards", []):
+			hazard_positions.append((h_v as Dictionary).get("at", Vector3.ZERO))
+		var placed_in_tile: Array[Dictionary] = []
+		for t_v in sites.get("toys", []):
+			var t: Dictionary = t_v
+			var sid: StringName = t.get("id", &"")
+			if sid == &"" or _depleted_ids.has(sid):
+				continue
+			var at: Vector3 = t.get("at", Vector3.ZERO)
+			var slot: StringName = t.get("slot", &"open")
+			var approach: Vector3 = t.get("approach", Vector3.FORWARD)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = int(hash([city.generator.seed, sid]))
+			var pool: Array = TILE_ENCASED_POOL if slot == &"encased" else TILE_OPEN_POOL
+			var kind := _pick_tile_toy_kind(pool, tile, at, rng, placed_in_tile, hazard_positions)
+			if kind == &"":
+				continue
+			var entry := {
+				"id": sid,
+				"kind": kind,
+				"at": at,
+				"approach": approach,
+				"slot": slot,
+				"tile": tile,
+				"proxy": null,
+				"live": null,
+			}
+			_tile_entries[sid] = entry
+			placed_in_tile.append(entry)
+			ids.append(sid)
+			if flood_level <= at.y + 1.5:
+				_ensure_proxy_root()
+				var proxy := _instantiate_kind(kind)
+				if proxy != null:
+					proxy.position = at
+					proxy.setup(city, approach, true)
+					_set_visibility_range(proxy)
+					_proxy_root.add_child(proxy)
+					entry["proxy"] = proxy
+	_loaded_tiles[tile] = ids
+
+
+func _pick_tile_toy_kind(pool: Array, tile: Vector2i, at: Vector3, rng: RandomNumberGenerator,
+		placed_in_tile: Array[Dictionary], hazard_positions: Array[Vector3]) -> StringName:
+	var first := _roll_kind(pool, rng)
+	if _is_tile_toy_safe(first, tile, at, placed_in_tile, hazard_positions):
+		return first
+	for item_v in pool:
+		var candidate: StringName = (item_v as Dictionary).kind
+		if candidate != first and _is_tile_toy_safe(candidate, tile, at, placed_in_tile, hazard_positions):
+			return candidate
+	return &""
+
+
+func _is_tile_toy_safe(kind: StringName, tile: Vector2i, at: Vector3, placed_in_tile: Array[Dictionary],
+		hazard_positions: Array[Vector3]) -> bool:
+	if not _is_reactive_ok_vs_hazards(kind, tile, at, hazard_positions):
+		return false
+	for other: Dictionary in placed_in_tile:
+		var okind: StringName = other.kind
+		var opos: Vector3 = other.at
+		if (_is_explosive_kind(kind) and _is_igniter_kind(okind)) \
+				or (_is_igniter_kind(kind) and _is_explosive_kind(okind)):
+			if at.distance_to(opos) < HAZARD_SAFE_DIST:
+				return false
+	return true
+
+
+func _is_reactive_ok_vs_hazards(kind: StringName, tile: Vector2i, at: Vector3, hazard_positions: Array[Vector3]) -> bool:
+	if not _is_explosive_kind(kind) and not _is_igniter_kind(kind):
+		return true
+	if city != null and city.world_hazards != null:
+		if not city.world_hazards.is_position_reactive_safe(kind, at, HAZARD_SAFE_DIST):
+			return false
+		if city.world_hazards.is_tile_loaded(tile):
+			return true
+	for hp: Vector3 in hazard_positions:
+		if at.distance_to(hp) < HAZARD_SAFE_DIST:
+			return false
+	return true
+
+
+func _evict_tile(tile: Vector2i) -> void:
+	var ids: Array = _loaded_tiles.get(tile, [])
+	for sid_v in ids:
+		var sid: StringName = sid_v
+		if _tile_entries.has(sid):
+			var e: Dictionary = _tile_entries[sid]
+			var live: Variant = e.get("live")
+			if live != null and is_instance_valid(live):
+				if live is ToyProp and (live as ToyProp).depleted:
+					_depleted_ids[sid] = true
+				(live as Node).free()
+			e["live"] = null
+			var proxy: Variant = e.get("proxy")
+			if proxy != null and is_instance_valid(proxy):
+				(proxy as Node).free()
+			e["proxy"] = null
+			_tile_entries.erase(sid)
+	_loaded_tiles.erase(tile)
+
+
+func _spawn_tile_toy(e: Dictionary) -> void:
+	var sid: StringName = e.id
+	var proxy: Variant = e.get("proxy")
+	if proxy != null and is_instance_valid(proxy):
+		(proxy as Node).free()
+	e["proxy"] = null
+	var prop := _instantiate_kind(e.get("kind", &""))
+	if prop == null:
+		return
+	prop.position = (e.at as Vector3) + Vector3.UP * 0.12
+	prop.setup(city, e.get("approach", Vector3.FORWARD), false)
+	prop.tree_exiting.connect(_on_tile_toy_exiting.bind(sid, prop))
+	e["live"] = prop
+	add_child(prop)
 
 
 func _spawn(e: Dictionary) -> void:
@@ -483,10 +744,9 @@ func _spawn(e: Dictionary) -> void:
 		if is_instance_valid(proxy) and proxy is Node3D:
 			(proxy as Node3D).free()
 		_proxies.erase(idx)
-	var kind: StringName = e.get("kind", &"")
-	if not SCENES.has(kind):
+	var prop := _instantiate_kind(e.get("kind", &""))
+	if prop == null:
 		return
-	var prop := (SCENES[kind] as PackedScene).instantiate() as ToyProp
 	prop.position = e.at + Vector3.UP * 0.12
 	prop.setup(city, e.get("approach", Vector3.FORWARD), false)
 	add_child(prop)

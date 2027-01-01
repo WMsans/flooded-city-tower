@@ -22,6 +22,7 @@ var visible_ready_box := AABB() ## what must be meshed before play, collision no
 @onready var charged_rubber: ChargedRubber = $ChargedRubber
 @onready var hazards: FloodHazards = $FloodHazards
 @onready var landmarks: Landmarks = $Landmarks
+@onready var world_hazards: WorldHazards = $WorldHazards
 @onready var pickups: Pickups = $Pickups
 @onready var toy_props: ToyProps = $ToyProps
 @onready var parts: Node3D = $Parts
@@ -46,6 +47,7 @@ func _ready() -> void:
 	world.reset()
 	flood.level = 0.0
 	landmarks.lay()
+	world_hazards.lay()
 	pickups.lay()
 	toy_props.lay()
 	for rule in [ContactRules, Magnet, Sight, OilSplatter]: # what pieces do to each other where they touch

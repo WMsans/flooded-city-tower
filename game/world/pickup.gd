@@ -29,6 +29,7 @@ var pull := Vector3.ZERO ## m/s^2 acceleration applied this physics frame by mag
 var buried := false
 var lock_mode := 0 ## 0=OPEN_AIR, 1=BURIED_MOUND, 2=ENCASED_VISIBLE
 var plan_idx := -1
+var site_id: StringName = &""
 var chest_yaw := 0.0
 var chest_tilt := Vector2.ZERO
 var city: CityWorld
@@ -133,8 +134,11 @@ func _open_chest() -> void:
 		_emblem.position = Vector3(0.0, _emblem_rest_y, 0.0)
 	if _glint != null:
 		_glint.emitting = false
-	if city != null and city.pickups != null and plan_idx >= 0:
-		city.pickups.mark_opened(plan_idx)
+	if city != null and city.pickups != null:
+		if site_id != &"":
+			city.pickups.mark_opened_id(site_id)
+		if plan_idx >= 0:
+			city.pickups.mark_opened(plan_idx)
 
 
 ## Gives `p` what this holds, hides the floating relic, and leaves the opened chest in the world.
