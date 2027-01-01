@@ -216,6 +216,10 @@ void stream_endless(WorldState &st) {
 	std::vector<dkv::WorldState::Job> gen;
 	std::vector<dkv::ChunkKey> gone;
 
+	// Unloading is sliced: a viewer crossing a chunk border drops thousands at once, tens of milliseconds of freeing.
+	// What is left over is past the view distance anyway and goes in the next frames.
+	const auto t0 = std::chrono::steady_clock::now();
+	st.need_evict = false;
 	for (int i = (int)st.chunks.size() - 1; i >= 0; i--) {
 		dkv::WorldState::Chunk &c = st.chunks[i];
 		if (c.gen_queued) continue; // its generate job is still queued; the next scan drops it
@@ -242,6 +246,10 @@ void stream_endless(WorldState &st) {
 		}
 		st.chunks.pop_back();
 		chunk_changed(st, 0, key);
+		if ((gone.size() & 63) == 0 && std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(2)) {
+			st.need_evict = true;
+			break;
+		}
 	}
 	st.vol->remove_chunks(gone);
 
@@ -357,7 +365,7 @@ static void scan_chunk(WorldState &st, int i, std::vector<WorldState::Job> &add)
 }
 
 void scan(WorldState &st, uint64_t budget_usec) {
-	if (!st.vol->bounded && st.need_stream) {
+	if (!st.vol->bounded && (st.need_stream || st.need_evict)) {
 		stream_endless(st);
 		st.need_far = true;
 	}

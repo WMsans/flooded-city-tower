@@ -70,6 +70,8 @@ const SLOT_POOLS := {
 var _proxy_root: Node3D
 var _live_root: Node3D
 var _poi_entries: Dictionary = {} ## StringName site_id -> Dictionary entry
+var _tile_queue: Array[Vector2i] = [] ## far tiles still to enter, nearest first
+static var _tile_frame := -1 ## the process frame that last entered a queued tile, of any spawner
 var _loaded_tiles: Dictionary = {} ## Vector2i -> {entries: Array[Dictionary], collapsibles: Array[StringName]}
 var _cleared_ids: Dictionary = {} ## StringName -> true (persists across eviction/re-entry)
 var _collapsed_ids: Dictionary = {} ## StringName -> true (persists across eviction/re-entry)
@@ -109,6 +111,7 @@ func lay() -> void:
 		child.free()
 	_poi_entries.clear()
 	_loaded_tiles.clear()
+	_tile_queue.clear()
 	_cleared_ids.clear()
 	_collapsed_ids.clear()
 	_collapsible_aabbs.clear()
@@ -278,7 +281,20 @@ func _on_toy_exiting(site_id: StringName, toy: ToyProp) -> void:
 		_reactive_sites.erase(site_id)
 
 
+## Whether a spawner may enter a queued tile now: one a frame between them all, so a row of new tiles is not one hitch.
+static func claim_tile_frame() -> bool:
+	var frame := Engine.get_process_frames()
+	if frame == _tile_frame:
+		return false
+	_tile_frame = frame
+	return true
+
+
 func _process(dt: float) -> void:
+	if not _tile_queue.is_empty() and claim_tile_frame():
+		var queued: Vector2i = _tile_queue.pop_front()
+		if not _loaded_tiles.has(queued):
+			_enter_tile(queued)
 	_clock += dt
 	if _clock < SCAN_INTERVAL:
 		return
@@ -311,7 +327,9 @@ func _stream_tiles(player_positions: Array[Vector3], pitch: float) -> void:
 	var enter_sq := enter_dist * enter_dist
 	var evict_sq := EVICT_DIST * EVICT_DIST
 
-	# Enter new tiles inside the active window around each player.
+	# Enter new tiles inside the active window around each player: those close by at once, the rest queued.
+	var far := {} # Vector2i -> squared distance
+	var urgent_sq := 2.25 * pitch * pitch
 	for p in player_positions:
 		var base_gx := int(floor(p.x / pitch))
 		var base_gz := int(floor(p.z / pitch))
@@ -324,7 +342,13 @@ func _stream_tiles(player_positions: Array[Vector3], pitch: float) -> void:
 				var ctr := Vector2((float(tile.x) + 0.5) * pitch, (float(tile.y) + 0.5) * pitch)
 				if p_xz.distance_squared_to(ctr) > enter_sq:
 					continue
-				_enter_tile(tile)
+				var d := p_xz.distance_squared_to(ctr)
+				if d <= urgent_sq:
+					_enter_tile(tile)
+				else:
+					far[tile] = minf(d, far.get(tile, INF))
+	_tile_queue.assign(far.keys())
+	_tile_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return far[a] < far[b])
 
 	# Evict tiles strictly outside EVICT_DIST from every player.
 	var to_evict: Array[Vector2i] = []

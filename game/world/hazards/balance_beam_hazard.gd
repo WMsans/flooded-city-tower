@@ -159,6 +159,7 @@ func _try_spawn_plank() -> void:
 	_plank_body = body
 	_plank_fragment = city.bodies.fragment_of(body)
 	_plank_body.global_transform = Transform3D(pivot_basis, pivot_pos)
+	_plank_body.reset_physics_interpolation()
 	_plank_body.linear_velocity = Vector3.ZERO
 	_plank_body.angular_velocity = Vector3.ZERO
 	_plank_body.linear_damp = PLANK_LINEAR_DAMP

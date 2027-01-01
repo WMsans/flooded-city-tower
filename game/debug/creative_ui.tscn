@@ -4,6 +4,7 @@
 [ext_resource type="Script" uid="uid://vvwclt7jc1jp" path="res://game/debug/creative_ui.gd" id="ui"]
 
 [node name="CreativeUI" type="CanvasLayer" unique_id=2004095152]
+physics_interpolation_mode = 2
 layer = 128
 script = ExtResource("ui")
 

@@ -163,6 +163,7 @@ func _begin_fall(piece: Dictionary) -> void:
 	add_child(mesh)
 	var fall_dir: Vector3 = piece.dir
 	mesh.global_position = piece.at - fall_dir * FALL_HEIGHT
+	mesh.reset_physics_interpolation()
 	var spin := Vector3(_visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0), _visual_rng.randf_range(-1.0, 1.0))
 	piece.spin_axis = spin.normalized() if spin.length_squared() > 0.001 else Vector3.RIGHT
 	piece.spin_speed = _visual_rng.randf_range(3.5, 8.5)
@@ -180,6 +181,7 @@ func _make_shadow(at: Vector3, normal: Vector3) -> MeshInstance3D:
 	var n := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
 	DebrisVfx.orient_to_normal(m, n)
 	m.global_position = at + n * 0.04
+	m.reset_physics_interpolation()
 	return m
 
 

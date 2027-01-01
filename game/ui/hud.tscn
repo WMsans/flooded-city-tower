@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://game/ui/key_prompts.tscn" id="key_prompts"]
 
 [node name="HUD" type="CanvasLayer"]
+physics_interpolation_mode = 2
 script = ExtResource("hud")
 
 [node name="Vignette" parent="." instance=ExtResource("vignette")]

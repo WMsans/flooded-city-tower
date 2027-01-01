@@ -507,7 +507,9 @@ func _spawn_crumb(at: Vector3, normal: Vector3, material_id: int, variant: int, 
 	col.shape = shape
 	body.add_child(col)
 	add_child(body)
+	body.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON # a physics body, unlike the rest here
 	body.global_position = at
+	body.reset_physics_interpolation()
 	var n := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.UP
 	var spread := Vector3(_rng.randf_range(-0.7, 0.7), _rng.randf_range(0.2, 0.8), _rng.randf_range(-0.7, 0.7))
 	body.linear_velocity = (n + spread).normalized() * _rng.randf_range(3.5, 6.2)

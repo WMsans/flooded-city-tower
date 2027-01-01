@@ -319,6 +319,7 @@ func _fire_volley(aim_basis: Basis, origin: Vector3, shot: Shot, count: int, fre
 		mesh.scale = Vector3.ONE * 0.05
 		add_child(mesh)
 		mesh.global_position = origin
+		mesh.reset_physics_interpolation()
 		_projectiles.append({
 			"node": mesh,
 			"pos": origin,

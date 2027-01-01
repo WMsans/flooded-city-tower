@@ -77,6 +77,9 @@ func _ready() -> void:
 	var visual := ChestVisual.build(relic)
 	_pose.add_child(visual)
 	_lid_hinge = visual.lid_hinge
+	for animated: Node3D in [_lid_hinge, _emblem]: # turned and bobbed every rendered frame
+		if animated != null:
+			animated.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_lock = visual.lock
 	_loot = visual.loot
 	_glint = visual.glint

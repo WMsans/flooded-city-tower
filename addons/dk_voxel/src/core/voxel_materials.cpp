@@ -238,10 +238,16 @@ void dkv::push_chemistry_params(WorldState &st) {
 		rs->material_set_param(rid, name, v);
 		if (frag.is_valid()) rs->material_set_param(frag, name, v);
 	};
-	push("chem_size", st.chem_size);
+	// Only what changed: setting a texture parameter, even to the texture it already has, rebuilds the material's
+	// uniform set and re-registers every chunk instance that draws with it, and this runs on every chemistry snapshot.
+	const bool fresh = rid != st.chem_pushed_material || frag != st.chem_pushed_fragment;
+	st.chem_pushed_material = rid;
+	st.chem_pushed_fragment = frag;
+	if (fresh || st.chem_size != st.chem_pushed_size) push("chem_size", st.chem_pushed_size = st.chem_size);
 	if (st.chem_texture.is_valid() && st.chem_size > 0.0f) {
-		push("chem_tex", st.chem_texture->get_rid());
-		push("chem_origin", st.chem_origin);
+		const RID tex = st.chem_texture->get_rid();
+		if (fresh || tex != st.chem_pushed_texture) push("chem_tex", st.chem_pushed_texture = tex);
+		if (fresh || st.chem_origin != st.chem_pushed_origin) push("chem_origin", st.chem_pushed_origin = st.chem_origin);
 	}
 }
 

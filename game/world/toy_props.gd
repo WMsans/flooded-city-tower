@@ -118,6 +118,7 @@ const TILE_ENCASED_POOL := [
 
 var _proxies := {} ## int plan index -> ToyProp distant proxy
 var _depleted_ids := {} ## StringName site_id -> true (persists across tile eviction/re-entry)
+var _tile_queue: Array[Vector2i] = [] ## far tiles still to enter, nearest first
 var _loaded_tiles := {} ## Vector2i -> Array[StringName] toy site_ids loaded for that tile
 var _tile_entries := {} ## StringName site_id -> Dictionary toy entry
 var _poi_toy_entries := {} ## StringName site_id -> Dictionary named-POI toy site entry
@@ -140,6 +141,7 @@ func lay() -> void:
 	_proxies.clear()
 	_depleted_ids.clear()
 	_loaded_tiles.clear()
+	_tile_queue.clear()
 	_tile_entries.clear()
 	_poi_toy_entries.clear()
 	_detached_toys.clear()
@@ -652,6 +654,10 @@ func _on_tile_toy_exiting(site_id: StringName, toy: ToyProp) -> void:
 
 
 func _process(dt: float) -> void:
+	if not _tile_queue.is_empty() and city != null and WorldHazards.claim_tile_frame():
+		var queued: Vector2i = _tile_queue.pop_front()
+		if not _loaded_tiles.has(queued):
+			_enter_tile(queued, city.flood.level if city.flood != null else -1e9)
 	super._process(dt)
 	_proxy_clock += dt
 	if _proxy_clock < 0.5:
@@ -692,6 +698,8 @@ func _stream_tiles(flood_level: float) -> void:
 	var enter_dist := float(TILE_RADIUS) * pitch + pitch * 0.5
 	var enter_sq := enter_dist * enter_dist
 	var evict_sq := EVICT_DIST * EVICT_DIST
+	var far := {} # Vector2i -> squared distance; tiles close by enter at once, the rest one a frame
+	var urgent_sq := 2.25 * pitch * pitch
 	for p in player_positions:
 		var base_gx := int(floor(p.x / pitch))
 		var base_gz := int(floor(p.z / pitch))
@@ -704,7 +712,13 @@ func _stream_tiles(flood_level: float) -> void:
 				var ctr := Vector2((float(tile.x) + 0.5) * pitch, (float(tile.y) + 0.5) * pitch)
 				if p_xz.distance_squared_to(ctr) > enter_sq:
 					continue
-				_enter_tile(tile, flood_level)
+				var d := p_xz.distance_squared_to(ctr)
+				if d <= urgent_sq:
+					_enter_tile(tile, flood_level)
+				else:
+					far[tile] = minf(d, far.get(tile, INF))
+	_tile_queue.assign(far.keys())
+	_tile_queue.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return far[a] < far[b])
 
 	var to_evict: Array[Vector2i] = []
 	for tile_v in _loaded_tiles:

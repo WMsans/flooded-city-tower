@@ -174,6 +174,9 @@ struct WorldState {
 	float chem_size = 0.0f;
 	uint64_t chem_tex_gen = 0;
 	uint64_t chem_tex_hash = 0;
+	RID chem_pushed_material, chem_pushed_fragment, chem_pushed_texture; // what push_chemistry_params last sent
+	float chem_pushed_size = 0.0f;
+	Vector3 chem_pushed_origin;
 	bool chem_tex_uploaded = false;
 	std::vector<Ref<Image>> chem_slices; // reused upload staging, so a re-upload does not allocate `side` Images
 	std::vector<PackedByteArray> chem_bytes;
@@ -219,6 +222,7 @@ struct WorldState {
 	bool need_scan = true; // a pass over every chunk is wanted: viewers moved or LOD settings changed
 	size_t scan_left = 0, scan_pos = 0; // the pass in progress: chunks still to visit, and the next one
 	std::vector<ChunkKey> rescan; // chunks to scan this frame: an edit's, and ones generated_changed() completed
+	bool need_evict = false; // endless: stream_endless() ran out of time with chunks still to unload
 	bool need_stream = true; // endless: viewers moved, so load/unload; a finished job alone only needs the mesh pass
 	int64_t stat_tris = 0;
 	int stat_meshes = 0, stat_bodies = 0, stat_jobs = 0;
@@ -228,7 +232,13 @@ struct WorldState {
 	int64_t stat_water_tris = 0;
 	double stat_ms = 0;
 
-	int thread_count() const { return threads > 0 ? threads : MAX(1, (int)std::thread::hardware_concurrency() - 2); }
+	// Unset: all but two of a small CPU's threads, half of a larger one's. Streaming keeps every worker busy for as long
+	// as the viewer moves, and past about half of a 16-thread chip they fight the main and render threads for cores,
+	// hyperthread siblings and the power budget: 14 workers flew at a third of the frame rate that 8 do.
+	int thread_count() const {
+		const int hw = (int)std::thread::hardware_concurrency();
+		return threads > 0 ? threads : MAX(1, hw > 8 ? hw / 2 : hw - 2);
+	}
 	// The wanted LOD for a distance, the one definition scan() and is_area_ready() share.
 	int lod_at(float d) const { return d < lod1_distance ? 0 : d < lod2_distance ? 1 : 2; }
 

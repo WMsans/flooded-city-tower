@@ -150,6 +150,7 @@ func make(f: VoxelFragment, at: Variant = null) -> RigidBody3D:
 		b.global_transform = Transform3D(world.global_basis.orthonormalized(), at)
 	else:
 		b.global_transform = Transform3D(world.global_basis.orthonormalized(), f.get_center())
+	b.reset_physics_interpolation()
 	var m := MeshInstance3D.new()
 	m.name = &"VoxelMesh"
 	m.mesh = f.get_mesh()

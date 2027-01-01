@@ -128,6 +128,7 @@ func spawn_piece(at: Vector3, material_id: int, vel := Vector3.ZERO) -> RigidBod
 	add_child(body)
 	body.global_position = at
 	body.rotation = Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU)
+	body.reset_physics_interpolation()
 	_pieces.append(body)
 	return body
 
@@ -193,6 +194,7 @@ func spawn_floating(at: Vector3, material_id: int, vel := Vector3.ZERO, parts :=
 	add_child(body)
 	body.global_position = at
 	body.rotation = Vector3(0.0, _rng.randf() * TAU, 0.0)
+	body.reset_physics_interpolation()
 	_pieces.append(body)
 	return body
 

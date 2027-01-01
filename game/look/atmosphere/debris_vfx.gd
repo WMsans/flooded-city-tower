@@ -167,6 +167,7 @@ static func spawn_impact_burst(parent: Node3D, at: Vector3, normal: Vector3) -> 
 	root.name = &"DebrisImpactBurst"
 	parent.add_child(root)
 	root.global_position = at + n * 0.12
+	root.reset_physics_interpolation()
 
 	# Soft airy dust/smoke cloud.
 	var smoke_mat := ShaderMaterial.new()

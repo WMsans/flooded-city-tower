@@ -52,6 +52,7 @@ static func spawn_bolt(parent: Node3D, at: Vector3, flood_y := 0.0) -> void:
 	parent.add_child(bolt)
 	bolt.top_level = true
 	bolt.global_position = at
+	bolt.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # animated in _process
 	bolt._build_bolt(at, flood_y)
 
 
@@ -67,6 +68,7 @@ static func spawn_telegraph(parent: Node3D, at: Vector3, duration: float, flood_
 	parent.add_child(telegraph)
 	telegraph.top_level = true
 	telegraph.global_position = at
+	telegraph.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # animated in _process
 	telegraph._build_telegraph(flood_y)
 
 
@@ -82,6 +84,7 @@ static func spawn_crown_arc(parent: Node3D, center: Vector3, radius: float, floo
 	parent.add_child(arc)
 	arc.top_level = true
 	arc.global_position = center
+	arc.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # animated in _process
 	arc._build_crown_arc(maxf(radius, 0.5), flood_y)
 
 

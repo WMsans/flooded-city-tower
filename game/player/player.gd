@@ -91,6 +91,12 @@ func _ready() -> void:
 	add_child(climb)
 	climb.setup(self)
 	_look_pitch = camera.rotation.x
+	# Physics runs at 60 Hz and screens faster: every rendered frame the camera follows the interpolated body, and
+	# first, so what reads the camera in _process sees this frame's.
+	camera.top_level = true
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	process_priority = -10
+	_apply_camera()
 	if sprayer != null:
 		land_scale = sprayer.relics.land_scale
 	bounced.connect(_on_bounced)
@@ -136,21 +142,28 @@ func _unhandled_input(e: InputEvent) -> void:
 
 ## Turns body and head to look at a point.
 func look_at_point(p: Vector3) -> void:
+	_apply_camera() # the body may have been moved since the camera was last placed
 	var d := p - camera.global_position
 	rotation.y = atan2(-d.x, -d.z)
 	_look_pitch = atan2(d.y, Vector2(d.x, d.z).length())
 	_apply_camera()
 
 
+func _process(_dt: float) -> void:
+	_apply_camera(get_global_transform_interpolated().origin)
+
+
 ## Composes the head's base pose with CameraFeel's offsets.
-func _apply_camera() -> void:
+func _apply_camera(feet := Vector3.INF) -> void:
 	if camera == null:
 		return
 	var pos := camera_feel.pos_offset if camera_feel != null else Vector3.ZERO
 	var rot := camera_feel.rot_offset if camera_feel != null else Vector3.ZERO
 	var fov := camera_feel.fov_offset if camera_feel != null else 0.0
-	camera.position = Vector3(0.0, EYE_HEIGHT, 0.0) + pos
-	camera.rotation = Vector3(_look_pitch + rot.x, rot.y, rot.z)
+	# The camera is top_level: the body's current facing (so the mouse is never a tick late), at `feet`.
+	var body := Transform3D(global_basis, global_position if feet == Vector3.INF else feet)
+	camera.global_transform = body * Transform3D(Basis.from_euler(Vector3(_look_pitch + rot.x, rot.y, rot.z)),
+			Vector3(0.0, EYE_HEIGHT, 0.0) + pos)
 	camera.fov = BASE_FOV + fov
 
 
@@ -269,6 +282,7 @@ func heal_full() -> void:
 
 
 func _physics_process(dt: float) -> void:
+	_apply_camera() # game logic aims from where the body is, not from the last frame drawn
 	if not active or state == DEAD:
 		_release_held_toy(false)
 		_throw_spray_lock = false

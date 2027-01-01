@@ -4,6 +4,7 @@
 [ext_resource type="Texture2D" path="res://game/ui/placeholder_ribbon.svg" id="ribbon"]
 
 [node name="EndScreen" type="CanvasLayer" unique_id=209760890]
+physics_interpolation_mode = 2
 layer = 10
 visible = false
 script = ExtResource("end")

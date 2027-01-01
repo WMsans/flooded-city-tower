@@ -126,6 +126,7 @@ func _spawn_particles(at: Vector3, radius: float) -> CPUParticles3D:
 	particles.emitting = true
 	add_child(particles)
 	particles.position = at
+	particles.reset_physics_interpolation()
 	return particles
 
 

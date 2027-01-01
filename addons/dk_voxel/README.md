@@ -79,7 +79,7 @@ Properties:
   `shader_type`/`render_mode` and optionally `#define VOXEL_FRAGMENT_HOOK` statements to run at the end of
   `fragment()`; `demo/cel/voxel_terrain_cel.gdshader` is the demo's cel-shaded one.
 - `threads`, `lod1_distance`, `lod2_distance`, `collision_distance`, `collision_layer` — meshing threads
-  (0 = cores − 2) and LOD/collision tuning.
+  (0 = cores − 2, or half of them above 8) and LOD/collision tuning.
 - `far_levels` — endless worlds only: coarse far-field levels beyond the viewers' `view_distance`, default 6
   (≈ 11 km with the camera fallback; 0 = off; applies on `reset()`). Level k samples the generator at
   `cell_size · 2^(k+1)` and reaches `view_distance · 2^k`, so each level costs about the same and the view

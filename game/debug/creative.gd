@@ -292,6 +292,7 @@ func _show_beacon(key: Variant, at: Vector3, color: Color, seen: Dictionary) -> 
 		beam = _make_beacon(color)
 		_beacons[key] = beam
 		_beacon_root.add_child(beam)
+		beam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	beam.global_position = at + Vector3.UP * BEACON_HEIGHT * 0.5
 
 

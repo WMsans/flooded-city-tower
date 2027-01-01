@@ -17,6 +17,7 @@ func _ready() -> void:
 	var relic_at := Start.aim_target(city.generator)
 	city.visible_ready_box = AABB(Vector3(-4, -2, -4), Vector3(8, 8, 8)).expand(relic_at).grow(4.0)
 	player.position = _start_at + Vector3(0, 1.2, 0)
+	player.reset_physics_interpolation()
 	state.watch_player(player)
 	state.won.connect(_end.bind(&"won"))
 	state.lost.connect(_end)

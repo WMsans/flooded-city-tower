@@ -58,6 +58,7 @@ func lay() -> void:
 			continue
 		var proxy := (SCENES[kind] as PackedScene).instantiate() as ToyProp
 		proxy.position = e.at
+		proxy.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # it rides the flood in _process
 		proxy.setup(city, e.get("approach", Vector3.FORWARD), true)
 		_set_visibility_range(proxy)
 		_proxy_root.add_child(proxy)
