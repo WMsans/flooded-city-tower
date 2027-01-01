@@ -1,0 +1,267 @@
+class_name SuspendedLoadHazard
+extends WorldHazard
+## Overhead H2 Timber strut suspending an 80 kg magnetic steel or fuel crate.
+## Fire, Oil, Charge, Blast, or siphoning the strut severs it and drops the crate.
+## On landing (>4 m/s), calls VoxelWorld.impact(pos, 80 * speed) and explodes if fuel variant.
+
+const STRUT_Y := 4.0
+const STRUT_SIZE := Vector3(2.2, 0.42, 0.55)
+const CRATE_Y := 2.4
+const CRATE_SIZE := Vector3(1.5, 1.35, 1.5)
+const CRATE_MASS := 80.0
+const DROP_IMPACT_SPEED := 4.0
+const FUEL_BLAST_RADIUS := 4.0
+const FUEL_BLAST_POWER := 4
+const FUEL_BLAST_HEAT := 800.0
+const BLAST_PAD := 1.5
+const SEVER_SHOT_SPEED := 30.0
+const SCOOP_AMOUNT := 16
+
+@export var is_fuel_variant := false
+
+var _severed := false
+var _landed := false
+var _crate: LoadCrate
+var _strut_visual: Node3D
+var _cable_visual: MeshInstance3D
+
+
+class LoadCrate extends ToyProp:
+	var owner_hazard: SuspendedLoadHazard
+
+	func _init() -> void:
+		toy_mass = CRATE_MASS
+		carryable = false
+		magnetic = true
+		max_scoops = 0
+		buoyant = false
+
+	func _update_terrain_ready() -> void:
+		if owner_hazard != null and not owner_hazard._severed:
+			_terrain_ready = false
+			freeze = true
+			return
+		super._update_terrain_ready()
+
+	func _on_impact_collision(speed: float) -> void:
+		if owner_hazard != null:
+			owner_hazard._on_crate_impact(speed)
+
+
+func _init() -> void:
+	max_scoops = 1
+
+
+func set_fuel_variant(val: bool) -> void:
+	is_fuel_variant = val
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(city) and is_instance_valid(city.world):
+		if city.world.exploded.is_connected(_on_exploded):
+			city.world.exploded.disconnect(_on_exploded)
+
+
+func _apply_mode() -> void:
+	super._apply_mode()
+	var live := not proxy_mode and not cleared_flag
+	if _crate != null and is_instance_valid(_crate):
+		_crate.setup(city, Vector3.FORWARD, not live)
+		if live and not _severed:
+			_crate.freeze = true
+			_crate.add_to_group(&"magnetic_toy")
+	if _strut_visual != null:
+		_strut_visual.visible = not _severed
+	if _cable_visual != null:
+		_cable_visual.visible = not _severed
+	if _severed:
+		if hit_body != null:
+			hit_body.collision_layer = 0
+			_set_shapes_disabled(hit_body, true)
+		if siphon_area != null:
+			siphon_area.collision_layer = 0
+			siphon_area.monitoring = false
+			siphon_area.monitorable = false
+			_set_shapes_disabled(siphon_area, true)
+	if live and not _severed and is_instance_valid(city) and is_instance_valid(city.world):
+		if not city.world.exploded.is_connected(_on_exploded):
+			city.world.exploded.connect(_on_exploded)
+	elif is_instance_valid(city) and is_instance_valid(city.world):
+		if city.world.exploded.is_connected(_on_exploded):
+			city.world.exploded.disconnect(_on_exploded)
+
+
+func _build_visuals() -> void:
+	var timber_mat := StandardMaterial3D.new()
+	timber_mat.albedo_color = Color(0.56, 0.36, 0.18)
+	timber_mat.roughness = 0.78
+
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.24, 0.27, 0.32)
+	steel_mat.roughness = 0.62
+
+	_strut_visual = Node3D.new()
+	_strut_visual.name = &"TimberStrut"
+	_strut_visual.position = Vector3(0.0, STRUT_Y, 0.0)
+	visual_root.add_child(_strut_visual)
+
+	var beam := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = STRUT_SIZE
+	beam.mesh = bm
+	beam.material_override = timber_mat
+	_strut_visual.add_child(beam)
+
+	# Steel mounting brackets at strut ends
+	for sx in [-1.0, 1.0]:
+		var bracket := MeshInstance3D.new()
+		var brm := BoxMesh.new()
+		brm.size = Vector3(0.22, 0.56, 0.64)
+		bracket.mesh = brm
+		bracket.material_override = steel_mat
+		bracket.position = Vector3(sx * (STRUT_SIZE.x * 0.5 - 0.06), 0.0, 0.0)
+		_strut_visual.add_child(bracket)
+
+	# Suspension cable from strut to crate
+	_cable_visual = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.04
+	cyl.bottom_radius = 0.04
+	cyl.height = STRUT_Y - (CRATE_Y + CRATE_SIZE.y * 0.5)
+	cyl.radial_segments = 6
+	_cable_visual.mesh = cyl
+	_cable_visual.material_override = steel_mat
+	_cable_visual.position = Vector3(0.0, (STRUT_Y + CRATE_Y + CRATE_SIZE.y * 0.5) * 0.5, 0.0)
+	visual_root.add_child(_cable_visual)
+
+	# HitBody (Layer 6) and SiphonArea (Layer 5) wrap the timber strut
+	var hit_col := CollisionShape3D.new()
+	var hit_box := BoxShape3D.new()
+	hit_box.size = STRUT_SIZE + Vector3(0.15, 0.25, 0.25)
+	hit_col.shape = hit_box
+	hit_col.position = Vector3(0.0, STRUT_Y, 0.0)
+	hit_body.add_child(hit_col)
+
+	if siphon_area != null:
+		var s_col := CollisionShape3D.new()
+		var s_box := BoxShape3D.new()
+		s_box.size = STRUT_SIZE + Vector3(0.3, 0.4, 0.4)
+		s_col.shape = s_box
+		s_col.position = Vector3(0.0, STRUT_Y, 0.0)
+		siphon_area.add_child(s_col)
+
+	# 80 kg magnetic crate (kept outside visual_root so cel pass preserves its CollisionShape3D)
+	_crate = LoadCrate.new()
+	_crate.name = &"SuspendedCrate"
+	_crate.owner_hazard = self
+	_crate.position = Vector3(0.0, CRATE_Y, 0.0)
+
+	var c_col := CollisionShape3D.new()
+	var c_box := BoxShape3D.new()
+	c_box.size = CRATE_SIZE
+	c_col.shape = c_box
+	_crate.add_child(c_col)
+
+	var c_vis := Node3D.new()
+	c_vis.name = &"Visual"
+	_crate.add_child(c_vis)
+
+	var crate_mat := StandardMaterial3D.new()
+	crate_mat.albedo_color = Color(0.76, 0.16, 0.12) if is_fuel_variant else Color(0.32, 0.36, 0.42)
+	crate_mat.roughness = 0.56
+
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color(0.92, 0.70, 0.14)
+	trim_mat.roughness = 0.52
+
+	var c_mesh := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = CRATE_SIZE
+	c_mesh.mesh = cm
+	c_mesh.material_override = crate_mat
+	c_vis.add_child(c_mesh)
+
+	var band := MeshInstance3D.new()
+	var band_mesh := BoxMesh.new()
+	band_mesh.size = Vector3(CRATE_SIZE.x + 0.04, 0.18, CRATE_SIZE.z + 0.04)
+	band.mesh = band_mesh
+	band.material_override = trim_mat
+	c_vis.add_child(band)
+
+	add_child(_crate)
+
+
+func siphon_scoop() -> Dictionary:
+	if not can_siphon() or _severed:
+		return {}
+	scoops_left = 0
+	sever()
+	return {"material": Mat.TIMBER, "state": {}, "amount": SCOOP_AMOUNT}
+
+
+func sever() -> void:
+	if _severed or proxy_mode:
+		return
+	_severed = true
+	if _strut_visual != null:
+		_strut_visual.visible = false
+	if _cable_visual != null:
+		_cable_visual.visible = false
+	if hit_body != null:
+		hit_body.collision_layer = 0
+		_set_shapes_disabled(hit_body, true)
+	if siphon_area != null:
+		siphon_area.collision_layer = 0
+		siphon_area.monitoring = false
+		siphon_area.monitorable = false
+		_set_shapes_disabled(siphon_area, true)
+	if is_instance_valid(city) and is_instance_valid(city.world):
+		if city.world.exploded.is_connected(_on_exploded):
+			city.world.exploded.disconnect(_on_exploded)
+	if _crate != null and is_instance_valid(_crate) and not _crate.depleted:
+		_crate.freeze = false
+		_crate.sleeping = false
+		_crate.collision_layer = ToyProp.BODY_LAYER
+		_crate.collision_mask = ToyProp.BODY_MASK
+		_crate.linear_velocity = Vector3.DOWN * 0.5
+
+
+func _on_shot(mat: int, st: Dictionary, _hit_pos: Vector3, vel: Vector3, _splash: bool) -> void:
+	if _severed:
+		return
+	var temp := ToyProp.chem_field(st, &"temperature", 20.0)
+	var fire := ToyProp.chem_field(st, &"fire_strength", 0.0)
+	var oil := ToyProp.shot_oil(mat, st)
+	var charge := ToyProp.chem_field(st, &"charge", 0.0)
+	if temp >= 200.0 or fire >= 0.3 or oil >= ToyProp.OIL_IGNITION or charge >= 0.3 or vel.length() >= SEVER_SHOT_SPEED:
+		sever()
+
+
+func _on_exploded(center: Vector3, radius: float, _res: Dictionary) -> void:
+	if proxy_mode or cleared_flag or _severed:
+		return
+	var strut_pos := global_position + global_basis.y * STRUT_Y
+	if strut_pos.distance_to(center) <= radius + BLAST_PAD:
+		sever()
+
+
+func _on_crate_impact(speed: float) -> void:
+	if not _severed or _landed or speed <= DROP_IMPACT_SPEED:
+		return
+	_landed = true
+	var pos := _crate.global_position if (_crate != null and is_instance_valid(_crate)) else global_position
+	var state := PhysicsServer3D.body_get_direct_state(_crate.get_rid()) if (_crate != null and is_instance_valid(_crate)) else null
+	if state != null and state.get_contact_count() > 0:
+		pos = state.get_contact_collider_position(0)
+	if is_instance_valid(city) and is_instance_valid(city.world):
+		city.world.impact(pos, CRATE_MASS * speed)
+	if is_fuel_variant:
+		var w := city.world if is_instance_valid(city) else null
+		if is_instance_valid(w):
+			w.explode(pos, FUEL_BLAST_RADIUS, FUEL_BLAST_POWER, FUEL_BLAST_HEAT)
+		mark_cleared()
+	else:
+		# Keep the steel crate physically resting in the world until tile eviction.
+		cleared_flag = true
+		set_physics_process(false)
+		cleared.emit(site_id)
