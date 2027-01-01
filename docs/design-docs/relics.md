@@ -1,6 +1,6 @@
 # Relics Catalog, Stacking & Dealing System
 
-Detailed systems specification for **Flooded City Tower**'s 38-relic starter catalog, 4-tier rarity system, opt-in in-world inspection, composable `Shot` geometry modifiers, stacking math, POI-weighted dealing, and solo-permadeath guardrails.
+Detailed systems specification for **Flooded City Tower**'s 38-relic catalog, 4-tier rarity system, opt-in in-world inspection, composable `Shot` geometry modifiers, stacking math, POI-weighted dealing, and solo-permadeath guardrails.
 
 **Parent GDD:** [flooded_city_tower_gdd.md](flooded_city_tower_gdd.md) (§8, §10)  
 **Chemistry & Weather Dependencies:** [elements-and-materials.md](elements-and-materials.md), [weather-and-nights.md](weather-and-nights.md)  
@@ -91,7 +91,7 @@ To keep 60 fps on M1 hardware even at 15+ stacks while letting HUD numbers still
 | 18 | `flash_set` | **Flash-Set** | *Wet soft sprays harden instantly into Permafrost.* | Spraying wet `Rubble`, `Sand`, or `Sludge` hardens immediately on impact into H3 `Permafrost` across `1.0 + 0.8*(n-1)` m radius. | L | `on_impact` |
 | 19 | `siphon_momentum` | **Siphon Momentum** | *Sustained digging ramps speed and bore size.* | Each continuous second siphoning builds `+5%` `dig_radius` and `+5%` `fire_rate` up to `+50% * n`; decays over `3 s` idle. | L | `on_siphon`, `on_tick`, `modify` |
 | 20 | `thermal_siphon` | **Thermal Siphon** | *Siphoning live elements supercharges spray.* | Siphoning hot (`>200°C`), frosted (`>0.5`), or charged (`>0.5`) matter grants `+30%` `fire_rate` & `+20%` `reach` for `6 + 3*(n-1)` s. | L | `on_siphon`, `on_tick`, `modify` |
-| 21 | `draft_stabilizer` | **Draft Stabilizer** | *Spraying anchors you against Cyclone wind.* | While spraying, Cyclone wind push on you and shot wind deflection are reduced by `1 - 1/(1 + 0.8 * n)` (`44%`, `62%`...). | H | `on_tick`, `on_shot` |
+| 21 | `draft_stabilizer` | **Draft Stabilizer** | *Spraying anchors you against Cyclone wind.* | While spraying, Tempest wind push on you and shot wind deflection are reduced by `1 - 1/(1 + 0.8 * n)` (`44%`, `62%`...). | H | `on_tick`, `on_shot` |
 | 22 | `airbrake_siphon` | **Airbrake Siphon** *(Bridge)* | *Siphoning mid-air brakes your fall.* | Holding Siphon airborne slows descent by `1 - 1/(1 + 0.55 * n)` (`35%`, `52%`...) and nudges you upward if carving a wall within reach. | H | `on_air_tick` |
 | 23 | `rebound_charge` | **Rebound Charge** *(Bridge)* | *Rubber and Steam launches supercharge next shots.* | Launching off `Rubber` or a `Steam Geyser` makes your next `3 + 2*(n-1)` shots fire at `1.8×` radius and `0` tank cost. | L | `on_bounce`, `on_shot` |
 
@@ -123,42 +123,45 @@ To keep 60 fps on M1 hardware even at 15+ stacks while letting HUD numbers still
 
 ---
 
-## 5. Seed Dealing, POI Quotas & Tier Weights
+## 5. Chest Dealing, POI Quotas & Tier Weights
 
-### 5.1 Per-POI Guaranteed Relics & Guaranteed `Intake` per Seed
-Dealing no longer globally shuffles and truncates to `32`; each seed fills deterministic per-POI quotas on the generator's apex-first crate spots, plus the single Starter Pier relic:
+### 5.1 Where Chests Come From (`CityTerrain`, `Pickups`)
 
-| POI Archetype | Crate Tier | Guaranteed Relics / POI | Spot Allocation (Apex-First) |
-|---|---|---:|---|
-| **Starter Pier** | Fixed | **1** | `Bloody Burn` on tip plinth |
-| **Sunken Island** | `crate_low` | **2** | 1 on apex crest + 1 pedestal/secondary spot |
-| **Ruin Cluster** | `crate_low` | **2** | 1 on highest roof + 1 pedestal/secondary spot |
-| **Smoldering Freighter (Ship)** | `crate_mid` | **3** | 2 on apex/upper deck + 1 secondary/pedestal spot |
-| **Fractured Seawall** | `crate_mid` | **3** | 2 on bastion crown + 1 secondary/pedestal spot |
-| **Floating Island** | `crate_high` | **3** | 3 on summit/crown spot(s) |
-| **Beacon Spire** | `crate_high` | **4** | 3 on primary crown + 1 secondary upper spot |
+One chest holds one relic. Chests come from two sources:
 
-* **Total Relics Dealt:** ~**68–72** per seed (solo baseline), guaranteeing every non-skyline POI has meaningful relic rewards—never an empty Ship or Island.
-* **Guaranteed `Intake` Relics:** `4` per seed, with at least `2` below `45 m` and `1` on the anchor Sunken Island directly behind the Starter Pier (preferring a visible chest spot).
-* **Spot Density & Spacing (`CityTerrain::place_chests`, `Pickups`):** Strictly **`1` chest per spot** (no multi-relic clusters), enforcing `>= 14.0 m` minimum separation between any two visible chests (~2/3 visible across apexes, pedestals, and scenic ledges; ~1/3 physically buried inside POI-matched diggable SDF mounds unlocked via native voxel siphoning, with automatic burial fallback if a compact POI cannot fit another visible spot at `>= 14 m`).
+**Named POIs (dealt once per seed).** Each POI has a chest quota. Chests emitted by its obstacle stamps count toward that quota first.
+
+| POI | Tier | Visible | Buried |
+|---|---|---:|---:|
+| Starter Pier | fixed `Bloody Burn` | 1 | 0 |
+| Anchor Island | `crate_low` | 2 | 0 |
+| Other Islands and Ruin Clusters | `crate_low` | 2 (or 1, one roll in three) | 0 (or 1) |
+| Freighters and Seawalls | `crate_mid` | 2 | 1 |
+| Floating Islands | `crate_high` | 2 | 1 |
+| Spires | `crate_high` | 3 | 1 |
+
+**Skyline and open ocean (streamed as you explore).** Chests inside obstacle stamps, plus a standalone rooftop chest on about 20% of buildings that got none. Their tier follows distance from the origin: `crate_low` up to 220 m, `crate_mid` to 340 m, `crate_high` beyond. Each chest rolls its relic from the seed and its site id, so it is the same on every visit. Once opened it stays opened after its tile unloads.
+
+* **Guaranteed `Intake`:** 4 per seed, all among named-POI chests, with 2 of them below 45 m and one preferably visible on the Anchor Island. The count does not scale with players (there is no co-op yet).
+* **Spacing:** visible POI chests are at least 14 m apart. Buried chests sit in diggable mounds, and a POI that cannot fit its visible quota buries the overflow.
 
 ### 5.2 Tier Drop Weights by POI Danger Tier
 Higher-risk landmarks pull players aggressively by skewing heavily toward Rare and Chaotic pools:
 
 | Spawn Tier | Typical POI Elevation | Common | Uncommon | Rare | Chaotic |
 |---|---|---:|---:|---:|---:|
-| **`crate_low`** | Sunken Islands, Piers, Low Ruins *(drowns Nights 1–2)* | **72%** | 20% | 5% | 3% |
-| **`crate_mid`** | Smoldering Freighters, Seawalls, Mid Ruins *(drowns Nights 2–3)* | **50%** | **30%** | 14% | 6% |
-| **`crate_high`** | Floating Islands, Beacon Spire Crown *(survives all 5 nights)* | 25% | **30%** | **30%** | **15%** |
+| **`crate_low`** | Islands, Ruin Clusters, near tiles *(drowns Nights 2–3)* | **72%** | 20% | 5% | 3% |
+| **`crate_mid`** | Freighters, Seawalls, mid-distance tiles *(drowns Nights 2–4)* | **50%** | **30%** | 14% | 6% |
+| **`crate_high`** | Floating Islands, Spires, far tiles | 25% | **30%** | **30%** | **15%** |
 
 *Within each tier, relics roll equally by default (`weight() = 1.0`), except `Intake` has `weight() = 0.5` in random rolls since guaranteed copies are already placed, and `Bloody Burn` has `weight() = 0.0` (never randomly dealt).*
 
 ---
 
-## 6. Implementation Deltas vs. Current Codebase
+## 6. Implementation Status
 
-1. **`relic.gd`:** Remove `on_kill(mutant)` (no enemies); add tier metadata (`func tier() -> StringName`, `&"common"|&"uncommon"|&"rare"|&"chaotic"`), plus 3 lightweight traversal bridge hooks: `on_bounce(source: StringName)`, `on_air_tick(dt: float)`, and `on_land(material: int, impact_speed: float, was_player_built: bool) -> float`.
-2. **`shot.gd`:** Replace single `delivery` enum with composable fields (`trajectory`, `veneer`, `ribbon_len`, `pellets`, `bounces`, `echoes`) and update `siphon_sprayer.gd` firing/impact pipelines to execute all flags cleanly within the 18-projectile cap.
-3. **`pickups.gd` & `pickup.gd`:** Add tier-aware weighted rolling by spawn tier (`crate_low` / `crate_mid` / `crate_high`), squad-size scaling, tier color/silhouette visuals, and in-world look-at floating preview (`title` + `blurb`) before pressing `E`.
-4. **Soft-Cap Overflow (`siphon_sprayer.gd`):** Implement the `dig_radius` (`5.5 m`) → unit-yield conversion and `shot_radius` (`3.5 m`) → cost-efficiency conversion so unlimited stacking scales HUD numbers smoothly into K/M/B at 60 fps.
-5. **Relic Scripts (`game/relics/`):** Upgrade the 11 existing placeholder scripts and implement the remaining 26 scripts registered in `Relics.ALL`.
+All 38 relics, the composable `Shot` fields, the four tiers, tier-weighted dealing, soft-cap overflow and the two-step chest are implemented (`game/relics/`, `game/world/pickups.gd`). Known gaps:
+
+* `Soft Touch` cushions falls on player-built surfaces but does not dampen knockback.
+* `Draft Stabilizer`'s blurb still says "Cyclone"; the front is now called Tempest.
+* Co-op squad scaling of relic counts is not built.

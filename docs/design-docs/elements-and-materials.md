@@ -16,7 +16,7 @@ Every chemical and material rule obeys *Breath of the Wild*'s three multiplicati
 3. **Materials alone remain neutral:** Solid touching solid stays predictable until physics or an element intervenes.
 
 ### Key Settled Decisions (Including GDD Deltas)
-* **Oil always explodes on Fire or Charge Spark:** Oil/Fuel has one unmistakable, zero-tutorial rule—any Oil coating, open oil pool, sea slick, or Fuel block detonates when lit by Fire (short sizzle telegraph) or Charge Spark (instant), scaled by oil concentration/volume. **Timber → Char** owns calm Cold Snap hearths, Fog beacons, and 900°C forging. *(Clarifies GDD §5.2's "hearth fuel / Fog beacon" phrasing; Smoldering Freighters hold unlit oil pools adjacent to burning boilers/timber so players can trigger chain reactions intentionally or accidentally.)*
+* **Oil always explodes on Fire or Charge Spark:** Oil/Fuel has one unmistakable, zero-tutorial rule—any Oil coating, open oil pool, sea slick, or Fuel block detonates when lit by Fire (short sizzle telegraph) or Charge Spark (instant), scaled by oil concentration/volume. **Timber → Char** owns calm Cold Snap hearths, Fog beacons, and 900°C forging. *(Clarifies GDD §5.2's "hearth fuel / Fog beacon" phrasing; Fuel drum toys, pressure tanks and oil seeps are scattered near fire sources, at a guaranteed minimum distance, so players can trigger chain reactions.)*
 * **Gravity is the killer on elemental launches:** Elemental traversal launches (**Steam Geyser**, **Charged Rubber**, **Oil Blast-Jump**) are joyful physical toybox tools—**0 damage** on Steam Geysers and Charged Rubber, and negligible **~5% chip/flinch** on Oil Blast-Jumps. The real danger is losing control and slamming into hard ground (concrete/steel) or falling into the harmful night flood.
 * **Scarcity is the price of Rubber and Oil:** Rather than punishing players with heavy self-damage, **Rubber** and **Oil/Fuel** are deliberately **scarce, localized archipelago resources**. Spending them on bounce-pads, lightning roofs, waterproofing, blasting, or blast-jumps is an economic and expedition gamble—especially as the permanent flood claims low sites.
 * **No state decay inside the tank:** Once siphoned, a material's live chemistry snapshot (burning, superheated, deeply frosted, charged, oiled, wet) persists **indefinitely** inside the tank until sprayed or displaced. *(Supersedes GDD §3.3 "Live State Decay". Hauling fire, frost, or charge home costs expedition time, daylight, and tank share rather than fighting a hidden decay timer.)*
@@ -58,14 +58,14 @@ These five emergent physical systems turn the 5×5 chemistry matrix into vertica
 ### 4.1 Steam Geyser (`Water + Fire`)
 * **Trigger:** Sprayed Water hits a burning or superheated (`>= 200°C`) terrain/fragment surface; sprayed Fire/burning matter hits open sea water or soaked (`wet >= 0.5`) terrain; or a mixed tank fires alternating Burning Timber + Water shots onto the same spot. Terrain and open-sea contacts both call `Geyser.erupt`, with a **0.8 s per-spot cooldown within 2.5 m** (`Geyser.reset_cooldowns()` on city/run reset) so one spot cannot chain-spam.
 * **Physical Behavior:** Spawns a localized rising updraft column (**radius 2.5 m**, **height 14 m**, **duration 2.5 s**, `LIFT = 25.9 m/s` ≈ 14 m player apex; capped upward impulse for rafts and loose fragments). The reaction contact also stamps a **1.2 m** sphere (`100°C` / wetness `1.0` / `fire_strength = 0`), while the plume wets voxels in its column and adds `+0.8` wetness to launched players.
-* **Player Damage:** **0 damage.** *(Scalding steam is strictly reserved for the Surge weather front's night flood-steam, visually distinct by dark boiling water & red-orange embers.)*
+* **Player Damage:** **0 damage.** Scalding comes only from the anchored steam-leak hazard.
 * **Trade-off / Consequence:** Douses the source fire (consuming the fuel/heat) and **soaks the launched player and adjacent walls**—meaning wet footing and slick masonry at the top of the plume; you must land on a ledge, spray a shelf mid-air, or chain into another launch.
 
 ### 4.2 Charged Rubber Catapult (`Charge + Rubber`)
 * **Trigger:** `Rubber` voxels directly touching a charged conductor (`charge >= 0.3`), hit by a charged sprayed shot, or struck by Thunderstorm lightning absorb a localized **static charge** (`static_charge` stored for **~20 s** without propagating or electrocuting).
-* **Physical Behavior:** Walking and standing on Rubber is normal. Landing on Rubber deals **0 fall damage** and bounces the body back at **`0.8` of its landing speed** (`bounce = 0.8`). **Pressing jump while on Rubber** launches **6–8 m** up; on **Charged Rubber** that jump launches **14–18 m along the pad's surface normal** (angled pads act as long horizontal chasm launchers; vertical pads act as side-kick bumpers). Both rubber and charged-rubber jumps fire `on_bounce`. Steam Geysers still launch with no jump needed. Launches loose props and teammates identically.
+* **Physical Behavior:** Walking and standing on Rubber is normal. Landing on Rubber deals **0 fall damage** and bounces the body back at **`0.8` of its landing speed** (`bounce = 0.8`). **Pressing jump while on Rubber** launches about **7 m** up; on **Charged Rubber** that jump launches about **16 m along the pad's surface normal** (angled pads act as long horizontal chasm launchers; vertical pads act as side-kick bumpers). Both rubber and charged-rubber jumps fire `on_bounce`. Steam Geysers still launch with no jump needed. Launches loose props and teammates identically.
 * **Player Damage:** **0 damage** (Rubber fully insulates the builder from shock).
-* **Trade-off / Consequence:** **Rubber is scarce**, and the boost lasts only while energized (unless anchored directly against a persistent live Charge source like the Beacon Spire's wet steel).
+* **Trade-off / Consequence:** **Rubber is scarce**, and the boost lasts only while energized (unless it sits against a persistent charge source such as a heavy battery or arc pylon).
 
 ### 4.3 Oil Explosion & Blast-Jump (`Oil + Fire / Charge Spark`)
 * **Trigger:** Any Oil-coated voxel (`oil >= 0.2`), open oil pool, floating sea oil slick, or `Mat.FUEL` drum/block meeting Fire (~0.4 s telegraph) or Charge Spark / Lightning (instant), unless gelled by Frost (`frost > 0.3`).
@@ -81,21 +81,21 @@ These five emergent physical systems turn the 5×5 chemistry matrix into vertica
 * **Trigger:** Any `Steel` or `Rusted Steel` voxel/fragment holding `charge >= 0.5` (works on **both static terrain/ruins and loose fragments**).
 * **Physical Behavior:** Projects an attraction field (**reach ~9 m**, inverse-square pull capped at `40 m/s²`) acting on:
   1. Loose `Steel` and `Rusted Steel` fragments/shards.
-  2. **Steel-ballasted rafts** (any floating raft containing ≥15% steel/rusted-steel mass)—letting players physically **magnet-anchor** rafts against Cyclone gusts, or winch boats toward a charged pier.
+  2. **Steel-ballasted rafts** (any floating raft containing ≥15% steel/rusted-steel mass)—letting players physically **magnet-anchor** rafts against Tempest gusts, or winch boats toward a charged pier.
   3. **Dropped / perched Relics** (metallic relic cores)—letting creative players yank distant relics across chasms or out of hazards from safe perches.
 * **Trade-off / Consequence:** Charged steel conducts lethal shock to anyone touching it barefoot (must stand on dry non-conductors or insulate with Rubber) and Joule-heats adjacent timber toward ignition.
 
 ### 4.5 Open Sea Surface Reactions (Flat Flood Plane)
-Because the ocean is a flat plane rather than solid voxel terrain, spraying matter or states onto open water spawns localized physical responses without freezing or solidifying the ocean:
+Because the ocean is a flat plane rather than solid voxel terrain, spraying matter or states onto open water spawns localized physical responses without freezing or solidifying the ocean (`flood_hazards.gd`). Hot (`> 60°C`) or frosted water shots also leave a `10 s` scalding or chilled zone.
 
 | Sprayed Onto Open Sea | Result | Persistence & Rules |
 |---|---|---|
 | **Buoyant Solids** (`Foam`, `Timber`, `Rubber`, `Ice`) | Spawns a floating **Raft** (`VoxelFragment` + `RigidBody3D`); subsequent shots striking it fuse and grow the hull organically. | Permanent until destroyed/eroded (Harmful Night Water erodes `Foam` fast and `Timber` slowly). |
 | **Dense Solids** (`Rubble`, `Concrete`, `Steel`, `Glass`, etc.) | Sinks immediately and is lost—*unless* sprayed onto an existing buoyant hull, where real density adds weight/ballast or capsizes it. | Sinks out of play on bare sea; stays fused on raft decks (always clearable by teammates' siphons). |
 | **Frost (on any carrier)** | Spawns a temporary floating **Sea-Ice Crust** (`Ice` fragment, ~2.5 m wide per shot)—instant stepping-stones or frantic emergency sprint bridges. | Melts in **~25 s** by day, **~10 s** in harmful night water; shatters on blasts or heavy impacts. |
-| **Oil / Fuel** | Spawns a floating **Oil Slick** surface zone (~3 m radius per shot). | Lingers **~90 s** (or until detonated). Explodes on Fire (0.4 s) or Charge Spark (instant), launching rafts and swimmers skyward. |
+| **Oil / Fuel** | Spawns a floating **Oil Slick** surface zone (`2 m` radius per shot; overlapping shots merge). | Lingers **~90 s** (or until detonated). Explodes on Fire (0.4 s) or Charge Spark (instant), launching rafts and swimmers skyward. |
 | **Fire / Burning Matter** | Erupts an immediate **Steam Geyser** on the water surface, dousing the burning carrier. | ~2.5 s updraft plume (~12–16 m launch, 0 dmg). |
-| **Charge** | Emits an expanding **Shock Ripple** across the water surface (~8 m radius, ~1.5 s). | Zaps swimmers and touching wet/metal hulls, and instantly detonates any overlapping floating Oil Slicks. |
+| **Charge** | Leaves a **Shock** zone on the water (`2 m` radius, `2 s`). | Zaps swimmers and touching wet/metal hulls, and instantly detonates any overlapping floating Oil Slicks. |
 
 ---
 
@@ -113,7 +113,7 @@ All 25 IDs in `game/materials/city_materials.tres` are preserved and mapped clea
 | 0 | **Rubble** | Rubble/Soft | 1 | `1800` (Sinks) | Abundant | Soft | Cheap emergency stairs & cushions. `wet > 0.95` → `Sludge` (12); full `frost` → `Permafrost` (13). |
 | 7 | **Broken Concrete** | Rubble/Soft | 1 | `2200` (Sinks) | Common | Medium | Inner core of cracked concrete. Wet + full `frost` → `Rubble` (0); `shock_delta 500°C` cracks away. |
 | 17 | **Sand** | Rubble/Soft | 1 | `1600` (Sinks) | Localized | Soft | Low-island beaches. `wet > 0.95` → `Sludge` (12); full `frost` → `Permafrost` (13); **Forge (`>= 850°C`, 4 s) → `Glass` (24)**. |
-| 22 | **Snow** | Rubble/Soft | 1 | `500` (**Floats**) | Localized | Soft | Cryo-Vaults & Cold Snap drift. Rest `-5°C`; `>= 2°C` → `Water` (6). Softest landing cushion; cools Heatwave. |
+| 22 | **Snow** | Rubble/Soft | 1 | `500` (**Floats**) | Localized | Soft | Cryo obstacles & Cold Snap drift. Rest `-5°C`; `>= 2°C` → `Water` (6). Softest landing cushion; cools Heatwave. |
 | 12 | **Sludge** | Rubble/Soft | 1 | `1900` (Sinks) | Emergent | Soft | Formed by soaked Rubble/Sand (`friction 0.2`, slick drag). Dries (`wet <= 0.1`, unfrozen) back to `Rubble` (0). |
 | 10 | **Char** | Rubble/Soft | 1 | `350` (**Floats**) | Emergent | Soft | Left by burnt Timber/Overgrowth. **Re-ignites at `350°C` and burns at `900°C` for `20 s`** (primary player-made forging fuel for Glass & Steel!). Crumbles easily (`frozen_shatter 5`). |
 | 15 | **Overgrowth** | Rubble/Soft | 1 | `900` (**Floats**) | Common | Soft | Fast-burning tinder (`ignites 220°C`, `6 s`, `650°C` → `Char`). Good kindling; risky roof decor in Heatwave. |
@@ -133,7 +133,7 @@ All 25 IDs in `game/materials/city_materials.tres` are preserved and mapped clea
 | 20 | **Cliff Rock** | **Hard Stone** | 4 | `2600` (Sinks) | Common | Lethal | Steep natural cliff walls. Same rules as `Rock`. |
 | 18 | **Rusted Steel** | **Steel** | 4 | `7600` (Sinks) | Common | Lethal | Freighters & mid-ruins. Conductive (`r=0.6`), magnetic when charged, cracked by heavy Fuel blasts. **Forge (`>= 850°C`, 4 s) → `Steel` (3)**. |
 | 3 | **Steel** | **Steel** | 5 | `7800` (Sinks) | Abundant (High) | Lethal | Skyscraper/Spire backbone. **Blast-proof & storm-debris-proof** armor, lightning rods, magnetic anchors (`r=0.1`). Sinks rafts if over-applied; ultra-slick when wet. |
-| 11 | **Foundation** | Bedrock | 255 | `2400` (Static) | Deep Seafloor | Lethal | Uncarvable world floor & live landmark cores. Immune to all chemistry and blasts. |
+| 11 | **Foundation** | Bedrock | 255 | `2400` (Static) | Deep Seafloor | Lethal | Uncarvable world floor. Immune to all chemistry and blasts. |
 
 *\*Shipped `city_materials.tres`: `Glass` density `2500` (sinks) and `Timber` density `650` (floats).*
 
@@ -159,50 +159,33 @@ Players never need to wait for `Intake` hardness relics (1 → 5) to breach hard
 | **Sand** (H1) | **Intense Heat (`>= 850°C` for `4 s`)** | **`Glass` (H2)** — smooth slide ramps & brittle trap/window panes. |
 | **Rusted Steel** (H4) | **Intense Heat (`>= 850°C` for `4 s`)** | **`Steel` (H5)** — blast-proof, storm-proof skyscraper armor & strong magnet/lightning rod. |
 
-**Three Valid Forging Heat Sources (`>= 850°C`):**
-1. **Smoldering Freighter Boilers** (`900°C` live landmark — early-game opportunity before it drowns).
-2. **Stoked Char Hearths** (`Timber` burns at `700°C` → leaves `Char`; re-igniting `Char` burns at **`900°C` for `20 s`** — portable late-game forge anywhere!).
-3. **Joule-Heated Charged Steel** (`40_charge.cpp` heats active charged steel up to **`900°C`** — Beacon Spire / Thunderstorm forging).
+**Forging heat sources (`>= 850°C`):**
+1. **Burning Char** (`900°C` for `20 s`). Char comes from burnt timber, or can be scooped hot from a brazier, campfire, ship boiler or lava pool.
+2. **Joule-heated charged steel** (up to `900°C`), fed by a heavy battery, arc pylon or lightning.
 
 ---
 
 ## 7. Tank Mix & State Lifecycle
 
-* **Single LIFO Mixed Tank:** `Tank` is a run-length LIFO stack (`layers`, oldest bottom → active nozzle tip on top) of `{material, amount, state}` records, with base capacity **80 units** (`1 unit = 0.52 m³`) scaling through relics. No chambers, no material picker, no manual vent button. A legacy `held` summary mirror (`{material: {amount, state}}`) is rebuilt from `layers` for relic compatibility.
+* **Single LIFO Mixed Tank:** `Tank` is a run-length LIFO stack (`layers`, oldest bottom → active nozzle tip on top) of `{material, amount, state}` records, with base capacity **100 units** (`1 unit = 0.52 m³`) scaling through relics. No chambers, no material picker, no manual vent button. A legacy `held` summary mirror (`{material: {amount, state}}`) is rebuilt from `layers` for relic compatibility.
 * **Bottom-First Full-Tank Displacement:** Every siphon pulse carves its full 1.50 m sphere volume out of the world. Siphoning the same material as the top layer tops up and blends that layer; a new material pushes a new top layer. When full, **oldest bottom layers lose units first**—so a player with a full tank can *always* siphon emergency Water, Frost, Burning Timber, or Oil on the fly without ever jamming.
 * **State Blending per Layer:** Each layer keeps its own blended chemistry fields (`temperature`, `wetness`, `oil`, `burn`, `fire_strength`, `frost`, `charge`), weighted by amounts when refilled with the same material. The legacy `held` mirror blends repeated materials the same way.
 * **Chemically Inert Inside Tank:** Distinct materials held together in the same tank **never react with each other while stored** (Sea Water will not extinguish Burning Timber in a separate layer).
 * **Zero State Decay Inside Tank:** Live chemistry states stored in the tank **do not decay over time**. Carried fire, frost, charge, or heat stays live indefinitely until sprayed into the world or displaced by new siphoning.
 * **LIFO Spray Draw (Newest First):** Each sprayed shot pops one unit from the **active top layer** first, so a mixed tank sprays in reverse siphon order and never rolls a random material from the mix.
   * *Emergent Combo Spraying:* Intentionally alternating Burning Timber and Sea Water layers fires hot then wet shots—**automatically erupting Steam Geysers** at the same spot. Alternating Wet Rubble + Frosted Snow stacks build **Permafrost**; Oil + Charged/Burning layers become an improvised **explosive mortar**.
-* **Compact Elemental Splashes:** Water, Fuel, and reactive state-carrying carriers (low-tier solids with fire ≥ `0.3`, temperature ≥ `200°C`, frost ≥ `0.4`, charge ≥ `0.3`, or oil ≥ `0.3`) fire as compact chemistry splashes: **0.65 m** visual radius, **1.35 m** chemistry stamp radius, **1.4 s** lifetime, **2** units for Water / **3** for other elements, at `0.10 s` cadence. They stamp live chemistry onto terrain, fragments, and sea/raft surfaces but **never stamp solid building voxels**. Rubber and uncharged/untagged solids remain solid boulders (base **1.25 m** radius, volume-priced).
+* **Compact Elemental Splashes:** Water, Fuel, and reactive state-carrying carriers (low-tier solids with fire ≥ `0.3`, temperature ≥ `200°C`, frost ≥ `0.4`, charge ≥ `0.3`, or oil ≥ `0.3`) fire as compact chemistry splashes: **0.65 m** visual radius, **1.35 m** chemistry stamp radius, **1.4 s** lifetime, **2** units for Water / **3** for other elements, at `0.10 s` cadence. They stamp live chemistry onto terrain, fragments, and sea/raft surfaces but **never stamp solid building voxels**. Rubber and uncharged/untagged solids remain solid boulders (base **1.0 m** radius, volume-priced at `8` units).
 * **Never Misfires When Low:** If remaining tank units are below a shot's `cost`, the shot still fires at full size and consumes whatever remains. Only a `0`-unit tank cannot spray.
 
 ---
 
-## 8. Implementation Notes & Shipped Tuning
+## 8. Implementation Notes
 
-Shipped behavior in the current `dk_voxel` / `game/` implementation:
-
-1. **LIFO Tank (`game/player/tank.gd`):** Run-length `layers` stack with `BASE_CAPACITY = 80`, bottom-first overflow trim, `held` legacy mirror, `clear()`, `top_layer()`, and `stack_layers()`. `draw()` pops the active top layer first; `SiphonSprayer` syncs capacity from the `tank_capacity` stat.
-2. **Chunky Blocks & Compact Splashes (`game/player/siphon_sprayer.gd`, `game/player/shot.gd`):** `BASE_SHOT_RADIUS = 1.25 m` solid boulders, `BASE_DIG_RADIUS = 1.50 m` dig bore, `Shot.cooldown = 0.18 s`. Elemental splashes use `SPLASH_VISUAL_RADIUS = 0.65`, `SPLASH_STAMP_RADIUS = 1.35`, `STAMP_LIFETIME = 1.4 s`, `SPLASH_COOLDOWN = 0.10 s`, cost `2` Water / `3` other elements, and never stamp solid voxels.
-3. **Wet+Frost Cracking (`25_frost.cpp`):** `WET_GROW` raised `2.0 → 3.5`, so wet cells freeze into frost at 3.5× the dry rate and **1–2 quick Water+Frost splashes** reliably crack H3 Concrete/Brick into carvable H1 Rubble.
-4. **Glass & Masonry Thermal Shock (`26_thermal_shock.cpp`):** Brittle materials crack in one tick when cooling exceeds `shock_delta`—Glass `Δ250°C`, Concrete/Stone `Δ500°C`; heating alone never cracks.
-5. **Terrain/Sea Steam Geysers (`game/behaviours/geyser.gd`):** Both terrain and open-sea Water+Fire contacts call `Geyser.erupt`; 0-dmg 2.5 m × 14 m × 2.5 s column, `LIFT = 25.9`, **0.8 s per-spot cooldown within 2.5 m**, reset via `Geyser.reset_cooldowns()`.
-6. **Other Chemistry & Traversal Rules:** Oil waterproofing/explosion rules, charged rubber storage, open-sea ice/oil/geyser reactions, oiled/charged/frozen fragment contacts, and Magnet's 9 m steel pull remain implemented as specified in §§3–6; `Magnet` now prioritizes player-built (`city.built`) or charged loose-fragment steel over ambient static steel.
-
-### 8.1 Carryable Low-Poly Physics Toys (5 Scatter + 4 Landmark) & Weather Rules
-
-All nine authored toys (`game/world/toys/`, `ToyProp extends RigidBody3D`) are clean, non-voxelized low-poly props on Layer 3 (`collision_layer = 4`, `collision_mask = 15`) with **zero downward ground chemistry leaking** on spawn (fire and electric toys cast local-space horizontal & upward bowl/terminal probes only—standing upright on grass, timber decks, or steel never leaks downward, while tipping or carrying them against walls/ice/steel triggers immediate reactions). Legacy voxel-stamping `Landmark` cores and voxel `Loot` drums are retired. Players can walk-push them, pick up and carry them with **`Ctrl`** (throw a held toy with `Spray`/`RMB`; automatic sprayer lock while carrying; auto-released on climb/swim/death/deplete), siphon Hardness-1 scoops (`16` units; unlimited `max_scoops = -1` on the 4 landmark toys) from their Layer-5 `SiphonArea`, or trigger them with sprayer shots (`receive_shot()`):
-
-| Toy (Tier) | Mass / Scoops / Buoyancy | Direct Shot & Proximity Rules | Weather & Water Rules | Siphon Payload |
-|---|---|---|---|---|
-| **`BlazingBrazier`** *(Scatter)* | `18 kg` · `3` · sinks | Water/wet shot → `14 m` `Geyser.erupt()` (while `lit`). Fire/charge shot → relights (if sheltered). Warmth (`6 m`), ignites `FuelDrumToy` (`1.8 m`, `0.8 s` fuse), melts adjacent `Ice`/`Snow`/`Timber` via local side/top bowl probes (`r = 0.85 m`, no downward probe). | Unsheltered **Blizzard squall** snuffs flame (`2.0 s` grace) and blocks relighting until sheltered. Flood (`depth > 0.35 m`) erupts one geyser, sets `lit = false`, and sinks. | `Mat.CHAR` (`700°C`, `fire_strength: 0.95`) — requires `lit == true`. |
-| **`CampfireToy`** *(Landmark · Sunken Islands)* | `22 kg` · **∞** · sinks | Extends `BlazingBrazier` (`warm_reach = 6.5 m`, `heat_origin_y = 0.42 m`, swappable `LitModel`/`UnlitModel` stone-ring visuals). Safe upright on grass/timber; ignites `FuelDrumToy` (`1.8 m`) and melts side/top targets. | Unsheltered **Blizzard squall** snuffs flame (`2.0 s` grace, swaps to `UnlitModel`); relights when sheltered. Flood (`depth > 0.35 m`) erupts one geyser, extinguishes, and sinks. | Unlimited `Mat.CHAR` (`700°C`, `fire_strength: 0.95`) — requires `lit == true`. |
-| **`ShipBoilerToy`** *(Landmark · Freighters)* | `36 kg` · **∞** · sinks | Extends `BlazingBrazier` (`warm_reach = 8.0 m`, `fuel_ignite_reach = 2.2 m`, `heat_origin_y = 0.80 m`, `side_probe_len = 1.15 m`, `geyser_scale = 1.0`). Safe upright on listed ship timber decks. | **`windproof = true`** (enclosed furnace stays lit through Blizzard squalls). Flood (`depth > 0.55 m`) erupts full Steam Geyser, extinguishes, and sinks. | Unlimited `Mat.CHAR` (`700°C`, `fire_strength: 0.95`) — requires `lit == true`. |
-| **`FuelDrumToy`** *(Scatter)* | `14 kg` · `3` · **buoyant** | Starts inert. Fire/hot shot → `0.6 s` fuse; charge shot → `0.25 s` fuse; burning floor/brazier → `0.8 s`; nearby blast → `0.15 s`. Explodes `r = 4.5 m, H4, 700°C` with pulsing spark telegraph. | Floats on water. **Thunderstorm lightning** and **Heatwave flares** never auto-ignite fuel drums. | `Mat.FUEL` (`oil: 1.0`). |
-| **`RubberBumperToy`** *(Scatter)* | `16 kg` · `2` · **buoyant** | Charge shot or `SparkBoxToy`/`HeavyBatteryToy` or charged floor (`>= 0.3`) energizes for `20.0 s`. `Surface.read()` reports `Mat.RUBBER` (bounce, fall cushion, shock insulation; charged jump catapults along `global_basis.y`). | Floats upright on water. **Thunderstorm** strikes can energize nearby pads without destroying them. | `Mat.RUBBER` (`{}`). |
-| **`CryoTankToy`** *(Scatter)* | `15 kg` · `3` · sinks → ice | Fire/hot shot → `2.8 m` Frost Burst (costs `1` scoop). Blast or impact `> 10 m/s` → `3.2 m` shatter burst and depletes. Cools player (`6 m`) & shields floor (`r = 3 m`) from flares. | Unsheltered sky-exposed **Heatwave flare** pauses cooling mist until brought into shade. Flood (`depth > 0.25 m`) spawns a `SeaIce` slab underneath, seats the tank on top, and consumes `1` scoop. | `Mat.SNOW` (`frost: 1.0`, `-40°C`). |
-| **`IceCoreToy`** *(Landmark · Seawalls)* | `26 kg` · **∞** · **buoyant** | Extends `CryoTankToy` (`cooling_reach = 7.5 m`, `shatter_on_blast = false`, `shatter_on_impact = false`). Fire/hot shot or nearby blast → `3.0 m` Frost Burst (`1.5 s` cooldown, never depletes). | **`flare_shade_immune = true`** (shields players & floor outdoors during Heatwave flares). Floats indefinitely as a living iceberg; in open floodwater (`depth > 0.15 m`), freezes cracked-ice `Mat.ICE` `SeaIce` floes (`4.0 s` cooldown, `SeaIce.has_crust_near(..., 2.4)` guard). | Unlimited `Mat.SNOW` (`frost: 1.0`, `-40°C`). |
-| **`SparkBoxToy`** *(Scatter)* | `14 kg` · `3` · sinks | Water/wet shot → `2.2 m` arc burst. Local side/top terminal probes only (`terminal_origin_y = 0.45 m`, no downward leak!). Charges `RubberBumperToy` (`2.2 m`), sparks `FuelDrumToy` (`1.5 m`, `0.25 s` fuse), magnetizes/charges contacted `Steel`/`Rusted Steel`. | Flood (`depth > 0.25 m`, `< 3.0 m`) emits `FloodHazards` charge pulse every `2.0 s`. | `Mat.RUBBLE` (`charge: 1.0`). |
-| **`HeavyBatteryToy`** *(Landmark · Beacon Spire)* | `28 kg` · **∞** · sinks | Extends `SparkBoxToy` (`rubber_reach = 2.8 m`, `fuel_reach = 1.8 m`, `terminal_origin_y = 0.50 m`, `side_probe_len = 0.95 m`, `water_arc_radius = 2.8 m`). Safe upright on steel Spire collars; arcs on water shots and energizes side/top steel. | Flood (`depth > 0.25 m`, `< 3.0 m`) emits `FloodHazards` charge pulse every `2.0 s` until drowned. | Unlimited `Mat.RUBBLE` (`charge: 1.0`). |
+1. **Tank (`game/player/tank.gd`):** run-length `layers`, `BASE_CAPACITY = 100`, bottom-first overflow trim, newest-first draw.
+2. **Shots (`siphon_sprayer.gd`, `shot.gd`):** `BASE_SHOT_RADIUS = 1.0`, `BASE_DIG_RADIUS = 1.5`, cooldown `0.18 s`; splashes `0.65 m` visual, `1.35 m` stamp, `1.4 s` life, `0.10 s` cadence.
+3. **Wet + frost cracking (`25_frost.cpp`):** `WET_GROW = 3.5`, so one or two Water + Frost splashes crack concrete or brick into rubble.
+4. **Thermal shock (`26_thermal_shock.cpp`):** glass `Δ250°C`, concrete and stone `Δ500°C`; only cooling cracks.
+5. **Geysers (`game/behaviours/geyser.gd`):** `2.5 m × 14 m × 2.5 s`, `LIFT = 25.9`, `0.8 s` per-spot cooldown, no damage.
+6. **Magnet (`game/behaviours/magnet.gd`):** `9 m` pull from charged steel; also moves heavy steel caps, wind fans and other magnetic toys.
+7. **Contact sparks (`contact_rules.gd`):** steel scraped fast along steel, concrete, rubble or rock throws sparks that can light fires.
+8. **Props:** the carryable toys and anchored hazards that react to these rules, and what each one yields when siphoned, are specified in [archipelago-and-pois.md](archipelago-and-pois.md) §4.

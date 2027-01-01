@@ -20,14 +20,19 @@ With zero enemies and zero combat, **weather + height + the rising flood** creat
   * *Heatwave:* Open sky bakes continuously (no 2 m pace-reset), and Thermal Flares superheat the voxels around players (`65°C+` radiant ovens even under shade) while drying water rapidly and igniting dry flammables.
   * *Tempest:* Wind heading rotates `±90°–135°` between squalls (flanking static windbreaks) while driving angled wreckage that smashes H1–H2 cover in 1 hit and breaches H3–H4 in 2–3 hits.
 * **Uniform Strength Everywhere (No Altitude Scaling):** Altitude scaling is removed completely so low/mid rooftops never become weather loopholes. **Night 1** runs a gentle introductory front at **`0.45×`** (`NIGHT1_SCALE`); **Nights 2–5** hit at full **`1.0×`** everywhere, making normal daytime play reliably fatal unless adapted.
+* **No audio yet:** every warning is visual or camera shudder.
 * **Telegraphed Squalls & Lulls:** Active fronts breathe in deterministic waves—**`15–20 s` intense squalls** separated by **`10–14 s` lulls** (with the final **`2.0 s`** reporting `telegraph`, plus **`2.0 s`** blue static crackles before lightning strikes and **`1.2 s`** impact rings before angled Tempest wreckage).
+
+---
+
+*Superseded:* the earlier eight-front design (Surge, Fog, Downpour, Storm Debris, Cyclone and the altitude squeeze) is gone. Storm Debris and Cyclone merged into Tempest, and Downpour became part of Thunderstorm.
 
 ---
 
 ## 2. Night Lifecycle
 
 1. **Midday Forecast (`DAY` progress ≥ 50%):** Tonight's seeded front(s) and initial wind heading appear unmistakably on the horizon from Day 1 onward, giving ~2:30 of daylight + ~1:00 of Dusk to choose a survival plan and gather materials/elements.
-2. **Dusk Ramp (`DUSK`, ~1:00):** Weather ramps smoothly from `0% → 100%` of tonight's scale (`0.45×` Night 1, `1.0×` Nights 2–5) while the siren sounds and sky darkens. Water remains navigable until `NIGHT` begins.
+2. **Dusk Ramp (`DUSK`, ~1:00):** Weather ramps smoothly from `0% → 100%` of tonight's scale (`0.45×` Night 1, `1.0×` Nights 2–5) while the sky darkens. Water remains navigable until `NIGHT` begins.
 3. **Night Siege (`NIGHT`, ~2:30):** Full weather squall/lull cycle + **Permanent Flood Rise** (completing over the first ~83% of the night, `RunClock.RISE_SHARE`) + **Harmful Night Water**.
 4. **Dawn Calm (`DAWN`):** Weather clears, sea calms back to navigable water at its new permanent height, living players reset to `100 HP` with exposure cleared, fresh buoyant `Foam`/`Timber` flotsam washes up, and downed co-op teammates wake near the squad (empty tank).
 
@@ -40,12 +45,12 @@ All values below are at **`1.0×`** intensity (Nights 2–5). Night 1 scales rat
 ### 3.1 Blizzard (`&"cold"`)
 * **Core Threat:** Relentless ambient chill everywhere + wind-driven freezing squalls + cold-conductive footing + squall fire-quenching.
 * **Exposure Rules (`exposure.gd`):**
-  * **Relief:** Live fire (`burning` or `temperature >= 250°C`, including Smoldering Freighter boilers, Driftwood Embers, burning `Timber`/`Char`, or Joule-heated `Charged Steel`) within **`6.0 m`** halts chill and drains Frost in **`3.0 s`**.
+  * **Relief:** Live fire (`burning` or `temperature >= 250°C`, a lit brazier, campfire or ship boiler toy, burning `Timber`/`Char`, a lava pool, or Joule-heated charged steel) within **`6.0 m`** halts chill and drains Frost in **`3.0 s`**.
   * **Buildup (without heat):** Base lull fill **`20.0 s`**; exposed squall **`2.0×`** (`10.0 s`; windbreak cuts squall back to `1.0×`); wet body (`wet > 0.3`) **`2.0×`**; bare conductive footing (`Steel`, `Rusted Steel`, `Ice`, `Snow`, `Permafrost`) **`1.5×`**; insulating footing (`Foam`, `Rubber`, `Timber`) **`0.65×`** (effective rate capped at `5.0 s` minimum freeze time).
 * **World Chemistry & Anti-AFK:**
   * Chills wet surfaces and open water across the `40×40 m` patch box at full intensity (`COLD_RATE = 14.0`), forging wet `Rubble`/`Sand` into `Permafrost (H3)` and frost-cracking wet concrete.
-  * **Squall Fire Quenching:** During squalls, unroofed AND unsheltered burning voxels near players are hit with cold drafts (`-25°C`, `frost: 0.45`), extinguishing open campfires while sparing sheltered hearths and persistent live `Landmark` cores (boilers/embers).
-  * **Fuel Burn-Out:** `Timber` (`12 s`) → `Char` (`20 s`) burns out naturally, forbidding AFK camping and requiring active stoking/foraging, torch-hopping, or landmark sprints.
+  * **Squall Fire Quenching:** During squalls, unroofed AND unsheltered burning voxels near players are hit with cold drafts (`-25°C`, `frost: 0.45`), extinguishing open fires while sparing sheltered hearths. Unsheltered braziers and campfire toys are also snuffed after a 2 s grace; the ship boiler is windproof.
+  * **Fuel Burn-Out:** `Timber` (`12 s`) → `Char` (`20 s`) burns out naturally, forbidding AFK camping and requiring active stoking/foraging, torch-hopping, or sprints to a boiler or lava pool.
 
 ### 3.2 Thunderstorm (`&"thunder"`)
 * **Core Threat:** Full Downpour rain soaking walls and exposed players + player-neighborhood targeted lightning that craters roofs, electrifies connected Steel/wet floors, degrades Rubber/built Steel rods, and detonates Oil.
@@ -56,6 +61,7 @@ All values below are at **`1.0×`** intensity (Nights 2–5). Night 1 scales rat
   1. **Priority 1 — Built Sacrificial Steel Rod (`4–15 m` horizontal, `>= 2 m` taller than player):** Reliably diverts bolts to sky-exposed player-built (`city.built`) `Steel` or `Rusted Steel` spires—preventing neighboring city skyscrapers from giving free passive immunity.
   2. **Priority 2 — Player's Own Roof / Perch / Body:** If roofed, targets the sky-top of that column whenever it is `Rubber`, `Steel`, `Rusted Steel`, `Fuel`, soaked (`wet >= 0.3`), or oiled (`oil >= 0.2`). If unroofed, targets wet/oiled players or players standing on conductive/oiled ground.
   3. **Priority 3 — Fallback (`5–14 m`):** Nearest conducting/oiled/fuel surface when standing on dry non-conductive ground.
+* **Toys:** A strike charges any rubber bumper toy within `9 m`.
 * **Impact, Degradation & Conduction:**
   * **`Mat.RUBBER`:** Absorbs shock (`0` player damage) and charges into a `16 m` catapult pad; **strike 3** on the same `2 m` cluster ignites (`400°C`), **strike 4+** breaches (`dig_sphere` `1.5 m`).
   * **`Mat.STEEL` / `Mat.RUSTED_STEEL`:** Stamps `charge = 1.0` (`2.0 m` radius) through connected steel and wet floors; `Rusted Steel` craters (`1.2 m`) every strike; player-built `Pure Steel` rods **overload and blow apart on strike 3+** (`dig_sphere` `1.5 m`, power 5).
@@ -66,13 +72,13 @@ All values below are at **`1.0×`** intensity (Nights 2–5). Night 1 scales rat
 ### 3.3 Heatwave (`&"heat"`)
 * **Core Threat:** Continuous open-sky scorching + Thermal Flares that superheat actual terrain voxels around players into radiant ovens and ignite dry flammables.
 * **Exposure Rules (`exposure.gd`):**
-  * **Cooling Relief (drains Scorch in `3.5 s`):** Wet body (`wet > 0.3`), standing on `Ice`/`Snow` or wet footing (`wet >= 0.3`), or within **`6.0 m`** of a live `Cryo-Vault` landmark or cold voxel (`temperature <= 0°C` or `frost >= 0.4`).
+  * **Cooling Relief (drains Scorch in `3.5 s`):** Wet body (`wet > 0.3`), standing on `Ice`/`Snow` or wet footing (`wet >= 0.3`), or within **`6.0 m`** of an actively cooling cryo tank or ice core toy, or a cold voxel (`temperature <= 0°C` or `frost >= 0.4`).
   * **Radiant Oven (`floor_temp >= 65°C`):** Shade no longer helps—Scorch fills in **`12.0 s`** even under a roof until you cool the surface/yourself or hop to fresh cool ground.
   * **Shaded (`roofed` and `floor_temp < 65°C`):** Drains slowly (`8.0 s`) in lulls (rewarding shade-hopping and shade roofs between flares); builds slowly (`28.0 s`) during flares while the floor heats toward `65°C+`.
   * **Open Sky (continuous even while moving):** **`20.0 s`** lull / **`11.0 s`** flare; heat-retaining stone/metal (`Steel`, `Concrete`, `Brick`, `Rock`, etc.) **`1.35×`** faster; insulating `Foam` **`0.7×`** slower.
 * **World Chemistry & Anti-AFK:**
   * Rapidly dries sky-facing terrain (`DRY_RATE = 14.0`) and accelerates `ChemBody` drying (`2.5×`) during flares.
-  * **Flare Voxel Superheating:** During flares, warms a `5.0 m` zone around each player toward `160°C` (`direction = +1`, even under roofs), turning static stone/steel shelters into `65°C+` ovens in `~4–6 s`—**exempting live `Cryo-Vault` landmarks (`6.0 m`)** while still melting player-sprayed `Ice`/`Snow` elsewhere. Also pulses periodic ignition heat (`260°C`) onto nearby dry exposed flammables (`Timber`, `Overgrowth`, `Foliage`, `Fuel`).
+  * **Flare Voxel Superheating:** During flares, warms a `5.0 m` zone around each player toward `160°C` (`direction = +1`, even under roofs), turning static stone/steel shelters into `65°C+` ovens in `~4–6 s`—**sparing players near an actively cooling cryo tank or ice core toy** while still melting player-sprayed `Ice`/`Snow` elsewhere. Also pulses periodic ignition heat (`260°C`) onto nearby dry exposed flammables (`Timber`, `Overgrowth`, `Foliage`, `Fuel`).
 
 ### 3.4 Tempest (`&"tempest"`)
 * **Core Threat:** Fierce **rotating directional gale** + **player-biased, wind-driven angled wreckage** that flanks static windbreaks, strips climbers off windward walls, and breaches weak roofs and walls.
