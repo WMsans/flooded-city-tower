@@ -541,11 +541,24 @@ void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit
 		int best_y = 0;
 		float best_ratio = 2.0f;
 		int checked[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+		bool unloaded = false;
+		const int cx0 = x0 >> 4, cx1 = x1 >> 4;
+		const int cz0 = z0 >> 4, cz1 = z1 >> 4;
 		for (int si = 0; si < 3; si++) {
 			const int raw_y = si == 2 ? (int)std::ceil(ys[si] / cell) - 1 : (int)std::floor(ys[si] / cell);
 			const int y_idx = CLAMP(raw_y, y_lo, y_hi);
 			if (y_idx == checked[0] || y_idx == checked[1]) continue;
 			checked[si] = y_idx;
+			const int cy = y_idx >> 4;
+			for (int cz = cz0; cz <= cz1 && !unloaded; cz++) {
+				for (int cx = cx0; cx <= cx1; cx++) {
+					if (st->vol->in_bounds(cx, cy, cz) && !st->vol->has_chunk(cx, cy, cz)) {
+						unloaded = true;
+						break;
+					}
+				}
+			}
+			if (unloaded) break;
 			int solid = 0;
 			for (int z = z0; z <= z1; z++) {
 				for (int x = x0; x <= x1; x++) {
@@ -561,7 +574,7 @@ void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit
 				best_y = y_idx;
 			}
 		}
-		if (best_ratio < zone.threshold) {
+		if (!unloaded && best_ratio < zone.threshold) {
 			triggered.push_back({zone, local_support, best_y * cell});
 		} else {
 			kept.push_back(zone);
