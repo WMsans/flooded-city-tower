@@ -54,10 +54,19 @@ const FONT_PATH := "res://game/ui/fonts/DarumadropOne-Regular.ttf"
 ## Curated readable swatch for every Mat id (0..24).
 const MAT_COLORS := Mat.COLORS
 
-const _ICON_KINDS: Array[StringName] = [
-	&"injury", &"frost", &"scorch", &"fire", &"wet", &"oil", &"charge",
-	&"flood", &"poison", &"bruise",
-]
+## White silhouettes from game-icons.net, credited in game/ui/icons/CREDITS.md.
+const ICONS := {
+	&"injury": preload("res://game/ui/icons/injury.svg"),
+	&"bruise": preload("res://game/ui/icons/bruise.svg"),
+	&"poison": preload("res://game/ui/icons/poison.svg"),
+	&"fire": preload("res://game/ui/icons/fire.svg"),
+	&"scorch": preload("res://game/ui/icons/scorch.svg"),
+	&"frost": preload("res://game/ui/icons/frost.svg"),
+	&"flood": preload("res://game/ui/icons/flood.svg"),
+	&"wet": preload("res://game/ui/icons/wet.svg"),
+	&"oil": preload("res://game/ui/icons/oil.svg"),
+	&"charge": preload("res://game/ui/icons/charge.svg"),
+}
 
 static var _shared: Theme = null
 static var _font: Font = null
@@ -171,100 +180,12 @@ static func material_color(mat_id: int, fallback: VoxelMaterialDef = null) -> Co
 	return Mat.color(mat_id, fallback, TEXT_MUTED)
 
 
-## Draws a crisp procedural vector glyph centred at `center` with diameter `size`, from within a
-## CanvasItem's _draw(). A subtle ink offset under the glyph keeps it legible on any fill.
+## Draws the icon `kind` centred at `center` with diameter `size`, from within a CanvasItem's _draw(). A subtle ink
+## offset under it keeps it legible on any fill. The canvas needs a mipmapped texture_filter: icons shrink a lot.
 static func draw_icon(canvas: CanvasItem, kind: StringName, center: Vector2, size: float, color := Color.WHITE) -> void:
-	if not _ICON_KINDS.has(kind) or size <= 0.0:
+	var icon: Texture2D = ICONS.get(kind)
+	if icon == null or size <= 0.0:
 		return
-	_draw_glyph(canvas, kind, center + Vector2(0.0, maxf(1.0, size * 0.08)), size, Color(0, 0, 0, 0.45))
-	_draw_glyph(canvas, kind, center, size, color)
-
-
-static func _draw_glyph(canvas: CanvasItem, kind: StringName, center: Vector2, size: float, color: Color) -> void:
-	var h := size * 0.5
-	var width := maxf(1.5, size * 0.14)
-	match kind:
-		&"injury":
-			# A jagged heartbeat/crack line.
-			var pulse := PackedVector2Array([
-				center + Vector2(-0.9, 0.0) * h,
-				center + Vector2(-0.45, 0.0) * h,
-				center + Vector2(-0.22, -0.62) * h,
-				center + Vector2(0.02, 0.62) * h,
-				center + Vector2(0.28, -0.38) * h,
-				center + Vector2(0.48, 0.0) * h,
-				center + Vector2(0.9, 0.0) * h,
-			])
-			canvas.draw_polyline(pulse, color, width, true)
-		&"frost":
-			# Three diameters with small branch ticks read as a six-spoke snowflake.
-			for i in 3:
-				var a := TAU * float(i) / 3.0
-				var dir := Vector2(cos(a), sin(a))
-				canvas.draw_line(center - dir * h * 0.9, center + dir * h * 0.9, color, width, true)
-				for s: float in [1.0, -1.0]:
-					var tip := center + dir * h * 0.62 * s
-					canvas.draw_line(tip, tip + dir.rotated(PI / 4.0) * h * 0.28, color, width * 0.8, true)
-					canvas.draw_line(tip, tip + dir.rotated(-PI / 4.0) * h * 0.28, color, width * 0.8, true)
-		&"scorch":
-			# A sun: disc and eight rays.
-			canvas.draw_circle(center, h * 0.42, color)
-			for i in 8:
-				var ray := Vector2.from_angle(TAU * float(i) / 8.0)
-				canvas.draw_line(center + ray * h * 0.60, center + ray * h * 0.95, color, width, true)
-		&"flood":
-			# Two stacked waves.
-			for y: float in [-0.32, 0.32]:
-				var wave := PackedVector2Array()
-				for i in 13:
-					var x := lerpf(-0.9, 0.9, float(i) / 12.0)
-					wave.append(center + Vector2(x, y + 0.22 * sin(x / 0.9 * TAU)) * h)
-				canvas.draw_polyline(wave, color, width, true)
-		&"poison":
-			# Three bubbles.
-			canvas.draw_circle(center + Vector2(-0.25, 0.35) * h, h * 0.48, color)
-			canvas.draw_circle(center + Vector2(0.48, -0.12) * h, h * 0.32, color)
-			canvas.draw_circle(center + Vector2(-0.12, -0.62) * h, h * 0.22, color)
-		&"bruise":
-			# A four-point impact star.
-			var star := PackedVector2Array()
-			for i in 8:
-				star.append(center + Vector2.from_angle(TAU * float(i) / 8.0) * h * (0.95 if i % 2 == 0 else 0.34))
-			canvas.draw_colored_polygon(star, color)
-		&"fire":
-			var flame := PackedVector2Array([
-				center + Vector2(0.0, -0.95) * h,
-				center + Vector2(0.32, -0.32) * h,
-				center + Vector2(0.62, 0.20) * h,
-				center + Vector2(0.50, 0.64) * h,
-				center + Vector2(0.0, 0.95) * h,
-				center + Vector2(-0.50, 0.64) * h,
-				center + Vector2(-0.62, 0.20) * h,
-				center + Vector2(-0.32, -0.25) * h,
-				center + Vector2(-0.12, -0.55) * h,
-			])
-			canvas.draw_colored_polygon(flame, color)
-		&"wet", &"oil":
-			var drop := PackedVector2Array([
-				center + Vector2(0.0, -0.95) * h,
-				center + Vector2(0.26, -0.38) * h,
-				center + Vector2(0.56, 0.12) * h,
-				center + Vector2(0.58, 0.46) * h,
-				center + Vector2(0.34, 0.82) * h,
-				center + Vector2(0.0, 0.96) * h,
-				center + Vector2(-0.34, 0.82) * h,
-				center + Vector2(-0.58, 0.46) * h,
-				center + Vector2(-0.56, 0.12) * h,
-				center + Vector2(-0.26, -0.38) * h,
-			])
-			canvas.draw_colored_polygon(drop, color)
-		&"charge":
-			var bolt := PackedVector2Array([
-				center + Vector2(0.35, -0.95) * h,
-				center + Vector2(-0.45, 0.10) * h,
-				center + Vector2(0.05, 0.10) * h,
-				center + Vector2(-0.10, 0.95) * h,
-				center + Vector2(0.45, -0.10) * h,
-				center + Vector2(0.0, -0.10) * h,
-			])
-			canvas.draw_colored_polygon(bolt, color)
+	var rect := Rect2(center - Vector2.ONE * size * 0.5, Vector2.ONE * size)
+	canvas.draw_texture_rect(icon, Rect2(rect.position + Vector2(0.0, maxf(1.0, size * 0.08)), rect.size), false, Color(0, 0, 0, 0.45))
+	canvas.draw_texture_rect(icon, rect, false, color)

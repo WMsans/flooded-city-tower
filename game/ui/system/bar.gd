@@ -300,7 +300,7 @@ func _draw_overlay(canvas: CanvasItem) -> void:
 		var spacing := maxf(1.0, size.y * 1.45)
 		var count := maxi(1, int(rect.size.x / spacing))
 		var icon_size := size.y * 0.58
-		var color := Color(seg["icon_color"], 0.55)
+		var color := Color(seg["icon_color"], 0.9)
 		for i in count:
 			var center := Vector2(
 				rect.position.x + rect.size.x * (float(i) + 0.5) / float(count),
