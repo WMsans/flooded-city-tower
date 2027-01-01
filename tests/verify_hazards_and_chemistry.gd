@@ -122,21 +122,60 @@ func _water_state() -> Dictionary:
 	return {&"wetness": 1.0}
 
 
+func _spawn_climb_wall(pos: Vector3, size: Vector3) -> StaticBody3D:
+	var wall := StaticBody3D.new()
+	wall.collision_layer = 1
+	wall.collision_mask = 0
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	col.shape = box
+	wall.add_child(col)
+	wall.position = pos
+	root.add_child(wall)
+	return wall
+
+
+func _latch_wall(p: Player, look_dir: Vector3) -> bool:
+	p.velocity = Vector3.ZERO
+	p.climb.grip = 1.0
+	p.look_at_point(p.global_position + Vector3.UP * 1.2 + look_dir.normalized() * 1.5)
+	await _step(2, _idle_intent())
+	for _attempt in 8:
+		p.intent = {"move": Vector2(0.0, -1.0), "jump": true, "sprint": false, "dive": false, "siphon": false, "spray": false}
+		await physics_frame
+		if p.state == Player.CLIMB:
+			return true
+	return p.state == Player.CLIMB
+
+
 func _test_thorn_vines() -> void:
 	var base := Vector3(-16.0, 0.0, -16.0)
-	var p := _spawn_player(base)
+	var wall_z := base.z - 0.5
+	var wall := _spawn_climb_wall(Vector3(base.x, 4.0, wall_z - 0.5), Vector3(6.0, 8.0, 1.0))
+	await physics_frame
+	await physics_frame
+
+	var p := _spawn_player(Vector3(base.x, 0.8, wall_z + 0.55), Vector3.FORWARD)
+	var latched := await _latch_wall(p, Vector3.FORWARD)
+	_check(latched and p.climb._wall == wall,
+		"ThornVinesHazard setup: player must latch onto real wall (latched=%s state=%d wall=%s)" % [
+			str(latched), p.state, str(p.climb._wall)])
+	await _step(6)
+	_check(p.state == Player.CLIMB and p.climb._wall == wall,
+		"ThornVinesHazard setup: player must remain stably in CLIMB before hazard spawns (state=%d wall=%s)" % [
+			p.state, str(p.climb._wall)])
 
 	# 1a. Contact hurts player & detaches climb.
 	var vines := ThornVinesHazard.new()
-	vines.position = base
-	vines.setup(_city, &"test_vines_contact", Vector3.UP, 0.0, false)
+	vines.position = Vector3(base.x, p.global_position.y + 0.4, wall_z)
+	vines.setup(_city, &"test_vines_contact", Vector3.BACK, 0.0, false)
 	root.add_child(vines)
-	p.state = Player.CLIMB
 	await _step(12)
 	_check(p.health < Player.MAX_HEALTH,
 		"ThornVinesHazard contact must hurt player (health=%.1f)" % p.health)
-	_check(p.state != Player.CLIMB,
-		"ThornVinesHazard contact must detach climb (state=%d)" % p.state)
+	_check(p.state != Player.CLIMB and p.climb._wall == null,
+		"ThornVinesHazard contact must detach climb (state=%d wall=%s)" % [p.state, str(p.climb._wall)])
 
 	# 1b. Fire shot clears it.
 	var fire_cleared := [false]
@@ -149,6 +188,7 @@ func _test_thorn_vines() -> void:
 	_check(bool(fire_cleared[0]), "ThornVinesHazard must clear after Fire shot")
 	if is_instance_valid(vines):
 		vines.free()
+	wall.free()
 
 	# 1c. Frost shot makes it brittle and follow-up shot shatters it.
 	var vines2 := ThornVinesHazard.new()
@@ -264,21 +304,37 @@ func _test_cryo_vent() -> void:
 
 func _test_wind_fan() -> void:
 	var base := Vector3(-16.0, 0.0, -4.0)
+	# Climbable wall parallel to the fan's -Z airstream (+X face at x = base.x - 0.5) so it never shelters.
+	var wall_x := base.x - 0.5
+	var wall := _spawn_climb_wall(Vector3(wall_x - 0.5, 4.0, base.z - 3.0), Vector3(1.0, 8.0, 8.0))
+	await physics_frame
+	await physics_frame
+
+	# Latch player onto the wall 2.05 m downwind of the fan mouth (z = base.z - 0.45),
+	# where wind acceleration (~18.7 m/s^2) exceeds ClimbController.WIND_STRIP_ACCEL (18.0 m/s^2).
+	var p := _spawn_player(Vector3(wall_x + 0.55, 0.8, base.z - 2.5), Vector3.LEFT)
+	var latched := await _latch_wall(p, Vector3.LEFT)
+	_check(latched and p.climb._wall == wall,
+		"WindFanToy setup: player must latch onto real wall (latched=%s state=%d wall=%s)" % [
+			str(latched), p.state, str(p.climb._wall)])
+	await _step(6)
+	_check(p.state == Player.CLIMB and p.climb._wall == wall,
+		"WindFanToy setup: player must remain stably in CLIMB before fan starts (state=%d wall=%s)" % [
+			p.state, str(p.climb._wall)])
+	var start_z := p.global_position.z
+
 	var fan := WindFanToy.new()
 	fan.position = base
 	fan.setup(_city, Vector3.FORWARD, false)
 	fan.freeze = true
 	root.add_child(fan)
 
-	# Fan blows along -Z. Place player 4 m downwind, initially climbing.
-	var p := _spawn_player(base + Vector3(0.0, 0.1, -4.0))
-	p.state = Player.CLIMB
 	await _step(20)
-	_check(p.state != Player.CLIMB,
-		"WindFanToy WindCone must strip climber (state=%d)" % p.state)
-	_check(p.global_position.z < base.z - 4.15 or p.velocity.z < -0.5,
-		"WindFanToy WindCone must push player downwind (-Z) (pos.z=%.2f vel.z=%.2f)" % [
-			p.global_position.z, p.velocity.z])
+	_check(p.state != Player.CLIMB and p.climb._wall == null,
+		"WindFanToy WindCone must strip climber (state=%d wall=%s)" % [p.state, str(p.climb._wall)])
+	_check(p.global_position.z < start_z - 0.15 or p.velocity.z < -0.5,
+		"WindFanToy WindCone must push/fling player downwind (-Z) (start.z=%.2f end.z=%.2f vel.z=%.2f)" % [
+			start_z, p.global_position.z, p.velocity.z])
 
 	# Firing Fire into fan loads wind_cone.carry with temperature/fire_strength.
 	fan.receive_shot(Mat.CHAR, _fire_state(), fan.global_position, Vector3.FORWARD, Vector3.ZERO, true)
@@ -290,6 +346,7 @@ func _test_wind_fan() -> void:
 	_check(not fan.wind_cone.carry.is_empty() and float(fan.wind_cone.carry.get("frost", 0.0)) > 0.5,
 		"WindFanToy must set wind_cone.carry on Frost shot (got %s)" % str(fan.wind_cone.carry))
 	fan.free()
+	wall.free()
 
 
 func _test_heavy_steel_cap() -> void:
