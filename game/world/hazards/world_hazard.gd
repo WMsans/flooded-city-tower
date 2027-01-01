@@ -83,6 +83,7 @@ func mark_cleared() -> void:
 	_disable_colliders()
 	if vfx_root != null:
 		vfx_root.visible = false
+	ElementalVfx.stop_all(self)
 	cleared.emit(site_id)
 	queue_free()
 
@@ -105,6 +106,7 @@ func _apply_mode() -> void:
 		_disable_colliders()
 		if vfx_root != null:
 			vfx_root.visible = false
+		ElementalVfx.stop_all(self)
 		set_physics_process(false)
 		return
 	if proxy_mode:
@@ -112,6 +114,7 @@ func _apply_mode() -> void:
 		_disable_colliders()
 		if vfx_root != null:
 			vfx_root.visible = false
+		ElementalVfx.stop_all(self)
 		set_physics_process(false)
 		return
 	_set_visibility_range(visual_root, 0.0)
