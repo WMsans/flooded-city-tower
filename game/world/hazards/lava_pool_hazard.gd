@@ -157,7 +157,7 @@ func _on_shot(mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _splas
 	var temp := ToyProp.chem_field(st, &"temperature", 20.0)
 	if mat == Mat.WATER or wetness >= 0.5 or frost >= 0.4 or temp <= 0.0:
 		if is_instance_valid(city.world):
-			city.world.build_cylinder(Transform3D(Basis(), global_position), QUENCH_RADIUS, QUENCH_HALF_HEIGHT, Mat.ROCK, true)
+			city.world.build_cylinder(Transform3D(Basis(), global_position + Vector3.UP * QUENCH_HALF_HEIGHT), QUENCH_RADIUS, QUENCH_HALF_HEIGHT, Mat.ROCK, true)
 		Geyser.erupt(city, global_position + Vector3.UP * 0.6, 1.4)
 		mark_cleared()
 

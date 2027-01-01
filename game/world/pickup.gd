@@ -338,8 +338,24 @@ func _physics_process(dt: float) -> void:
 			_wall_query.motion = rem
 			var fracs := space.cast_motion(_wall_query)
 			if fracs.size() < 2 or float(fracs[0]) >= 1.0:
-				pos += rem
-				break
+				# Godot Physics returns [1.0, 1.0] from cast_motion when the sphere starts overlapping
+				# a concave mesh corner (e.g. a 0.40 m peek-slot edge). Verify the destination is clear
+				# before advancing so a Magnet-pulled chest never tunnels through narrow steel slots.
+				_wall_query.transform = Transform3D(Basis(), origin + rem)
+				_wall_query.motion = Vector3.ZERO
+				if space.intersect_shape(_wall_query, 1).is_empty():
+					pos += rem
+					break
+				var rest := space.get_rest_info(_wall_query)
+				if rest.is_empty():
+					_velocity = Vector3.ZERO
+					break
+				var rn := (rest.normal as Vector3).normalized()
+				var into_r := _velocity.dot(rn)
+				if into_r < 0.0:
+					_velocity -= rn * into_r
+				rem -= rn * rem.dot(rn)
+				continue
 			var safe := float(fracs[0])
 			var unsafe := float(fracs[1])
 			_wall_query.transform = Transform3D(Basis(), origin + rem * unsafe)

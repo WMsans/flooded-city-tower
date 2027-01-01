@@ -7,7 +7,8 @@ const GROUP := &"brazier_toy"
 const SQUALL_EXTINGUISH_S := 2.0 ## seconds unsheltered in a Blizzard squall before going out
 const PROX_EVERY := 0.5 ## seconds between 2 Hz proximity/melt checks
 const CONTACT_EVERY := 0.25 ## seconds between 4 Hz player contact-burn checks
-const CONTACT_RADIUS := 0.75 ## m contact burn reach
+const CONTACT_RADIUS := 0.90 ## m horizontal contact burn reach (covers brazier/campfire radius + player capsule)
+const CONTACT_TOP := 1.25 ## m above origin covered by the open flame / rim
 const CONTACT_DPS := 10.0 ## damage per second on contact
 const CONTACT_BURN := 0.35 ## burning added per contact tick
 const FUEL_IGNITE_REACH := 1.8 ## m to ignite a nearby FuelDrumToy
@@ -184,8 +185,10 @@ func _tick_live(dt: float) -> void:
 		_contact_clock -= dt
 		if _contact_clock <= 0.0:
 			_contact_clock = CONTACT_EVERY
-			for p in _contact_players(CONTACT_RADIUS):
-				if p.global_position.y >= global_position.y - 0.15:
+			for p in _contact_players(sqrt(CONTACT_RADIUS * CONTACT_RADIUS + CONTACT_TOP * CONTACT_TOP)):
+				var delta := p.global_position - global_position
+				var dist_xz := Vector2(delta.x, delta.z).length()
+				if dist_xz <= CONTACT_RADIUS and delta.y >= -0.15 and delta.y <= CONTACT_TOP:
 					p.hurt(CONTACT_DPS * CONTACT_EVERY)
 					if p.chem != null:
 						p.chem.add(&"burning", CONTACT_BURN)
