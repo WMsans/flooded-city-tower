@@ -67,7 +67,8 @@ const MAX_CATCH_SPEED := 13.5
 const MAX_CATCH_COST := 0.35
 const MAX_CATCH_SLIDE := 3.2
 
-const CLIMB_DRAIN := 0.11
+const CLIMB_DRAIN := 0.24
+const IDLE_HANG_DRAIN := 0.045
 const GLASS_DRAIN := 0.38
 const REFILL_RATE := 0.65
 const CLUTCH_DURATION := 0.35
@@ -564,7 +565,7 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 				feel.set_channel(&"climb_bob", Vector3(sin(ph) * 0.022, sin(ph * 2.0) * 0.032, 0.0), Vector3(0.0, 0.0, sin(ph) * deg_to_rad(1.5)))
 			else:
 				feel.clear_channel(&"climb_bob")
-	var angle_drain := 1.0 + clampf(-_smooth_normal.y / maxf(-OVERHANG_MIN_Y, 0.01), 0.0, 1.0) * 0.8
+	var angle_drain := 1.0 + clampf(-_smooth_normal.y / maxf(-OVERHANG_MIN_Y, 0.01), 0.0, 1.0) * 2.0
 	var slip_vel := Vector3.ZERO
 	if slip_factor >= 0.9:
 		slip_vel -= wall_up * GLASS_SLIDE_SPEED
@@ -576,6 +577,8 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 				_slip_burst = SLIP_BURST_TIME
 				_slip_timer = _slip_interval()
 			grip = maxf(grip - CLIMB_DRAIN * angle_drain * (1.0 + 1.4 * slip_factor) * dt, 0.0)
+		else:
+			grip = maxf(grip - IDLE_HANG_DRAIN * angle_drain * dt, 0.0)
 		if _slip_burst > 0.0:
 			_slip_burst = maxf(_slip_burst - dt, 0.0)
 			slip_vel -= wall_up * SLIP_BURST_SPEED
@@ -584,6 +587,8 @@ func step_climb(dt: float, intent: Dictionary, wind_accel: Vector3, water_chest:
 	else:
 		if moving:
 			grip = maxf(grip - CLIMB_DRAIN * angle_drain * dt, 0.0)
+		else:
+			grip = maxf(grip - IDLE_HANG_DRAIN * angle_drain * dt, 0.0)
 	var wind_len := wind_accel.length()
 	var wind_drift := Vector3.ZERO
 	if wind_len > 0.1:

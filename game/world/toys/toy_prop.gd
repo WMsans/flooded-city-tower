@@ -6,6 +6,7 @@ extends RigidBody3D
 const BODY_LAYER := 4 ## Layer 3, bit 4: loose physics toys
 const BODY_MASK := 15 ## Layers 1|2|3|4 (1|2|4|8): terrain, player, toys, debris
 const SIPHON_LAYER := 16 ## Layer 5, bit 16: queried only by SiphonSprayer.siphon_once()
+const HAZARD_HIT_LAYER := 32 ## Layer 6, bit 32: anchored WorldHazard targets
 const READY_EVERY := 0.2 ## seconds between terrain-ready collision polls
 const HOLD_REACH := 3.2 ## m from carry target before auto-releasing a snagged toy
 const HOLD_WALL_MARGIN := 0.45 ## m kept clear between a wall hit and the held toy
@@ -34,6 +35,8 @@ const OIL_BLAST_HEAT := 800.0 ## matches VoxelWorld oil blast heat
 @export var carry_offset := Vector3(0.0, -0.25, -1.65)
 @export var upright_torque := 0.0
 @export var sink_despawn_depth := SINK_DESPAWN_DEPTH
+@export var carryable := true
+@export var magnetic := false
 
 var city: CityWorld
 var approach := Vector3.FORWARD
@@ -202,9 +205,9 @@ static func has_reactive_chemistry(mat: int, st: Dictionary) -> bool:
 	return false
 
 
-## Delivers a chemistry splash at `center` within `radius` to every live ToyProp overlapping the sphere.
+## Delivers a chemistry splash at `center` within `radius` to every live ToyProp or WorldHazard overlapping the sphere.
 static func splash_in_radius(space: PhysicsDirectSpaceState3D, center: Vector3, radius: float,
-		mat: int, st: Dictionary, exclude: ToyProp = null) -> void:
+		mat: int, st: Dictionary, exclude: Object = null) -> void:
 	if space == null or radius <= 0.0 or not has_reactive_chemistry(mat, st):
 		return
 	var ball := SphereShape3D.new()
@@ -212,19 +215,25 @@ static func splash_in_radius(space: PhysicsDirectSpaceState3D, center: Vector3, 
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = ball
 	q.transform = Transform3D(Basis(), center)
-	q.collision_mask = BODY_LAYER
-	if exclude != null and is_instance_valid(exclude):
-		q.exclude = [exclude.get_rid()]
+	q.collision_mask = BODY_LAYER | HAZARD_HIT_LAYER
+	if exclude is CollisionObject3D and is_instance_valid(exclude):
+		q.exclude = [(exclude as CollisionObject3D).get_rid()]
 	var seen := {}
 	for hit in space.intersect_shape(q, 32):
 		var col: Object = hit.collider
-		if not (col is ToyProp):
+		if col == null or col == exclude or seen.has(col):
 			continue
-		var toy := col as ToyProp
-		if toy == exclude or seen.has(toy) or toy.proxy_mode or toy.depleted or toy.is_queued_for_deletion():
+		if col is Node and (col as Node).is_queued_for_deletion():
 			continue
-		seen[toy] = true
-		toy.receive_shot(mat, st, center, Vector3.UP, Vector3.ZERO, true)
+		if col is ToyProp:
+			var toy := col as ToyProp
+			if toy.proxy_mode or toy.depleted:
+				continue
+			seen[col] = true
+			toy.receive_shot(mat, st, center, Vector3.UP, Vector3.ZERO, true)
+		elif col.has_method(&"receive_shot"):
+			seen[col] = true
+			col.call(&"receive_shot", mat, st, center, Vector3.UP, Vector3.ZERO, true)
 
 
 func _apply_mode() -> void:
@@ -232,6 +241,7 @@ func _apply_mode() -> void:
 		_cel_done = true
 		_enforce_cel_materials(visual_root)
 	if proxy_mode:
+		remove_from_group(&"magnetic_toy")
 		freeze = true
 		collision_layer = 0
 		collision_mask = 0
@@ -265,6 +275,10 @@ func _apply_mode() -> void:
 		vfx_root.visible = true
 	if not body_entered.is_connected(_on_body_entered):
 		body_entered.connect(_on_body_entered)
+	if magnetic and not depleted:
+		add_to_group(&"magnetic_toy")
+	else:
+		remove_from_group(&"magnetic_toy")
 	if is_instance_valid(city) and is_instance_valid(city.world):
 		if not city.world.exploded.is_connected(_on_exploded):
 			city.world.exploded.connect(_on_exploded)
@@ -381,6 +395,7 @@ func _deplete() -> void:
 	if depleted:
 		return
 	depleted = true
+	remove_from_group(&"magnetic_toy")
 	if _holder != null and is_instance_valid(_holder) and _holder.has_method(&"release_held_toy_if"):
 		_holder.call(&"release_held_toy_if", self)
 	_holder = null

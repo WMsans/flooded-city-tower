@@ -421,13 +421,13 @@ func _physics_process(dt: float) -> void:
 			if weather != null and weather.active() and weather.tonight.has(&"tempest") else Vector3.ZERO
 		var vel: Vector3 = proj.vel + (Vector3.DOWN * shot.gravity + wind) * dt
 		var next_pos := pos + vel * dt
-		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4, base_exclude, false)
+		var hit := _cast_live(space, pos, next_pos, 1 | 2 | 4 | ToyProp.HAZARD_HIT_LAYER, base_exclude, false)
 		var end_pos: Vector3 = hit.position if not hit.is_empty() else next_pos
 		var pending_hit := _ray_pending_raft(pos, end_pos)
 		if not pending_hit.is_empty():
 			hit = pending_hit
 			end_pos = hit.position
-		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or (city.bodies.fragment_of(hit.collider) == null and not (hit.collider is ToyProp))):
+		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or (city.bodies.fragment_of(hit.collider) == null and not (hit.collider is ToyProp) and not (hit.collider != null and hit.collider.has_method(&"receive_shot")))):
 			var dy := pos.y - end_pos.y
 			var t := clampf((pos.y - city.flood.level) / dy, 0.0, 1.0) if dy > 0.0001 else 0.0
 			var water_pos := pos.lerp(end_pos, t)
@@ -743,6 +743,15 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		elif not free:
 			_refund(mat, st, cost)
 		return &"body"
+	if col.has_method(&"receive_shot"):
+		col.call(&"receive_shot", mat, st, hit.position, hit.normal, vel, splash)
+		var notify_r := splash_r if splash else stamp_r
+		_splash_toys(hit.position, notify_r, mat, st, col)
+		if splash or mat == Mat.WATER:
+			_stamp_state(hit.position, mat, st, notify_r)
+		elif not free:
+			_refund(mat, st, cost)
+		return &"body"
 	var hit_rubber := false
 	if city != null and city.charged_rubber != null and float(st.get(&"charge", st.get("charge", 0.0))) >= 0.5:
 		hit_rubber = Surface.read(city, col, -1, hit.position as Vector3).material == Mat.RUBBER
@@ -1026,7 +1035,7 @@ func _stamp_state(at: Vector3, mat: int, st: Dictionary, radius := STAMP_RADIUS)
 		player.city.world.add_element_sphere(at, radius, values, STAMP_LIFETIME, STAMP_RATE)
 
 
-func _splash_toys(at: Vector3, radius: float, mat: int, st: Dictionary, exclude: ToyProp = null) -> void:
+func _splash_toys(at: Vector3, radius: float, mat: int, st: Dictionary, exclude: Object = null) -> void:
 	if player == null or not player.is_inside_tree():
 		return
 	var w3d := player.get_world_3d()

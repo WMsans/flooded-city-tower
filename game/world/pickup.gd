@@ -9,7 +9,8 @@ enum State { CLOSED, OPEN, EMPTY }
 
 const PULL_DAMP := 4.0 ## 1/s drag on magnetic pull speed
 const MAX_PULL_SPEED := 12.0 ## m/s cap on magnetic pull speed
-const WALL_RADIUS := 0.38 ## horizontal clearance radius when sliding under magnetic pull
+const WALL_RADIUS := 0.42 ## horizontal clearance radius when sliding under magnetic pull
+const HAZARD_HIT_LAYER := 32 ## Layer 6, bit 32: anchored WorldHazard grate frames
 const FLOOR_CLEARANCE := 0.02 ## flush resting clearance on top of ground
 const GRAVITY := 24.0 ## m/s^2 fall acceleration when unsupported
 const COVER_CHECK_INTERVAL := 0.15 ## s between voxel lid-clearance checks for buried chests
@@ -39,6 +40,8 @@ var _uncovered := false
 var _cover_clock := 0.0
 var _terrain_clock := 0.0
 var _terrain_loaded := true
+var _wall_sphere := SphereShape3D.new()
+var _wall_query := PhysicsShapeQueryParameters3D.new()
 @onready var _label: Label3D = $Label
 @onready var _pose: Node3D = $Pose
 @onready var _emblem: MeshInstance3D = $RelicEmblem
@@ -93,6 +96,9 @@ func _ready() -> void:
 		tinted.emission = _color
 		_emblem.material_override = tinted
 
+	_wall_sphere.radius = WALL_RADIUS
+	_wall_query.shape = _wall_sphere
+	_wall_query.collision_mask = 1 | HAZARD_HIT_LAYER
 	_update_covered()
 
 
@@ -290,35 +296,59 @@ func _physics_process(dt: float) -> void:
 		global_position += step
 		return
 	var space := world3d.direct_space_state
+	var move_mask := 1 | HAZARD_HIT_LAYER
 	var pos := global_position
 	var rem := step
 	for _pass in 2:
 		if rem.length_squared() < 1e-10:
 			break
 		var dir := rem.normalized()
-		var clear_r := FLOOR_CLEARANCE if dir.y < -0.7 else WALL_RADIUS
-		var origin := pos + Vector3.UP * 0.25
-		var q := PhysicsRayQueryParameters3D.create(origin, origin + rem + dir * clear_r, 1)
-		var hit := space.intersect_ray(q)
-		if hit.is_empty():
-			pos += rem
-			break
-		var n := (hit.normal as Vector3).normalized()
-		var hit_pos := (hit.position as Vector3) - Vector3.UP * 0.25
-		var into_step := rem.dot(n)
-		if into_step < 0.0:
-			var perp := (pos - hit_pos).dot(n)
-			var frac := clampf(maxf(perp - clear_r, 0.0) / -into_step, 0.0, 1.0)
-			pos += rem * frac
-			rem = rem * (1.0 - frac)
-			var post_perp := (pos - hit_pos).dot(n)
-			if post_perp < clear_r:
-				pos += n * (clear_r - post_perp)
-			rem -= n * rem.dot(n)
+		if dir.y < -0.7:
+			var origin := pos + Vector3.UP * 0.25
+			var q := PhysicsRayQueryParameters3D.create(origin, origin + rem + dir * FLOOR_CLEARANCE, move_mask)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				pos += rem
+				break
+			var n := (hit.normal as Vector3).normalized()
+			var hit_pos := (hit.position as Vector3) - Vector3.UP * 0.25
+			var into_step := rem.dot(n)
+			if into_step < 0.0:
+				var perp := (pos - hit_pos).dot(n)
+				var frac := clampf(maxf(perp - FLOOR_CLEARANCE, 0.0) / -into_step, 0.0, 1.0)
+				pos += rem * frac
+				rem = rem * (1.0 - frac)
+				var post_perp := (pos - hit_pos).dot(n)
+				if post_perp < FLOOR_CLEARANCE:
+					pos += n * (FLOOR_CLEARANCE - post_perp)
+				rem -= n * rem.dot(n)
+			else:
+				pos += rem
+				rem = Vector3.ZERO
+			var into := _velocity.dot(n)
+			if into < 0.0:
+				_velocity -= n * into
 		else:
-			pos += rem
-			rem = Vector3.ZERO
-		var into := _velocity.dot(n)
-		if into < 0.0:
-			_velocity -= n * into
+			var origin := pos + Vector3.UP * (WALL_RADIUS + 0.05)
+			_wall_query.transform = Transform3D(Basis(), origin)
+			_wall_query.motion = rem
+			var fracs := space.cast_motion(_wall_query)
+			if fracs.size() < 2 or float(fracs[0]) >= 1.0:
+				pos += rem
+				break
+			var safe := float(fracs[0])
+			var unsafe := float(fracs[1])
+			_wall_query.transform = Transform3D(Basis(), origin + rem * unsafe)
+			_wall_query.motion = Vector3.ZERO
+			var info := space.get_rest_info(_wall_query)
+			if info.is_empty():
+				pos += rem * safe
+				break
+			var n := (info.normal as Vector3).normalized()
+			pos += rem * safe
+			rem *= 1.0 - safe
+			rem -= n * rem.dot(n)
+			var into := _velocity.dot(n)
+			if into < 0.0:
+				_velocity -= n * into
 	global_position = pos

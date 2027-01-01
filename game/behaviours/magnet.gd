@@ -102,6 +102,10 @@ func _find() -> void:
 		var pk := node as Pickup
 		if pk != null and is_instance_valid(pk) and not pk.is_queued_for_deletion():
 			targets.append(pk)
+	for node in get_tree().get_nodes_in_group(&"magnetic_toy"):
+		var toy := node as ToyProp
+		if toy != null and is_instance_valid(toy) and not toy.is_queued_for_deletion() and not toy.proxy_mode and not toy.depleted and not toy.freeze:
+			targets.append(toy)
 	var fragment_pulled := {} ## Pickup targets already pulled by a loose charged fragment
 	for m in sources:
 		var q := city.bodies.fragment_of(m).get_charge()

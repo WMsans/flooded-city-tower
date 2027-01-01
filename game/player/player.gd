@@ -509,20 +509,34 @@ func _handle_sprayer_input(e: InputEvent) -> bool:
 	return false
 
 
-## Nearest interactable chest/pickup within PICKUP_REACH, or null if none can be interacted with.
+## Nearest interactable chest/pickup within PICKUP_REACH with unobstructed Layer-1 LOS, or null.
 func nearest_interactable() -> Pickup:
 	if not active or state == DEAD or not is_inside_tree():
 		return null
 	var chest := global_position + Vector3.UP * CHEST
+	var w3d := get_world_3d()
+	var space: PhysicsDirectSpaceState3D = w3d.direct_space_state if w3d != null else null
+	var from := camera.global_position if camera != null else chest
 	var best: Pickup = null
 	var reach := PICKUP_REACH
 	for p: Pickup in get_tree().get_nodes_in_group(&"pickup"):
 		if p.is_queued_for_deletion() or not p.can_interact():
 			continue
-		var d := chest.distance_to(p.global_position + Vector3.UP * 0.45)
-		if d <= reach:
-			best = p
-			reach = d
+		var target := p.global_position + Vector3.UP * 0.45
+		var d := chest.distance_to(target)
+		if d > reach:
+			continue
+		if space != null:
+			var excl: Array[RID] = [get_rid()]
+			var solid := p.get_node_or_null(^"Pose/SolidBody") as StaticBody3D
+			if solid != null:
+				excl.append(solid.get_rid())
+			var q := PhysicsRayQueryParameters3D.create(from, target, 1)
+			q.exclude = excl
+			if not space.intersect_ray(q).is_empty():
+				continue
+		best = p
+		reach = d
 	return best
 
 
@@ -553,7 +567,7 @@ func nearest_carryable_toy() -> ToyProp:
 	if not (col is ToyProp):
 		return null
 	var prop := col as ToyProp
-	if prop.depleted or prop.proxy_mode:
+	if prop.depleted or prop.proxy_mode or not prop.carryable:
 		return null
 	var terr_q := PhysicsRayQueryParameters3D.create(from, to, 1)
 	terr_q.exclude = excl
