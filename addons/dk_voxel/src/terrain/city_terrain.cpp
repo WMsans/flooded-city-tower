@@ -2240,6 +2240,8 @@ void add_poi_active(Nearest &n, const ActivePOI &ap, const Vec3 &p) {
 	finish_poi_merge(n, local, rocks, foliage, crisp, bound_min);
 }
 
+#include "city_obstacles.inl"
+
 } // namespace
 
 CityTerrain::CityTerrain(uint32_t p_seed) : seed(p_seed) {
@@ -2269,6 +2271,9 @@ int CityTerrain::uniform_region(const Vec3 &lo, const Vec3 &hi) const {
 bool CityTerrain::lay_out(uint32_t attempt) {
 	pois.clear();
 	obstacle_chest_plans.clear();
+	poi_hazard_sites.clear();
+	poi_toy_sites.clear();
+	poi_collapsibles.clear();
 	const uint32_t s = seed * 2654435761u + attempt * 40503u + SEED_LAYOUT;
 	const float turn = unit(hash3(0, 0, 0, s)) * 2.0f * PI_F;
 
@@ -2950,122 +2955,101 @@ std::unique_ptr<SdfSampler> CityTerrain::make_sdf_sampler(const Vec3 &lo, const 
 	return std::make_unique<Sampler>(this, lo, hi);
 }
 
-// POI-agnostic modular voxel obstacle stamps (LOOKOUT_TOWER, HOLLOW_SHELL, ICE_MONOLITH). Each stamp runs
-// through one shared footing/headroom/front-opening validator, clears decorative scatter in its footprint,
-// expands poi.bmin/poi.bmax before feature_ceiling is computed, and reserves its chest spot in
-// obstacle_chest_plans. Zero pre-wired toy recipes.
+// POI-agnostic modular voxel obstacle stamps backed by the 24 composable SDF primitives in
+// city_obstacles.inl. Small POIs attempt 1-2 non-ocean primitives; large/high POIs attempt 2-3.
+// Anchor island preserves its open-air first chest and stamps 1 challenging primitive on its far side.
+// Also emits 1-3 ambient POI surface hazard anchors per non-anchor POI into poi_hazard_sites.
 void CityTerrain::place_natural_obstacles() {
 	obstacle_chest_plans.clear();
-
-	enum ObstacleKind : uint8_t { LOOKOUT_TOWER, HOLLOW_SHELL, ICE_MONOLITH };
-	auto obstacle_footprint_half = [](ObstacleKind k) -> float {
-		switch (k) {
-			case LOOKOUT_TOWER: return 1.25f;
-			case ICE_MONOLITH: return 1.45f;
-			case HOLLOW_SHELL: return 2.8f;
-		}
-		return 1.25f;
-	};
-	auto obstacle_height = [](ObstacleKind k) -> float {
-		switch (k) {
-			case LOOKOUT_TOWER: return 5.8f;
-			case ICE_MONOLITH: return 2.8f;
-			case HOLLOW_SHELL: return 4.4f;
-		}
-		return 5.8f;
-	};
+	poi_hazard_sites.clear();
+	poi_toy_sites.clear();
+	poi_collapsibles.clear();
 
 	auto to_world_poi = [](const CityPOI &poi, const Vec3 &l) {
 		const float cy = std::cos(poi.yaw), sy = std::sin(poi.yaw);
 		return Vec3(poi.center.x + cy * l.x - sy * l.z, l.y, poi.center.z + sy * l.x + cy * l.z);
-	};
-	auto yaw_to_world = [](const Vec3 &origin, float yaw, const Vec3 &l) {
-		const float cy = std::cos(yaw), sy = std::sin(yaw);
-		return Vec3(origin.x + cy * l.x - sy * l.z, origin.y + l.y, origin.z + sy * l.x + cy * l.z);
-	};
-	auto yaw_fwd = [](float yaw) {
-		return Vec3(-std::sin(yaw), 0.0f, std::cos(yaw));
 	};
 	auto norm_h = [](Vec3 v, Vec3 fallback = Vec3(1, 0, 0)) {
 		v.y = 0.0f;
 		const float l = std::sqrt(v.x * v.x + v.z * v.z);
 		return l > 1e-4f ? Vec3(v.x / l, 0.0f, v.z / l) : fallback;
 	};
-	auto push_prop = [&](CityPOI &poi, CityProp pr) {
-		finalize_prop_bounds(pr);
-		poi.props.push_back(pr);
-		const CityProp &b = poi.props.back();
-		poi.bmin.x = std::min(poi.bmin.x, b.bmin.x);
-		poi.bmin.y = std::min(poi.bmin.y, b.bmin.y);
-		poi.bmin.z = std::min(poi.bmin.z, b.bmin.z);
-		poi.bmax.x = std::max(poi.bmax.x, b.bmax.x);
-		poi.bmax.y = std::max(poi.bmax.y, b.bmax.y);
-		poi.bmax.z = std::max(poi.bmax.z, b.bmax.z);
-	};
-	// Pure Y-axis yaw rotation matches eval_prop's rotate_axis(rel, rot_axis, -rot_angle) with no PI singularity.
-	auto add_yaw_obb = [&](CityPOI &poi, const Vec3 &origin, float yaw, const Vec3 &lc, const Vec3 &he,
-			uint8_t mat, bool carve = false, float local_angle = 0.0f) {
-		CityProp pr;
-		pr.shape = CityProp::OBB;
-		pr.pos = yaw_to_world(origin, yaw, lc);
-		pr.half_extents = he;
-		pr.material = mat;
-		pr.carve = carve;
-		pr.rot_axis = Vec3(0.0f, 1.0f, 0.0f);
-		pr.rot_angle = -(yaw + local_angle);
-		push_prop(poi, pr);
-	};
-	auto add_brace = [&](CityPOI &poi, const Vec3 &a, const Vec3 &b, float thick, uint8_t mat) {
-		Vec3 d(b.x - a.x, b.y - a.y, b.z - a.z);
-		const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-		if (len < 0.05f) return;
-		d = Vec3(d.x / len, d.y / len, d.z / len);
-		CityProp pr;
-		pr.shape = CityProp::OBB;
-		pr.pos = Vec3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f);
-		pr.half_extents = Vec3(thick, len * 0.5f, thick);
-		pr.material = mat;
-		const Vec3 up(0, 1, 0);
-		Vec3 axis(up.y * d.z - up.z * d.y, up.z * d.x - up.x * d.z, up.x * d.y - up.y * d.x);
-		const float al = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
-		if (al < 1e-4f) {
-			pr.rot_axis = Vec3(1, 0, 0);
-			pr.rot_angle = d.y >= 0.0f ? 0.0f : PI_F;
-		} else {
-			pr.rot_axis = Vec3(axis.x / al, axis.y / al, axis.z / al);
-			pr.rot_angle = std::acos(std::clamp(d.y, -1.0f, 1.0f));
-		}
-		push_prop(poi, pr);
-	};
-	auto push_obstacle_plan = [&](int poi_idx, uint8_t tier, const Vec3 &chest_pos, uint8_t lock_mode, float chest_yaw,
-			const Vec3 &footprint_center, float footprint_radius) {
-		ObstacleChestPlan p;
-		p.spot.pos = chest_pos;
-		p.spot.tier = tier;
-		p.spot.buried = false;
-		p.spot.lock_mode = lock_mode;
-		p.spot.yaw = chest_yaw;
-		p.spot.poi_index = poi_idx;
-		p.footprint_center = footprint_center;
-		p.footprint_radius = footprint_radius;
-		obstacle_chest_plans.push_back(p);
-	};
 
-	auto roll_kind = [&](const CityPOI &poi, int poi_idx) -> ObstacleKind {
-		const uint32_t r = hash3(poi_idx, 4127, (int)poi.id, seed + 271u) % 100u;
-		uint32_t w_tower = 35, w_shell = 35;
+	static const ObstacleKind ALL_NON_OCEAN[] = {
+		GRAND_SEAM_VAULT,
+		OPEN_HAZARD_DEN,
+		CONCENTRIC_MONOLITH,
+		BOOM_VEIN_MONOLITH,
+		DOUBLE_DECK_DROP,
+		ENCASED_TOY_CRUST,
+		TALL_OVERHUNG_SPIRE,
+		SLICK_COLLAR_TOWER,
+		CANTILEVER_UNDERSIDE,
+		STILT_PLATFORM,
+		FELLING_MAST,
+		HOLLOW_SILO,
+		EXTERIOR_BUTTRESS,
+		HARD_DISK_COLUMN,
+		TUNNELABLE_WALL,
+		CHECKERBOARD_LATTICE,
+		VERTICAL_DIG_SHAFT,
+		CUTAWAY_ANTFARM,
+		SUNKEN_CAPPED_PIT,
+		ANGLED_CHUTE,
+	};
+	constexpr int NON_OCEAN_N = (int)(sizeof(ALL_NON_OCEAN) / sizeof(ALL_NON_OCEAN[0]));
+
+	// Track all placed obstacle footprints (including chestless ENCASED_TOY_CRUST) for 14.5 m spacing.
+	std::vector<std::pair<Vec3, float>> placed_footprints;
+
+	auto roll_kind = [&](const CityPOI &poi, int poi_idx, int slot) -> ObstacleKind {
+		const uint32_t h = hash3(poi_idx, 4127 + slot * 73, (int)poi.id, seed + 271u);
 		switch (poi.kind) {
-			case CityPOI::ISLAND:          w_tower = 45; w_shell = 35; break;
-			case CityPOI::RUIN_CLUSTER:    w_tower = 30; w_shell = 50; break;
-			case CityPOI::SHIP:            w_tower = 40; w_shell = 25; break;
-			case CityPOI::WALL:            w_tower = 20; w_shell = 30; break;
-			case CityPOI::FLOATING_ISLAND: w_tower = 35; w_shell = 40; break;
-			case CityPOI::SPIRE:           w_tower = 20; w_shell = 35; break;
-			default: break;
+			case CityPOI::ISLAND: {
+				static const ObstacleKind pool[] = {
+					GRAND_SEAM_VAULT, OPEN_HAZARD_DEN, CONCENTRIC_MONOLITH, BOOM_VEIN_MONOLITH,
+					ENCASED_TOY_CRUST, STILT_PLATFORM, FELLING_MAST, HARD_DISK_COLUMN,
+					SUNKEN_CAPPED_PIT, TUNNELABLE_WALL, CHECKERBOARD_LATTICE, ANGLED_CHUTE
+				};
+				return pool[h % (sizeof(pool) / sizeof(pool[0]))];
+			}
+			case CityPOI::RUIN_CLUSTER: {
+				static const ObstacleKind pool[] = {
+					GRAND_SEAM_VAULT, OPEN_HAZARD_DEN, BOOM_VEIN_MONOLITH, DOUBLE_DECK_DROP,
+					ENCASED_TOY_CRUST, HOLLOW_SILO, EXTERIOR_BUTTRESS, TUNNELABLE_WALL,
+					CHECKERBOARD_LATTICE, VERTICAL_DIG_SHAFT, SUNKEN_CAPPED_PIT, HARD_DISK_COLUMN
+				};
+				return pool[h % (sizeof(pool) / sizeof(pool[0]))];
+			}
+			case CityPOI::SHIP: {
+				static const ObstacleKind pool[] = {
+					GRAND_SEAM_VAULT, OPEN_HAZARD_DEN, CONCENTRIC_MONOLITH, BOOM_VEIN_MONOLITH,
+					ENCASED_TOY_CRUST, TALL_OVERHUNG_SPIRE, SLICK_COLLAR_TOWER, CANTILEVER_UNDERSIDE,
+					STILT_PLATFORM, FELLING_MAST, HOLLOW_SILO, ANGLED_CHUTE
+				};
+				return pool[h % (sizeof(pool) / sizeof(pool[0]))];
+			}
+			case CityPOI::WALL: {
+				static const ObstacleKind pool[] = {
+					GRAND_SEAM_VAULT, DOUBLE_DECK_DROP, CONCENTRIC_MONOLITH, BOOM_VEIN_MONOLITH,
+					TALL_OVERHUNG_SPIRE, SLICK_COLLAR_TOWER, CANTILEVER_UNDERSIDE, EXTERIOR_BUTTRESS,
+					TUNNELABLE_WALL, CHECKERBOARD_LATTICE, CUTAWAY_ANTFARM, VERTICAL_DIG_SHAFT
+				};
+				return pool[h % (sizeof(pool) / sizeof(pool[0]))];
+			}
+			case CityPOI::FLOATING_ISLAND:
+			case CityPOI::SPIRE: {
+				static const ObstacleKind pool[] = {
+					CONCENTRIC_MONOLITH, BOOM_VEIN_MONOLITH, DOUBLE_DECK_DROP, ENCASED_TOY_CRUST,
+					TALL_OVERHUNG_SPIRE, SLICK_COLLAR_TOWER, CANTILEVER_UNDERSIDE, STILT_PLATFORM,
+					FELLING_MAST, HOLLOW_SILO, EXTERIOR_BUTTRESS, HARD_DISK_COLUMN,
+					CUTAWAY_ANTFARM, VERTICAL_DIG_SHAFT, SUNKEN_CAPPED_PIT, ANGLED_CHUTE
+				};
+				return pool[h % (sizeof(pool) / sizeof(pool[0]))];
+			}
+			default:
+				return ALL_NON_OCEAN[h % NON_OCEAN_N];
 		}
-		if (r < w_tower) return LOOKOUT_TOWER;
-		if (r < w_tower + w_shell) return HOLLOW_SHELL;
-		return ICE_MONOLITH;
 	};
 
 	int anchor_idx = -1;
@@ -3079,12 +3063,15 @@ void CityTerrain::place_natural_obstacles() {
 	for (int poi_idx = 0; poi_idx < (int)pois.size(); poi_idx++) {
 		CityPOI &poi = pois[poi_idx];
 		if (poi.kind == CityPOI::SKYLINE) continue;
-		const bool guaranteed = (poi_idx == anchor_idx) || (poi.kind == CityPOI::WALL);
-		if (!guaranteed && (hash3(poi_idx, 4099, (int)poi.id, seed + 193u) % 10u) >= 7u) continue;
 
+		const bool is_anchor = (poi_idx == anchor_idx);
+		const bool is_small = (poi.kind == CityPOI::ISLAND || poi.kind == CityPOI::RUIN_CLUSTER);
 		uint8_t tier = 1;
 		if (poi.kind == CityPOI::SHIP || poi.kind == CityPOI::WALL) tier = 2;
 		else if (poi.kind == CityPOI::FLOATING_ISLAND || poi.kind == CityPOI::SPIRE) tier = 3;
+
+		const uint32_t cnt_h = hash3(poi_idx, 4099, (int)poi.id, seed + 193u);
+		const int target_count = is_anchor ? 1 : (is_small ? (1 + (int)(cnt_h & 1u)) : (2 + (int)(cnt_h & 1u)));
 		size_t scatter_count = poi.props.size();
 
 		std::vector<const CityPOI *> near;
@@ -3112,7 +3099,7 @@ void CityTerrain::place_natural_obstacles() {
 		auto clear_scatter_yaw = [&](const Vec3 &origin, float yaw, const Vec3 &lc, const Vec3 &he, float pad) {
 			CityProp probe;
 			probe.shape = CityProp::OBB;
-			probe.pos = yaw_to_world(origin, yaw, lc);
+			probe.pos = obs_yaw_to_world(origin, yaw, lc);
 			probe.half_extents = Vec3(he.x + pad, he.y + pad, he.z + pad);
 			probe.material = CITY_RUBBLE;
 			probe.rot_axis = Vec3(0.0f, 1.0f, 0.0f);
@@ -3144,10 +3131,10 @@ void CityTerrain::place_natural_obstacles() {
 			return lo;
 		};
 		auto far_from_obstacles = [&](const Vec3 &p) -> bool {
-			for (const ObstacleChestPlan &prev : obstacle_chest_plans) {
-				const float dx = p.x - prev.spot.pos.x;
-				const float dy = p.y - prev.spot.pos.y;
-				const float dz = p.z - prev.spot.pos.z;
+			for (const auto &prev : placed_footprints) {
+				const float dx = p.x - prev.first.x;
+				const float dy = p.y - prev.first.y;
+				const float dz = p.z - prev.first.z;
 				if (dx * dx + dy * dy + dz * dz < 14.5f * 14.5f) return false;
 			}
 			return true;
@@ -3155,17 +3142,15 @@ void CityTerrain::place_natural_obstacles() {
 		auto check_footprint_and_headroom = [&](const Vec3 &base_w, float yaw, float footprint_half, float height) -> bool {
 			for (float dx : {-footprint_half, 0.0f, footprint_half}) {
 				for (float dz : {-footprint_half, 0.0f, footprint_half}) {
-					const Vec3 sample_base = yaw_to_world(base_w, yaw, Vec3(dx, 0.0f, dz));
-					// 3x3 footing support: solid macro ground within gy +/- 0.6 m and >= 1.2 m.
+					const Vec3 sample_base = obs_yaw_to_world(base_w, yaw, Vec3(dx, 0.0f, dz));
 					bool supported = false;
-					const float y_min = std::max(1.2f, base_w.y - 0.6f);
-					const float y_max = base_w.y + 0.6f;
-					for (float sy = y_max; sy >= y_min - 1e-4f; sy -= 0.2f) {
+					const float y_min = std::max(1.2f, base_w.y - 0.75f);
+					const float y_max = base_w.y + 0.75f;
+					for (float sy = y_max; sy >= y_min - 1e-4f; sy -= 0.25f) {
 						if (macro_eval(Vec3(sample_base.x, sy, sample_base.z))) { supported = true; break; }
 					}
 					if (!supported) return false;
-					// Full-volume headroom: clear open air across the full 3x3 footprint.
-					if (is_sol_w(Vec3(sample_base.x, base_w.y + 0.8f, sample_base.z)) ||
+					if (is_sol_w(Vec3(sample_base.x, base_w.y + 0.9f, sample_base.z)) ||
 							is_sol_w(Vec3(sample_base.x, base_w.y + height * 0.5f, sample_base.z)) ||
 							is_sol_w(Vec3(sample_base.x, base_w.y + height + 1.0f, sample_base.z)))
 						return false;
@@ -3177,35 +3162,44 @@ void CityTerrain::place_natural_obstacles() {
 				Vec3 &out_pos, float &out_yaw) -> bool {
 			const float rx = poi.size.x * 0.5f * 0.85f;
 			const float rz = poi.size.z * 0.5f * 0.85f;
+			const float min_y = (kind == SUNKEN_CAPPED_PIT) ? 5.0f : 1.5f;
+			const Vec3 away_from_spawn = norm_h(poi.center, Vec3(1, 0, 0));
 			for (int t = 0; t < 64; t++) {
 				const uint32_t h = hash3(t, 4111 + (int)kind * 131, (int)poi.id, seed + 577u);
 				const float lx = range(h, -rx, rx);
 				const float lz = range(h >> 16, -rz, rz);
 				float gy = -999.0f;
-				for (float y = poi.bmax.y; y >= 1.5f; y -= 0.5f) {
+				for (float y = poi.bmax.y; y >= min_y; y -= 0.5f) {
 					if (macro_eval(to_world_poi(poi, Vec3(lx, y, lz)))) {
 						gy = refine_macro(lx, lz, y);
 						break;
 					}
 				}
-				if (gy < 1.5f) continue;
+				if (gy < min_y) continue;
 				const Vec3 cand_w = to_world_poi(poi, Vec3(lx, gy, lz));
+				// Anchor Island: keep primitive on the far side away from spawn so the first visible chest stays open.
+				if (is_anchor) {
+					const float side_dot = (cand_w.x - poi.center.x) * away_from_spawn.x +
+							(cand_w.z - poi.center.z) * away_from_spawn.z;
+					if (side_dot < 0.0f) continue;
+				}
 				if (!far_from_obstacles(cand_w)) continue;
 
 				if (needs_front_open) {
 					const Vec3 outward = norm_h(Vec3(cand_w.x - poi.center.x, 0.0f, cand_w.z - poi.center.z),
-							yaw_fwd(poi.yaw));
+							obs_yaw_fwd(poi.yaw));
 					bool found_yaw = false;
 					float best_dot = -2.0f;
 					float best_yaw = poi.yaw;
 					for (int k = 0; k < 4; k++) {
 						const float cand_yaw = poi.yaw + k * (PI_F * 0.5f);
-						const Vec3 fwd = yaw_fwd(cand_yaw);
-						// Front-opening probe: open air at 2.5 m and 3.5 m ahead at gy + 1.2 m and gy + 2.4 m.
-						if (is_sol_w(Vec3(cand_w.x + fwd.x * 2.5f, gy + 1.2f, cand_w.z + fwd.z * 2.5f)) ||
-								is_sol_w(Vec3(cand_w.x + fwd.x * 2.5f, gy + 2.4f, cand_w.z + fwd.z * 2.5f)) ||
-								is_sol_w(Vec3(cand_w.x + fwd.x * 3.5f, gy + 1.2f, cand_w.z + fwd.z * 3.5f)) ||
-								is_sol_w(Vec3(cand_w.x + fwd.x * 3.5f, gy + 2.4f, cand_w.z + fwd.z * 3.5f)))
+						const Vec3 fwd = obs_yaw_fwd(cand_yaw);
+						const float p1 = footprint_half + 1.2f;
+						const float p2 = footprint_half + 2.4f;
+						if (is_sol_w(Vec3(cand_w.x + fwd.x * p1, gy + 1.2f, cand_w.z + fwd.z * p1)) ||
+								is_sol_w(Vec3(cand_w.x + fwd.x * p1, gy + 2.4f, cand_w.z + fwd.z * p1)) ||
+								is_sol_w(Vec3(cand_w.x + fwd.x * p2, gy + 1.2f, cand_w.z + fwd.z * p2)) ||
+								is_sol_w(Vec3(cand_w.x + fwd.x * p2, gy + 2.4f, cand_w.z + fwd.z * p2)))
 							continue;
 						if (!check_footprint_and_headroom(cand_w, cand_yaw, footprint_half, height)) continue;
 						const float d = fwd.x * outward.x + fwd.z * outward.z;
@@ -3230,79 +3224,98 @@ void CityTerrain::place_natural_obstacles() {
 			return false;
 		};
 
-		const ObstacleKind rolled = roll_kind(poi, poi_idx);
-		ObstacleKind order[3];
-		int order_n = 0;
-		order[order_n++] = rolled;
-		// Remaining kinds in ascending footprint order: LOOKOUT_TOWER (1.25) -> ICE_MONOLITH (1.45) -> HOLLOW_SHELL (2.8).
-		for (ObstacleKind k : {LOOKOUT_TOWER, ICE_MONOLITH, HOLLOW_SHELL}) {
-			if (k != rolled) order[order_n++] = k;
+		int placed_on_poi = 0;
+		for (int slot = 0; slot < target_count; slot++) {
+			const ObstacleKind rolled = roll_kind(poi, poi_idx, slot);
+			// Try rolled kind first, then a deterministic fallback sequence favoring smaller footprints.
+			ObstacleKind order[8];
+			int order_n = 0;
+			order[order_n++] = rolled;
+			static const ObstacleKind fallbacks[] = {
+				STILT_PLATFORM, FELLING_MAST, HARD_DISK_COLUMN, SLICK_COLLAR_TOWER,
+				HOLLOW_SILO, CONCENTRIC_MONOLITH, ENCASED_TOY_CRUST
+			};
+			for (ObstacleKind fk : fallbacks) {
+				bool dup = false;
+				for (int j = 0; j < order_n; j++) if (order[j] == fk) dup = true;
+				if (!dup && order_n < 8) order[order_n++] = fk;
+			}
+			// On anchor island, prefer a real chest-bearing vault/perch over chestless ENCASED_TOY_CRUST.
+			for (int oi = 0; oi < order_n; oi++) {
+				const ObstacleKind kind = order[oi];
+				if (is_anchor && kind == ENCASED_TOY_CRUST) continue;
+				const float fp = obstacle_footprint_half(kind);
+				const float ht = obstacle_height(kind);
+				const bool needs_front_open = obstacle_needs_front_open(kind);
+				Vec3 pos(0, 0, 0);
+				float yaw = poi.yaw;
+				if (!find_obstacle_spot(kind, fp, ht, needs_front_open, pos, yaw)) continue;
+
+				if (kind == SUNKEN_CAPPED_PIT) {
+					clear_scatter_yaw(pos, yaw, Vec3(0.0f, 0.0f, 0.0f), Vec3(fp + 0.35f, 1.5f, fp + 0.35f), 0.25f);
+				} else {
+					clear_scatter_yaw(pos, yaw, Vec3(0.0f, ht * 0.5f, 0.0f),
+							Vec3(fp + 0.35f, ht * 0.5f + 0.5f, fp + 0.35f), 0.25f);
+				}
+				const uint32_t stamp_h = hash3(poi_idx, 5101 + slot * 97 + (int)kind, (int)poi.id, seed + 809u);
+				const std::string id_prefix = "poi_" + std::to_string(poi_idx) + "_obs_" + std::to_string(placed_on_poi);
+				std::vector<CityChestSpot> tmp_chests;
+				stamp_obstacle_primitive(poi, poi_idx, kind, pos, yaw, tier, stamp_h, id_prefix,
+						tmp_chests, poi_hazard_sites, poi_toy_sites, poi_collapsibles);
+				for (const CityChestSpot &cs : tmp_chests) {
+					ObstacleChestPlan p;
+					p.spot = cs;
+					p.footprint_center = pos;
+					p.footprint_radius = fp;
+					obstacle_chest_plans.push_back(p);
+				}
+				placed_footprints.emplace_back(pos, fp);
+				placed_on_poi++;
+				break;
+			}
 		}
 
-		for (int oi = 0; oi < order_n; oi++) {
-			const ObstacleKind kind = order[oi];
-			const float fp = obstacle_footprint_half(kind);
-			const float ht = obstacle_height(kind);
-			const bool needs_front_open = (kind == HOLLOW_SHELL);
-			Vec3 pos(0, 0, 0);
-			float yaw = poi.yaw;
-			if (!find_obstacle_spot(kind, fp, ht, needs_front_open, pos, yaw)) continue;
-
-			const Vec3 fwd = yaw_fwd(yaw);
-			const float chest_yaw = std::atan2(fwd.x, fwd.z);
-			switch (kind) {
-				case LOOKOUT_TOWER: {
-					clear_scatter_yaw(pos, yaw, Vec3(0.0f, 2.9f, 0.0f), Vec3(1.5f, 3.8f, 1.5f), 0.2f);
-					for (float sx : {-0.825f, 0.825f})
-						for (float sz : {-0.825f, 0.825f})
-							add_yaw_obb(poi, pos, yaw, Vec3(sx, 2.5f, sz), Vec3(0.275f, 3.3f, 0.275f), CITY_TIMBER);
-					for (float sx : {-0.825f, 0.825f}) {
-						add_brace(poi, yaw_to_world(pos, yaw, Vec3(sx, 0.2f, -0.825f)),
-								yaw_to_world(pos, yaw, Vec3(sx, 5.2f, 0.825f)), 0.16f, CITY_OVERGROWTH);
-						add_brace(poi, yaw_to_world(pos, yaw, Vec3(-0.825f, 0.2f, sx)),
-								yaw_to_world(pos, yaw, Vec3(0.825f, 5.2f, sx)), 0.16f, CITY_OVERGROWTH);
+		// Emit 1-3 ambient POI surface hazard anchors (floor=2, wall=3, overhang=4, bridge_gap=5) per non-anchor POI.
+		if (!is_anchor) {
+			const int want_haz = 1 + (int)(hash3(poi_idx, 6131, (int)poi.id, seed + 449u) % 3u);
+			const float rx = poi.size.x * 0.5f * 0.8f;
+			const float rz = poi.size.z * 0.5f * 0.8f;
+			int placed_haz = 0;
+			for (int t = 0; t < 48 && placed_haz < want_haz; t++) {
+				const uint32_t h = hash3(t, 6143 + placed_haz * 29, (int)poi.id, seed + 467u);
+				const float lx = range(h, -rx, rx);
+				const float lz = range(h >> 16, -rz, rz);
+				float gy = -999.0f;
+				for (float y = poi.bmax.y; y >= 1.5f; y -= 0.5f) {
+					if (macro_eval(to_world_poi(poi, Vec3(lx, y, lz)))) {
+						gy = refine_macro(lx, lz, y);
+						break;
 					}
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 5.75f, 0.0f), Vec3(1.1f, 0.25f, 1.1f), CITY_TIMBER);
-					push_obstacle_plan(poi_idx, tier, Vec3(pos.x, pos.y + 6.0f, pos.z), 0, chest_yaw, pos, fp);
-					break;
 				}
-				case HOLLOW_SHELL: {
-					const uint8_t shell_mat = ((poi.id + (uint32_t)poi_idx) & 1u) ? CITY_BRICK : CITY_CONCRETE;
-					clear_scatter_yaw(pos, yaw, Vec3(0.0f, 1.8f, 0.0f), Vec3(3.1f, 2.9f, 3.1f), 0.35f);
-					// Carve any macro terrain bump poking above the interior floor (carves affect only macro SDF, not crisp slabs).
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 2.05f, 0.0f), Vec3(2.0f, 1.75f, 2.0f), CITY_RUBBLE, true);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 1.70f, 2.4f), Vec3(1.4f, 1.4f, 0.4f), CITY_RUBBLE, true);
-					// Rooted floor slab (-0.8 m to +0.30 m).
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, -0.25f, 0.0f), Vec3(2.8f, 0.55f, 2.8f), shell_mat);
-					// Back, left, and right walls around the 4.0 x 3.5 x 4.0 m hollow interior.
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 2.05f, -2.4f), Vec3(2.8f, 1.75f, 0.4f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(-2.4f, 2.05f, 0.0f), Vec3(0.4f, 1.75f, 2.0f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(2.4f, 2.05f, 0.0f), Vec3(0.4f, 1.75f, 2.0f), shell_mat);
-					// Front wall (+Z) flanking the wide 2.8 x 2.8 m CITY_GLASS doorway.
-					add_yaw_obb(poi, pos, yaw, Vec3(-2.1f, 2.05f, 2.4f), Vec3(0.7f, 1.75f, 0.4f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(2.1f, 2.05f, 2.4f), Vec3(0.7f, 1.75f, 0.4f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 3.45f, 2.4f), Vec3(1.4f, 0.35f, 0.4f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 1.70f, 2.45f), Vec3(1.4f, 1.4f, 0.35f), CITY_GLASS);
-					// Roof slab (+3.80 m to +4.40 m) with two open 1.5 x 1.6 m skylight "eye holes"
-					// at local (-1.10, 4.0, 0.0) and (+1.10, 4.0, 0.0).
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 4.10f, -1.8f), Vec3(2.8f, 0.30f, 1.0f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 4.10f, 1.8f), Vec3(2.8f, 0.30f, 1.0f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(-2.325f, 4.10f, 0.0f), Vec3(0.475f, 0.30f, 0.8f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(2.325f, 4.10f, 0.0f), Vec3(0.475f, 0.30f, 0.8f), shell_mat);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 4.10f, 0.0f), Vec3(0.35f, 0.30f, 0.8f), shell_mat);
-					push_obstacle_plan(poi_idx, tier, Vec3(pos.x, pos.y + 0.35f, pos.z), 0, chest_yaw, pos, fp);
-					break;
+				if (gy < 1.5f) continue;
+				const Vec3 cand(to_world_poi(poi, Vec3(lx, gy + 0.04f, lz)));
+				if (is_sol_w(Vec3(cand.x, cand.y + 0.9f, cand.z))) continue;
+				bool too_close = false;
+				for (const CityHazardSite &prev : poi_hazard_sites) {
+					const float dx = cand.x - prev.pos.x, dy = cand.y - prev.pos.y, dz = cand.z - prev.pos.z;
+					if (dx * dx + dy * dy + dz * dz < 16.0f) { too_close = true; break; }
 				}
-				case ICE_MONOLITH: {
-					clear_scatter_yaw(pos, yaw, Vec3(0.0f, 1.1f, 0.0f), Vec3(1.7f, 1.8f, 1.7f), 0.2f);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 1.1f, 0.0f), Vec3(1.4f, 1.7f, 1.4f), CITY_ICE);
-					add_yaw_obb(poi, pos, yaw, Vec3(0.0f, 0.9f, 0.0f), Vec3(1.15f, 1.25f, 1.15f), CITY_ICE, false,
-							35.0f * (PI_F / 180.0f));
-					push_obstacle_plan(poi_idx, tier, Vec3(pos.x, pos.y + 0.05f, pos.z), 2, chest_yaw, pos, fp);
-					break;
+				if (too_close) continue;
+				static const uint8_t slots[4] = {2, 3, 4, 5}; // floor, wall, overhang, bridge_gap
+				const uint8_t slot = slots[(h >> 8) & 3u];
+				CityHazardSite hs;
+				hs.id = "poi_" + std::to_string(poi_idx) + "_amb_" + std::to_string(placed_haz);
+				hs.pos = cand;
+				hs.normal = (slot == 4) ? Vec3(0.0f, -1.0f, 0.0f) : Vec3(0.0f, 1.0f, 0.0f);
+				if (slot == 3) {
+					hs.normal = norm_h(Vec3(cand.x - poi.center.x, 0.0f, cand.z - poi.center.z), Vec3(1, 0, 0));
 				}
+				hs.yaw = poi.yaw;
+				hs.slot = slot;
+				hs.poi_index = poi_idx;
+				poi_hazard_sites.push_back(hs);
+				placed_haz++;
 			}
-			break;
 		}
 	}
 }
@@ -3384,6 +3397,11 @@ void CityTerrain::place_pedestals() {
 					const float dx = px - plan.footprint_center.x, dz = pz - plan.footprint_center.z;
 					const float clear_r = plan.footprint_radius + 3.0f;
 					if (dx * dx + dz * dz < clear_r * clear_r) near_ped = true;
+				}
+				for (const CityToySite &ts : poi_toy_sites) {
+					if (ts.slot != 1) continue;
+					const float dx = px - ts.pos.x, dz = pz - ts.pos.z;
+					if (dx * dx + dz * dz < 4.6f * 4.6f) near_ped = true;
 				}
 				if (near_ped) continue;
 				const size_t n_active = gather_active(near, px - 1.5f, y_lo - 2.0f, pz - 1.5f, px + 1.5f,

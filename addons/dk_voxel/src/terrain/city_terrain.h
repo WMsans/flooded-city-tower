@@ -79,11 +79,37 @@ struct CityChestSpot {
 	int poi_index = -1; // index into CityTerrain::pois (-1 for starter pier)
 };
 
+struct CityHazardSite {
+	std::string id;
+	Vec3 pos{0, 0, 0};
+	Vec3 normal{0, 1, 0};
+	float yaw = 0.0f;
+	uint8_t slot = 0; // 0=den_interior, 1=pit_cap, 2=floor, 3=wall, 4=overhang, 5=bridge_gap, 6=ocean_deck
+	int poi_index = -1;
+};
+
+struct CityToySite {
+	std::string id;
+	Vec3 pos{0, 0, 0};
+	Vec3 approach{0, 0, 1};
+	uint8_t slot = 0; // 0=open, 1=encased
+};
+
+struct CityCollapsibleSite {
+	std::string id;
+	Vec3 support_min{0, 0, 0}, support_max{0, 0, 0};
+	Vec3 upper_min{0, 0, 0}, upper_max{0, 0, 0};
+	float threshold = 0.10f;
+};
+
 struct CityTerrain : Generator {
 	uint32_t seed = 0;
 	uint64_t instance_id = 0;
 	std::vector<CityPOI> pois; // non-skyline POIs; dense building-triangle ranges are hashed on demand
 	std::vector<CityChestSpot> chest_spots; // deterministic chest spots (starter + spaced visible + SDF buried)
+	std::vector<CityHazardSite> poi_hazard_sites; // deterministic hazard anchors on POIs and obstacles
+	std::vector<CityToySite> poi_toy_sites; // deterministic toy anchors (open or encased)
+	std::vector<CityCollapsibleSite> poi_collapsibles; // deterministic collapsible structure zones
 
 	bool fair = false; // the layout passed its clearance rules
 	float starter_pier_yaw = 0.0f; // local +X aims from (0, 0, 0) toward the closest island
