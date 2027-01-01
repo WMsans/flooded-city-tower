@@ -19,6 +19,7 @@ var plugged := false
 var _tick_clock := 0.0
 var _pipe_root: Node3D
 var _jet: Node3D
+var _steam_vfx := {}
 var _hit_shape: CollisionShape3D
 
 
@@ -29,6 +30,12 @@ func _init() -> void:
 func _apply_mode() -> void:
 	super._apply_mode()
 	_apply_surface_alignment()
+	if proxy_mode or cleared_flag:
+		return
+	if _steam_vfx.is_empty():
+		_steam_vfx = ElementalVfx.attach_steam_jet(_jet, {"origin": Vector3(0.0, 0.76, 0.0),
+			"length": JET_LENGTH, "outer_radius": OUTER_RADIUS})
+	ElementalVfx.set_emitters(_steam_vfx.emitters, not plugged)
 
 
 func _build_visuals() -> void:
@@ -75,23 +82,6 @@ func _build_visuals() -> void:
 	_jet.transform = Transform3D(align, Vector3.ZERO)
 	vfx_root.add_child(_jet)
 
-	var core_mat := StandardMaterial3D.new()
-	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	core_mat.albedo_color = Color(1.0, 0.96, 0.92, 0.42)
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	core_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var core_cone := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = OUTER_RADIUS * 0.72
-	cm.bottom_radius = 0.36
-	cm.height = JET_LENGTH
-	cm.radial_segments = 10
-	core_cone.mesh = cm
-	core_cone.material_override = core_mat
-	core_cone.position = Vector3(0.0, 0.72 + JET_LENGTH * 0.5, 0.0)
-	_jet.add_child(core_cone)
-
 	# HitBody shape on Layer 6
 	_hit_shape = CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
@@ -114,8 +104,8 @@ func _tick_live(dt: float) -> void:
 	var axis := surface_normal
 	var plug_hit := city.world.raycast(global_position + axis * 0.1, axis, PLUG_CHECK_DIST)
 	plugged = not plug_hit.is_empty()
-	if _jet != null:
-		_jet.visible = not plugged
+	if not _steam_vfx.is_empty():
+		ElementalVfx.set_emitters(_steam_vfx.emitters, not plugged)
 	if plugged:
 		return
 

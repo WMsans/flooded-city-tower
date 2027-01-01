@@ -18,6 +18,7 @@ var plugged := false
 var _tick_clock := 0.0
 var _pipe_root: Node3D
 var _plume: Node3D
+var _cryo_vfx := {}
 var _hit_shape: CollisionShape3D
 var _siphon_shape: CollisionShape3D
 
@@ -29,6 +30,12 @@ func _init() -> void:
 func _apply_mode() -> void:
 	super._apply_mode()
 	_apply_surface_alignment()
+	if proxy_mode or cleared_flag:
+		return
+	if _cryo_vfx.is_empty():
+		_cryo_vfx = ElementalVfx.attach_cryo_plume(_plume, {"origin": Vector3(0.0, 0.82, 0.0),
+			"length": CONE_LENGTH, "end_radius": CONE_END_RADIUS})
+	ElementalVfx.set_emitters(_cryo_vfx.emitters, not plugged)
 
 
 func _build_visuals() -> void:
@@ -72,28 +79,11 @@ func _build_visuals() -> void:
 	nozzle.position = Vector3(0.0, 0.56, 0.0)
 	_pipe_root.add_child(nozzle)
 
-	# Translucent white mist cone VFX
+	# Frost plume under Vfx
 	_plume = Node3D.new()
 	_plume.name = &"FrostPlume"
 	_plume.transform = Transform3D(align, Vector3.ZERO)
 	vfx_root.add_child(_plume)
-
-	var mist_mat := StandardMaterial3D.new()
-	mist_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mist_mat.albedo_color = Color(0.86, 0.96, 1.0, 0.32)
-	mist_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mist_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	var cone := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = CONE_END_RADIUS
-	cm.bottom_radius = CONE_BASE_RADIUS
-	cm.height = CONE_LENGTH
-	cm.radial_segments = 10
-	cone.mesh = cm
-	cone.material_override = mist_mat
-	cone.position = Vector3(0.0, 0.8 + CONE_LENGTH * 0.5, 0.0)
-	_plume.add_child(cone)
 
 	# Colliders for HitBody (Layer 6) and SiphonArea (Layer 5)
 	_hit_shape = CollisionShape3D.new()
@@ -125,8 +115,8 @@ func _tick_live(dt: float) -> void:
 	var axis := surface_normal
 	var plug_hit := city.world.raycast(global_position + axis * 0.1, axis, PLUG_CHECK_DIST)
 	plugged = not plug_hit.is_empty()
-	if _plume != null:
-		_plume.visible = not plugged
+	if not _cryo_vfx.is_empty():
+		ElementalVfx.set_emitters(_cryo_vfx.emitters, not plugged)
 	if plugged:
 		return
 

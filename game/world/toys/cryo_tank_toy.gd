@@ -20,6 +20,7 @@ const SHATTER_SPEED := 10.0
 @export var sea_ice_on_submerge := true
 @export var frost_burst_radius := FROST_RADIUS
 @export var frost_burst_cooldown := 1.5
+@export var vfx_scale := 1.0
 
 var _ice_cd := 0.0
 var _burst_cd := 0.0
@@ -27,7 +28,7 @@ var _cooling_paused := false
 var _weather_clock := 0.0
 var _contact_clock := 0.0
 
-@onready var cold_mist: GPUParticles3D = get_node_or_null(^"Vfx/ColdMist") as GPUParticles3D
+var _cryo_vfx := {}
 
 
 func is_active_cooling() -> bool:
@@ -47,8 +48,15 @@ func _apply_mode() -> void:
 		remove_from_group(GROUP)
 	else:
 		add_to_group(GROUP)
-	if cold_mist != null:
-		cold_mist.emitting = is_active_cooling()
+	_sync_vfx_state()
+
+
+func _sync_vfx_state() -> void:
+	if not is_vfx_live() or vfx_root == null:
+		return
+	if _cryo_vfx.is_empty():
+		_cryo_vfx = ElementalVfx.attach_cryo_ambient(vfx_root, {"origin": Vector3(0.0, 0.60, 0.0), "scale": vfx_scale})
+	ElementalVfx.set_emitters(_cryo_vfx.emitters, is_active_cooling())
 
 
 func _deplete() -> void:
@@ -130,8 +138,7 @@ func _tick_live(dt: float) -> void:
 		if w != null and w.heat_flare_active() and _world_ready():
 			paused = city.world.raycast(global_position + Vector3.UP * 0.5, Vector3.UP, Weather.ROOF_CHECK_RAY).is_empty()
 	_cooling_paused = paused
-	if cold_mist != null:
-		cold_mist.emitting = is_active_cooling()
+	_sync_vfx_state()
 
 
 func _siphon_payload() -> Dictionary:
