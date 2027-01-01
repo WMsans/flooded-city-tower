@@ -17,12 +17,16 @@ const SPORE_TEX := preload("res://game/look/vfx/textures/briar_spore.png")
 const STREAK_TEX := preload("res://game/look/vfx/textures/steam_streak.png")
 const LAVA_NOISE := preload("res://game/look/vfx/textures/lava_crust_noise.png")
 const OIL_NOISE := preload("res://game/look/vfx/textures/oil_ripple_noise.png")
-const WIND_TEX := preload("res://game/look/atmosphere/textures/wind_wisp.png")
 const BILLOW_TEX := preload("res://game/look/atmosphere/textures/billow_noise_soft.png")
 const WISP_TEX := preload("res://game/look/atmosphere/textures/wisp_noise_a.png")
 const CURL_TEX := preload("res://game/look/atmosphere/textures/smoke_curl_normal.png")
 
+## The same flow streaks the weather wind uses (LocalWeatherFx), shrunk to the fan's cone.
+const WIND_FLOWS := preload("res://addons/Vefects/Wind VFX/VFX/Particles/VFX_Wind_Flows_02_Fast.tscn")
+
 const DRAW_RANGE := 55.0
+const AIRFLOW_ALPHA_BOOST := 7.0
+const AIRFLOW_RATIO := 0.6 ## of the addon's 120 /s
 const NIGHT_FLOOR := 0.42 ## night brightness kept on hazards that make no light of their own
 
 ## Glowing sprites: [texture, tint, emissive_gain, extra shader params]. Fog only dims them.
@@ -38,18 +42,16 @@ const MIX_PRESETS := {
 		{&"rotate_by_phase": 1.0, &"spin_speed": 0.7}],
 	&"steam_streak": [STREAK_TEX, Color(1.0, 0.98, 0.95), 0.55, NIGHT_FLOOR,
 		{&"velocity_align": 1.0, &"swap_uv": 1.0, &"streak_aspect": 2.4}],
-	&"wind_streak": [WIND_TEX, Color(0.90, 0.95, 1.0), 0.40, NIGHT_FLOOR,
-		{&"velocity_align": 1.0, &"swap_uv": 1.0, &"streak_aspect": 3.5}],
 	&"oil_bubble": [DROPLET_TEX, Color(0.10, 0.09, 0.07), 0.95, 0.25, {&"rotate_by_phase": 1.0}],
 	&"water_drop": [DROPLET_TEX, Color(0.70, 0.88, 1.0), 0.80, NIGHT_FLOOR, {&"rotate_by_phase": 1.0}],
-	&"briar_spore": [SPORE_TEX, Color(0.62, 0.10, 0.42), 0.90, 0.35, {}],
+	&"briar_spore": [SPORE_TEX, Color(0.80, 0.12, 0.55), 0.95, 0.35, {}],
 }
 ## soft_mist puffs: [base, lit, opacity, night floor].
 const MIST_PRESETS := {
 	&"cryo_mist": [Color(0.55, 0.80, 0.95), Color(0.86, 0.97, 1.0), 0.48, NIGHT_FLOOR],
 	&"steam_plume": [Color(0.82, 0.79, 0.75), Color(1.0, 0.98, 0.94), 0.62, NIGHT_FLOOR],
 	&"fire_soot": [Color(0.09, 0.08, 0.08), Color(0.26, 0.23, 0.21), 0.38, 0.25],
-	&"oil_fume": [Color(0.10, 0.08, 0.04), Color(0.30, 0.22, 0.10), 0.42, 0.25],
+	&"oil_fume": [Color(0.14, 0.10, 0.04), Color(0.42, 0.30, 0.12), 0.68, 0.25],
 	&"water_mist": [Color(0.55, 0.72, 0.86), Color(0.90, 0.96, 1.0), 0.40, NIGHT_FLOOR],
 }
 
@@ -185,11 +187,13 @@ static func attach_cryo_ambient(parent: Node3D, cfg := {}) -> Dictionary:
 	var s: float = cfg.get("scale", 1.0)
 	var box := AABB(Vector3(-2.5, -2.0, -2.5), Vector3(5.0, 4.0, 5.0))
 	var mist := _emitter(parent, &"ColdMist", &"cryo_mist", Vector2(0.55, 0.45) * s, {
-		"amount": 12, "lifetime": 2.2, "at": at, "radius": 0.38 * s, "spread": 90.0, "speed": Vector2(0.05, 0.22),
+		"amount": 16, "lifetime": 2.2, "at": at, "ring": 0.62 * s, "ring_inner": 0.42 * s, "ring_height": 0.7 * s,
+		"spread": 90.0, "speed": Vector2(0.05, 0.22),
 		"gravity": Vector3(0, -0.18, 0), "scale": Vector2(0.8, 1.35), "angle": 180.0, "curve": &"grow",
 		"ramp": &"puff", "aabb": box})
-	var crystals := _emitter(parent, &"Frost", &"cryo_crystal", Vector2(0.10, 0.10) * s, {
-		"amount": 12, "lifetime": 1.8, "at": at + Vector3.UP * 0.15, "radius": 0.55 * s, "spread": 180.0,
+	var crystals := _emitter(parent, &"Frost", &"cryo_crystal", Vector2(0.13, 0.13) * s, {
+		"amount": 14, "lifetime": 1.8, "at": at + Vector3.UP * 0.15, "ring": 0.80 * s, "ring_inner": 0.50 * s,
+		"ring_height": 0.9 * s, "spread": 180.0,
 		"speed": Vector2(0.03, 0.14), "gravity": Vector3(0, -0.08, 0), "scale": Vector2(0.5, 1.2), "angle": 180.0,
 		"curve": &"twinkle", "ramp": &"puff", "aabb": box})
 	return {"mist": mist, "crystals": crystals, "emitters": [mist, crystals]}
@@ -215,7 +219,7 @@ static func attach_steam_jet(parent: Node3D, cfg := {}) -> Dictionary:
 static func attach_oil_seep_vfx(parent: Node3D, cfg := {}) -> Dictionary:
 	var radius: float = cfg.get("radius", 1.65)
 	var box := AABB(Vector3(-3.0, -0.5, -3.0), Vector3(6.0, 3.0, 6.0))
-	var fumes := _emitter(parent, &"Fumes", &"oil_fume", Vector2(0.65, 0.55), {
+	var fumes := _emitter(parent, &"Fumes", &"oil_fume", Vector2(0.95, 0.8), {
 		"amount": 10, "lifetime": 2.4, "at": Vector3(0, 0.35, 0), "ring": radius, "spread": 16.0,
 		"speed": Vector2(0.2, 0.45), "scale": Vector2(0.8, 1.4), "angle": 180.0, "curve": &"grow", "ramp": &"puff",
 		"aabb": box})
@@ -232,16 +236,16 @@ static func attach_oil_seep_vfx(parent: Node3D, cfg := {}) -> Dictionary:
 
 static func attach_oil_drum_vfx(parent: Node3D, _cfg := {}) -> Dictionary:
 	var box := AABB(Vector3(-2.5, -1.0, -2.5), Vector3(5.0, 4.0, 5.0))
-	var vapor := _emitter(parent, &"OilVapor", &"oil_fume", Vector2(0.38, 0.38), {
-		"amount": 9, "lifetime": 2.2, "at": Vector3(0, 0.98, 0), "radius": 0.24, "spread": 30.0,
+	var vapor := _emitter(parent, &"OilVapor", &"oil_fume", Vector2(0.55, 0.55), {
+		"amount": 11, "lifetime": 2.2, "at": Vector3(0, 1.14, 0), "radius": 0.24, "spread": 30.0,
 		"speed": Vector2(0.08, 0.3), "gravity": Vector3(0, 0.1, 0), "scale": Vector2(0.8, 1.4), "angle": 180.0,
 		"curve": &"grow", "ramp": &"puff", "aabb": box})
 	var sparks := _emitter(parent, &"FuseSparks", &"fire_ember", Vector2(0.14, 0.14), {
-		"amount": 28, "lifetime": 0.35, "at": Vector3(0, 0.94, 0), "radius": 0.12, "spread": 70.0,
+		"amount": 28, "lifetime": 0.35, "at": Vector3(0, 1.08, 0), "radius": 0.12, "spread": 70.0,
 		"speed": Vector2(1.4, 3.6), "gravity": Vector3(0, -4.5, 0), "scale": Vector2(0.6, 1.4), "angle": 180.0,
 		"curve": &"shrink", "ramp": &"ember", "random": 0.6, "aabb": box})
 	var flames := _emitter(parent, &"FuseFlames", &"fire_flame", Vector2(0.22, 0.34), {
-		"amount": 8, "lifetime": 0.3, "at": Vector3(0, 1.04, 0), "radius": 0.07, "spread": 12.0,
+		"amount": 8, "lifetime": 0.3, "at": Vector3(0, 1.16, 0), "radius": 0.07, "spread": 12.0,
 		"speed": Vector2(0.2, 0.8), "scale": Vector2(0.7, 1.3), "angle": 14.0, "curve": &"flame", "ramp": &"flame",
 		"local": true, "aabb": box})
 	var light := _light(parent, &"FuseLight", Vector3(0, 1.15, 0), Color(1.0, 0.6, 0.2), 1.6, 4.0)
@@ -251,16 +255,17 @@ static func attach_oil_drum_vfx(parent: Node3D, _cfg := {}) -> Dictionary:
 
 static func attach_pressure_tank_vfx(parent: Node3D, _cfg := {}) -> Dictionary:
 	var box := AABB(Vector3(-2.5, -1.5, -2.5), Vector3(5.0, 4.0, 5.0))
-	var hiss := _emitter(parent, &"ValveHiss", &"oil_fume", Vector2(0.24, 0.24), {
-		"amount": 12, "lifetime": 0.6, "at": Vector3(0, 1.08, 0), "radius": 0.05, "spread": 38.0,
+	var hiss := _emitter(parent, &"ValveHiss", &"oil_fume", Vector2(0.34, 0.34), {
+		"amount": 12, "lifetime": 0.6, "at": Vector3(0, 1.16, 0), "radius": 0.05, "spread": 38.0,
 		"speed": Vector2(1.0, 2.0), "damping": 2.0, "scale": Vector2(0.7, 1.3), "angle": 180.0, "curve": &"grow_big",
 		"ramp": &"puff", "aabb": box})
 	var sparks := _emitter(parent, &"ValveSparks", &"fire_ember", Vector2(0.12, 0.12), {
-		"amount": 10, "lifetime": 0.4, "at": Vector3(0, 1.08, 0), "radius": 0.08, "spread": 80.0,
+		"amount": 10, "lifetime": 0.4, "at": Vector3(0, 1.16, 0), "radius": 0.08, "spread": 80.0,
 		"speed": Vector2(1.0, 2.6), "gravity": Vector3(0, -4.0, 0), "scale": Vector2(0.5, 1.3), "angle": 180.0,
 		"curve": &"shrink", "ramp": &"ember", "random": 1.0, "explosiveness": 0.6, "aabb": box})
 	var mist := _emitter(parent, &"FrostMist", &"cryo_mist", Vector2(0.55, 0.45), {
-		"amount": 10, "lifetime": 2.0, "at": Vector3(0, 0.58, 0), "radius": 0.36, "spread": 90.0,
+		"amount": 10, "lifetime": 2.0, "at": Vector3(0, 0.58, 0), "ring": 0.56, "ring_inner": 0.40, "ring_height": 0.6,
+		 "spread": 90.0,
 		"speed": Vector2(0.04, 0.18), "gravity": Vector3(0, -0.18, 0), "scale": Vector2(0.8, 1.3), "angle": 180.0,
 		"curve": &"grow", "ramp": &"puff", "aabb": box})
 	var crystals := _emitter(parent, &"FrostGlints", &"cryo_crystal", Vector2(0.08, 0.08), {
@@ -275,12 +280,12 @@ static func attach_pressure_tank_vfx(parent: Node3D, _cfg := {}) -> Dictionary:
 
 static func attach_fuel_crate_vfx(parent: Node3D) -> Dictionary:
 	var box := AABB(Vector3(-3.0, -2.0, -3.0), Vector3(6.0, 5.0, 6.0))
-	var fumes := _emitter(parent, &"FuelFumes", &"oil_fume", Vector2(0.6, 0.55), {
-		"amount": 12, "lifetime": 2.0, "at": Vector3(0, 0.55, 0), "box": Vector3(0.78, 0.2, 0.78), "spread": 30.0,
+	var fumes := _emitter(parent, &"FuelFumes", &"oil_fume", Vector2(0.75, 0.7), {
+		"amount": 14, "lifetime": 2.0, "at": Vector3(0, 0.85, 0), "box": Vector3(0.75, 0.12, 0.75), "spread": 30.0,
 		"speed": Vector2(0.1, 0.35), "gravity": Vector3(0, 0.12, 0), "scale": Vector2(0.8, 1.4), "angle": 180.0,
 		"curve": &"grow", "ramp": &"puff", "aabb": box})
 	var glints := _emitter(parent, &"FuelGlints", &"fire_ember", Vector2(0.09, 0.09), {
-		"amount": 6, "lifetime": 0.9, "at": Vector3.ZERO, "box": Vector3(0.80, 0.70, 0.80), "spread": 180.0,
+		"amount": 6, "lifetime": 0.9, "at": Vector3.ZERO, "box": Vector3(0.90, 0.78, 0.90), "spread": 180.0,
 		"speed": Vector2(0.05, 0.3), "scale": Vector2(0.5, 1.1), "angle": 180.0, "curve": &"twinkle",
 		"ramp": &"ember", "random": 1.0, "aabb": box})
 	return {"fumes": fumes, "glints": glints, "emitters": [fumes, glints]}
@@ -290,8 +295,8 @@ static func attach_fuel_crate_vfx(parent: Node3D) -> Dictionary:
 static func attach_thorn_vines_vfx(parent: Node3D) -> Dictionary:
 	var box := AABB(Vector3(-3.0, -1.0, -3.0), Vector3(6.0, 5.0, 6.0))
 	var patch := Vector3(1.1, 0.25, 1.1)
-	var spores := _emitter(parent, &"Spores", &"briar_spore", Vector2(0.13, 0.13), {
-		"amount": 22, "lifetime": 2.6, "at": Vector3(0, 0.6, 0), "box": patch, "spread": 180.0,
+	var spores := _emitter(parent, &"Spores", &"briar_spore", Vector2(0.22, 0.22), {
+		"amount": 26, "lifetime": 2.6, "at": Vector3(0, 0.6, 0), "box": patch, "spread": 180.0,
 		"speed": Vector2(0.04, 0.18), "turbulence": 0.3, "scale": Vector2(0.5, 1.3), "curve": &"twinkle",
 		"ramp": &"puff", "local": true, "aabb": box})
 	var flames := _emitter(parent, &"BurnFlames", &"fire_flame", Vector2(0.6, 0.9), {
@@ -320,16 +325,16 @@ static func attach_thorn_vines_vfx(parent: Node3D) -> Dictionary:
 
 ## Airflow down the fan's -Z, plus one stream per element WindCone.carry can hold.
 static func attach_wind_fan_vfx(parent: Node3D, origin: Vector3) -> Dictionary:
-	var airflow := _stream(parent, &"Airflow", &"wind_streak", Vector2(0.10, 0.18), origin, 26, {"align": true})
+	var airflow := _wind_flow(parent, origin)
 	var carry := {
 		&"fire": [
-			_stream(parent, &"CarryFlames", &"fire_flame", Vector2(0.5, 0.7), origin, 24, {"angle": 25.0, "ramp": &"flame"}),
-			_stream(parent, &"CarryEmbers", &"fire_ember", Vector2(0.12, 0.12), origin, 18, {"ramp": &"ember"})],
+			_stream(parent, &"CarryFlames", &"fire_flame", Vector2(0.8, 1.1), origin, 30, {"angle": 25.0, "ramp": &"flame"}),
+			_stream(parent, &"CarryEmbers", &"fire_ember", Vector2(0.18, 0.18), origin, 18, {"ramp": &"ember"})],
 		&"frost": [
 			_stream(parent, &"CarryFrostMist", &"cryo_mist", Vector2(0.7, 0.7), origin, 20, {"curve": &"grow_big"}),
 			_stream(parent, &"CarryFlakes", &"cryo_crystal", Vector2(0.16, 0.16), origin, 18, {})],
 		&"charge": [
-			_stream(parent, &"CarryZaps", &"electric_zap", Vector2(0.45, 0.45), origin, 24, {"ramp": &"zap", "random": 0.8})],
+			_stream(parent, &"CarryZaps", &"electric_zap", Vector2(0.65, 0.65), origin, 24, {"ramp": &"zap", "random": 0.8})],
 		&"oil": [
 			_stream(parent, &"CarryOil", &"oil_bubble", Vector2(0.16, 0.16), origin, 24, {}),
 			_stream(parent, &"CarryFumes", &"oil_fume", Vector2(0.6, 0.6), origin, 14, {"curve": &"grow_big"})],
@@ -343,6 +348,51 @@ static func attach_wind_fan_vfx(parent: Node3D, origin: Vector3) -> Dictionary:
 	return {"airflow": airflow, "carry": carry, "emitters": all}
 
 
+## The addon's emitter with its box, speed, size and life cut down to the cone. Its emission schedule is tied to its
+## particle count, so that stays and amount_ratio thins it. Streaks travel down the node's -Z.
+static func _wind_flow(parent: Node3D, origin: Vector3) -> GPUParticles3D:
+	var scene := WIND_FLOWS.instantiate()
+	var flow := scene.find_children("*", "GPUParticles3D", true, false)[0] as GPUParticles3D
+	flow.owner = null
+	flow.get_parent().remove_child(flow)
+	scene.free()
+	var proc := flow.process_material.duplicate() as ShaderMaterial
+	var params := {
+		&"world_space": false, &"shape_position": Vector3.ZERO, &"shape_scale": Vector3(0.9, 0.9, 0.3),
+		# x = curve mode 3 (random between y and z)
+		&"start_lifetime": Vector4(3, 0.8, 1.1, 0), &"start_speed": Vector4(3, 9.0, 12.0, 0),
+		&"start_size_x": Vector4(3, 0.22, 0.4, 0), &"start_size_y": Vector4(3, 0.08, 0.16, 0),
+		&"start_size_z": Vector4(3, 0.5, 1.2, 0),
+	}
+	for param: StringName in params:
+		proc.set_shader_parameter(param, params[param])
+	flow.set_meta(&"base_a", proc.get_shader_parameter(&"start_color_a"))
+	flow.set_meta(&"base_b", proc.get_shader_parameter(&"start_color_b"))
+	flow.name = &"Airflow"
+	flow.process_material = proc
+	var mat := flow.material_override.duplicate() as ShaderMaterial # the weather wind keeps the subtle original
+	mat.set_shader_parameter(&"emission_multiply", 1.8)
+	mat.set_shader_parameter(&"camera_depth_fade_length", 0.8)
+	flow.material_override = mat
+	flow.position = origin
+	flow.emitting = false
+	flow.preprocess = 0.0
+	flow.amount_ratio = AIRFLOW_RATIO
+	flow.visibility_aabb = AABB(Vector3(-7.0, -7.0, -14.0), Vector3(14.0, 14.0, 16.0))
+	flow.visibility_range_end = DRAW_RANGE
+	parent.add_child(flow)
+	tint_airflow(flow, Color.WHITE)
+	return flow
+
+
+static func tint_airflow(flow: GPUParticles3D, tint: Color) -> void:
+	var proc := flow.process_material as ShaderMaterial
+	for pair: Array in [[&"start_color_a", &"base_a"], [&"start_color_b", &"base_b"]]:
+		var base: Vector4 = flow.get_meta(pair[1])
+		proc.set_shader_parameter(pair[0], Vector4(base.x * tint.r, base.y * tint.g, base.z * tint.b,
+			clampf(base.w * AIRFLOW_ALPHA_BOOST, 0.0, 1.0)))
+
+
 static func _stream(parent: Node3D, node_name: StringName, preset: StringName, size: Vector2, origin: Vector3,
 		amount: int, extra: Dictionary) -> GPUParticles3D:
 	var opts := {
@@ -351,8 +401,6 @@ static func _stream(parent: Node3D, node_name: StringName, preset: StringName, s
 		"angle": 180.0, "curve": &"grow", "ramp": &"puff",
 		"aabb": AABB(Vector3(-7.0, -7.0, -14.0), Vector3(14.0, 14.0, 16.0))}
 	opts.merge(extra, true)
-	if opts.get("align", false):
-		opts.erase("angle")
 	return _emitter(parent, node_name, preset, size, opts)
 
 
@@ -379,8 +427,8 @@ static func _emitter(parent: Node3D, node_name: StringName, preset: StringName, 
 		p.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
 		p.emission_ring_axis = Vector3.UP
 		p.emission_ring_radius = o["ring"]
-		p.emission_ring_inner_radius = 0.0
-		p.emission_ring_height = 0.02
+		p.emission_ring_inner_radius = o.get("ring_inner", 0.0)
+		p.emission_ring_height = o.get("ring_height", 0.02)
 	else:
 		p.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 		p.emission_sphere_radius = o.get("radius", 0.1)

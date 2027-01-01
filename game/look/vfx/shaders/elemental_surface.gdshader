@@ -45,11 +45,14 @@ void fragment() {
 	} else {
 		float fresnel = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 		float swirl = n1 + n2 * 0.6 + fresnel * 0.8;
-		vec3 sheen = 0.5 + 0.5 * cos(6.2831 * (swirl + vec3(0.0, 0.33, 0.67)));
-		sheen *= vec3(0.55, 0.45, 0.70);
+		// Only teal -> violet -> amber, never the full rainbow.
+		float hue = fract(swirl) * 3.0;
+		vec3 sheen = mix(vec3(0.05, 0.38, 0.36), vec3(0.30, 0.10, 0.45), clamp(hue, 0.0, 1.0));
+		sheen = mix(sheen, vec3(0.45, 0.26, 0.04), clamp(hue - 1.0, 0.0, 1.0));
+		sheen = mix(sheen, vec3(0.05, 0.38, 0.36), clamp(hue - 2.0, 0.0, 1.0));
 		float band = smoothstep(0.52, 0.78, n1) * (0.35 + 0.65 * fresnel) * (1.0 - rim);
 		vec3 frost = vec3(0.58, 0.72, 0.82) * (0.82 + 0.25 * n2);
 		ALBEDO = mix(vec3(0.035, 0.038, 0.048), frost, freeze_mix);
-		EMISSION = sheen * band * 0.28 * (1.0 - freeze_mix);
+		EMISSION = sheen * band * 0.22 * (1.0 - freeze_mix);
 	}
 }

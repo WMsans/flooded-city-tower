@@ -16,6 +16,8 @@ var frozen_inert := false
 
 var _tick_clock := 0.0
 var _slick_mesh: MeshInstance3D
+var _slick_mat: ShaderMaterial
+var _oil_vfx := {}
 
 
 func _init() -> void:
@@ -26,10 +28,6 @@ func _build_visuals() -> void:
 	var rim_mat := StandardMaterial3D.new()
 	rim_mat.albedo_color = Color(0.24, 0.22, 0.20)
 	rim_mat.roughness = 0.78
-
-	var slick_mat := StandardMaterial3D.new()
-	slick_mat.albedo_color = Color(0.05, 0.05, 0.07)
-	slick_mat.roughness = 0.25
 
 	var rim := MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -49,7 +47,8 @@ func _build_visuals() -> void:
 	disc.height = 0.16
 	disc.radial_segments = 16
 	_slick_mesh.mesh = disc
-	_slick_mesh.material_override = slick_mat
+	_slick_mat = ElementalVfx.make_surface_material(1)
+	_slick_mesh.material_override = _slick_mat
 	_slick_mesh.position = Vector3(0.0, 0.08, 0.0)
 	visual_root.add_child(_slick_mesh)
 
@@ -70,6 +69,23 @@ func _build_visuals() -> void:
 		s_col.shape = s_cyl
 		s_col.position = Vector3(0.0, 0.275, 0.0)
 		siphon_area.add_child(s_col)
+
+
+func _apply_mode() -> void:
+	super._apply_mode()
+	if proxy_mode or cleared_flag:
+		return
+	if _oil_vfx.is_empty():
+		_oil_vfx = ElementalVfx.attach_oil_seep_vfx(vfx_root, {"radius": BASIN_RADIUS - 0.15})
+	_sync_vfx_state()
+
+
+func _sync_vfx_state() -> void:
+	if _oil_vfx.is_empty():
+		return
+	var live := not proxy_mode and not cleared_flag
+	ElementalVfx.set_emitters(_oil_vfx.emitters, live and not frozen_inert)
+	ElementalVfx.set_emitters(_oil_vfx.rime_emitters, live and frozen_inert)
 
 
 func _tick_live(dt: float) -> void:
@@ -110,10 +126,9 @@ func _freeze_inert() -> void:
 	if frozen_inert:
 		return
 	frozen_inert = true
-	if _slick_mesh != null and _slick_mesh.material_override is StandardMaterial3D:
-		var mat := _slick_mesh.material_override as StandardMaterial3D
-		mat.albedo_color = Color(0.62, 0.72, 0.80)
-		mat.roughness = 0.80
+	if _slick_mat != null:
+		_slick_mat.set_shader_parameter(&"freeze_mix", 1.0)
+	_sync_vfx_state()
 
 
 func _siphon_payload() -> Dictionary:
