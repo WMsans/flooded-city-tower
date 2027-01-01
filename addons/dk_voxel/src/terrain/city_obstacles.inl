@@ -70,7 +70,7 @@ inline float obstacle_footprint_half(ObstacleKind k) {
 		case STILT_PLATFORM:       return 2.85f;
 		case FELLING_MAST:         return 1.9f;
 		case HOLLOW_SILO:          return 2.8f;
-		case EXTERIOR_BUTTRESS:    return 3.0f;
+		case EXTERIOR_BUTTRESS:    return 4.5f;
 		case HARD_DISK_COLUMN:     return 2.3f;
 		case TUNNELABLE_WALL:      return 4.6f;
 		case CHECKERBOARD_LATTICE: return 3.4f;
@@ -500,17 +500,20 @@ inline void stamp_obstacle_primitive(
 		}
 		case CANTILEVER_UNDERSIDE: {
 			// Vertical spine + horizontal cantilever arm + suspended lower shelf holding a toy.
+			// Twin side braces & front-shifted tray keep the hanging crate clear on all sides.
 			obs_add_box(poi, pos, yaw, -1.4f, -1.0f, -2.8f, 1.4f, 9.5f, -0.8f, CITY_CONCRETE);
 			obs_add_box(poi, pos, yaw, -1.6f, 6.8f, -0.8f, 1.6f, 8.2f, 3.8f, shell_mat);
-			obs_add_brace(poi, obs_yaw_to_world(pos, yaw, Vec3(0.0f, 3.8f, -0.8f)),
-					obs_yaw_to_world(pos, yaw, Vec3(0.0f, 6.8f, 2.1f)), 0.35f, 0.35f, CITY_STEEL);
-			// Suspended lower tray
-			obs_add_box(poi, pos, yaw, -1.2f, 3.6f, 2.2f, 1.2f, 4.2f, 3.8f, CITY_TIMBER);
-			obs_add_box(poi, pos, yaw, -1.05f, 4.2f, 2.85f, -0.65f, 6.8f, 3.25f, CITY_STEEL);
-			obs_add_box(poi, pos, yaw, 0.65f, 4.2f, 2.85f, 1.05f, 6.8f, 3.25f, CITY_STEEL);
+			obs_add_brace(poi, obs_yaw_to_world(pos, yaw, Vec3(-1.25f, 3.8f, -0.8f)),
+					obs_yaw_to_world(pos, yaw, Vec3(-1.25f, 6.8f, 2.1f)), 0.20f, 0.25f, CITY_STEEL);
+			obs_add_brace(poi, obs_yaw_to_world(pos, yaw, Vec3(1.25f, 3.8f, -0.8f)),
+					obs_yaw_to_world(pos, yaw, Vec3(1.25f, 6.8f, 2.1f)), 0.20f, 0.25f, CITY_STEEL);
+			// Suspended lower tray positioned forward of the hanging crate (z <= 2.25)
+			obs_add_box(poi, pos, yaw, -1.2f, 3.6f, 2.45f, 1.2f, 4.2f, 3.8f, CITY_TIMBER);
+			obs_add_box(poi, pos, yaw, -1.15f, 4.2f, 2.9f, -0.85f, 6.8f, 3.3f, CITY_STEEL);
+			obs_add_box(poi, pos, yaw, 0.85f, 4.2f, 2.9f, 1.15f, 6.8f, 3.3f, CITY_STEEL);
 			obs_emit_hazard(out_hazards, id_prefix + "_overhang", poi_idx, pos, yaw,
-					Vec3(0.0f, 6.75f, 1.6f), Vec3(0.0f, -1.0f, 0.0f), 4);
-			obs_emit_toy(out_toys, id_prefix + "_toy", pos, yaw, Vec3(0.0f, 4.22f, 3.0f),
+					Vec3(0.0f, 6.75f, 1.5f), Vec3(0.0f, -1.0f, 0.0f), 4);
+			obs_emit_toy(out_toys, id_prefix + "_toy", pos, yaw, Vec3(0.0f, 4.22f, 3.1f),
 					Vec3(0.0f, 0.0f, 1.0f), 0);
 			obs_emit_chest(out_chests, poi_idx, tier, pos, yaw, Vec3(0.0f, 8.22f, 2.6f), 0, chest_yaw);
 			break;
@@ -526,7 +529,7 @@ inline void stamp_obstacle_primitive(
 			}
 			obs_add_box(poi, pos, yaw, -2.7f, H - 0.8f, -2.7f, 2.7f, H, 2.7f, shell_mat);
 			obs_emit_collapsible(out_collapsibles, id_prefix + "_collapse", pos, yaw,
-					Vec3(-2.4f, -0.5f, -2.4f), Vec3(2.4f, H - 0.85f, 2.4f),
+					Vec3(-2.4f, 0.15f, -2.4f), Vec3(2.4f, H - 0.85f, 2.4f),
 					Vec3(-2.75f, H - 0.8f, -2.75f), Vec3(2.75f, H + 0.1f, 2.75f),
 					0.10f);
 			obs_emit_toy(out_toys, id_prefix + "_toy", pos, yaw, Vec3(0.0f, 0.25f, 0.0f),
@@ -575,16 +578,20 @@ inline void stamp_obstacle_primitive(
 			break;
 		}
 		case EXTERIOR_BUTTRESS: {
-			// Leaning buttress ribs rising to an elevated landing (8.5-10.5 m) with mid-height bridge deck.
+			// Leaning buttress ribs rising to an elevated landing (8.5-10.5 m) with flanking mid-height
+			// ledges framing an open bridge_gap drop completely clear of the braces.
 			const float H = 8.5f + float(h % 3u);
 			obs_add_box(poi, pos, yaw, -1.8f, -1.0f, -2.8f, 1.8f, H, -1.2f, CITY_WEATHERED_STONE);
-			obs_add_brace(poi, obs_yaw_to_world(pos, yaw, Vec3(-1.3f, 0.0f, 2.6f)),
-					obs_yaw_to_world(pos, yaw, Vec3(-1.3f, H - 0.8f, -1.4f)), 0.45f, 0.45f, CITY_CONCRETE);
-			obs_add_brace(poi, obs_yaw_to_world(pos, yaw, Vec3(1.3f, 0.0f, 2.6f)),
-					obs_yaw_to_world(pos, yaw, Vec3(1.3f, H - 0.8f, -1.4f)), 0.45f, 0.45f, CITY_CONCRETE);
-			obs_add_box(poi, pos, yaw, -2.0f, H - 0.8f, -2.8f, 2.0f, H, -0.2f, shell_mat);
+			obs_add_box(poi, pos, yaw, -4.2f, -1.0f, -2.8f, -3.5f, H, -1.2f, CITY_WEATHERED_STONE);
+			obs_add_box(poi, pos, yaw, 3.5f, -1.0f, -2.8f, 4.2f, H, -1.2f, CITY_WEATHERED_STONE);
+			obs_add_brace(poi, obs_yaw_to_world(pos, yaw, Vec3(-3.85f, 0.0f, 2.6f)),
+					obs_yaw_to_world(pos, yaw, Vec3(-3.85f, H - 0.8f, -1.4f)), 0.35f, 0.45f, CITY_CONCRETE);
+			obs_add_brace(poi, obs_yaw_to_world(pos, yaw, Vec3(3.85f, 0.0f, 2.6f)),
+					obs_yaw_to_world(pos, yaw, Vec3(3.85f, H - 0.8f, -1.4f)), 0.35f, 0.45f, CITY_CONCRETE);
+			obs_add_box(poi, pos, yaw, -4.2f, H - 0.8f, -2.8f, 4.2f, H, -0.2f, shell_mat);
 			const float mid_y = H * 0.48f;
-			obs_add_box(poi, pos, yaw, -1.7f, mid_y, 0.2f, 1.7f, mid_y + 0.5f, 1.8f, CITY_TIMBER);
+			obs_add_box(poi, pos, yaw, -4.2f, mid_y, 0.0f, -3.35f, mid_y + 0.5f, 2.0f, CITY_TIMBER);
+			obs_add_box(poi, pos, yaw, 3.35f, mid_y, 0.0f, 4.2f, mid_y + 0.5f, 2.0f, CITY_TIMBER);
 			obs_emit_hazard(out_hazards, id_prefix + "_bridge", poi_idx, pos, yaw,
 					Vec3(0.0f, mid_y + 0.52f, 1.0f), Vec3(0.0f, 1.0f, 0.0f), 5);
 			obs_emit_chest(out_chests, poi_idx, tier, pos, yaw, Vec3(0.0f, H + 0.02f, -1.5f), 0, chest_yaw);
@@ -685,20 +692,20 @@ inline void stamp_obstacle_primitive(
 			break;
 		}
 		case SUNKEN_CAPPED_PIT: {
-			// 3.0 x 3.0 x 4.0 m carved pit with CITY_RUSTED_STEEL liner + flush pit_cap hazard anchor on top.
-			obs_add_box(poi, pos, yaw, -1.5f, -4.0f, -1.5f, 1.5f, 0.8f, 1.5f, CITY_RUBBLE, true);
+			// 2.0 x 2.0 x 4.0 m carved pit with CITY_RUSTED_STEEL liner + concrete rim supporting 2.6 x 2.6 m pit_cap (0.30 m overlap per side).
+			obs_add_box(poi, pos, yaw, -1.0f, -4.0f, -1.0f, 1.0f, 0.8f, 1.0f, CITY_RUBBLE, true);
 			obs_add_box(poi, pos, yaw, -2.5f, -4.8f, -2.5f, 2.5f, -4.0f, 2.5f, CITY_RUSTED_STEEL);
-			obs_add_box(poi, pos, yaw, -2.5f, -4.0f, -2.5f, 2.5f, 0.0f, -1.5f, CITY_RUSTED_STEEL);
-			obs_add_box(poi, pos, yaw, -2.5f, -4.0f, 1.5f, 2.5f, 0.0f, 2.5f, CITY_RUSTED_STEEL);
-			obs_add_box(poi, pos, yaw, -2.5f, -4.0f, -1.5f, -1.5f, 0.0f, 1.5f, CITY_RUSTED_STEEL);
-			obs_add_box(poi, pos, yaw, 1.5f, -4.0f, -1.5f, 2.5f, 0.0f, 1.5f, CITY_RUSTED_STEEL);
-			// Low curb collar outside the 3.0 x 3.0 m opening
-			obs_add_box(poi, pos, yaw, -2.5f, 0.0f, -2.5f, 2.5f, 0.45f, -1.5f, CITY_CONCRETE);
-			obs_add_box(poi, pos, yaw, -2.5f, 0.0f, 1.5f, 2.5f, 0.45f, 2.5f, CITY_CONCRETE);
-			obs_add_box(poi, pos, yaw, -2.5f, 0.0f, -1.5f, -1.5f, 0.45f, 1.5f, CITY_CONCRETE);
-			obs_add_box(poi, pos, yaw, 1.5f, 0.0f, -1.5f, 2.5f, 0.45f, 1.5f, CITY_CONCRETE);
+			obs_add_box(poi, pos, yaw, -2.5f, -4.0f, -2.5f, 2.5f, 0.0f, -1.0f, CITY_RUSTED_STEEL);
+			obs_add_box(poi, pos, yaw, -2.5f, -4.0f, 1.0f, 2.5f, 0.0f, 2.5f, CITY_RUSTED_STEEL);
+			obs_add_box(poi, pos, yaw, -2.5f, -4.0f, -1.0f, -1.0f, 0.0f, 1.0f, CITY_RUSTED_STEEL);
+			obs_add_box(poi, pos, yaw, 1.0f, -4.0f, -1.0f, 2.5f, 0.0f, 1.0f, CITY_RUSTED_STEEL);
+			// Concrete curb collar outside the 2.0 x 2.0 m opening
+			obs_add_box(poi, pos, yaw, -2.5f, 0.0f, -2.5f, 2.5f, 0.45f, -1.0f, CITY_CONCRETE);
+			obs_add_box(poi, pos, yaw, -2.5f, 0.0f, 1.0f, 2.5f, 0.45f, 2.5f, CITY_CONCRETE);
+			obs_add_box(poi, pos, yaw, -2.5f, 0.0f, -1.0f, -1.0f, 0.45f, 1.0f, CITY_CONCRETE);
+			obs_add_box(poi, pos, yaw, 1.0f, 0.0f, -1.0f, 2.5f, 0.45f, 1.0f, CITY_CONCRETE);
 			obs_emit_hazard(out_hazards, id_prefix + "_pit_cap", poi_idx, pos, yaw,
-					Vec3(0.0f, 0.02f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), 1);
+					Vec3(0.0f, 0.47f, 0.0f), Vec3(0.0f, 1.0f, 0.0f), 1);
 			obs_emit_chest(out_chests, poi_idx, tier, pos, yaw, Vec3(0.0f, -3.98f, 0.0f), 0, chest_yaw);
 			break;
 		}

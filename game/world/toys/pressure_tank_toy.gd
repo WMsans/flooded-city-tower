@@ -212,7 +212,7 @@ func _on_shot(_mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _spla
 
 
 func _on_impact_collision(speed: float) -> void:
-	if frosted_timer <= 0.0 and speed > IMPACT_DETONATE_SPEED:
+	if not encased and frosted_timer <= 0.0 and speed > IMPACT_DETONATE_SPEED:
 		_detonate()
 
 

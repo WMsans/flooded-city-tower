@@ -5,6 +5,7 @@ extends WorldHazard
 ## On landing (>4 m/s), calls VoxelWorld.impact(pos, 80 * speed) and explodes if fuel variant.
 
 const STRUT_Y := 4.0
+const CEILING_CRATE_Y := -1.85
 const STRUT_SIZE := Vector3(2.2, 0.42, 0.55)
 const CRATE_Y := 2.4
 const CRATE_SIZE := Vector3(1.5, 1.35, 1.5)
@@ -24,6 +25,17 @@ var _landed := false
 var _crate: LoadCrate
 var _strut_visual: Node3D
 var _cable_visual: MeshInstance3D
+var _cable_mesh: CylinderMesh
+var _hit_col: CollisionShape3D
+var _siphon_col: CollisionShape3D
+
+
+static func strut_offset_for_normal(n: Vector3) -> float:
+	return -STRUT_SIZE.y * 0.5 if n.y < -0.5 else STRUT_Y
+
+
+static func crate_offset_for_normal(n: Vector3) -> float:
+	return CEILING_CRATE_Y if n.y < -0.5 else CRATE_Y
 
 
 class LoadCrate extends ToyProp:
@@ -64,6 +76,7 @@ func _exit_tree() -> void:
 
 func _apply_mode() -> void:
 	super._apply_mode()
+	_apply_layout()
 	var live := not proxy_mode and not cleared_flag
 	if _crate != null and is_instance_valid(_crate):
 		_crate.setup(city, Vector3.FORWARD, not live)
@@ -124,37 +137,32 @@ func _build_visuals() -> void:
 
 	# Suspension cable from strut to crate
 	_cable_visual = MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.04
-	cyl.bottom_radius = 0.04
-	cyl.height = STRUT_Y - (CRATE_Y + CRATE_SIZE.y * 0.5)
-	cyl.radial_segments = 6
-	_cable_visual.mesh = cyl
+	_cable_mesh = CylinderMesh.new()
+	_cable_mesh.top_radius = 0.04
+	_cable_mesh.bottom_radius = 0.04
+	_cable_mesh.radial_segments = 6
+	_cable_visual.mesh = _cable_mesh
 	_cable_visual.material_override = steel_mat
-	_cable_visual.position = Vector3(0.0, (STRUT_Y + CRATE_Y + CRATE_SIZE.y * 0.5) * 0.5, 0.0)
 	visual_root.add_child(_cable_visual)
 
 	# HitBody (Layer 6) and SiphonArea (Layer 5) wrap the timber strut
-	var hit_col := CollisionShape3D.new()
+	_hit_col = CollisionShape3D.new()
 	var hit_box := BoxShape3D.new()
 	hit_box.size = STRUT_SIZE + Vector3(0.15, 0.25, 0.25)
-	hit_col.shape = hit_box
-	hit_col.position = Vector3(0.0, STRUT_Y, 0.0)
-	hit_body.add_child(hit_col)
+	_hit_col.shape = hit_box
+	hit_body.add_child(_hit_col)
 
 	if siphon_area != null:
-		var s_col := CollisionShape3D.new()
+		_siphon_col = CollisionShape3D.new()
 		var s_box := BoxShape3D.new()
 		s_box.size = STRUT_SIZE + Vector3(0.3, 0.4, 0.4)
-		s_col.shape = s_box
-		s_col.position = Vector3(0.0, STRUT_Y, 0.0)
-		siphon_area.add_child(s_col)
+		_siphon_col.shape = s_box
+		siphon_area.add_child(_siphon_col)
 
 	# 80 kg magnetic crate (kept outside visual_root so cel pass preserves its CollisionShape3D)
 	_crate = LoadCrate.new()
 	_crate.name = &"SuspendedCrate"
 	_crate.owner_hazard = self
-	_crate.position = Vector3(0.0, CRATE_Y, 0.0)
 
 	var c_col := CollisionShape3D.new()
 	var c_box := BoxShape3D.new()
@@ -189,6 +197,27 @@ func _build_visuals() -> void:
 	c_vis.add_child(band)
 
 	add_child(_crate)
+	_apply_layout()
+
+
+func _apply_layout() -> void:
+	var sy := strut_offset_for_normal(surface_normal)
+	var cy := crate_offset_for_normal(surface_normal)
+	var crate_top := cy + CRATE_SIZE.y * 0.5
+	var strut_bot := sy - STRUT_SIZE.y * 0.5
+	var cable_h := maxf(strut_bot - crate_top, 0.1)
+	if _strut_visual != null:
+		_strut_visual.position = Vector3(0.0, sy, 0.0)
+	if _cable_mesh != null:
+		_cable_mesh.height = cable_h
+	if _cable_visual != null:
+		_cable_visual.position = Vector3(0.0, (strut_bot + crate_top) * 0.5, 0.0)
+	if _hit_col != null:
+		_hit_col.position = Vector3(0.0, sy, 0.0)
+	if _siphon_col != null:
+		_siphon_col.position = Vector3(0.0, sy, 0.0)
+	if _crate != null and is_instance_valid(_crate) and not _severed:
+		_crate.position = Vector3(0.0, cy, 0.0)
 
 
 func siphon_scoop() -> Dictionary:
@@ -240,7 +269,7 @@ func _on_shot(mat: int, st: Dictionary, _hit_pos: Vector3, vel: Vector3, _splash
 func _on_exploded(center: Vector3, radius: float, _res: Dictionary) -> void:
 	if proxy_mode or cleared_flag or _severed:
 		return
-	var strut_pos := global_position + global_basis.y * STRUT_Y
+	var strut_pos := global_position + global_basis.y * strut_offset_for_normal(surface_normal)
 	if strut_pos.distance_to(center) <= radius + BLAST_PAD:
 		sever()
 

@@ -201,10 +201,14 @@ func _tick_live(dt: float) -> void:
 	var tree := get_tree()
 	if tree != null:
 		for node in tree.get_nodes_in_group(&"fuel_drum_toy"):
-			if node is FuelDrumToy:
-				var drum := node as FuelDrumToy
-				if not drum.depleted and not drum.proxy_mode and drum.global_position.distance_to(global_position) <= fuel_ignite_reach:
-					drum.ignite(0.8)
+			if not is_instance_valid(node) or node.is_queued_for_deletion():
+				continue
+			if not node.has_method(&"ignite") or not (node is Node3D):
+				continue
+			if bool(node.get(&"depleted")) or bool(node.get(&"proxy_mode")):
+				continue
+			if (node as Node3D).global_position.distance_to(global_position) <= fuel_ignite_reach:
+				node.call(&"ignite", 0.8)
 	var bx := global_basis.x.normalized()
 	var by := global_basis.y.normalized()
 	var bz := global_basis.z.normalized()

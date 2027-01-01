@@ -8,6 +8,17 @@ const BODY_MASK := 15 ## Layers 1|2|3|4 (1|2|4|8): terrain, player, toys, debris
 const SIPHON_LAYER := 16 ## Layer 5, bit 16: queried only by SiphonSprayer.siphon_once()
 const HAZARD_HIT_LAYER := 32 ## Layer 6, bit 32: anchored WorldHazard targets
 const READY_EVERY := 0.2 ## seconds between terrain-ready collision polls
+const ENCASED_PROBE_EVERY := 0.25 ## seconds between 4 Hz voxel-air breach checks while encased
+const ENCASED_PROBE_CENTER := Vector3(0.0, 0.4, 0.0)
+const ENCASED_PROBE_OFFSETS: Array[Vector3] = [
+	Vector3.ZERO,
+	Vector3(0.65, 0.0, 0.0),
+	Vector3(-0.65, 0.0, 0.0),
+	Vector3(0.0, 0.65, 0.0),
+	Vector3(0.0, -0.65, 0.0),
+	Vector3(0.0, 0.0, 0.65),
+	Vector3(0.0, 0.0, -0.65),
+]
 const HOLD_REACH := 3.2 ## m from carry target before auto-releasing a snagged toy
 const HOLD_WALL_MARGIN := 0.45 ## m kept clear between a wall hit and the held toy
 const HOLD_GAIN := 14.0 ## spring gain driving held toy velocity toward target
@@ -43,6 +54,11 @@ var approach := Vector3.FORWARD
 var proxy_mode := false
 var scoops_left := 3
 var depleted := false
+var encased := false:
+	set(v):
+		encased = v
+		if encased and is_inside_tree():
+			freeze = true
 
 @onready var visual_root: Node3D = get_node_or_null(^"Visual") as Node3D
 @onready var siphon_area: Area3D = get_node_or_null(^"SiphonArea") as Area3D
@@ -51,6 +67,7 @@ var depleted := false
 var _cel_done := false
 var _holder: Player = null
 var _ready_clock := 0.0
+var _encased_clock := 0.0
 var _terrain_ready := false
 var _prev_speed := 0.0
 var _weather: Weather
@@ -98,7 +115,7 @@ func is_held() -> bool:
 
 ## Attaches this toy to the player's spring-follow carry rig.
 func begin_hold(p: Player) -> void:
-	if proxy_mode or depleted or p == null:
+	if proxy_mode or depleted or encased or p == null:
 		return
 	_holder = p
 	freeze = false
@@ -168,7 +185,7 @@ func end_hold(drop_vel: Vector3) -> void:
 func receive_shot(mat: int, st: Dictionary, hit_pos: Vector3, _hit_normal: Vector3, vel: Vector3, splash: bool) -> void:
 	if proxy_mode or depleted:
 		return
-	if not is_held() and freeze and _terrain_ready:
+	if not is_held() and not encased and freeze and _terrain_ready:
 		freeze = false
 	if vel.length_squared() > 0.0001:
 		sleeping = false
@@ -360,6 +377,10 @@ func _contact_players(radius: float) -> Array[Player]:
 
 
 func _update_terrain_ready() -> void:
+	if encased:
+		_terrain_ready = false
+		freeze = true
+		return
 	if not is_instance_valid(city) or not is_instance_valid(city.world):
 		_terrain_ready = false
 		freeze = true
@@ -373,9 +394,33 @@ func _update_terrain_ready() -> void:
 	freeze = not _terrain_ready
 
 
+## Returns true while all crust probe points around this toy remain solid voxels (density >= 0.5).
+func probe_encased() -> bool:
+	if not encased:
+		return false
+	if not is_instance_valid(city) or not is_instance_valid(city.world):
+		return true
+	var base := global_position + ENCASED_PROBE_CENTER
+	for off: Vector3 in ENCASED_PROBE_OFFSETS:
+		if city.world.get_density(base + off) < 0.5:
+			encased = false
+			_update_terrain_ready()
+			return false
+	return true
+
+
 func _physics_process(dt: float) -> void:
 	if proxy_mode or depleted or not is_instance_valid(city):
 		return
+	if encased:
+		freeze = true
+		_encased_clock -= dt
+		if _encased_clock <= 0.0:
+			_encased_clock = ENCASED_PROBE_EVERY
+			if probe_encased():
+				return
+		else:
+			return
 	if not is_held():
 		var depth := city.flood.depth_at(global_position) if is_instance_valid(city.flood) else 0.0
 		if depth > 0.0:
@@ -405,7 +450,7 @@ func _physics_process(dt: float) -> void:
 
 
 func _on_body_entered(_body: Node) -> void:
-	if proxy_mode or depleted or is_held():
+	if proxy_mode or depleted or encased or is_held():
 		return
 	_on_impact_collision(maxf(linear_velocity.length(), _prev_speed))
 

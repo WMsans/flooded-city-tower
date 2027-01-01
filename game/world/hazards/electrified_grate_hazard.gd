@@ -1,7 +1,8 @@
 class_name ElectrifiedGrateHazard
 extends WorldHazard
-## 3.0 x 2.6 m electrified steel grate with narrow vertical bar colliders leaving real 0.40 m clear openings.
-## Blocks the 0.70 m player capsule while keeping Layer-1 LOS raycasts open between bars (for Option B Magnet heists).
+## 3.0 x 2.6 m electrified steel grate with narrow vertical bar colliders leaving real 0.331 m clear openings
+## (including a clear gap dead-center at x = 0.0 for E LOS & sprayer projectiles).
+## Blocks the 0.70 m player capsule while keeping Layer-1 and Layer-6 openings clear between bars.
 ## Unlimited Charge siphon source; each scoop discharges the grate for 6.0 s.
 
 const FRAME_W := 3.0
@@ -10,8 +11,8 @@ const FRAME_D := 0.14
 const POST_W := 0.10
 const RAIL_H := 0.12
 const BAR_W := 0.08
-const BAR_GAP := 0.40 ## exact clear opening between adjacent bar faces
-const BAR_COUNT := 5 ## 5 interior bars + 2 outer posts = 6 x 0.40 m openings across 2.80 m inner span
+const BAR_COUNT := 6 ## 6 interior bars + 2 outer posts = 7 x 0.331 m openings across 2.80 m inner span
+const BAR_GAP := (FRAME_W - POST_W * 2.0 - BAR_W * float(BAR_COUNT)) / float(BAR_COUNT + 1) ## ~0.331 m clear gap, open at x = 0.0
 const TICK_EVERY := 0.25 ## 4 Hz shock check
 const DISCHARGE_DURATION := 6.0
 const SHOCK_DAMAGE := 12.0
@@ -94,8 +95,7 @@ func _build_visuals() -> void:
 	_add_frame_piece(Vector3(FRAME_W, RAIL_H, FRAME_D), Vector3(0.0, FRAME_H - RAIL_H * 0.5, 0.0), steel_mat)
 	_add_frame_piece(Vector3(FRAME_W, RAIL_H, FRAME_D), Vector3(0.0, RAIL_H * 0.5, 0.0), steel_mat)
 
-	# 5 interior vertical bars: pitch = 0.08 + 0.40 = 0.48 m -> x = -0.96, -0.48, 0.0, 0.48, 0.96
-	# Exact 0.40 m clear openings between every pair of bar/post faces.
+	# 6 interior vertical bars evenly spaced with 7 clear openings of ~0.331 m (dead-center gap at x = 0.0).
 	var inner_h := FRAME_H - RAIL_H * 2.0
 	var pitch := BAR_W + BAR_GAP
 	for i in BAR_COUNT:
@@ -125,15 +125,7 @@ func _build_visuals() -> void:
 	_arc_light.position = Vector3(0.0, FRAME_H * 0.55, 0.0)
 	vfx_root.add_child(_arc_light)
 
-	# Layer 6 HitBody for sprayer shots
-	var hit_col := CollisionShape3D.new()
-	var hit_box := BoxShape3D.new()
-	hit_box.size = Vector3(FRAME_W, FRAME_H, 0.25)
-	hit_col.shape = hit_box
-	hit_col.position = Vector3(0.0, FRAME_H * 0.5, 0.0)
-	hit_body.add_child(hit_col)
-
-	# Layer 5 SiphonArea for Charge siphoning
+	# Layer 5 SiphonArea for Charge siphoning (Layer 6 HitBody shapes match the individual bars/posts in _add_frame_piece)
 	if siphon_area != null:
 		var s_col := CollisionShape3D.new()
 		var s_box := BoxShape3D.new()
@@ -171,6 +163,14 @@ func _add_frame_piece(size: Vector3, pos: Vector3, mat: Material) -> void:
 	col.shape = box
 	col.position = pos
 	_bar_body.add_child(col)
+
+	if hit_body != null:
+		var hcol := CollisionShape3D.new()
+		var hbox := BoxShape3D.new()
+		hbox.size = size
+		hcol.shape = hbox
+		hcol.position = pos
+		hit_body.add_child(hcol)
 
 
 func _tick_live(dt: float) -> void:

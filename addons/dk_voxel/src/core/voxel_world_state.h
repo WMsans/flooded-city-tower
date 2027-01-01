@@ -123,6 +123,8 @@ struct WorldState {
 		godot::AABB support_aabb;
 		godot::AABB upper_aabb;
 		float threshold = 0.10f;
+		int baseline_y_lo = 0;
+		std::vector<int32_t> slice_baseline; // -1 = uncaptured, >= 0 = intact solid voxel count at y_idx
 	};
 	std::vector<CollapsibleZone> collapsibles;
 	bool in_collapsible_tear = false;

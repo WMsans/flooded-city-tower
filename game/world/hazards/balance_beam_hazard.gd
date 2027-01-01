@@ -1,11 +1,11 @@
 class_name BalanceBeamHazard
 extends WorldHazard
-## Static fulcrum pedestal supporting a real 6.5 x 0.35 x 1.8 m VoxelFragment plank pinned on a HingeJoint3D (+/-32 deg).
+## Static fulcrum pedestal supporting a real 6.5 x 0.50 x 1.8 m VoxelFragment plank pinned on a HingeJoint3D (+/-32 deg).
 ## Because the plank is a live Bodies VoxelFragment, sprayed voxels fuse natively onto it (shifting mass & CoM)
 ## and universal chemistry (fire, charge, Magnet) applies automatically.
 
-const PLANK_SIZE := Vector3(6.5, 0.35, 1.8)
-const PLANK_HALF := Vector3(3.25, 0.175, 0.9)
+const PLANK_SIZE := Vector3(6.5, 0.50, 1.8)
+const PLANK_HALF := Vector3(3.25, 0.25, 0.9)
 const PEDESTAL_SIZE := Vector3(0.55, 1.15, 1.9)
 const PIVOT_Y := 1.35
 const TILT_LIMIT_DEG := 32.0
@@ -155,6 +155,7 @@ func _try_spawn_plank() -> void:
 	city.world.build_box(temp_xf, PLANK_HALF, plank_material, true)
 	var body := city.bodies.tear_box(temp_xf, PLANK_HALF, TEAR_POWER)
 	if body == null:
+		city.world.dig_box(temp_xf, PLANK_HALF, TEAR_POWER, true)
 		return
 
 	_plank_spawned = true
@@ -191,6 +192,8 @@ func _find_clear_build_pos(pivot_pos: Vector3, basis: Basis) -> Variant:
 		var candidate := pivot_pos + Vector3.UP * float(dy)
 		var box := AABB(candidate - pad, pad * 2.0)
 		if not city.world.is_area_ready(box, true):
+			continue
+		if is_instance_valid(city.world_hazards) and not city.world_hazards.is_box_clear_of_collapsibles(box):
 			continue
 		if _box_is_air(candidate, basis):
 			return candidate

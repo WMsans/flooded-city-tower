@@ -8,7 +8,8 @@ extends Node
 const TILE_RADIUS := 4 ## 4 * 30 m = 120 m active entry window around each player
 const EVICT_DIST := 165.0 ## m horizontal hysteresis distance before evicting a tile
 const NEAR := Loot.NEAR ## m from a player within which proxies promote to live instances
-const REACTIVE_SAFE_DIST := 6.0 ## m minimum separation between igniters and explosives/fuel
+const REACTIVE_SAFE_DIST := 6.0 ## m minimum separation between igniters and explosives/fuel/thorn_vines
+const RELOCATED_DIST := 25.0 ## m from spawn anchor before a live toy survives tile eviction
 const SCAN_INTERVAL := 0.5 ## s (2 Hz)
 const FUEL_VARIANT_CHANCE := 0.35 ## chance a SuspendedLoadHazard rolls the explosive fuel crate
 
@@ -29,8 +30,9 @@ const HAZARD_SCRIPTS := {
 }
 
 const TOY_KINDS: Array[StringName] = [&"wind_fan", &"heavy_steel_cap", &"pressure_tank"]
-const IGNITER_KINDS: Array[StringName] = [&"lava_pool", &"arc_pylon", &"electrified_grate", &"brazier", &"spark_box"]
+const IGNITER_KINDS: Array[StringName] = [&"lava_pool", &"arc_pylon", &"electrified_grate", &"brazier", &"spark_box", &"campfire", &"ship_boiler"]
 const EXPLOSIVE_KINDS: Array[StringName] = [&"oil_seep", &"pressure_tank", &"fuel_drum"]
+const FLAMMABLE_KINDS: Array[StringName] = [&"thorn_vines"]
 
 const SLOT_POOLS := {
 	&"pit_cap": [&"heavy_steel_cap"],
@@ -71,6 +73,8 @@ var _poi_entries: Dictionary = {} ## StringName site_id -> Dictionary entry
 var _loaded_tiles: Dictionary = {} ## Vector2i -> {entries: Array[Dictionary], collapsibles: Array[StringName]}
 var _cleared_ids: Dictionary = {} ## StringName -> true (persists across eviction/re-entry)
 var _collapsed_ids: Dictionary = {} ## StringName -> true (persists across eviction/re-entry)
+var _collapsible_aabbs: Dictionary = {} ## StringName -> merged global AABB (support + upper)
+var _detached_toys: Array[ToyProp] = [] ## live toys preserved when their spawn tile evicted
 var _reactive_sites: Dictionary = {} ## StringName -> {at: Vector3, kind: StringName, fuel_variant: bool}
 var _clock := 0.0
 
@@ -107,6 +111,8 @@ func lay() -> void:
 	_loaded_tiles.clear()
 	_cleared_ids.clear()
 	_collapsed_ids.clear()
+	_collapsible_aabbs.clear()
+	_detached_toys.clear()
 	_reactive_sites.clear()
 	_clock = 0.0
 
@@ -122,12 +128,10 @@ func lay() -> void:
 		var cid: StringName = c.get("id", &"")
 		if cid == &"" or _collapsed_ids.has(cid):
 			continue
-		city.world.register_collapsible(
-			cid,
-			c.get("support_aabb", AABB()),
-			c.get("upper_aabb", AABB()),
-			float(c.get("threshold", 0.10))
-		)
+		var sup: AABB = c.get("support_aabb", AABB())
+		var up: AABB = c.get("upper_aabb", AABB())
+		city.world.register_collapsible(cid, sup, up, float(c.get("threshold", 0.10)))
+		_collapsible_aabbs[cid] = sup.merge(up)
 
 	for h_v in poi_sites.get("hazards", []):
 		var h: Dictionary = h_v
@@ -145,11 +149,20 @@ func is_tile_loaded(tile: Vector2i) -> bool:
 	return _loaded_tiles.has(tile)
 
 
+## True when `box` does not intersect any currently registered collapsible structure bounds.
+func is_box_clear_of_collapsibles(box: AABB) -> bool:
+	for cid_v in _collapsible_aabbs:
+		if _collapsed_ids.has(cid_v):
+			continue
+		var cabb: AABB = _collapsible_aabbs[cid_v]
+		if cabb.intersects(box):
+			return false
+	return true
+
+
 ## True when placing `kind` at `pos` stays at least `min_dist` m away from incompatible active hazards.
 func is_position_reactive_safe(kind: StringName, pos: Vector3, min_dist := REACTIVE_SAFE_DIST) -> bool:
-	var is_ign := is_igniter(kind)
-	var is_exp := is_explosive(kind)
-	if not is_ign and not is_exp:
+	if not is_igniter(kind) and not is_explosive(kind) and not is_flammable(kind):
 		return true
 	var min_sq := min_dist * min_dist
 	for sid in _reactive_sites:
@@ -158,9 +171,7 @@ func is_position_reactive_safe(kind: StringName, pos: Vector3, min_dist := REACT
 		var rec: Dictionary = _reactive_sites[sid]
 		var rkind: StringName = rec.kind
 		var rpos: Vector3 = rec.at
-		var conflict := (is_ign and (is_explosive(rkind) or bool(rec.fuel_variant))) \
-			or (is_exp and is_igniter(rkind))
-		if conflict and pos.distance_squared_to(rpos) < min_sq:
+		if is_reactive_pair(kind, rkind, false, bool(rec.fuel_variant)) and pos.distance_squared_to(rpos) < min_sq:
 			return false
 	return true
 
@@ -168,9 +179,7 @@ func is_position_reactive_safe(kind: StringName, pos: Vector3, min_dist := REACT
 ## Neutralizes any active POI hazard conflicting with a preserved reactive toy (e.g., Anchor Island ANCHOR_TRIO)
 ## within `min_dist` m by swapping it to a non-reactive hazard from its slot pool (or removing it if none exists).
 func resolve_poi_conflict(kind: StringName, pos: Vector3, min_dist := REACTIVE_SAFE_DIST) -> int:
-	var is_ign := is_igniter(kind)
-	var is_exp := is_explosive(kind)
-	if not is_ign and not is_exp:
+	if not is_igniter(kind) and not is_explosive(kind) and not is_flammable(kind):
 		return 0
 	var min_sq := min_dist * min_dist
 	var conflicting: Array[StringName] = []
@@ -181,9 +190,7 @@ func resolve_poi_conflict(kind: StringName, pos: Vector3, min_dist := REACTIVE_S
 		var rec: Dictionary = _reactive_sites[sid]
 		var rkind: StringName = rec.kind
 		var rpos: Vector3 = rec.at
-		var conflict := (is_ign and (is_explosive(rkind) or bool(rec.fuel_variant))) \
-			or (is_exp and is_igniter(rkind))
-		if conflict and pos.distance_squared_to(rpos) < min_sq:
+		if is_reactive_pair(kind, rkind, false, bool(rec.fuel_variant)) and pos.distance_squared_to(rpos) < min_sq:
 			conflicting.append(sid)
 	for sid in conflicting:
 		_neutralize_poi_entry(sid)
@@ -216,7 +223,7 @@ func _neutralize_poi_entry(sid: StringName) -> void:
 		start = start % pool.size()
 		for offset in pool.size():
 			var candidate: StringName = pool[(start + offset) % pool.size()]
-			if not is_igniter(candidate) and not is_explosive(candidate):
+			if not is_igniter(candidate) and not is_explosive(candidate) and not is_flammable(candidate):
 				safe_kind = candidate
 				break
 	if safe_kind != &"" and HAZARD_SCRIPTS.has(safe_kind):
@@ -235,6 +242,18 @@ static func is_igniter(kind: StringName) -> bool:
 
 static func is_explosive(kind: StringName) -> bool:
 	return EXPLOSIVE_KINDS.has(kind)
+
+
+static func is_flammable(kind: StringName) -> bool:
+	return FLAMMABLE_KINDS.has(kind)
+
+
+static func is_reactive_pair(a: StringName, b: StringName, a_fuel := false, b_fuel := false) -> bool:
+	var a_hot := is_igniter(a)
+	var b_hot := is_igniter(b)
+	var a_vuln := is_explosive(a) or is_flammable(a) or a_fuel
+	var b_vuln := is_explosive(b) or is_flammable(b) or b_fuel
+	return (a_hot and b_vuln) or (b_hot and a_vuln)
 
 
 static func _is_toy_kind(kind: StringName) -> bool:
@@ -320,7 +339,29 @@ func _stream_tiles(player_positions: Array[Vector3], pitch: float) -> void:
 		if not keep:
 			to_evict.append(tile)
 	for tile in to_evict:
-		_evict_tile(tile)
+		_evict_tile(tile, player_positions)
+	_prune_detached_toys(player_positions)
+
+
+func _prune_detached_toys(player_positions: Array[Vector3]) -> void:
+	var evict_sq := EVICT_DIST * EVICT_DIST
+	var keep: Array[ToyProp] = []
+	for toy in _detached_toys:
+		if toy == null or not is_instance_valid(toy) or toy.depleted:
+			continue
+		if toy.is_held() or _any_player_within_xz(toy.global_position, player_positions, evict_sq):
+			keep.append(toy)
+		else:
+			toy.free()
+	_detached_toys = keep
+
+
+func _any_player_within_xz(pos: Vector3, player_positions: Array[Vector3], max_sq: float) -> bool:
+	var pxz := Vector2(pos.x, pos.z)
+	for p in player_positions:
+		if pxz.distance_squared_to(Vector2(p.x, p.z)) <= max_sq:
+			return true
+	return false
 
 
 func _enter_tile(tile: Vector2i) -> void:
@@ -333,12 +374,10 @@ func _enter_tile(tile: Vector2i) -> void:
 			var cid: StringName = c.get("id", &"")
 			if cid == &"" or _collapsed_ids.has(cid):
 				continue
-			city.world.register_collapsible(
-				cid,
-				c.get("support_aabb", AABB()),
-				c.get("upper_aabb", AABB()),
-				float(c.get("threshold", 0.10))
-			)
+			var sup: AABB = c.get("support_aabb", AABB())
+			var up: AABB = c.get("upper_aabb", AABB())
+			city.world.register_collapsible(cid, sup, up, float(c.get("threshold", 0.10)))
+			_collapsible_aabbs[cid] = sup.merge(up)
 			collapsibles.append(cid)
 		for h_v in sites.get("hazards", []):
 			var h: Dictionary = h_v
@@ -354,21 +393,40 @@ func _enter_tile(tile: Vector2i) -> void:
 	_loaded_tiles[tile] = {"entries": entries, "collapsibles": collapsibles}
 
 
-func _evict_tile(tile: Vector2i) -> void:
+func _evict_tile(tile: Vector2i, player_positions: Array[Vector3] = []) -> void:
+	var active_players := player_positions
+	if active_players.is_empty() and is_inside_tree():
+		for node in get_tree().get_nodes_in_group(&"player"):
+			if node is Node3D and is_instance_valid(node):
+				active_players.append((node as Node3D).global_position)
+	var evict_sq := EVICT_DIST * EVICT_DIST
 	var tile_data: Dictionary = _loaded_tiles.get(tile, {})
 	for cid_v in tile_data.get("collapsibles", []):
 		var cid: StringName = cid_v
+		_collapsible_aabbs.erase(cid)
 		city.world.unregister_collapsible(cid)
 	for entry_v in tile_data.get("entries", []):
 		var entry: Dictionary = entry_v
 		var sid: StringName = entry.id
 		var live: Variant = entry.get("live")
 		if live != null and is_instance_valid(live):
-			if live is ToyProp and (live as ToyProp).depleted:
-				_cleared_ids[sid] = true
-			elif live is WorldHazard and (live as WorldHazard).cleared_flag:
-				_cleared_ids[sid] = true
-			(live as Node).free()
+			if live is ToyProp:
+				var toy := live as ToyProp
+				if toy.depleted:
+					_cleared_ids[sid] = true
+					toy.free()
+				elif toy.is_held() or (toy.global_position.distance_to(entry.at) > RELOCATED_DIST \
+						and _any_player_within_xz(toy.global_position, active_players, evict_sq)):
+					_cleared_ids[sid] = true
+					_detached_toys.append(toy)
+				else:
+					toy.free()
+			elif live is WorldHazard:
+				if (live as WorldHazard).cleared_flag:
+					_cleared_ids[sid] = true
+				(live as Node).free()
+			else:
+				(live as Node).free()
 		entry["live"] = null
 		var proxy: Variant = entry.get("proxy")
 		if proxy != null and is_instance_valid(proxy):
@@ -400,8 +458,13 @@ func _make_entry(h: Dictionary, tile: Vector2i, is_tile: bool) -> Dictionary:
 	var fuel_variant := false
 	if kind == &"suspended_load" and rng.randf() < FUEL_VARIANT_CHANCE:
 		# Avoid spawning a suspended fuel crate directly above an igniter.
-		if is_position_reactive_safe(&"fuel_drum", at) \
-				and is_position_reactive_safe(&"fuel_drum", at + Vector3.UP * SuspendedLoadHazard.CRATE_Y):
+		var crate_at := at + Vector3.UP * SuspendedLoadHazard.crate_offset_for_normal(normal)
+		var toys_ok := city.toy_props == null or (
+			city.toy_props.is_position_reactive_safe(&"fuel_drum", at, REACTIVE_SAFE_DIST) \
+			and city.toy_props.is_position_reactive_safe(&"fuel_drum", crate_at, REACTIVE_SAFE_DIST)
+		)
+		if toys_ok and is_position_reactive_safe(&"fuel_drum", at) \
+				and is_position_reactive_safe(&"fuel_drum", crate_at):
 			fuel_variant = true
 
 	return {
@@ -424,15 +487,19 @@ func _pick_safe_kind(pool: Array, at: Vector3, rng: RandomNumberGenerator) -> St
 	var start := rng.randi() % pool.size()
 	for offset in pool.size():
 		var candidate: StringName = pool[(start + offset) % pool.size()]
-		if is_position_reactive_safe(candidate, at):
-			return candidate
+		if not is_position_reactive_safe(candidate, at):
+			continue
+		if city != null and city.toy_props != null \
+				and not city.toy_props.is_position_reactive_safe(candidate, at, REACTIVE_SAFE_DIST):
+			continue
+		return candidate
 	return &""
 
 
 func _track_reactive(entry: Dictionary) -> void:
 	var kind: StringName = entry.kind
 	var fuel_variant := bool(entry.fuel_variant)
-	if is_igniter(kind) or is_explosive(kind) or fuel_variant:
+	if is_igniter(kind) or is_explosive(kind) or is_flammable(kind) or fuel_variant:
 		_reactive_sites[entry.id] = {
 			"at": entry.at,
 			"kind": kind,

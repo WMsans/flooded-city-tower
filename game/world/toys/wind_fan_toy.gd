@@ -3,7 +3,7 @@ extends ToyProp
 ## Industrial directional wind fan: blows physics bodies and voxel chemistry along its -Z axis.
 ## Shooting chemistry into the fan loads WindCone.carry for 2.5 s so Fire/Frost/Oil/Water/Charge project downwind.
 
-const FAN_STRENGTH := 2600.0
+const FAN_STRENGTH := 4200.0
 const FAN_LENGTH := 12.0
 const FAN_ANGLE := 22.0
 const CARRY_DURATION := 2.5

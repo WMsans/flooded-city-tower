@@ -150,10 +150,14 @@ func _energize_nearby_toys(pad_reach: float, drum_reach: float) -> void:
 			if not pad.depleted and not pad.proxy_mode and pad.global_position.distance_to(global_position) <= pad_reach:
 				pad.charge(RubberBumperToy.CHARGE_LIFE)
 	for node in tree.get_nodes_in_group(&"fuel_drum_toy"):
-		if node is FuelDrumToy:
-			var drum := node as FuelDrumToy
-			if not drum.depleted and not drum.proxy_mode and drum.global_position.distance_to(global_position) <= drum_reach:
-				drum.ignite(0.25)
+		if not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if not node.has_method(&"ignite") or not (node is Node3D):
+			continue
+		if bool(node.get(&"depleted")) or bool(node.get(&"proxy_mode")):
+			continue
+		if (node as Node3D).global_position.distance_to(global_position) <= drum_reach:
+			node.call(&"ignite", 0.25)
 
 
 func _has_unfrozen_oil(pos: Vector3) -> bool:

@@ -17,6 +17,7 @@ const SCRIPTS := {
 }
 const TILE_RADIUS := 4 ## 4 * 30 m = 120 m rolling entry window for SKYLINE & Open-Ocean toys
 const EVICT_DIST := 165.0 ## m horizontal eviction hysteresis
+const RELOCATED_DIST := 25.0 ## m from spawn anchor before a live toy survives tile eviction
 const PROXY_RANGE := 85.0
 const PROXY_MARGIN := 15.0
 const MIN_SPACING := 4.0 ## m horizontal between any two toys
@@ -119,6 +120,8 @@ var _proxies := {} ## int plan index -> ToyProp distant proxy
 var _depleted_ids := {} ## StringName site_id -> true (persists across tile eviction/re-entry)
 var _loaded_tiles := {} ## Vector2i -> Array[StringName] toy site_ids loaded for that tile
 var _tile_entries := {} ## StringName site_id -> Dictionary toy entry
+var _poi_toy_entries := {} ## StringName site_id -> Dictionary named-POI toy site entry
+var _detached_toys: Array[ToyProp] = [] ## live toys preserved when their spawn tile evicted
 var _proxy_root: Node3D
 var _proxy_clock := 0.0
 
@@ -138,6 +141,8 @@ func lay() -> void:
 	_depleted_ids.clear()
 	_loaded_tiles.clear()
 	_tile_entries.clear()
+	_poi_toy_entries.clear()
+	_detached_toys.clear()
 	spawned = 0
 	var raw_plan := deal(city.generator)
 	var pois: Array = city.generator.get_pois() if city.generator != null else []
@@ -179,7 +184,99 @@ func lay() -> void:
 		_proxy_root.add_child(proxy)
 		_set_visibility_range(proxy)
 		_proxies[idx] = proxy
+	_load_poi_toy_sites()
 	_waiting.assign(range(plan.size()))
+
+
+func _load_poi_toy_sites() -> void:
+	if city == null or city.generator == null:
+		return
+	var poi_sites: Dictionary = city.generator.get_poi_sites()
+	var poi_toys: Array = poi_sites.get("toys", [])
+	if poi_toys.is_empty():
+		return
+	var placed: Array[Dictionary] = []
+	for p_entry: Dictionary in plan:
+		placed.append(p_entry)
+	var flood_level := city.flood.level if city.flood != null else -1e9
+	for t_v in poi_toys:
+		var t: Dictionary = t_v
+		var sid: StringName = t.get("id", &"")
+		if sid == &"" or _depleted_ids.has(sid):
+			continue
+		var at: Vector3 = t.get("at", Vector3.ZERO)
+		var slot: StringName = t.get("slot", &"open")
+		var approach: Vector3 = t.get("approach", Vector3.FORWARD)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(hash([city.generator.seed, sid]))
+		var pool: Array = TILE_ENCASED_POOL if slot == &"encased" else TILE_OPEN_POOL
+		var kind := _pick_poi_toy_kind(pool, at, rng, placed)
+		if kind == &"":
+			continue
+		var entry := {
+			"id": sid,
+			"kind": kind,
+			"at": at,
+			"approach": approach,
+			"slot": slot,
+			"proxy": null,
+			"live": null,
+		}
+		_poi_toy_entries[sid] = entry
+		placed.append(entry)
+		if slot == &"encased" or flood_level <= at.y + 1.5:
+			_ensure_proxy_root()
+			var proxy := _instantiate_kind(kind)
+			if proxy != null:
+				proxy.position = at
+				proxy.setup(city, approach, true)
+				_proxy_root.add_child(proxy)
+				_set_visibility_range(proxy)
+				entry["proxy"] = proxy
+
+
+func _pick_poi_toy_kind(pool: Array, at: Vector3, rng: RandomNumberGenerator, placed: Array[Dictionary]) -> StringName:
+	var first := _roll_kind(pool, rng)
+	if _is_poi_toy_safe(first, at, placed):
+		return first
+	for item_v in pool:
+		var candidate: StringName = (item_v as Dictionary).kind
+		if candidate != first and _is_poi_toy_safe(candidate, at, placed):
+			return candidate
+	return &""
+
+
+func _is_poi_toy_safe(kind: StringName, at: Vector3, placed: Array[Dictionary]) -> bool:
+	if city != null and city.world_hazards != null \
+			and not city.world_hazards.is_position_reactive_safe(kind, at, HAZARD_SAFE_DIST):
+		return false
+	for other: Dictionary in placed:
+		if WorldHazards.is_reactive_pair(kind, other.kind) and at.distance_to(other.at) < HAZARD_SAFE_DIST:
+			return false
+	return true
+
+
+## True when placing `kind` at `pos` stays at least `min_dist` m from incompatible active/queued toys.
+func is_position_reactive_safe(kind: StringName, pos: Vector3, min_dist := HAZARD_SAFE_DIST) -> bool:
+	if not WorldHazards.is_igniter(kind) and not WorldHazards.is_explosive(kind) and not WorldHazards.is_flammable(kind):
+		return true
+	var min_sq := min_dist * min_dist
+	for e: Dictionary in plan:
+		if WorldHazards.is_reactive_pair(kind, e.kind) and pos.distance_squared_to(e.at) < min_sq:
+			return false
+	for sid_v in _poi_toy_entries:
+		if _depleted_ids.has(sid_v):
+			continue
+		var e: Dictionary = _poi_toy_entries[sid_v]
+		if WorldHazards.is_reactive_pair(kind, e.kind) and pos.distance_squared_to(e.at) < min_sq:
+			return false
+	for sid_v in _tile_entries:
+		if _depleted_ids.has(sid_v):
+			continue
+		var e: Dictionary = _tile_entries[sid_v]
+		if WorldHazards.is_reactive_pair(kind, e.kind) and pos.distance_squared_to(e.at) < min_sq:
+			return false
+	return true
 
 
 static func _pick_non_reactive_fallback(g: CityTerrainGenerator, wh: WorldHazards, at: Vector3, seed_offset: int) -> StringName:
@@ -621,20 +718,26 @@ func _stream_tiles(flood_level: float) -> void:
 		if not keep:
 			to_evict.append(tile)
 	for tile in to_evict:
-		_evict_tile(tile)
+		_evict_tile(tile, player_positions)
+	_prune_detached_toys(player_positions)
 
 	var near_sq := NEAR * NEAR
-	for sid_v in _tile_entries:
+	_promote_site_entries(_poi_toy_entries, player_positions, near_sq, flood_level)
+	_promote_site_entries(_tile_entries, player_positions, near_sq, flood_level)
+
+
+func _promote_site_entries(entries: Dictionary, player_positions: Array[Vector3], near_sq: float, flood_level: float) -> void:
+	for sid_v in entries:
 		var sid: StringName = sid_v
 		if _depleted_ids.has(sid):
 			continue
-		var e: Dictionary = _tile_entries[sid]
+		var e: Dictionary = entries[sid]
 		var live: Variant = e.get("live")
 		if live != null and is_instance_valid(live):
 			continue
 		e["live"] = null
 		var at: Vector3 = e.at
-		if flood_level > at.y + 1.5:
+		if e.get("slot", &"") != &"encased" and flood_level > at.y + 1.5:
 			continue
 		var in_range := false
 		for p in player_positions:
@@ -646,6 +749,27 @@ func _stream_tiles(flood_level: float) -> void:
 		if not city.world.is_area_ready(AABB(at - Vector3(2.0, 2.0, 2.0), Vector3(4.0, 4.0, 4.0)), true):
 			continue
 		_spawn_tile_toy(e)
+
+
+func _prune_detached_toys(player_positions: Array[Vector3]) -> void:
+	var evict_sq := EVICT_DIST * EVICT_DIST
+	var keep: Array[ToyProp] = []
+	for toy in _detached_toys:
+		if toy == null or not is_instance_valid(toy) or toy.depleted:
+			continue
+		if toy.is_held() or _any_player_within_xz(toy.global_position, player_positions, evict_sq):
+			keep.append(toy)
+		else:
+			toy.free()
+	_detached_toys = keep
+
+
+func _any_player_within_xz(pos: Vector3, player_positions: Array[Vector3], max_sq: float) -> bool:
+	var pxz := Vector2(pos.x, pos.z)
+	for p in player_positions:
+		if pxz.distance_squared_to(Vector2(p.x, p.z)) <= max_sq:
+			return true
+	return false
 
 
 func _enter_tile(tile: Vector2i, flood_level: float) -> void:
@@ -711,13 +835,11 @@ func _is_tile_toy_safe(kind: StringName, tile: Vector2i, at: Vector3, placed_in_
 		hazard_positions: Array[Vector3]) -> bool:
 	if not _is_reactive_ok_vs_hazards(kind, tile, at, hazard_positions):
 		return false
+	if not is_position_reactive_safe(kind, at, HAZARD_SAFE_DIST):
+		return false
 	for other: Dictionary in placed_in_tile:
-		var okind: StringName = other.kind
-		var opos: Vector3 = other.at
-		if (_is_explosive_kind(kind) and _is_igniter_kind(okind)) \
-				or (_is_igniter_kind(kind) and _is_explosive_kind(okind)):
-			if at.distance_to(opos) < HAZARD_SAFE_DIST:
-				return false
+		if WorldHazards.is_reactive_pair(kind, other.kind) and at.distance_to(other.at) < HAZARD_SAFE_DIST:
+			return false
 	return true
 
 
@@ -735,7 +857,13 @@ func _is_reactive_ok_vs_hazards(kind: StringName, tile: Vector2i, at: Vector3, h
 	return true
 
 
-func _evict_tile(tile: Vector2i) -> void:
+func _evict_tile(tile: Vector2i, player_positions: Array[Vector3] = []) -> void:
+	var active_players := player_positions
+	if active_players.is_empty() and is_inside_tree():
+		for node in get_tree().get_nodes_in_group(&"player"):
+			if node is Node3D and is_instance_valid(node):
+				active_players.append((node as Node3D).global_position)
+	var evict_sq := EVICT_DIST * EVICT_DIST
 	var ids: Array = _loaded_tiles.get(tile, [])
 	for sid_v in ids:
 		var sid: StringName = sid_v
@@ -743,9 +871,19 @@ func _evict_tile(tile: Vector2i) -> void:
 			var e: Dictionary = _tile_entries[sid]
 			var live: Variant = e.get("live")
 			if live != null and is_instance_valid(live):
-				if live is ToyProp and (live as ToyProp).depleted:
-					_depleted_ids[sid] = true
-				(live as Node).free()
+				if live is ToyProp:
+					var toy := live as ToyProp
+					if toy.depleted:
+						_depleted_ids[sid] = true
+						toy.free()
+					elif toy.is_held() or (toy.global_position.distance_to(e.at) > RELOCATED_DIST \
+							and _any_player_within_xz(toy.global_position, active_players, evict_sq)):
+						_depleted_ids[sid] = true
+						_detached_toys.append(toy)
+					else:
+						toy.free()
+				else:
+					(live as Node).free()
 			e["live"] = null
 			var proxy: Variant = e.get("proxy")
 			if proxy != null and is_instance_valid(proxy):
@@ -764,7 +902,9 @@ func _spawn_tile_toy(e: Dictionary) -> void:
 	var prop := _instantiate_kind(e.get("kind", &""))
 	if prop == null:
 		return
-	prop.position = (e.at as Vector3) + Vector3.UP * 0.12
+	var is_encased: bool = e.get("slot", &"") == &"encased"
+	prop.encased = is_encased
+	prop.position = (e.at as Vector3) if is_encased else ((e.at as Vector3) + Vector3.UP * 0.12)
 	prop.setup(city, e.get("approach", Vector3.FORWARD), false)
 	prop.tree_exiting.connect(_on_tile_toy_exiting.bind(sid, prop))
 	e["live"] = prop

@@ -84,6 +84,7 @@ class VoxelWorld : public Node3D {
 
 	Dictionary do_edit(dkv::Shape s, dkv::Mode m, const Transform3D &xf, Vector3 half, int mat, int power, float strength, bool sharp, const dkv::SdfGrid *grid = nullptr);
 	Dictionary do_grid(const dkv::SdfGrid &g, dkv::Mode m, int mat, int power); // an edit shaped by a volume-space grid
+	void capture_collapsible_baselines(const AABB &world_aabb);
 	void check_collapsibles(const AABB &edited_aabb, const Vector3 &edit_center);
 
 	// Chemistry once a frame: pushes the viewers' zones, takes the last snapshot and gathers its transitions

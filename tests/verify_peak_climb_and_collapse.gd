@@ -46,6 +46,7 @@ func _run_all() -> void:
 
 	await _test_peak_climbing()
 	await _test_solid_wall_and_peek_slot_magnet_heist()
+	await _test_electrified_grate_center_gap()
 	await _test_splinter_collapse_and_floating_block()
 
 	if is_instance_valid(_player):
@@ -276,6 +277,62 @@ func _test_solid_wall_and_peek_slot_magnet_heist() -> void:
 	chest.free()
 
 
+func _test_electrified_grate_center_gap() -> void:
+	var gx := 22.0
+	var gz := -10.0
+	var grate := ElectrifiedGrateHazard.new()
+	grate.position = Vector3(gx, 0.0, gz)
+	grate.setup(_city, &"test_grate_gap", Vector3.BACK, 0.0, false)
+	root.add_child(grate)
+	await physics_frame
+	await physics_frame
+
+	# 1. Dead-center E LOS passes straight through the open center gap (x = 0.0).
+	var p := _spawn_player(Vector3(gx, 0.05, gz + 0.95), Vector3(gx, 0.8, gz - 1.5))
+	var chest := PICKUP_SCENE.instantiate() as Pickup
+	chest.what = &"relic"
+	chest.value = &"intake"
+	chest.city = _city
+	chest.position = Vector3(gx, 0.05, gz - 0.85)
+	root.add_child(chest)
+	await physics_frame
+	await physics_frame
+	p.look_at_point(chest.global_position + Vector3.UP * 0.45)
+	await physics_frame
+	var got := p.nearest_interactable()
+	_check(got == chest,
+		"ElectrifiedGrateHazard: dead-center (x=0.0) gap must allow E LOS to chest behind grate (got=%s)" % str(got))
+	chest.free()
+
+	# 2. A SiphonSprayer projectile aimed through the center gap passes straight through
+	#    Layer 1 & Layer 6 to detonate a PressureTankToy behind the grate.
+	var blasts := [0]
+	var on_exp := func(_c: Vector3, _r: float, _res: Dictionary) -> void:
+		blasts[0] = int(blasts[0]) + 1
+	_city.world.exploded.connect(on_exp)
+
+	var tank := PressureTankToy.new()
+	tank.position = Vector3(gx, 0.35, gz - 1.6)
+	tank.setup(_city, Vector3.FORWARD, false)
+	tank.freeze = true
+	root.add_child(tank)
+	await physics_frame
+
+	p.global_position = Vector3(gx, 0.05, gz + 1.4)
+	p.look_at_point(tank.global_position + Vector3.UP * 0.5)
+	p.sprayer.tank.fill(Mat.CHAR, {&"temperature": 700.0, &"fire_strength": 0.95}, 16)
+	await physics_frame
+	var fired := p.sprayer.spray_once()
+	_check(fired, "ElectrifiedGrateHazard: SiphonSprayer must fire Fire shot through center gap")
+	await _step(25, _idle_intent())
+	_check(int(blasts[0]) >= 1 and (not is_instance_valid(tank) or tank.depleted),
+		"ElectrifiedGrateHazard: SiphonSprayer shot through dead-center gap must hit & detonate PressureTankToy behind grate (blasts=%d)" % int(blasts[0]))
+	_city.world.exploded.disconnect(on_exp)
+	if is_instance_valid(tank):
+		tank.free()
+	grate.free()
+
+
 func _test_splinter_collapse_and_floating_block() -> void:
 	# Track detached fragments from terrain_detached signal.
 	var detached: Array[Dictionary] = []
@@ -297,12 +354,12 @@ func _test_splinter_collapse_and_floating_block() -> void:
 	var stilt_sup := AABB(sp + Vector3(-2.5, 0.0, -2.5), Vector3(5.0, 8.3, 5.0))
 	var stilt_up := AABB(sp + Vector3(-2.8, 8.4, -2.8), Vector3(5.6, 1.2, 5.6))
 
-	# 3b. FELLING_MAST at (0, 0, 14)
+	# 3b. FELLING_MAST at (0, 0, 14) with 2.0 x 2.0 m base (5x5 = 25 cells on 0.5 m grid) so 1 stray corner voxel = 4% (< 10%)
 	var mp := Vector3(0.0, 0.0, 14.0)
-	_city.world.build_box(Transform3D(Basis(), mp + Vector3(0.0, 1.2, 0.0)), Vector3(0.5, 1.2, 0.5), Mat.TIMBER, true)
+	_city.world.build_box(Transform3D(Basis(), mp + Vector3(0.0, 1.2, 0.0)), Vector3(1.0, 1.2, 1.0), Mat.TIMBER, true)
 	_city.world.build_box(Transform3D(Basis(), mp + Vector3(0.0, 7.2, 0.0)), Vector3(0.65, 4.8, 0.65), Mat.CONCRETE, true)
 	_city.world.build_box(Transform3D(Basis(), mp + Vector3(0.0, 12.4, 0.0)), Vector3(1.5, 0.6, 1.5), Mat.CONCRETE, true)
-	var mast_sup := AABB(mp + Vector3(-0.9, 0.0, -0.9), Vector3(1.8, 2.35, 1.8))
+	var mast_sup := AABB(mp + Vector3(-1.1, 0.0, -1.1), Vector3(2.2, 2.35, 2.2))
 	var mast_up := AABB(mp + Vector3(-1.7, 2.4, -1.7), Vector3(3.4, 11.0, 3.4))
 
 	# 3c. Large unregistered 16 x 16 x 16 m floating block at (24, 12, 16)
@@ -325,10 +382,10 @@ func _test_splinter_collapse_and_floating_block() -> void:
 	_city.world.dig_box(Transform3D(Basis(), sp + Vector3(1.85, 2.5, 1.85)), Vector3(0.45, 1.5, 0.45), 255, true)
 	var stilt_stub := sp + Vector3(2.25, 2.5, 2.25)
 
-	# Dig ~94% of the FELLING_MAST timber base, leaving literally 1 stray corner voxel at (x=+0.5, z=+0.5).
-	_city.world.dig_box(Transform3D(Basis(), mp + Vector3(-0.5, 1.2, 0.0)), Vector3(0.75, 0.9, 1.0), 255, true)
-	_city.world.dig_box(Transform3D(Basis(), mp + Vector3(0.5, 1.2, -0.5)), Vector3(0.45, 0.9, 0.75), 255, true)
-	var mast_stub := mp + Vector3(0.5, 1.2, 0.5)
+	# Dig 96% of the FELLING_MAST timber base, leaving literally 1 stray corner voxel at (x=+1.0, z=+1.0).
+	_city.world.dig_box(Transform3D(Basis(), mp + Vector3(-0.25, 1.2, 0.0)), Vector3(0.95, 0.9, 1.25), 255, true)
+	_city.world.dig_box(Transform3D(Basis(), mp + Vector3(0.9, 1.2, -0.25)), Vector3(0.45, 0.9, 0.95), 255, true)
+	var mast_stub := mp + Vector3(1.0, 1.2, 1.0)
 
 	await physics_frame
 	await physics_frame
@@ -370,6 +427,40 @@ func _test_splinter_collapse_and_floating_block() -> void:
 	_check(intact, "Review Focus #3: unregistered 16x16x16 m floating block must remain 100%% intact")
 
 	_city.world.terrain_detached.disconnect(on_detached)
+
+	# 3d. Real C++ STILT_PLATFORM dimensions: intact legs must survive a 1-voxel nick,
+	#     and a single-shot full-leg blast must collapse cleanly using captured baseline.
+	var bdetached: Array[StringName] = []
+	var on_bdet := func(_frag: VoxelFragment, _ec: Vector3, cid: StringName) -> void:
+		bdetached.append(cid)
+	_city.world.terrain_detached.connect(on_bdet)
+
+	var bp := Vector3(-24.0, 0.0, 14.0)
+	for sx: float in [-2.1, 2.1]:
+		for sz: float in [-2.1, 2.1]:
+			_city.world.build_box(Transform3D(Basis(), bp + Vector3(sx, 4.5, sz)), Vector3(0.3, 5.0, 0.3), Mat.TIMBER, true)
+	_city.world.build_box(Transform3D(Basis(), bp + Vector3(0.0, 9.6, 0.0)), Vector3(2.7, 0.4, 2.7), Mat.CONCRETE, true)
+	await _wait_area(AABB(bp + Vector3(-4.0, -1.0, -4.0), Vector3(8.0, 12.0, 8.0)))
+	await physics_frame
+
+	var bstilt_sup := AABB(bp + Vector3(-2.4, 0.15, -2.4), Vector3(4.8, 9.0, 4.8))
+	var bstilt_up := AABB(bp + Vector3(-2.75, 9.2, -2.75), Vector3(5.5, 0.9, 5.5))
+	_city.world.register_collapsible(&"test_stilt_baseline", bstilt_sup, bstilt_up, 0.10)
+
+	# Small 1-voxel nick on one single leg: intact stilt platform must SURVIVE.
+	_city.world.dig_box(Transform3D(Basis(), bp + Vector3(-2.1, 2.0, -2.1)), Vector3(0.25, 0.25, 0.25), 255, true)
+	await physics_frame
+	_check(not bdetached.has(&"test_stilt_baseline"),
+		"STILT_PLATFORM baseline check: 1-voxel nick on one leg must NOT collapse intact platform")
+
+	# Single-shot blast / cut severing all 4 legs at once: baseline captured BEFORE edit -> COLLAPSES.
+	_city.world.explode(bp + Vector3(0.0, 2.0, 0.0), 4.2, 255, 0.0)
+	await physics_frame
+	await physics_frame
+	_check(bdetached.has(&"test_stilt_baseline"),
+		"STILT_PLATFORM baseline check: single-shot full-leg blast must trigger collapse (got %s)" % str(bdetached))
+
+	_city.world.terrain_detached.disconnect(on_bdet)
 
 
 func _wait_area(box: AABB) -> void:

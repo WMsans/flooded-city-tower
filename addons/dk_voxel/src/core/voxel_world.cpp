@@ -432,6 +432,15 @@ Dictionary VoxelWorld::do_edit(dkv::Shape s, dkv::Mode m, const Transform3D &xf,
 	bool changed = false;
 	AABB edited; // the shape's local [-half, half] box, in global space
 	if (st->vol) {
+		if (m == dkv::ERASE && !st->in_collapsible_tear && !st->collapsibles.empty()) {
+			Vector3 mn(1e20f, 1e20f, 1e20f), mx(-1e20f, -1e20f, -1e20f);
+			for (int i = 0; i < 8; i++) {
+				Vector3 p = xf.xform(Vector3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z));
+				mn = mn.min(p);
+				mx = mx.max(p);
+			}
+			capture_collapsible_baselines(AABB(mn, mx - mn));
+		}
 		Transform3D l = gx().affine_inverse() * xf;
 		Basis b = l.basis.orthonormalized();
 		const float B[9] = {(float)b[0][0], (float)b[0][1], (float)b[0][2], (float)b[1][0], (float)b[1][1], (float)b[1][2], (float)b[2][0], (float)b[2][1], (float)b[2][2]};
@@ -475,10 +484,14 @@ void VoxelWorld::register_collapsible(const StringName &id, const AABB &support_
 			z.support_aabb = support_aabb;
 			z.upper_aabb = upper_aabb;
 			z.threshold = threshold;
+			z.baseline_y_lo = 0;
+			z.slice_baseline.clear();
+			capture_collapsible_baselines(support_aabb);
 			return;
 		}
 	}
-	st->collapsibles.push_back({key, support_aabb, upper_aabb, threshold});
+	st->collapsibles.push_back({key, support_aabb, upper_aabb, threshold, 0, {}});
+	capture_collapsible_baselines(support_aabb);
 }
 
 void VoxelWorld::unregister_collapsible(const StringName &id) {
@@ -492,6 +505,56 @@ void VoxelWorld::unregister_collapsible(const StringName &id) {
 
 void VoxelWorld::clear_collapsibles() {
 	st->collapsibles.clear();
+}
+
+void VoxelWorld::capture_collapsible_baselines(const AABB &world_aabb) {
+	if (!st->vol || st->in_collapsible_tear || st->collapsibles.empty()) return;
+	const Transform3D inv = gx().affine_inverse();
+	const AABB local_edit = xform_aabb(inv, world_aabb);
+	const float cell = st->vol->cell;
+	for (dkv::WorldState::CollapsibleZone &zone : st->collapsibles) {
+		const AABB local_support = xform_aabb(inv, zone.support_aabb);
+		if (!local_support.intersects(local_edit)) continue;
+		const int x0 = (int)std::floor(local_support.position.x / cell);
+		const int x1 = MAX(x0, (int)std::ceil(local_support.get_end().x / cell) - 1);
+		const int z0 = (int)std::floor(local_support.position.z / cell);
+		const int z1 = MAX(z0, (int)std::ceil(local_support.get_end().z / cell) - 1);
+		const int y_lo = (int)std::floor(local_support.position.y / cell);
+		const int y_hi = MAX(y_lo, (int)std::ceil(local_support.get_end().y / cell) - 1);
+		const int count_y = y_hi - y_lo + 1;
+		if (count_y <= 0) continue;
+		if (zone.slice_baseline.empty() || zone.baseline_y_lo != y_lo || (int)zone.slice_baseline.size() != count_y) {
+			zone.baseline_y_lo = y_lo;
+			zone.slice_baseline.assign((size_t)count_y, -1);
+		}
+		const int cx0 = x0 >> 4, cx1 = x1 >> 4;
+		const int cz0 = z0 >> 4, cz1 = z1 >> 4;
+		for (int y_idx = y_lo; y_idx <= y_hi; y_idx++) {
+			int32_t &slot = zone.slice_baseline[(size_t)(y_idx - y_lo)];
+			if (slot >= 0) continue;
+			const int cy = y_idx >> 4;
+			bool unloaded = false;
+			for (int cz = cz0; cz <= cz1 && !unloaded; cz++) {
+				for (int cx = cx0; cx <= cx1; cx++) {
+					if (st->vol->in_bounds(cx, cy, cz) && !st->vol->has_chunk(cx, cy, cz)) {
+						unloaded = true;
+						break;
+					}
+				}
+			}
+			if (unloaded) continue;
+			int32_t solid = 0;
+			for (int z = z0; z <= z1; z++) {
+				for (int x = x0; x <= x1; x++) {
+					const dkv::Voxel v = st->vol->get(x, y_idx, z);
+					if (v.d >= 128 && !st->vol->is_water(v) && (st->water_id < 0 || dkv::mat_of(v) != st->water_id)) {
+						solid++;
+					}
+				}
+			}
+			slot = solid;
+		}
+	}
 }
 
 void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit_center) {
@@ -530,13 +593,6 @@ void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit
 		const int z1 = MAX(z0, (int)std::ceil(local_support.get_end().z / cell) - 1);
 		const int y_lo = (int)std::floor(local_support.position.y / cell);
 		const int y_hi = MAX(y_lo, (int)std::ceil(local_support.get_end().y / cell) - 1);
-		const int W = x1 - x0 + 1;
-		const int D = z1 - z0 + 1;
-		const int total = W * D;
-		if (total <= 0) {
-			kept.push_back(zone);
-			continue;
-		}
 		const float ys[3] = {(float)inter.position.y, (float)inter.get_center().y, (float)inter.get_end().y};
 		int best_y = 0;
 		float best_ratio = 2.0f;
@@ -549,6 +605,10 @@ void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit
 			const int y_idx = CLAMP(raw_y, y_lo, y_hi);
 			if (y_idx == checked[0] || y_idx == checked[1]) continue;
 			checked[si] = y_idx;
+			const int b_idx = y_idx - zone.baseline_y_lo;
+			if (zone.slice_baseline.empty() || b_idx < 0 || b_idx >= (int)zone.slice_baseline.size()) continue;
+			const int32_t baseline = zone.slice_baseline[(size_t)b_idx];
+			if (baseline <= 0) continue; // skip uncaptured or pure-air slices
 			const int cy = y_idx >> 4;
 			for (int cz = cz0; cz <= cz1 && !unloaded; cz++) {
 				for (int cx = cx0; cx <= cx1; cx++) {
@@ -559,7 +619,7 @@ void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit
 				}
 			}
 			if (unloaded) break;
-			int solid = 0;
+			int32_t solid = 0;
 			for (int z = z0; z <= z1; z++) {
 				for (int x = x0; x <= x1; x++) {
 					const dkv::Voxel v = st->vol->get(x, y_idx, z);
@@ -568,7 +628,7 @@ void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit
 					}
 				}
 			}
-			const float ratio = (float)solid / (float)total;
+			const float ratio = (float)solid / (float)baseline;
 			if (ratio < best_ratio) {
 				best_ratio = ratio;
 				best_y = y_idx;
@@ -1829,6 +1889,18 @@ void VoxelWorld::apply_chem_changes() {
 				chem.drain_max[i] = chem.drain_have ? MAX(chem.drain_max[i], p[i] + 1) : p[i] + 1;
 			}
 			chem.drain_have = true;
+		}
+		if (!st->in_collapsible_tear && !st->collapsibles.empty() && chem.drain_have) {
+			const float cell = st->vol->cell;
+			const Vector3 l0(chem.drain_min[0] * cell, chem.drain_min[1] * cell, chem.drain_min[2] * cell);
+			const Vector3 l1(chem.drain_max[0] * cell, chem.drain_max[1] * cell, chem.drain_max[2] * cell);
+			Vector3 pmn(1e20f, 1e20f, 1e20f), pmx(-1e20f, -1e20f, -1e20f);
+			for (int i = 0; i < 8; i++) {
+				const Vector3 p = gx().xform(Vector3(i & 1 ? l1.x : l0.x, i & 2 ? l1.y : l0.y, i & 4 ? l1.z : l0.z));
+				pmn = pmn.min(p);
+				pmx = pmx.max(p);
+			}
+			capture_collapsible_baselines(AABB(pmn, pmx - pmn));
 		}
 		const dkv::EditResult r = st->vol->apply_cells(terrain);
 		if (r.changed) {

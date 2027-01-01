@@ -183,6 +183,8 @@ func _verify_seeds_primitives_and_vaults() -> void:
 				if g.is_solid(o) and g.get_material(o, 0.5) == Mat.FOUNDATION:
 					foundation_hits += 1
 					_check(false, "seed %d: Mat.FOUNDATION found inside POI site %s at %s" % [s, String(kind_hint), str(o)])
+				if kind_hint == &"EXTERIOR_BUTTRESS":
+					_verify_exterior_buttress_clearance(g, s, o, float(rec.get("yaw", 0.0)))
 
 		# Direct check for ENCASED_TOY_CRUST via poi_toys slot == &"encased"
 		for t_v in poi_toys:
@@ -230,6 +232,8 @@ func _verify_seeds_primitives_and_vaults() -> void:
 					for rec in _collect_obs_origins_from_sites(t_hazards, t_toys, t_colls):
 						if rec.kind != &"":
 							seen_families[rec.kind] = true
+							if rec.kind == &"EXTERIOR_BUTTRESS":
+								_verify_exterior_buttress_clearance(g, s, rec.origin, float(rec.get("yaw", 0.0)))
 					for ch_v in t_chests:
 						var ch: Dictionary = ch_v
 						var at: Vector3 = ch.at
@@ -373,15 +377,31 @@ func _capsule_passes_y(g: CityTerrainGenerator, origin: Vector3, yaw: float, lx:
 	return true
 
 
+func _verify_exterior_buttress_clearance(g: CityTerrainGenerator, s: int, bridge_at: Vector3, yaw: float) -> void:
+	# Underneath bridge_gap (BrittleSlabHazard probe depth -0.32 m and drop zone) must be open air.
+	for lx: float in [-0.8, 0.0, 0.8]:
+		for lz: float in [-0.8, 0.0, 0.8]:
+			var under_wp := _obs_to_world(bridge_at, yaw, Vector3(lx, -0.45, lz))
+			_check(not g.is_solid(under_wp),
+				"seed %d: EXTERIOR_BUTTRESS bridge_gap must have open air beneath local (%.1f, -0.45, %.1f) at %s" % [
+					s, lx, lz, str(under_wp)])
+	# BalanceBeamHazard plank span (x in [-3.25, 3.25], y = +1.35) must clear the buttress braces.
+	for lx: float in [-3.1, -1.3, 0.0, 1.3, 3.1]:
+		var beam_wp := _obs_to_world(bridge_at, yaw, Vector3(lx, 1.35, 0.0))
+		_check(not g.is_solid(beam_wp),
+			"seed %d: EXTERIOR_BUTTRESS braces must clear BalanceBeam plank at local (%.1f, 1.35, 0.0) %s" % [
+				s, lx, str(beam_wp)])
+
+
 func _collect_obs_origins_from_sites(hazards: Array, _toys: Array, colls: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for h_v in hazards:
 		var h: Dictionary = h_v
 		var slot: StringName = h.get("slot", &"")
 		if slot == &"pit_cap":
-			out.append({"kind": &"SUNKEN_CAPPED_PIT", "origin": h.at})
+			out.append({"kind": &"SUNKEN_CAPPED_PIT", "origin": h.at, "yaw": float(h.get("yaw", 0.0))})
 		elif slot == &"bridge_gap":
-			out.append({"kind": &"EXTERIOR_BUTTRESS", "origin": h.at})
+			out.append({"kind": &"EXTERIOR_BUTTRESS", "origin": h.at, "yaw": float(h.get("yaw", 0.0))})
 	for c_v in colls:
 		var c: Dictionary = c_v
 		var sup: AABB = c.get("support_aabb", AABB())
@@ -657,6 +677,9 @@ func _verify_live_streaming_persistence_and_soak() -> void:
 	city.run_seed = 42
 	root.add_child(city)
 
+	_check(city.toy_props._poi_toy_entries.size() > 0,
+		"Expected named POI toy_sites spawned in city.toy_props._poi_toy_entries (got %d)" % city.toy_props._poi_toy_entries.size())
+
 	var exploded_count := [0]
 	city.world.exploded.connect(func(_c: Vector3, _r: float, _res: Dictionary) -> void:
 		exploded_count[0] = int(exploded_count[0]) + 1)
@@ -819,6 +842,34 @@ func _verify_live_streaming_persistence_and_soak() -> void:
 		_check(burning.is_empty(),
 			"240-frame live soak suffered %d unexpected burning voxel(s), first=%s" % [
 				burning.size(), str(burning[0]) if not burning.is_empty() else ""])
+
+	# --- 7. Verify ToyProps._evict_tile() does NOT free a currently held ToyProp ---
+	var held_tile := Vector2i(999, 999)
+	var held_sid := &"test_held_toy_evict"
+	var held_toy := (load("res://game/world/toys/rubber_bumper_toy.tscn") as PackedScene).instantiate() as ToyProp
+	held_toy.position = player.global_position + Vector3(0.0, 1.0, 0.0)
+	held_toy.setup(city, Vector3.FORWARD, false)
+	city.toy_props.add_child(held_toy)
+	held_toy.begin_hold(player)
+	city.toy_props._tile_entries[held_sid] = {
+		"id": held_sid,
+		"kind": &"rubber_pad",
+		"at": held_toy.global_position,
+		"approach": Vector3.FORWARD,
+		"slot": &"open",
+		"tile": held_tile,
+		"proxy": null,
+		"live": held_toy,
+	}
+	city.toy_props._loaded_tiles[held_tile] = [held_sid]
+	city.toy_props._evict_tile(held_tile)
+	_check(is_instance_valid(held_toy) and not held_toy.is_queued_for_deletion() and held_toy.is_held(),
+		"ToyProps._evict_tile() must NOT free a currently held ToyProp")
+	_check(city.toy_props._depleted_ids.has(held_sid),
+		"Preserved held ToyProp site_id must be marked in _depleted_ids to avoid respawning")
+	if is_instance_valid(held_toy):
+		held_toy.end_hold(Vector3.ZERO)
+		held_toy.free()
 
 	player.free()
 	city.free()

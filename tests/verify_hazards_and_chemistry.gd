@@ -56,6 +56,10 @@ func _run_all() -> void:
 	await _test_blazing_brazier_hold_safety()
 	await _test_pressure_tank()
 	await _test_balance_beam()
+	await _test_suspended_load_overhang()
+	await _test_brazier_and_spark_ignite_pressure_tank()
+	await _test_heavy_steel_cap_on_sunken_pit()
+	await _test_encased_pressure_tank()
 
 	if is_instance_valid(_player):
 		_player.free()
@@ -310,9 +314,9 @@ func _test_wind_fan() -> void:
 	await physics_frame
 	await physics_frame
 
-	# Latch player onto the wall 2.05 m downwind of the fan mouth (z = base.z - 0.45),
-	# where wind acceleration (~18.7 m/s^2) exceeds ClimbController.WIND_STRIP_ACCEL (18.0 m/s^2).
-	var p := _spawn_player(Vector3(wall_x + 0.55, 0.8, base.z - 2.5), Vector3.LEFT)
+	# Latch player onto the wall 4.0 m downwind of the fan mouth (z = base.z - 0.45),
+	# verifying FAN_STRENGTH = 4200.0 strips climbers across >= 4.0 m of the 12 m cone.
+	var p := _spawn_player(Vector3(wall_x + 0.55, 0.8, base.z - 4.45), Vector3.LEFT)
 	var latched := await _latch_wall(p, Vector3.LEFT)
 	_check(latched and p.climb._wall == wall,
 		"WindFanToy setup: player must latch onto real wall (latched=%s state=%d wall=%s)" % [
@@ -467,6 +471,141 @@ func _test_balance_beam() -> void:
 		_check(delta_tilt > deg_to_rad(3.0),
 			"BalanceBeamHazard must tilt when solid voxels are added onto one end (delta=%.2f deg)" % rad_to_deg(delta_tilt))
 	beam.free()
+
+
+func _test_suspended_load_overhang() -> void:
+	var base := Vector3(-16.0, 6.0, 14.0)
+	var haz := SuspendedLoadHazard.new()
+	haz.position = base
+	haz.setup(_city, &"test_overhang_load", Vector3.DOWN, 0.0, false)
+	root.add_child(haz)
+	await physics_frame
+	await physics_frame
+
+	_check(haz._strut_visual != null and haz._strut_visual.position.y < 0.0,
+		"SuspendedLoadHazard overhang strut must mount below origin.y (< 0.0), got %.3f" % (
+			haz._strut_visual.position.y if haz._strut_visual != null else 999.0))
+	_check(haz._crate != null and haz._crate.position.y < -1.0,
+		"SuspendedLoadHazard overhang crate must hang below -1.0 m, got %.3f" % (
+			haz._crate.position.y if haz._crate != null else 999.0))
+	_check(haz._hit_col != null and haz._hit_col.position.y < 0.0,
+		"SuspendedLoadHazard overhang HitBody must sit at the hanging strut (< 0.0), got %.3f" % (
+			haz._hit_col.position.y if haz._hit_col != null else 999.0))
+
+	var start_y := haz._crate.global_position.y
+	haz.sever()
+	await _step(25)
+	_check(haz._crate.global_position.y < start_y - 0.5,
+		"SuspendedLoadHazard overhang crate must drop downward when severed (start=%.2f end=%.2f)" % [
+			start_y, haz._crate.global_position.y])
+	haz.free()
+
+
+func _test_brazier_and_spark_ignite_pressure_tank() -> void:
+	# 1. BlazingBrazier proximity ignites unfrosted PressureTankToy
+	var b_base := Vector3(16.0, 0.0, 14.0)
+	var b_blasts := [0]
+	var on_b := func(_c: Vector3, _r: float, _res: Dictionary) -> void:
+		b_blasts[0] = int(b_blasts[0]) + 1
+	_city.world.exploded.connect(on_b)
+
+	var brazier := BRAZIER_SCENE.instantiate() as BlazingBrazier
+	brazier.position = b_base + Vector3(0.0, 0.05, 0.0)
+	root.add_child(brazier)
+	brazier.setup(_city, Vector3.FORWARD, false)
+	brazier.freeze = true
+
+	var btank := PressureTankToy.new()
+	btank.position = b_base + Vector3(1.1, 0.05, 0.0)
+	btank.setup(_city, Vector3.FORWARD, false)
+	btank.freeze = true
+	root.add_child(btank)
+	await _step(45)
+	_check(int(b_blasts[0]) >= 1 and (not is_instance_valid(btank) or btank.depleted),
+		"BlazingBrazier proximity must ignite unfrosted PressureTankToy (blasts=%d)" % int(b_blasts[0]))
+	_city.world.exploded.disconnect(on_b)
+	if is_instance_valid(btank):
+		btank.free()
+	brazier.free()
+
+	# 2. SparkBoxToy proximity ignites unfrosted PressureTankToy
+	var s_base := Vector3(24.0, 0.0, 14.0)
+	var s_blasts := [0]
+	var on_s := func(_c: Vector3, _r: float, _res: Dictionary) -> void:
+		s_blasts[0] = int(s_blasts[0]) + 1
+	_city.world.exploded.connect(on_s)
+
+	var spark_scene := load("res://game/world/toys/spark_box_toy.tscn") as PackedScene
+	var spark := spark_scene.instantiate() as SparkBoxToy
+	spark.position = s_base + Vector3(0.0, 0.05, 0.0)
+	root.add_child(spark)
+	spark.setup(_city, Vector3.FORWARD, false)
+	spark.freeze = true
+
+	var stank := PressureTankToy.new()
+	stank.position = s_base + Vector3(1.0, 0.05, 0.0)
+	stank.setup(_city, Vector3.FORWARD, false)
+	stank.freeze = true
+	root.add_child(stank)
+	await _step(45)
+	_check(int(s_blasts[0]) >= 1 and (not is_instance_valid(stank) or stank.depleted),
+		"SparkBoxToy proximity must ignite unfrosted PressureTankToy (blasts=%d)" % int(s_blasts[0]))
+	_city.world.exploded.disconnect(on_s)
+	if is_instance_valid(stank):
+		stank.free()
+	spark.free()
+
+
+func _test_heavy_steel_cap_on_sunken_pit() -> void:
+	# Reconstruct exact 2.0 x 2.0 m SUNKEN_CAPPED_PIT concrete rim atop flat_room floor (y = 0..4.5 m).
+	var p_base := Vector3(-28.0, 0.0, -4.0)
+	_city.world.build_box(Transform3D(Basis(), p_base + Vector3(0.0, 2.25, -1.75)), Vector3(2.5, 2.25, 0.75), Mat.CONCRETE, true)
+	_city.world.build_box(Transform3D(Basis(), p_base + Vector3(0.0, 2.25, 1.75)), Vector3(2.5, 2.25, 0.75), Mat.CONCRETE, true)
+	_city.world.build_box(Transform3D(Basis(), p_base + Vector3(-1.75, 2.25, 0.0)), Vector3(0.75, 2.25, 1.0), Mat.CONCRETE, true)
+	_city.world.build_box(Transform3D(Basis(), p_base + Vector3(1.75, 2.25, 0.0)), Vector3(0.75, 2.25, 1.0), Mat.CONCRETE, true)
+	_city.world.dig_box(Transform3D(Basis(), p_base + Vector3(0.0, 2.25, 0.0)), Vector3(1.0, 2.5, 1.0), 255, true)
+	await _wait_area(AABB(p_base - Vector3(3.5, 1.0, 3.5), Vector3(7.0, 7.0, 7.0)))
+
+	var cap := HeavySteelCapToy.new()
+	cap.position = p_base + Vector3(0.0, 4.64, 0.0)
+	cap.setup(_city, Vector3.FORWARD, false)
+	root.add_child(cap)
+	await _step(60)
+	_check(cap.global_position.y >= 4.2,
+		"HeavySteelCapToy must stay resting atop 2.0 x 2.0 m SUNKEN_CAPPED_PIT rim (y=%.2f, expected >= 4.2)" % cap.global_position.y)
+	cap.free()
+
+
+func _test_encased_pressure_tank() -> void:
+	var e_base := Vector3(28.0, 2.0, -16.0)
+	_city.world.build_box(Transform3D(Basis(), e_base + Vector3(0.0, 1.15, 0.0)), Vector3(1.4, 1.65, 1.4), Mat.ICE, true)
+	await _wait_area(AABB(e_base - Vector3(3.0, 2.0, 3.0), Vector3(6.0, 6.0, 6.0)))
+
+	var blasts := [0]
+	var on_e := func(_c: Vector3, _r: float, _res: Dictionary) -> void:
+		blasts[0] = int(blasts[0]) + 1
+	_city.world.exploded.connect(on_e)
+
+	var tank := PressureTankToy.new()
+	tank.encased = true
+	tank.position = e_base + Vector3(0.0, 1.1, 0.0)
+	tank.setup(_city, Vector3.FORWARD, false)
+	root.add_child(tank)
+	await _step(30)
+	_check(tank.encased and tank.freeze and int(blasts[0]) == 0 and not tank.depleted,
+		"ENCASED_TOY_CRUST PressureTankToy must stay frozen & intact while encased (encased=%s freeze=%s blasts=%d)" % [
+			str(tank.encased), str(tank.freeze), int(blasts[0])])
+
+	# Dig the crust free and confirm it unfreezes cleanly without self-detonation.
+	_city.world.dig_box(Transform3D(Basis(), e_base + Vector3(0.0, 1.15, 0.0)), Vector3(1.6, 1.8, 1.6), 255, true)
+	await _wait_area(AABB(e_base - Vector3(3.0, 2.0, 3.0), Vector3(6.0, 6.0, 6.0)))
+	await _step(30)
+	_check(not tank.encased and not tank.freeze and int(blasts[0]) == 0,
+		"ENCASED_TOY_CRUST PressureTankToy must unfreeze cleanly when dug free (encased=%s freeze=%s blasts=%d)" % [
+			str(tank.encased), str(tank.freeze), int(blasts[0])])
+	_city.world.exploded.disconnect(on_e)
+	if is_instance_valid(tank):
+		tank.free()
 
 
 func _reset_chem(c: ChemBody) -> void:
