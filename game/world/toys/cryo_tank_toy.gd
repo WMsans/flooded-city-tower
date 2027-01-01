@@ -4,6 +4,10 @@ extends ToyProp
 
 const GROUP := &"cryo_toy"
 const WEATHER_EVERY := 0.5 ## seconds between 2 Hz Heatwave flare shade checks
+const CONTACT_EVERY := 0.25 ## seconds between 4 Hz player contact-chill checks
+const CONTACT_RADIUS := 0.90 ## m contact chill reach
+const CONTACT_FROST := 0.15 ## frozen added per contact tick
+const CONTACT_COLD_RATE := 0.12 ## exposure.cold added per second on contact
 const ICE_COOLDOWN := 3.0 ## seconds between water-drop SeaIce crusts
 const FROST_RADIUS := 2.8
 const SHATTER_RADIUS := 3.2
@@ -21,6 +25,7 @@ var _ice_cd := 0.0
 var _burst_cd := 0.0
 var _cooling_paused := false
 var _weather_clock := 0.0
+var _contact_clock := 0.0
 
 @onready var cold_mist: GPUParticles3D = get_node_or_null(^"Vfx/ColdMist") as GPUParticles3D
 
@@ -106,6 +111,15 @@ func _on_submerged(depth: float, _dt: float) -> void:
 func _tick_live(dt: float) -> void:
 	_ice_cd = maxf(_ice_cd - dt, 0.0)
 	_burst_cd = maxf(_burst_cd - dt, 0.0)
+	if is_active_cooling() and not is_held():
+		_contact_clock -= dt
+		if _contact_clock <= 0.0:
+			_contact_clock = CONTACT_EVERY
+			for p in _contact_players(CONTACT_RADIUS):
+				if p.chem != null:
+					p.chem.add(&"frozen", CONTACT_FROST)
+				if p.exposure != null:
+					p.exposure.cold = minf(p.exposure.cold + CONTACT_COLD_RATE * CONTACT_EVERY, 1.0)
 	_weather_clock -= dt
 	if _weather_clock > 0.0:
 		return

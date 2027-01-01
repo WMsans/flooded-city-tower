@@ -4,6 +4,12 @@ extends ToyProp
 
 const GROUP := &"spark_box_toy"
 const PROX_EVERY := 0.5 ## seconds between 2 Hz proximity/steel checks
+const CONTACT_EVERY := 0.25 ## seconds between 4 Hz player contact-shock checks
+const CONTACT_RADIUS := 0.85 ## m contact shock reach
+const CONTACT_DAMAGE := 6.0 ## damage per contact shock
+const CONTACT_PUSH := 5.0 ## m/s outward knockback on shock
+const CONTACT_CHARGE := 0.7 ## charged added on shock
+const SHOCK_COOLDOWN := 1.5 ## seconds per-player shock cooldown
 const WATER_SHOCK_CD := 2.0 ## seconds between FloodHazards shock pulses while submerged
 const RUBBER_REACH := 2.2 ## m to charge a nearby RubberBumperToy
 const FUEL_REACH := 1.5 ## m to spark-ignite a nearby FuelDrumToy
@@ -17,8 +23,14 @@ const STEEL_MATS: Array[int] = [Mat.STEEL, Mat.RUSTED_STEEL]
 @export var water_arc_radius := 2.2
 
 var _prox_clock := 0.0
+var _contact_clock := 0.0
+var _shock_cds := {} ## int player instance_id -> float seconds remaining
 var _water_shock_cd := 0.0
 var _oil_blast_cd := 0.0
+
+
+func _init() -> void:
+	magnetic = true
 
 
 func _apply_mode() -> void:
@@ -63,6 +75,38 @@ func _on_submerged(depth: float, _dt: float) -> void:
 func _tick_live(dt: float) -> void:
 	_water_shock_cd = maxf(_water_shock_cd - dt, 0.0)
 	_oil_blast_cd = maxf(_oil_blast_cd - dt, 0.0)
+	if not _shock_cds.is_empty():
+		var expired: Array = []
+		for pid in _shock_cds:
+			var left := float(_shock_cds[pid]) - dt
+			if left <= 0.0:
+				expired.append(pid)
+			else:
+				_shock_cds[pid] = left
+		for pid in expired:
+			_shock_cds.erase(pid)
+	if not is_held():
+		_contact_clock -= dt
+		if _contact_clock <= 0.0:
+			_contact_clock = CONTACT_EVERY
+			for p in _contact_players(CONTACT_RADIUS):
+				var pid := p.get_instance_id()
+				if float(_shock_cds.get(pid, 0.0)) > 0.0:
+					continue
+				if _world_ready():
+					var fc := p.floor_contact()
+					if not fc.is_empty():
+						var surf := Surface.read(city, fc.get("collider"), -1, fc.get("position", p.global_position))
+						if int(surf.get("material", -1)) == Mat.RUBBER:
+							continue
+				_shock_cds[pid] = SHOCK_COOLDOWN
+				p.hurt(CONTACT_DAMAGE)
+				var away := p.global_position - global_position
+				away.y = 0.0
+				var dir := away.normalized() if away.length_squared() > 0.0001 else Vector3.RIGHT
+				p.velocity += dir * CONTACT_PUSH
+				if p.chem != null:
+					p.chem.add(&"charged", CONTACT_CHARGE)
 	_prox_clock -= dt
 	if _prox_clock > 0.0:
 		return

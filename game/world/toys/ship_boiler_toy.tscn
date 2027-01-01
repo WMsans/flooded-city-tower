@@ -42,6 +42,7 @@ script = ExtResource("2_script")
 max_scoops = -1
 toy_mass = 36.0
 buoyant = false
+magnetic = true
 carry_offset = Vector3(0, -0.38, -2.15)
 windproof = true
 warm_reach = 8.0

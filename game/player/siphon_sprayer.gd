@@ -184,7 +184,7 @@ func siphon_once() -> int:
 		var d_toy := from.distance_to(toy_hit.position)
 		if d_toy <= minf(d_phys, d_terr) + 0.85:
 			var prop := _toy_prop_of(toy_hit.collider)
-			if prop != null and prop.can_siphon():
+			if prop != null and bool(prop.call(&"can_siphon")):
 				return _siphon_toy(prop, toy_hit.position)
 	var d_water := INF
 	if from.y > city.flood.level and dir.y < -0.0001:
@@ -427,7 +427,8 @@ func _physics_process(dt: float) -> void:
 		if not pending_hit.is_empty():
 			hit = pending_hit
 			end_pos = hit.position
-		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or (city.bodies.fragment_of(hit.collider) == null and not (hit.collider is ToyProp) and not (hit.collider != null and hit.collider.has_method(&"receive_shot")))):
+		var hit_target: Object = ToyProp.shot_target_of(hit.collider) if not hit.is_empty() else null
+		if city.flood.depth_at(end_pos) > 0.0 and (hit.is_empty() or (city.bodies.fragment_of(hit.collider) == null and not (hit.collider is ToyProp) and hit_target == null)):
 			var dy := pos.y - end_pos.y
 			var t := clampf((pos.y - city.flood.level) / dy, 0.0, 1.0) if dy > 0.0001 else 0.0
 			var water_pos := pos.lerp(end_pos, t)
@@ -564,18 +565,18 @@ func _cast_toy(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3) -> 
 	return space.intersect_ray(q)
 
 
-func _toy_prop_of(col: Object) -> ToyProp:
+func _toy_prop_of(col: Object) -> Node:
 	var n := col as Node
 	while n != null:
-		if n is ToyProp:
-			return n as ToyProp
+		if n.has_method(&"can_siphon") and n.has_method(&"siphon_scoop"):
+			return n
 		n = n.get_parent()
 	return null
 
 
-## Takes one authored scoop from a toy prop into the tank, with the same feel as a debris collect.
-func _siphon_toy(prop: ToyProp, point: Vector3) -> int:
-	var payload := prop.siphon_scoop()
+## Takes one authored scoop from a toy prop or WorldHazard into the tank, with the same feel as a debris collect.
+func _siphon_toy(prop: Node, point: Vector3) -> int:
+	var payload: Dictionary = prop.call(&"siphon_scoop")
 	if payload.is_empty():
 		return 0
 	var mat := int(payload.get("material", -1))
@@ -743,10 +744,11 @@ func _impact(hit: Dictionary, vel: Vector3, mat: int, st: Dictionary, radius: fl
 		elif not free:
 			_refund(mat, st, cost)
 		return &"body"
-	if col.has_method(&"receive_shot"):
-		col.call(&"receive_shot", mat, st, hit.position, hit.normal, vel, splash)
+	var shot_target := ToyProp.shot_target_of(col)
+	if shot_target != null:
+		shot_target.call(&"receive_shot", mat, st, hit.position, hit.normal, vel, splash)
 		var notify_r := splash_r if splash else stamp_r
-		_splash_toys(hit.position, notify_r, mat, st, col)
+		_splash_toys(hit.position, notify_r, mat, st, shot_target)
 		if splash or mat == Mat.WATER:
 			_stamp_state(hit.position, mat, st, notify_r)
 		elif not free:

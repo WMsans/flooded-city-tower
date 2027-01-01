@@ -205,6 +205,19 @@ static func has_reactive_chemistry(mat: int, st: Dictionary) -> bool:
 	return false
 
 
+## Resolves a collider (or a WorldHazard's child HitBody) to the target exposing receive_shot().
+static func shot_target_of(col: Object) -> Object:
+	if col == null:
+		return null
+	if col.has_method(&"receive_shot"):
+		return col
+	if col is Node:
+		var p := (col as Node).get_parent()
+		if p is WorldHazard:
+			return p
+	return null
+
+
 ## Delivers a chemistry splash at `center` within `radius` to every live ToyProp or WorldHazard overlapping the sphere.
 static func splash_in_radius(space: PhysicsDirectSpaceState3D, center: Vector3, radius: float,
 		mat: int, st: Dictionary, exclude: Object = null) -> void:
@@ -216,24 +229,35 @@ static func splash_in_radius(space: PhysicsDirectSpaceState3D, center: Vector3, 
 	q.shape = ball
 	q.transform = Transform3D(Basis(), center)
 	q.collision_mask = BODY_LAYER | HAZARD_HIT_LAYER
-	if exclude is CollisionObject3D and is_instance_valid(exclude):
+	if exclude != null and is_instance_valid(exclude) and exclude is CollisionObject3D:
 		q.exclude = [(exclude as CollisionObject3D).get_rid()]
 	var seen := {}
 	for hit in space.intersect_shape(q, 32):
 		var col: Object = hit.collider
-		if col == null or col == exclude or seen.has(col):
+		if col == null or col == exclude:
 			continue
 		if col is Node and (col as Node).is_queued_for_deletion():
 			continue
-		if col is ToyProp:
-			var toy := col as ToyProp
+		var target := shot_target_of(col)
+		if target == null or target == exclude or seen.has(target):
+			continue
+		if target is Node and (target as Node).is_queued_for_deletion():
+			continue
+		if target is ToyProp:
+			var toy := target as ToyProp
 			if toy.proxy_mode or toy.depleted:
 				continue
-			seen[col] = true
+			seen[target] = true
 			toy.receive_shot(mat, st, center, Vector3.UP, Vector3.ZERO, true)
-		elif col.has_method(&"receive_shot"):
-			seen[col] = true
-			col.call(&"receive_shot", mat, st, center, Vector3.UP, Vector3.ZERO, true)
+		elif target is WorldHazard:
+			var hz := target as WorldHazard
+			if hz.proxy_mode or hz.cleared_flag:
+				continue
+			seen[target] = true
+			hz.receive_shot(mat, st, center, Vector3.UP, Vector3.ZERO, true)
+		else:
+			seen[target] = true
+			target.call(&"receive_shot", mat, st, center, Vector3.UP, Vector3.ZERO, true)
 
 
 func _apply_mode() -> void:
@@ -289,7 +313,7 @@ func _apply_mode() -> void:
 
 ## Duplicates imported materials and clamps them below leaf_seed.glsl's 0.91 leaf mask.
 ## Called strictly on Visual so the RigidBody3D root's CollisionShape3D is never touched.
-func _enforce_cel_materials(root: Node) -> void:
+static func _enforce_cel_materials(root: Node) -> void:
 	if root == null:
 		return
 	var trash: Array[Node] = []
@@ -315,12 +339,30 @@ func _enforce_cel_materials(root: Node) -> void:
 			node.queue_free()
 
 
-func _cel_safe(src: StandardMaterial3D) -> StandardMaterial3D:
+static func _cel_safe(src: StandardMaterial3D) -> StandardMaterial3D:
 	var mat := src.duplicate() as StandardMaterial3D
 	mat.roughness = minf(mat.roughness, 0.80)
 	mat.metallic = 0.0
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	return mat
+
+
+## Living players within `radius` m when this toy is live, intact, and not carried by the player.
+func _contact_players(radius: float) -> Array[Player]:
+	var out: Array[Player] = []
+	if proxy_mode or depleted or is_held() or not is_inside_tree():
+		return out
+	var tree := get_tree()
+	if tree == null:
+		return out
+	var r2 := radius * radius
+	for node in tree.get_nodes_in_group(&"player"):
+		if node is Player:
+			var p := node as Player
+			if is_instance_valid(p) and not p.is_queued_for_deletion() and p.state != Player.DEAD \
+					and p.global_position.distance_squared_to(global_position) <= r2:
+				out.append(p)
+	return out
 
 
 func _update_terrain_ready() -> void:

@@ -18,6 +18,10 @@ var _pulse_mats: Array[StandardMaterial3D] = []
 @onready var fuse_sparks: GPUParticles3D = get_node_or_null(^"Vfx/FuseSparks") as GPUParticles3D
 
 
+func _init() -> void:
+	magnetic = true
+
+
 func _ready() -> void:
 	if visual_root != null:
 		_base_visual_scale = visual_root.scale
