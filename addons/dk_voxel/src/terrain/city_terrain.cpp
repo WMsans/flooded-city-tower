@@ -2595,8 +2595,20 @@ bool CityTerrain::eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *ou
 		const float roof_hw = has_upper ? (w * 0.5f - inset) : (w * 0.5f);
 		const float roof_hd = has_upper ? (d * 0.5f - inset) : (d * 0.5f);
 		const float min_roof_half = std::min(roof_hw, roof_hd);
-		const float brk = (noise3(0.0f, b.roof_y * 0.16f, 0.0f, b.id + 307u) - 0.22f) * 4.0f;
-		const float roof_top_y = b.roof_y - std::clamp(std::max(0.0f, brk), 0.0f, 3.0f);
+		const float shear_sign = (b.id & 8u) ? 1.0f : -1.0f;
+		// Matches add_solid_building()'s exact roof_cut (shear + local 3D brk noise) in building-local (lx, lz).
+		auto roof_y_at = [&](float lx, float lz) -> float {
+			const float shear = shear_sign * lx * 0.20f;
+			const float y_max = b.roof_y;
+			const float y_min = std::max(step_y, b.roof_y - 7.5f);
+			for (float y = y_max; y >= y_min; y -= 0.25f) {
+				const float brk = (noise3(lx * 0.16f, y * 0.16f, lz * 0.16f, b.id + 307u) - 0.22f) * 4.0f;
+				if (y <= b.roof_y + shear - std::max(0.0f, brk)) {
+					return y;
+				}
+			}
+			return y_min;
+		};
 
 		bool stamped_prim = false;
 		bool emitted_prim_chest = false;
@@ -2606,8 +2618,9 @@ bool CityTerrain::eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *ou
 			Vec3 stamp_pos(0.0f, 0.0f, 0.0f);
 			float stamp_yaw = b.yaw + float((ph >> 6) & 3u) * (PI_F * 0.5f);
 			bool placed_on_flank = false;
+			const bool light_tilt = !tilted || std::fabs(tilt_angle) <= 0.08f;
 
-			if (kind == EXTERIOR_BUTTRESS || kind == CANTILEVER_UNDERSIDE) {
+			if ((kind == EXTERIOR_BUTTRESS || kind == CANTILEVER_UNDERSIDE) && light_tilt) {
 				const uint32_t flank = (ph >> 8) & 3u;
 				const float mid_y = std::max(4.0f, step_y * 0.72f);
 				Vec3 local_flank(0.0f, mid_y, d * 0.5f + 1.1f);
@@ -2629,12 +2642,24 @@ bool CityTerrain::eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *ou
 			}
 
 			if (!placed_on_flank) {
+				// On tilted skyline roofs, restrict to compact world-upright footprints (<= 2.2 m) so
+				// downhill corners seat solidly inside the roof slab instead of overhanging.
+				if (!light_tilt && obstacle_footprint_half(kind) > 2.2f) {
+					static const ObstacleKind compact_kinds[3] = {
+						ENCASED_TOY_CRUST, FELLING_MAST, SLICK_COLLAR_TOWER
+					};
+					kind = compact_kinds[(ph >> 10) % 3u];
+				}
 				// Double-check rooftop primitive footprint fits cleanly within the building's upper roof.
 				if (obstacle_footprint_half(kind) > min_roof_half - 0.5f) {
 					kind = ENCASED_TOY_CRUST;
 				}
-				if (obstacle_footprint_half(kind) <= min_roof_half - 0.5f) {
-					stamp_pos = bldg_to_world(Vec3(0.0f, roof_top_y, 0.0f));
+				const float fp = obstacle_footprint_half(kind);
+				if (fp <= min_roof_half - 0.5f) {
+					stamp_pos = bldg_to_world(Vec3(0.0f, roof_y_at(0.0f, 0.0f), 0.0f));
+					if (tilted) {
+						stamp_pos.y -= fp * std::sin(std::fabs(tilt_angle)) + 0.35f;
+					}
 					stamped_prim = true;
 				}
 			}
@@ -2665,7 +2690,9 @@ bool CityTerrain::eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *ou
 					// Rooftop floor hazard anchor (offset toward perimeter when a rooftop primitive occupies center).
 					const float ang = unit(hh >> 8) * 2.0f * PI_F;
 					const float rad = stamped_prim ? (min_roof_half * 0.72f) : (range(hh >> 16, 0.0f, min_roof_half * 0.6f));
-					hs.pos = bldg_to_world(Vec3(std::cos(ang) * rad, roof_top_y + 0.02f, std::sin(ang) * rad));
+					const float lx = std::cos(ang) * rad;
+					const float lz = std::sin(ang) * rad;
+					hs.pos = bldg_to_world(Vec3(lx, roof_y_at(lx, lz) + 0.02f, lz));
 					hs.normal = bldg_dir_to_world(Vec3(0.0f, 1.0f, 0.0f));
 					hs.yaw = b.yaw + ang;
 					hs.slot = 2; // floor
@@ -2703,9 +2730,11 @@ bool CityTerrain::eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *ou
 				const uint32_t th = hash3(gx, 9157 + (int)i * 19, gz, seed);
 				const float ang = unit(th >> 8) * 2.0f * PI_F;
 				const float rad = stamped_prim ? (min_roof_half * 0.78f) : range(th >> 16, 1.0f, std::max(1.5f, min_roof_half * 0.65f));
+				const float lx = std::cos(ang) * rad;
+				const float lz = std::sin(ang) * rad;
 				CityToySite ts;
 				ts.id = base + "_t" + std::to_string(out_sites->toys.size());
-				ts.pos = bldg_to_world(Vec3(std::cos(ang) * rad, roof_top_y + 0.05f, std::sin(ang) * rad));
+				ts.pos = bldg_to_world(Vec3(lx, roof_y_at(lx, lz) + 0.05f, lz));
 				ts.approach = bldg_dir_to_world(Vec3(-std::cos(ang), 0.0f, -std::sin(ang)));
 				ts.slot = 0; // open
 				out_sites->toys.push_back(std::move(ts));
@@ -2716,8 +2745,10 @@ bool CityTerrain::eval_tile_cell(int gx, int gz, CityPOI *out_poi, TileSites *ou
 				const uint32_t ch = hash3(gx, 9181, gz, seed);
 				const float ang = unit(ch >> 8) * 2.0f * PI_F;
 				const float rad = stamped_prim ? (min_roof_half * 0.70f) : range(ch >> 16, 0.0f, min_roof_half * 0.45f);
+				const float lx = std::cos(ang) * rad;
+				const float lz = std::sin(ang) * rad;
 				CityChestSpot cs;
-				cs.pos = bldg_to_world(Vec3(std::cos(ang) * rad, roof_top_y + 0.02f, std::sin(ang) * rad));
+				cs.pos = bldg_to_world(Vec3(lx, roof_y_at(lx, lz) + 0.02f, lz));
 				cs.tier = tier;
 				cs.buried = false;
 				cs.lock_mode = 0;
