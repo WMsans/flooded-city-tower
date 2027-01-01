@@ -12,7 +12,9 @@ const TILT_LIMIT_DEG := 32.0
 const PLANK_ANGULAR_DAMP := 2.8
 const PLANK_LINEAR_DAMP := 0.5
 const TEAR_POWER := 5
-const BUILD_OFFSETS_Y := [0.0, 6.0, 12.0, 20.0, 32.0]
+const BUILD_OFFSETS_Y := [12.0, 20.0, 32.0, 6.0, 0.0]
+const AIR_PROBE_STEP := 0.75
+const AIR_CLEARANCE := 0.25
 
 @export var plank_material: int = Mat.TIMBER
 
@@ -196,11 +198,19 @@ func _find_clear_build_pos(pivot_pos: Vector3, basis: Basis) -> Variant:
 
 
 func _box_is_air(center: Vector3, basis: Basis) -> bool:
-	for ox in [-PLANK_HALF.x, 0.0, PLANK_HALF.x]:
-		for oz in [-PLANK_HALF.z, 0.0, PLANK_HALF.z]:
-			var pt := center + basis * Vector3(ox, 0.0, oz)
-			if city.world.get_density(pt) >= 0.5:
-				return false
+	var hx := PLANK_HALF.x + AIR_CLEARANCE
+	var hy := PLANK_HALF.y + AIR_CLEARANCE
+	var hz := PLANK_HALF.z + AIR_CLEARANCE
+	var steps_x := maxi(1, ceili((hx * 2.0) / AIR_PROBE_STEP))
+	var steps_z := maxi(1, ceili((hz * 2.0) / AIR_PROBE_STEP))
+	for ix in steps_x + 1:
+		var ox := lerpf(-hx, hx, float(ix) / float(steps_x))
+		for oy in [-hy, 0.0, hy]:
+			for iz in steps_z + 1:
+				var oz := lerpf(-hz, hz, float(iz) / float(steps_z))
+				var pt := center + basis * Vector3(ox, float(oy), oz)
+				if city.world.get_density(pt) >= 0.5:
+					return false
 	return true
 
 
@@ -213,8 +223,8 @@ func _free_plank() -> void:
 	if _plank_body != null and is_instance_valid(_plank_body):
 		if _plank_fragment != null and is_instance_valid(city) and is_instance_valid(city.world) \
 				and is_instance_valid(city.bodies) and city.bodies.fragment_of(_plank_body) == _plank_fragment:
-			city.world.untrack_fragment(_plank_fragment)
-			city.world.release_fragment(_plank_fragment)
-		_plank_body.queue_free()
+			city.bodies.retire(_plank_body)
+		else:
+			_plank_body.queue_free()
 	_plank_body = null
 	_plank_fragment = null

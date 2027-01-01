@@ -307,6 +307,12 @@ func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
 		b.apply_central_impulse((d.normalized() if d.length() > 0.01 else Vector3.UP) * j)
 
 
+## Emits body_gone, releases the fragment, removes it from all tracking maps, and queues `body` for deletion.
+func retire(body: RigidBody3D) -> void:
+	if body != null and is_instance_valid(body):
+		_retire(body)
+
+
 func _retire(b: RigidBody3D) -> void:
 	var f: VoxelFragment = _fragment.get(b)
 	if f == null:
