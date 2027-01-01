@@ -29,6 +29,7 @@ func _ready() -> void:
 	world.fragment_split.connect(_on_split)
 	world.fragment_burned_out.connect(_on_burned_out)
 	world.exploded.connect(_on_exploded)
+	world.terrain_detached.connect(_on_terrain_detached)
 	if world.material_set:
 		for d: VoxelMaterialDef in world.material_set.materials:
 			if d and d.shatter_impulse > 0.0:
@@ -266,6 +267,24 @@ func _on_burned_out(f: VoxelFragment) -> void:
 	var b: RigidBody3D = _body.get(f)
 	if b and is_instance_valid(b):
 		_retire(b)
+
+
+func _on_terrain_detached(fragment: VoxelFragment, edit_center: Vector3, _collapsible_id: StringName) -> void:
+	var body := make(fragment)
+	if body == null:
+		return
+	var mesh := fragment.get_mesh()
+	if mesh == null:
+		return
+	var size := mesh.get_aabb().size
+	if size.y > maxf(size.x, size.z) * 2.5:
+		var dir := Vector3(body.global_position.x - edit_center.x, 0.0, body.global_position.z - edit_center.z)
+		if dir.length_squared() < 1e-4:
+			dir = Vector3.RIGHT
+		else:
+			dir = dir.normalized()
+		body.angular_velocity = Vector3.UP.cross(dir) * 1.4
+		body.linear_velocity = dir * 1.2
 
 
 func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:

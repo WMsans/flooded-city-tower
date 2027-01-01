@@ -11,6 +11,7 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
 #include <godot_cpp/classes/texture2d_array.hpp>
+#include <godot_cpp/variant/aabb.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/string.hpp>
@@ -26,6 +27,7 @@
 #include <memory>
 #include <mutex>
 #include <queue>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -116,6 +118,14 @@ struct WorldState {
 	std::unique_ptr<ChemState> chem;
 	bool chemistry_enabled = true;
 	float flood_height = NAN; // global y of the water plane; NAN = none
+	struct CollapsibleZone {
+		std::string id;
+		godot::AABB support_aabb;
+		godot::AABB upper_aabb;
+		float threshold = 0.10f;
+	};
+	std::vector<CollapsibleZone> collapsibles;
+	bool in_collapsible_tear = false;
 	std::vector<Chunk> chunks; // bounded: one per chunk in the bounds, indexed as in the Volume
 	// Per material id, from the set (apply_material_rules).
 	PhysicalProps physical[256];

@@ -183,6 +183,17 @@ dkv::SdfGrid box_shape_grid(const Transform3D &l, const Vector3 &half, float cel
 	return g;
 }
 
+// A box AABB transformed through `xf` (all 8 corners, so rotated worlds stay bounded).
+AABB xform_aabb(const Transform3D &xf, const AABB &aabb) {
+	Vector3 mn(1e20f, 1e20f, 1e20f), mx(-1e20f, -1e20f, -1e20f);
+	for (int i = 0; i < 8; i++) {
+		const Vector3 p = xf.xform(aabb.position + Vector3(i & 1 ? aabb.size.x : 0.0f, i & 2 ? aabb.size.y : 0.0f, i & 4 ? aabb.size.z : 0.0f));
+		mn = mn.min(p);
+		mx = mx.max(p);
+	}
+	return AABB(mn, mx - mn);
+}
+
 } // namespace
 
 // probe_contact maps volume coordinates (sample * cell); pose() maps the fragment's local frame. local = volume + origin.
@@ -452,11 +463,153 @@ Dictionary VoxelWorld::do_edit(dkv::Shape s, dkv::Mode m, const Transform3D &xf,
 	out["removed"] = removed; // material id -> m^3
 	out["volume"] = total;
 	if (changed) emit_signal("terrain_edited", edited, out);
+	if (m == dkv::ERASE && changed) check_collapsibles(edited, edited.get_center());
 	return out;
+}
+
+void VoxelWorld::register_collapsible(const StringName &id, const AABB &support_aabb, const AABB &upper_aabb, float threshold) {
+	const CharString cs = String(id).utf8();
+	const std::string key(cs.get_data() ? cs.get_data() : "");
+	for (dkv::WorldState::CollapsibleZone &z : st->collapsibles) {
+		if (z.id == key) {
+			z.support_aabb = support_aabb;
+			z.upper_aabb = upper_aabb;
+			z.threshold = threshold;
+			return;
+		}
+	}
+	st->collapsibles.push_back({key, support_aabb, upper_aabb, threshold});
+}
+
+void VoxelWorld::unregister_collapsible(const StringName &id) {
+	const CharString cs = String(id).utf8();
+	const std::string key(cs.get_data() ? cs.get_data() : "");
+	st->collapsibles.erase(
+			std::remove_if(st->collapsibles.begin(), st->collapsibles.end(),
+					[&key](const dkv::WorldState::CollapsibleZone &z) { return z.id == key; }),
+			st->collapsibles.end());
+}
+
+void VoxelWorld::clear_collapsibles() {
+	st->collapsibles.clear();
+}
+
+void VoxelWorld::check_collapsibles(const AABB &edited_aabb, const Vector3 &edit_center) {
+	if (!st->vol || st->in_collapsible_tear || st->collapsibles.empty()) return;
+	struct TearGuard {
+		bool &flag;
+		explicit TearGuard(bool &f) : flag(f) { flag = true; }
+		~TearGuard() { flag = false; }
+	} guard(st->in_collapsible_tear);
+
+	const Transform3D g = gx();
+	const Transform3D inv = g.affine_inverse();
+	const AABB local_edited = xform_aabb(inv, edited_aabb);
+	const float cell = st->vol->cell;
+	const uint64_t start_gen = st->generation;
+
+	struct Trigger {
+		dkv::WorldState::CollapsibleZone zone;
+		AABB local_support;
+		float y_cut_local;
+	};
+	std::vector<Trigger> triggered;
+	std::vector<dkv::WorldState::CollapsibleZone> kept;
+	kept.reserve(st->collapsibles.size());
+
+	for (const dkv::WorldState::CollapsibleZone &zone : st->collapsibles) {
+		const AABB local_support = xform_aabb(inv, zone.support_aabb);
+		if (!local_support.intersects(local_edited)) {
+			kept.push_back(zone);
+			continue;
+		}
+		const AABB inter = local_support.intersection(local_edited);
+		const int x0 = (int)std::floor(local_support.position.x / cell);
+		const int x1 = MAX(x0, (int)std::ceil(local_support.get_end().x / cell) - 1);
+		const int z0 = (int)std::floor(local_support.position.z / cell);
+		const int z1 = MAX(z0, (int)std::ceil(local_support.get_end().z / cell) - 1);
+		const int y_lo = (int)std::floor(local_support.position.y / cell);
+		const int y_hi = MAX(y_lo, (int)std::ceil(local_support.get_end().y / cell) - 1);
+		const int W = x1 - x0 + 1;
+		const int D = z1 - z0 + 1;
+		const int total = W * D;
+		if (total <= 0) {
+			kept.push_back(zone);
+			continue;
+		}
+		const float ys[3] = {(float)inter.position.y, (float)inter.get_center().y, (float)inter.get_end().y};
+		int best_y = 0;
+		float best_ratio = 2.0f;
+		int checked[3] = {INT32_MIN, INT32_MIN, INT32_MIN};
+		for (int si = 0; si < 3; si++) {
+			const int raw_y = si == 2 ? (int)std::ceil(ys[si] / cell) - 1 : (int)std::floor(ys[si] / cell);
+			const int y_idx = CLAMP(raw_y, y_lo, y_hi);
+			if (y_idx == checked[0] || y_idx == checked[1]) continue;
+			checked[si] = y_idx;
+			int solid = 0;
+			for (int z = z0; z <= z1; z++) {
+				for (int x = x0; x <= x1; x++) {
+					const dkv::Voxel v = st->vol->get(x, y_idx, z);
+					if (v.d >= 128 && !st->vol->is_water(v) && (st->water_id < 0 || dkv::mat_of(v) != st->water_id)) {
+						solid++;
+					}
+				}
+			}
+			const float ratio = (float)solid / (float)total;
+			if (ratio < best_ratio) {
+				best_ratio = ratio;
+				best_y = y_idx;
+			}
+		}
+		if (best_ratio < zone.threshold) {
+			triggered.push_back({zone, local_support, best_y * cell});
+		} else {
+			kept.push_back(zone);
+		}
+	}
+
+	if (triggered.empty()) return;
+	st->collapsibles.swap(kept);
+
+	for (const Trigger &t : triggered) {
+		if (!st->vol || st->generation != start_gen) return;
+		const Vector3 cut_center_local(t.local_support.get_center().x, t.y_cut_local, t.local_support.get_center().z);
+		const Vector3 cut_half_local(MAX(t.local_support.size.x * 0.5f, cell * 0.5f), cell, MAX(t.local_support.size.z * 0.5f, cell * 0.5f));
+		do_edit(dkv::BOX, dkv::ERASE, g * Transform3D(Basis(), cut_center_local), cut_half_local, 0, 255, 1.0f, true);
+
+		const float y_cut_world = g.xform(cut_center_local).y;
+		const float clip_y = y_cut_world + cell;
+		AABB tear_aabb = t.zone.upper_aabb;
+		const float upper_top = tear_aabb.position.y + tear_aabb.size.y;
+		const float new_y0 = MAX(tear_aabb.position.y, clip_y);
+		tear_aabb.position.y = new_y0;
+		tear_aabb.size.y = upper_top - new_y0;
+		if (!tear_aabb.has_volume()) continue;
+
+		const int nx = MAX(1, (int)std::ceil(tear_aabb.size.x / 15.5f));
+		const int ny = MAX(1, (int)std::ceil(tear_aabb.size.y / 15.5f));
+		const int nz = MAX(1, (int)std::ceil(tear_aabb.size.z / 15.5f));
+		const Vector3 sub_size(tear_aabb.size.x / nx, tear_aabb.size.y / ny, tear_aabb.size.z / nz);
+		const StringName cid(t.zone.id.c_str());
+		for (int iz = 0; iz < nz; iz++) {
+			for (int iy = 0; iy < ny; iy++) {
+				for (int ix = 0; ix < nx; ix++) {
+					if (!st->vol || st->generation != start_gen) return;
+					const Vector3 sub_pos = tear_aabb.position + Vector3(ix * sub_size.x, iy * sub_size.y, iz * sub_size.z);
+					const AABB sub(sub_pos, sub_size);
+					Ref<VoxelFragment> frag = tear_box(Transform3D(Basis(), sub.get_center()), sub.size * 0.5f, 255);
+					if (frag.is_valid()) {
+						emit_signal("terrain_detached", frag, edit_center, cid);
+					}
+				}
+			}
+		}
+	}
 }
 
 void VoxelWorld::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("terrain_edited", PropertyInfo(Variant::AABB, "aabb"), PropertyInfo(Variant::DICTIONARY, "result")));
+	ADD_SIGNAL(MethodInfo("terrain_detached", PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment"), PropertyInfo(Variant::VECTOR3, "edit_center"), PropertyInfo(Variant::STRING_NAME, "collapsible_id")));
 	ADD_SIGNAL(MethodInfo("fragment_burned_out", PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment")));
 	ADD_SIGNAL(MethodInfo("fragment_changed", PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment"), PropertyInfo(Variant::DICTIONARY, "result")));
 	ADD_SIGNAL(MethodInfo("fragment_split", PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment"), PropertyInfo(Variant::ARRAY, "pieces")));
@@ -473,6 +626,9 @@ void VoxelWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build_mesh", "mesh", "transform", "material"), &VoxelWorld::build_mesh);
 	ClassDB::bind_method(D_METHOD("tear_sphere", "center", "radius", "power"), &VoxelWorld::tear_sphere, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("tear_box", "transform", "half_extents", "power"), &VoxelWorld::tear_box, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("register_collapsible", "id", "support_aabb", "upper_aabb", "threshold"), &VoxelWorld::register_collapsible, DEFVAL(0.10f));
+	ClassDB::bind_method(D_METHOD("unregister_collapsible", "id"), &VoxelWorld::unregister_collapsible);
+	ClassDB::bind_method(D_METHOD("clear_collapsibles"), &VoxelWorld::clear_collapsibles);
 	ClassDB::bind_method(D_METHOD("spawn_sphere", "center", "radius", "material"), &VoxelWorld::spawn_sphere);
 	ADD_SIGNAL(MethodInfo("exploded", PropertyInfo(Variant::VECTOR3, "center"), PropertyInfo(Variant::FLOAT, "radius"), PropertyInfo(Variant::DICTIONARY, "result")));
 	ADD_SIGNAL(MethodInfo("shattered", PropertyInfo(Variant::VECTOR3, "position"), PropertyInfo(Variant::INT, "material"), PropertyInfo(Variant::FLOAT, "volume"), PropertyInfo(Variant::OBJECT, "fragment", PROPERTY_HINT_RESOURCE_TYPE, "VoxelFragment")));
@@ -629,6 +785,8 @@ void VoxelWorld::reset() {
 	st->chunks.clear();
 	st->chunk_lookup.clear();
 	st->coll_queue.clear();
+	st->collapsibles.clear();
+	st->in_collapsible_tear = false;
 	st->vol.reset();
 	st->active_viewers.clear();
 	st->streamed_viewers.clear();
@@ -1714,7 +1872,9 @@ void VoxelWorld::apply_chem_changes() {
 	chem.drain_chunk_have = false;
 	chem.drain_changed = false;
 	for (float &v : chem.drain_removed) v = 0.0f;
-	emit_signal("terrain_edited", AABB(gmn, gmx - gmn), out);
+	const AABB edited(gmn, gmx - gmn);
+	emit_signal("terrain_edited", edited, out);
+	if (!removed.is_empty()) check_collapsibles(edited, edited.get_center());
 }
 
 // A drum is many cells whose fuses run out together: they go off as one, at their middle, and what the blast does not

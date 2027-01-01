@@ -84,6 +84,7 @@ class VoxelWorld : public Node3D {
 
 	Dictionary do_edit(dkv::Shape s, dkv::Mode m, const Transform3D &xf, Vector3 half, int mat, int power, float strength, bool sharp, const dkv::SdfGrid *grid = nullptr);
 	Dictionary do_grid(const dkv::SdfGrid &g, dkv::Mode m, int mat, int power); // an edit shaped by a volume-space grid
+	void check_collapsibles(const AABB &edited_aabb, const Vector3 &edit_center);
 
 	// Chemistry once a frame: pushes the viewers' zones, takes the last snapshot and gathers its transitions
 	// every CHEM_APPLY_SECONDS, then drains that batch a bounded slice per frame so no frame pays it all. The
@@ -167,6 +168,10 @@ public:
 	// Cuts a box out of the terrain and returns it as a fragment; half extents up to 8 m. Null when it held
 	// (almost) nothing breakable, or a half extent is out of range.
 	Ref<VoxelFragment> tear_box(const Transform3D &xf, Vector3 half, int power);
+	// Edit-driven cross-section collapse zones (global-space AABBs).
+	void register_collapsible(const StringName &id, const AABB &support_aabb, const AABB &upper_aabb, float threshold = 0.10f);
+	void unregister_collapsible(const StringName &id);
+	void clear_collapsibles();
 	// The tracked fragments whose mesh bounds intersect `aabb` (global).
 	TypedArray<VoxelFragment> get_fragments_in(const AABB &aabb);
 	// True when the two tracked fragments' surfaces touch (the contact probe).
