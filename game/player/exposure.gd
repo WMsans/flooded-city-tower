@@ -47,6 +47,8 @@ var _fire_clock := 0.0
 var _by_fire := false
 var _cold_clock := 0.0
 var _by_cold := false
+var _hazard_cold_hold := 0.0
+var _hazard_heat_hold := 0.0
 
 
 func _physics_process(dt: float) -> void:
@@ -60,6 +62,9 @@ func _physics_process(dt: float) -> void:
 	var power := w.intensity()
 	var foot := _footing(p)
 	var mat := int(foot.get("material", -1))
+
+	_hazard_cold_hold = maxf(_hazard_cold_hold - dt, 0.0)
+	_hazard_heat_hold = maxf(_hazard_heat_hold - dt, 0.0)
 
 	if w.active() and w.tonight.has(&"cold"):
 		_fire_clock -= dt
@@ -80,7 +85,8 @@ func _physics_process(dt: float) -> void:
 				rate *= COLD_INSULATE_MULT
 			cold = minf(cold + minf(rate, COLD_MAX_RATE) * dt, 1.0)
 	else:
-		cold = move_toward(cold, 0.0, dt / DRAIN_COLD)
+		if _hazard_cold_hold <= 0.0:
+			cold = move_toward(cold, 0.0, dt / DRAIN_COLD)
 		_fire_clock = 0.0
 		_by_fire = false
 
@@ -109,12 +115,23 @@ func _physics_process(dt: float) -> void:
 				var mat_mult := HEAT_RETAIN_MULT if HEAT_RETAIN_MATS.has(mat) else (HEAT_FOAM_MULT if mat == Mat.FOAM else 1.0)
 				heat = minf(heat + (power / base) * mat_mult * dt, 1.0)
 	else:
-		heat = move_toward(heat, 0.0, dt / DRAIN_HEAT)
+		if _hazard_heat_hold <= 0.0:
+			heat = move_toward(heat, 0.0, dt / DRAIN_HEAT)
 		_cold_clock = 0.0
 		_by_cold = false
 
 	if cold + heat > 0.0:
 		p.check_vitality()
+
+
+## Prevents clear-weather decay of cold while inside a freezing hazard zone.
+func hold_cold(duration := 0.4) -> void:
+	_hazard_cold_hold = maxf(_hazard_cold_hold, duration)
+
+
+## Prevents clear-weather decay of heat while inside a radiant heat hazard zone.
+func hold_heat(duration := 0.4) -> void:
+	_hazard_heat_hold = maxf(_hazard_heat_hold, duration)
 
 
 ## Clears both exposure meters and cached probe states.
@@ -125,6 +142,8 @@ func clear() -> void:
 	_by_fire = false
 	_cold_clock = 0.0
 	_by_cold = false
+	_hazard_cold_hold = 0.0
+	_hazard_heat_hold = 0.0
 
 
 ## Whether something solid shields the player from the night's wind.
