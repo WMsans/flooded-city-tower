@@ -20,6 +20,7 @@ const SCOOP_AMOUNT := 16
 
 @export var is_fuel_variant := false
 
+var _crate_vfx := {}
 var _severed := false
 var _landed := false
 var _crate: LoadCrate
@@ -83,6 +84,11 @@ func _apply_mode() -> void:
 		if live and not _severed:
 			_crate.freeze = true
 			_crate.add_to_group(&"magnetic_toy")
+		# Built here rather than in the crate so a proxy hazard never builds it.
+		if live and is_fuel_variant and _crate.vfx_root != null:
+			if _crate_vfx.is_empty():
+				_crate_vfx = ElementalVfx.attach_fuel_crate_vfx(_crate.vfx_root)
+			ElementalVfx.set_emitters(_crate_vfx.emitters, true)
 	if _strut_visual != null:
 		_strut_visual.visible = not _severed
 	if _cable_visual != null:
@@ -195,6 +201,10 @@ func _build_visuals() -> void:
 	band.mesh = band_mesh
 	band.material_override = trim_mat
 	c_vis.add_child(band)
+
+	var c_vfx := Node3D.new()
+	c_vfx.name = &"Vfx"
+	_crate.add_child(c_vfx)
 
 	add_child(_crate)
 	_apply_layout()

@@ -24,6 +24,8 @@ const PROBE_DIRS: Array[Vector3] = [
 var _tick_clock := 0.0
 var _shock_cd := {} ## player instance_id -> remaining cooldown seconds
 var _arc_light: OmniLight3D
+var _elec_vfx := {}
+var _pulse_clock := 0.0
 
 
 func _init() -> void:
@@ -123,7 +125,21 @@ func _build_visuals() -> void:
 		siphon_area.add_child(s_col)
 
 
+func _apply_mode() -> void:
+	super._apply_mode()
+	if proxy_mode or cleared_flag:
+		return
+	if _elec_vfx.is_empty():
+		_elec_vfx = ElementalVfx.attach_electric_cluster(vfx_root, {"mode": ElectricArcRig.Mode.PYLON,
+			"origin": Vector3(0.0, PYLON_HEIGHT - 0.35, 0.0), "spark_radius": 0.65, "spark_amount": 20})
+	_elec_vfx.arc_rig.active = true
+	ElementalVfx.set_emitters(_elec_vfx.emitters, true)
+
+
 func _tick_live(dt: float) -> void:
+	_pulse_clock += dt
+	if _arc_light != null:
+		_arc_light.light_energy = 2.0 + 0.5 * sin(_pulse_clock * 23.0) * sin(_pulse_clock * 7.0)
 	_tick_clock -= dt
 	if _tick_clock > 0.0:
 		return

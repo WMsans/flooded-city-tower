@@ -23,6 +23,8 @@ const RIM_DIRS: Array[Vector3] = [
 
 var _tick_clock := 0.0
 var _glow_light: OmniLight3D
+var _vfx := {}
+var _flicker_clock := 0.0
 
 
 func _init() -> void:
@@ -31,13 +33,6 @@ func _init() -> void:
 
 func _build_visuals() -> void:
 	# Glowing molten magma core disc
-	var lava_mat := StandardMaterial3D.new()
-	lava_mat.albedo_color = Color(0.98, 0.34, 0.05)
-	lava_mat.emission_enabled = true
-	lava_mat.emission = Color(1.0, 0.38, 0.06)
-	lava_mat.emission_energy_multiplier = 2.4
-	lava_mat.roughness = 0.65
-
 	var core := MeshInstance3D.new()
 	var disc := CylinderMesh.new()
 	disc.top_radius = POOL_RADIUS
@@ -45,7 +40,7 @@ func _build_visuals() -> void:
 	disc.height = 0.22
 	disc.radial_segments = 14
 	core.mesh = disc
-	core.material_override = lava_mat
+	core.material_override = ElementalVfx.make_surface_material(0)
 	core.position = Vector3(0.0, 0.11, 0.0)
 	visual_root.add_child(core)
 
@@ -96,7 +91,20 @@ func _build_visuals() -> void:
 		siphon_area.add_child(s_col)
 
 
+func _apply_mode() -> void:
+	super._apply_mode()
+	if proxy_mode or cleared_flag:
+		return
+	if _vfx.is_empty():
+		_vfx = ElementalVfx.attach_fire_cluster(vfx_root, {"origin": Vector3(0.0, 0.24, 0.0), "radius": 1.35,
+			"scale": 1.45, "soot_scale": 1.2, "flame_amount": 22, "ember_amount": 22, "soot_amount": 12})
+	ElementalVfx.set_emitters(_vfx.emitters, true)
+
+
 func _tick_live(dt: float) -> void:
+	_flicker_clock += dt
+	if _glow_light != null:
+		_glow_light.light_energy = 2.6 + 0.2 * sin(_flicker_clock * 7.3) + 0.1 * sin(_flicker_clock * 17.9)
 	_tick_clock -= dt
 	if _tick_clock > 0.0:
 		return

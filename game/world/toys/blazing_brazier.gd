@@ -24,6 +24,8 @@ const MELT_MATS: Array[int] = [Mat.ICE, Mat.SNOW, Mat.TIMBER]
 @export var top_probe_len := 0.55
 @export var heat_radius := HEAT_RADIUS
 @export var submerge_extinguish_depth := 0.35
+@export var vfx_scale := 1.0
+@export var soot_scale := 1.0
 
 var lit := true:
 	set(v):
@@ -37,10 +39,11 @@ var _base_light_energy := 1.4
 var _oil_fuse_left := 0.0
 var _oil_fuse_level := 0.0
 var _oil_coat := 0.0
+var _fire_vfx := {}
+var _flicker_clock := 0.0
 
 @onready var lit_model: Node3D = get_node_or_null(^"Visual/LitModel") as Node3D
 @onready var unlit_model: Node3D = get_node_or_null(^"Visual/UnlitModel") as Node3D
-@onready var embers: GPUParticles3D = get_node_or_null(^"Vfx/Embers") as GPUParticles3D
 @onready var flame_light: OmniLight3D = get_node_or_null(^"Vfx/FlameLight") as OmniLight3D
 
 
@@ -82,6 +85,9 @@ func _apply_mode() -> void:
 		remove_from_group(GROUP)
 	else:
 		add_to_group(GROUP)
+	if is_vfx_live() and _fire_vfx.is_empty() and vfx_root != null:
+		_fire_vfx = ElementalVfx.attach_fire_cluster(vfx_root, {"origin": Vector3(0.0, heat_origin_y, 0.0),
+			"radius": 0.30 * vfx_scale, "scale": vfx_scale, "soot_scale": soot_scale})
 	_apply_lit_visuals()
 
 
@@ -95,11 +101,12 @@ func _apply_lit_visuals() -> void:
 		lit_model.visible = lit
 	if unlit_model != null:
 		unlit_model.visible = not lit
-	var show := lit and not proxy_mode and not depleted
+	var show := lit and is_vfx_live()
 	var sputter := clampf(_squall_grace / SQUALL_EXTINGUISH_S, 0.0, 1.0)
-	if embers != null:
-		embers.emitting = show
-		embers.speed_scale = lerpf(1.0, 0.45, sputter) if show and sputter > 0.0 else 1.0
+	if not _fire_vfx.is_empty():
+		var weak := sputter if show else 0.0
+		ElementalVfx.set_emitters(_fire_vfx.emitters, show)
+		ElementalVfx.set_emitters_rate(_fire_vfx.emitters, lerpf(1.0, 0.45, weak), lerpf(1.0, 0.35, weak))
 	if flame_light != null:
 		flame_light.visible = show
 		if show:
@@ -166,9 +173,9 @@ func _tick_live(dt: float) -> void:
 		if flame_light != null:
 			flame_light.visible = true
 			flame_light.light_energy = _base_light_energy * (1.8 + 2.2 * flare)
-		if embers != null:
-			embers.emitting = true
-			embers.speed_scale = 2.0 + 1.5 * flare
+		if not _fire_vfx.is_empty():
+			ElementalVfx.set_emitters(_fire_vfx.emitters, true)
+			ElementalVfx.set_emitters_rate(_fire_vfx.emitters, 2.0 + 1.5 * flare)
 		if _oil_fuse_left <= 0.0:
 			_detonate_oil()
 	if lit:
@@ -181,6 +188,10 @@ func _tick_live(dt: float) -> void:
 		elif _squall_grace > 0.0:
 			_squall_grace = maxf(_squall_grace - dt * 2.0, 0.0)
 			_apply_lit_visuals()
+	if is_lit() and _oil_fuse_left <= 0.0 and _squall_grace <= 0.0 and flame_light != null:
+		_flicker_clock += dt
+		flame_light.light_energy = _base_light_energy * (0.92 + 0.08 * sin(_flicker_clock * 11.0)
+			* sin(_flicker_clock * 4.7))
 	if is_lit() and not is_held():
 		_contact_clock -= dt
 		if _contact_clock <= 0.0:

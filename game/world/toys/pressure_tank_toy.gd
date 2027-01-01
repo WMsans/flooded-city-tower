@@ -24,6 +24,7 @@ var _band_meshes: Array[MeshInstance3D] = []
 var _tank_mat: StandardMaterial3D
 var _band_mat: StandardMaterial3D
 var _rig_built := false
+var _tank_vfx := {}
 
 
 func _init() -> void:
@@ -188,6 +189,8 @@ func _apply_mode() -> void:
 		remove_from_group(GROUP)
 	else:
 		add_to_group(GROUP)
+	if is_vfx_live() and _tank_vfx.is_empty() and vfx_root != null:
+		_tank_vfx = ElementalVfx.attach_pressure_tank_vfx(vfx_root)
 	_update_visual_state()
 
 
@@ -265,6 +268,22 @@ func _update_visual_state() -> void:
 		_band_mat.emission_enabled = true
 		_band_mat.emission = Color(1.0, 0.48, 0.08)
 		_band_mat.emission_energy_multiplier = 0.4 + 0.9 * pulse
+	_sync_vfx_state()
+
+
+func _sync_vfx_state() -> void:
+	if _tank_vfx.is_empty():
+		return
+	var live := is_vfx_live()
+	var frosted := frosted_timer > 0.0
+	ElementalVfx.set_emitters(_tank_vfx.unstable_emitters, live and not frosted)
+	ElementalVfx.set_emitters(_tank_vfx.frost_emitters, live and frosted)
+	# The frost visibly wears off over the last 3 s.
+	ElementalVfx.set_emitters_rate(_tank_vfx.frost_emitters, 1.0,
+		clampf(frosted_timer / 3.0, 0.25, 1.0) if frosted else 1.0)
+	var light: OmniLight3D = _tank_vfx.valve_light
+	light.visible = live and not frosted
+	light.light_energy = 0.35 + 0.75 * (0.5 + 0.5 * sin(_pulse_clock * TAU * 2.2))
 
 
 func _detonate() -> void:

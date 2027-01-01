@@ -574,6 +574,8 @@ func _update_frame(dt: float, phase: int, progress: float) -> void:
 	if poi_atmosphere != null:
 		poi_atmosphere.update_state(state)
 
+	ElementalVfx.update_atmosphere(state)
+
 
 func _push_sky_uniforms(sky: ShaderMaterial, moon_vis: float) -> void:
 	if _sky_bound_mat != sky:
@@ -656,6 +658,7 @@ func _fill_forecast_slots(forecast_vis: bool, fronts: Array[StringName], wind_he
 
 
 func _apply_flat_room_defaults() -> void:
+	ElementalVfx.reset_atmosphere_defaults()
 	var neutral := AtmosphereState.new()
 	neutral.push_shader_globals()
 	var env := city.environment

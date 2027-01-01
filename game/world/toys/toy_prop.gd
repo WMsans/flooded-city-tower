@@ -56,9 +56,13 @@ var scoops_left := 3
 var depleted := false
 var encased := false:
 	set(v):
+		if encased == v:
+			return
 		encased = v
-		if encased and is_inside_tree():
-			freeze = true
+		if is_inside_tree():
+			if encased:
+				freeze = true
+			_apply_mode() # VFX stop while buried and wake the moment the crust is breached.
 
 @onready var visual_root: Node3D = get_node_or_null(^"Visual") as Node3D
 @onready var siphon_area: Area3D = get_node_or_null(^"SiphonArea") as Area3D
@@ -271,6 +275,11 @@ static func splash_in_radius(space: PhysicsDirectSpaceState3D, center: Vector3, 
 			target.call(&"receive_shot", mat, st, center, Vector3.UP, Vector3.ZERO, true)
 
 
+## VFX only play on a live toy that is in the open.
+func is_vfx_live() -> bool:
+	return not proxy_mode and not depleted and not encased
+
+
 func _apply_mode() -> void:
 	if not _cel_done and visual_root != null:
 		_cel_done = true
@@ -286,6 +295,7 @@ func _apply_mode() -> void:
 			siphon_area.collision_layer = 0
 		if vfx_root != null:
 			vfx_root.visible = false
+			ElementalVfx.stop_all(vfx_root)
 		set_physics_process(false)
 		return
 	mass = toy_mass
@@ -307,7 +317,9 @@ func _apply_mode() -> void:
 		siphon_area.monitoring = true
 		siphon_area.monitorable = true
 	if vfx_root != null:
-		vfx_root.visible = true
+		vfx_root.visible = is_vfx_live()
+		if not vfx_root.visible:
+			ElementalVfx.stop_all(vfx_root)
 	if not body_entered.is_connected(_on_body_entered):
 		body_entered.connect(_on_body_entered)
 	if magnetic and not depleted:
@@ -476,6 +488,7 @@ func _deplete() -> void:
 	if depleted:
 		return
 	depleted = true
+	ElementalVfx.stop_all(self)
 	remove_from_group(&"magnetic_toy")
 	if _holder != null and is_instance_valid(_holder) and _holder.has_method(&"release_held_toy_if"):
 		_holder.call(&"release_held_toy_if", self)

@@ -28,6 +28,7 @@ var _shock_area: Area3D
 var _coil_meshes: Array[MeshInstance3D] = []
 var _arc_mat: StandardMaterial3D
 var _arc_light: OmniLight3D
+var _elec_vfx := {}
 var _tick_clock := 0.0
 var _shock_cd := {} ## player instance_id -> remaining cooldown seconds
 
@@ -65,6 +66,10 @@ func _apply_mode() -> void:
 		_shock_area.monitoring = live
 		_shock_area.monitorable = false
 		_set_shapes_disabled(_shock_area, not live)
+	if live and _elec_vfx.is_empty():
+		_elec_vfx = ElementalVfx.attach_electric_cluster(vfx_root, {"mode": ElectricArcRig.Mode.GRATE,
+			"origin": Vector3(0.0, FRAME_H * 0.5, 0.0), "box_extents": Vector3(FRAME_W * 0.46, FRAME_H * 0.42, 0.10),
+			"spark_amount": 22})
 	_update_charge_visuals()
 
 
@@ -176,8 +181,7 @@ func _add_frame_piece(size: Vector3, pos: Vector3, mat: Material) -> void:
 func _tick_live(dt: float) -> void:
 	if discharge_timer > 0.0:
 		discharge_timer = maxf(0.0, discharge_timer - dt)
-		if discharge_timer <= 0.0:
-			_update_charge_visuals()
+		_update_charge_visuals()
 
 	_tick_clock -= dt
 	if _tick_clock > 0.0:
@@ -246,6 +250,16 @@ func _update_charge_visuals() -> void:
 		_arc_mat.albedo_color = Color(0.22, 0.88, 1.0) if live_charge else Color(0.26, 0.34, 0.38)
 	if _arc_light != null:
 		_arc_light.visible = live_charge
+	if not _elec_vfx.is_empty():
+		var live := not proxy_mode and not cleared_flag
+		var warning := live and discharge_timer > 0.0 and discharge_timer <= 1.0
+		var arcing := live_charge or warning
+		var rig: ElectricArcRig = _elec_vfx.arc_rig
+		rig.sputter_ratio = clampf(discharge_timer, 0.15, 1.0) if warning else 0.0
+		if rig.active != arcing:
+			rig.active = arcing
+		ElementalVfx.set_emitters(_elec_vfx.emitters, arcing)
+		ElementalVfx.set_emitters_rate(_elec_vfx.emitters, 1.0, 0.35 if warning else 1.0)
 
 
 func _siphon_payload() -> Dictionary:

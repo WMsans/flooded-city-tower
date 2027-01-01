@@ -1,31 +1,7 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="PackedScene" path="res://game/world/toys/assets/6v_battery.glb" id="1_model"]
 [ext_resource type="Script" path="res://game/world/toys/spark_box_toy.gd" id="2_script"]
-
-[sub_resource type="ParticleProcessMaterial" id="arc_process"]
-emission_shape = 1
-emission_sphere_radius = 0.26
-direction = Vector3(0, 1, 0)
-spread = 70.0
-initial_velocity_min = 0.4
-initial_velocity_max = 1.6
-gravity = Vector3(0, 0, 0)
-scale_min = 0.5
-scale_max = 1.2
-
-[sub_resource type="StandardMaterial3D" id="arc_mat"]
-transparency = 1
-shading_mode = 0
-specular_mode = 2
-albedo_color = Color(0.72, 0.88, 1, 0.95)
-roughness = 0.8
-billboard_mode = 1
-billboard_keep_scale = true
-
-[sub_resource type="QuadMesh" id="arc_quad"]
-material = SubResource("arc_mat")
-size = Vector2(0.06, 0.06)
 
 [sub_resource type="BoxShape3D" id="body_shape"]
 size = Vector3(0.62, 0.72, 0.46)
@@ -40,6 +16,7 @@ center_of_mass_mode = 1
 center_of_mass = Vector3(0, 0.18, 0)
 script = ExtResource("2_script")
 toy_mass = 14.0
+vfx_lift = 0.55
 buoyant = false
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
@@ -52,16 +29,6 @@ shape = SubResource("body_shape")
 transform = Transform3D(19, 0, 0, 0, 19, 0, 0, 0, 19, 0, 0, 0)
 
 [node name="Vfx" type="Node3D" parent="."]
-
-[node name="ElectricArc" type="GPUParticles3D" parent="Vfx"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
-amount = 14
-lifetime = 0.22
-explosiveness = 0.8
-randomness = 0.8
-visibility_range_end = 70.0
-process_material = SubResource("arc_process")
-draw_pass_1 = SubResource("arc_quad")
 
 [node name="SiphonArea" type="Area3D" parent="."]
 collision_layer = 16

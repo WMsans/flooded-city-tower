@@ -1,31 +1,7 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="PackedScene" path="res://game/world/toys/assets/ice_piece.glb" id="1_model"]
 [ext_resource type="Script" path="res://game/world/toys/ice_core_toy.gd" id="2_script"]
-
-[sub_resource type="ParticleProcessMaterial" id="mist_process"]
-emission_shape = 1
-emission_sphere_radius = 0.5
-direction = Vector3(0, 1, 0)
-spread = 38.0
-initial_velocity_min = 0.08
-initial_velocity_max = 0.28
-gravity = Vector3(0, 0.06, 0)
-scale_min = 1.1
-scale_max = 2.6
-
-[sub_resource type="StandardMaterial3D" id="mist_mat"]
-transparency = 1
-shading_mode = 0
-specular_mode = 2
-albedo_color = Color(0.76, 0.94, 1, 0.52)
-roughness = 0.8
-billboard_mode = 1
-billboard_keep_scale = true
-
-[sub_resource type="QuadMesh" id="mist_quad"]
-material = SubResource("mist_mat")
-size = Vector2(0.22, 0.22)
 
 [sub_resource type="BoxShape3D" id="body_shape"]
 size = Vector3(0.92, 1.22, 0.64)
@@ -51,6 +27,7 @@ shatter_on_impact = false
 sea_ice_on_submerge = false
 frost_burst_radius = 3.0
 frost_burst_cooldown = 1.5
+vfx_scale = 1.3
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.61, 0)
@@ -62,14 +39,6 @@ shape = SubResource("body_shape")
 transform = Transform3D(0.55, 0, 0, 0, 0.55, 0, 0, 0, 0.55, -0.02, 0.008, -0.02)
 
 [node name="Vfx" type="Node3D" parent="."]
-
-[node name="ColdMist" type="GPUParticles3D" parent="Vfx"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
-amount = 26
-lifetime = 2.1
-visibility_range_end = 70.0
-process_material = SubResource("mist_process")
-draw_pass_1 = SubResource("mist_quad")
 
 [node name="SiphonArea" type="Area3D" parent="."]
 collision_layer = 16

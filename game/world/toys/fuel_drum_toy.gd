@@ -15,7 +15,7 @@ var _prox_clock := 0.0
 var _base_visual_scale := Vector3.ONE
 var _pulse_mats: Array[StandardMaterial3D] = []
 
-@onready var fuse_sparks: GPUParticles3D = get_node_or_null(^"Vfx/FuseSparks") as GPUParticles3D
+var _drum_vfx := {}
 
 
 func _init() -> void:
@@ -42,8 +42,7 @@ func ignite(fuse_seconds: float) -> void:
 	_fusing = true
 	_fuse_left = maxf(fuse_seconds, 0.0)
 	_fuse_total = maxf(fuse_seconds, 0.1)
-	if fuse_sparks != null:
-		fuse_sparks.emitting = true
+	_sync_vfx_state()
 	_collect_pulse_mats()
 
 
@@ -53,8 +52,17 @@ func _apply_mode() -> void:
 		remove_from_group(GROUP)
 	else:
 		add_to_group(GROUP)
-	if fuse_sparks != null:
-		fuse_sparks.emitting = _fusing and not proxy_mode and not depleted
+	_sync_vfx_state()
+
+
+func _sync_vfx_state() -> void:
+	if not is_vfx_live() or vfx_root == null:
+		return
+	if _drum_vfx.is_empty():
+		_drum_vfx = ElementalVfx.attach_oil_drum_vfx(vfx_root)
+	ElementalVfx.set_emitters(_drum_vfx.emitters, true)
+	ElementalVfx.set_emitters(_drum_vfx.fuse_emitters, _fusing)
+	(_drum_vfx.fuse_light as OmniLight3D).visible = _fusing
 
 
 func _deplete() -> void:
@@ -80,8 +88,9 @@ func _on_shot(_mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _spla
 func _defuse() -> void:
 	_fusing = false
 	_fuse_left = 0.0
-	if fuse_sparks != null:
-		fuse_sparks.emitting = false
+	_sync_vfx_state()
+	if not _drum_vfx.is_empty():
+		ElementalVfx.set_emitters_rate(_drum_vfx.fuse_emitters, 1.0)
 	if visual_root != null:
 		visual_root.scale = _base_visual_scale
 	for mat in _pulse_mats:
@@ -103,6 +112,9 @@ func _tick_live(dt: float) -> void:
 			mat.emission_enabled = true
 			mat.emission = Color(1.0, 0.52, 0.12)
 			mat.emission_energy_multiplier = 0.6 + 2.2 * progress * (0.4 + 0.6 * pulse)
+		if not _drum_vfx.is_empty():
+			ElementalVfx.set_emitters_rate(_drum_vfx.fuse_emitters, 1.0 + progress)
+			(_drum_vfx.fuse_light as OmniLight3D).light_energy = 1.2 + 2.4 * progress * (0.6 + 0.4 * pulse)
 		if _fuse_left <= 0.0:
 			_detonate()
 		return

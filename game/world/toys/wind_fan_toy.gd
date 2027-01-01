@@ -18,6 +18,8 @@ var _collar_mesh: MeshInstance3D
 var _ring_mat: StandardMaterial3D
 var _carry_timer := 0.0
 var _rig_built := false
+var _wind_vfx := {}
+var _carry_kind: StringName = &""
 
 
 func _init() -> void:
@@ -168,6 +170,18 @@ func _apply_mode() -> void:
 		_update_carry_visual({})
 	else:
 		wind_cone.blowing = not is_held()
+	if is_vfx_live() and _wind_vfx.is_empty() and vfx_root != null:
+		_wind_vfx = ElementalVfx.attach_wind_fan_vfx(vfx_root, Vector3(0.0, SHROUD_SIZE.y * 0.52, MOUTH_Z))
+	_sync_vfx_state()
+
+
+func _sync_vfx_state() -> void:
+	if _wind_vfx.is_empty() or wind_cone == null:
+		return
+	var blowing_live := wind_cone.blowing and is_vfx_live()
+	ElementalVfx.set_emitters([_wind_vfx.airflow], blowing_live)
+	for kind: StringName in _wind_vfx.carry:
+		ElementalVfx.set_emitters(_wind_vfx.carry[kind], blowing_live and kind == _carry_kind)
 
 
 func _deplete() -> void:
@@ -206,34 +220,39 @@ func _tick_live(dt: float) -> void:
 	wind_cone.blowing = not proxy_mode and not depleted and not is_held()
 	if wind_cone.blowing and _blades != null:
 		_blades.rotate_z(dt * BLADE_SPIN_RATE)
+	_sync_vfx_state()
 
 
 func _update_carry_visual(loaded: Dictionary) -> void:
+	var temp := float(loaded.get("temperature", 20.0))
+	var col := Color(0.55, 0.80, 1.0)
+	_carry_kind = &""
+	if loaded.is_empty():
+		pass
+	elif temp >= 200.0 or float(loaded.get("fire_strength", 0.0)) >= 0.3:
+		_carry_kind = &"fire"
+		col = Color(1.0, 0.42, 0.08)
+	elif float(loaded.get("frost", 0.0)) > 0.3 or temp <= 0.0:
+		_carry_kind = &"frost"
+		col = Color(0.45, 0.88, 1.0)
+	elif float(loaded.get("charge", 0.0)) >= 0.3:
+		_carry_kind = &"charge"
+		col = Color(0.25, 0.95, 1.0)
+	elif float(loaded.get("oil", 0.0)) >= 0.2:
+		_carry_kind = &"oil"
+		col = Color(0.72, 0.48, 0.14)
+	elif float(loaded.get("wetness", 0.0)) >= 0.5:
+		_carry_kind = &"water"
+		col = Color(0.28, 0.65, 1.0)
+	if not _wind_vfx.is_empty():
+		ElementalVfx.tint_airflow(_wind_vfx.airflow, Color.WHITE if loaded.is_empty() else col.lerp(Color.WHITE, 0.55))
+		_sync_vfx_state()
 	if _ring_mat == null:
 		return
-	if loaded.is_empty():
-		_ring_mat.emission_enabled = false
-		return
-	var temp := float(loaded.get("temperature", 20.0))
-	var fire := float(loaded.get("fire_strength", 0.0))
-	var frost := float(loaded.get("frost", 0.0))
-	var oil := float(loaded.get("oil", 0.0))
-	var charge := float(loaded.get("charge", 0.0))
-	var wetness := float(loaded.get("wetness", 0.0))
-	var col := Color(0.55, 0.80, 1.0)
-	if temp >= 200.0 or fire >= 0.3:
-		col = Color(1.0, 0.42, 0.08)
-	elif frost > 0.3 or temp <= 0.0:
-		col = Color(0.45, 0.88, 1.0)
-	elif charge >= 0.3:
-		col = Color(0.25, 0.95, 1.0)
-	elif oil >= 0.2:
-		col = Color(0.72, 0.48, 0.14)
-	elif wetness >= 0.5:
-		col = Color(0.28, 0.65, 1.0)
-	_ring_mat.emission_enabled = true
-	_ring_mat.emission = col
-	_ring_mat.emission_energy_multiplier = 1.8
+	_ring_mat.emission_enabled = not loaded.is_empty()
+	if not loaded.is_empty():
+		_ring_mat.emission = col
+		_ring_mat.emission_energy_multiplier = 1.8
 
 
 static func _make_box(size: Vector3, mat: Material) -> MeshInstance3D:

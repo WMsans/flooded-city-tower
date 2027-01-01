@@ -138,7 +138,7 @@ Static factory + resource cache (keyed by preset `StringName`) that owns:
 - `wisp_noise_a.png` / `wisp_noise_b.png` — secondary wispy noise erosion
 - `smoke_curl_normal.png` — UV curl warping for mist/steam & lava/oil surface flow
 - `lightning_trail.png` — jagged ribbon texture for `ElectricArcRig`
-- `wind_wisp.png` — velocity-aligned airflow streaks for `WindFanToy` & `SteamLeakHazard` inner jet
+- `wind_wisp.png` — no longer used here (fan airflow comes from the Vefects addon; the steam jet uses `steam_streak.png`)
 - `snow_soft.png` — soft falling frost mote fallback / secondary frost shimmer
 - `dust_mote.png` — soft glowing spore / dust / ember glow base
 
@@ -215,7 +215,7 @@ During implementation, the builder will generate labeled contact sheets for each
 
 | Prop | Visual & VFX Composition | Live State Transitions |
 |---|---|---|
-| **`WindFanToy`** (`wind_fan_toy.gd`) | Build under `vfx_root` at the exhaust mouth `(0, SHROUD_SIZE.y * 0.52, MOUTH_Z)`, oriented along local `-Z` (`FAN_LENGTH = 12.0 m`, `FAN_ANGLE = 22.0°`):<br>• **Airflow Streaks:** Continuous velocity-aligned translucent pale air streaks (`wind_wisp.png`, `elemental_sprite_mix.gdshader`, `velocity_align = 1.0`, `particle_flag_align_y = true`) streaming along `-Z` out to `~10–12 m` with `22°` cone spread.<br>• **Carried-Element Stream (5 lightweight presets or tinted dual emitters, off when `carry` empty):** Streams matching elemental particles down the 12 m cone whenever `wind_cone.carry` is loaded:<br>&nbsp;&nbsp;– **Fire:** blazing `flame_tongue.png` + `ember_spark.png` stream.<br>&nbsp;&nbsp;– **Frost:** billowing icy `soft_mist.gdshader` + `snowflake_crystal.png` stream.<br>&nbsp;&nbsp;– **Charge:** crackling cyan `electric_zap.png` stream.<br>&nbsp;&nbsp;– **Oil:** murky dark `oil_droplet.png` + dark mist stream.<br>&nbsp;&nbsp;– **Water:** bright cool `oil_droplet.png` spray + pale mist stream. | • Blowing (`not proxy_mode and not depleted and not is_held()`): airflow streaks active.<br>• Held/proxied/depleted: all emitters off.<br>• `wind_cone.carry` set: activate matching carried-element stream for `CARRY_DURATION` (2.5 s) and tint airflow subtly; turn off cleanly when `_carry_timer` expires. |
+| **`WindFanToy`** (`wind_fan_toy.gd`) | Build under `vfx_root` at the exhaust mouth `(0, SHROUD_SIZE.y * 0.52, MOUTH_Z)`, oriented along local `-Z` (`FAN_LENGTH = 12.0 m`, `FAN_ANGLE = 22.0°`):<br>• **Airflow Streaks (User-Decided):** The existing Vefects Wind VFX addon (`VFX_Wind_Flows_02_Fast.tscn`, as used by the weather wind), shrunk to the fan and streaming along `-Z` out to `~10–12 m`.<br>• **Carried-Element Stream (5 lightweight presets or tinted dual emitters, off when `carry` empty):** Streams matching elemental particles down the 12 m cone whenever `wind_cone.carry` is loaded:<br>&nbsp;&nbsp;– **Fire:** blazing `flame_tongue.png` + `ember_spark.png` stream.<br>&nbsp;&nbsp;– **Frost:** billowing icy `soft_mist.gdshader` + `snowflake_crystal.png` stream.<br>&nbsp;&nbsp;– **Charge:** crackling cyan `electric_zap.png` stream.<br>&nbsp;&nbsp;– **Oil:** murky dark `oil_droplet.png` + dark mist stream.<br>&nbsp;&nbsp;– **Water:** bright cool `oil_droplet.png` spray + pale mist stream. | • Blowing (`not proxy_mode and not depleted and not is_held()`): airflow streaks active.<br>• Held/proxied/depleted: all emitters off.<br>• `wind_cone.carry` set: activate matching carried-element stream for `CARRY_DURATION` (2.5 s) and tint airflow subtly; turn off cleanly when `_carry_timer` expires. |
 
 ---
 

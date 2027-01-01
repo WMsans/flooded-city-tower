@@ -9,15 +9,14 @@ const PROX_EVERY := 0.5 ## seconds between 2 Hz charged-floor checks
 var _charge_left := 0.0
 var _prox_clock := 0.0
 
-@onready var charged_sparks: GPUParticles3D = get_node_or_null(^"Vfx/ChargedSparks") as GPUParticles3D
+var _elec_vfx := {}
 
 
 func charge(duration := CHARGE_LIFE) -> void:
 	if proxy_mode or depleted:
 		return
 	_charge_left = maxf(_charge_left, duration)
-	if charged_sparks != null:
-		charged_sparks.emitting = _charge_left > 0.0
+	_sync_vfx_state()
 
 
 func is_charged() -> bool:
@@ -30,8 +29,20 @@ func _apply_mode() -> void:
 		remove_from_group(GROUP)
 	else:
 		add_to_group(GROUP)
-	if charged_sparks != null:
-		charged_sparks.emitting = is_charged()
+	_sync_vfx_state()
+
+
+func _sync_vfx_state() -> void:
+	if not is_vfx_live() or vfx_root == null:
+		return
+	if _elec_vfx.is_empty():
+		_elec_vfx = ElementalVfx.attach_electric_cluster(vfx_root, {"mode": ElectricArcRig.Mode.LOCAL_TERMINAL,
+			"origin": Vector3(0.0, 0.28, 0.0), "scale": 1.15, "spark_radius": 0.52, "spark_amount": 18,
+			"pool_size": 2})
+	var rig: ElectricArcRig = _elec_vfx.arc_rig
+	if rig.active != is_charged():
+		rig.active = is_charged()
+	ElementalVfx.set_emitters(_elec_vfx.emitters, is_charged())
 
 
 func _deplete() -> void:
@@ -46,8 +57,7 @@ func _on_shot(_mat: int, st: Dictionary, _hit_pos: Vector3, _vel: Vector3, _spla
 
 func _tick_live(dt: float) -> void:
 	_charge_left = maxf(_charge_left - dt, 0.0)
-	if charged_sparks != null:
-		charged_sparks.emitting = _charge_left > 0.0
+	_sync_vfx_state()
 	if not _world_ready():
 		return
 	_prox_clock -= dt

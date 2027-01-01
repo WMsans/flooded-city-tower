@@ -1,55 +1,7 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="PackedScene" path="res://game/world/toys/assets/barel.glb" id="1_model"]
 [ext_resource type="Script" path="res://game/world/toys/fuel_drum_toy.gd" id="2_script"]
-
-[sub_resource type="ParticleProcessMaterial" id="oil_process"]
-emission_shape = 1
-emission_sphere_radius = 0.32
-direction = Vector3(0, 1, 0)
-spread = 30.0
-initial_velocity_min = 0.08
-initial_velocity_max = 0.3
-gravity = Vector3(0, 0.1, 0)
-scale_min = 1.0
-scale_max = 2.2
-
-[sub_resource type="StandardMaterial3D" id="oil_mat"]
-transparency = 1
-shading_mode = 0
-specular_mode = 2
-albedo_color = Color(0.24, 0.2, 0.13, 0.55)
-roughness = 0.8
-billboard_mode = 1
-billboard_keep_scale = true
-
-[sub_resource type="QuadMesh" id="oil_quad"]
-material = SubResource("oil_mat")
-size = Vector2(0.16, 0.16)
-
-[sub_resource type="ParticleProcessMaterial" id="fuse_process"]
-emission_shape = 1
-emission_sphere_radius = 0.16
-direction = Vector3(0, 1, 0)
-spread = 70.0
-initial_velocity_min = 1.4
-initial_velocity_max = 3.6
-gravity = Vector3(0, -4.5, 0)
-scale_min = 0.6
-scale_max = 1.4
-
-[sub_resource type="StandardMaterial3D" id="fuse_mat"]
-transparency = 1
-shading_mode = 0
-specular_mode = 2
-albedo_color = Color(1, 0.78, 0.35, 0.95)
-roughness = 0.8
-billboard_mode = 1
-billboard_keep_scale = true
-
-[sub_resource type="QuadMesh" id="fuse_quad"]
-material = SubResource("fuse_mat")
-size = Vector2(0.09, 0.09)
 
 [sub_resource type="CylinderShape3D" id="body_shape"]
 height = 0.92
@@ -76,25 +28,6 @@ shape = SubResource("body_shape")
 transform = Transform3D(1.15, 0, 0, 0, 1.15, 0, 0, 0, 1.15, 0, 0, 0)
 
 [node name="Vfx" type="Node3D" parent="."]
-
-[node name="OilVapor" type="GPUParticles3D" parent="Vfx"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 0)
-amount = 16
-lifetime = 2.2
-visibility_range_end = 70.0
-process_material = SubResource("oil_process")
-draw_pass_1 = SubResource("oil_quad")
-
-[node name="FuseSparks" type="GPUParticles3D" parent="Vfx"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.92, 0)
-emitting = false
-amount = 28
-lifetime = 0.35
-explosiveness = 0.25
-randomness = 0.6
-visibility_range_end = 70.0
-process_material = SubResource("fuse_process")
-draw_pass_1 = SubResource("fuse_quad")
 
 [node name="SiphonArea" type="Area3D" parent="."]
 collision_layer = 16
