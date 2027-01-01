@@ -178,6 +178,8 @@ func _test_thorn_vines() -> void:
 	await _step(12)
 	_check(p.health < Player.MAX_HEALTH,
 		"ThornVinesHazard contact must hurt player (health=%.1f)" % p.health)
+	_check(p.wounds.of(Wounds.POISON) > 0.0 and is_zero_approx(p.wounds.of(Wounds.FALL)),
+		"ThornVinesHazard must deal POISON, not plain damage")
 	_check(p.state != Player.CLIMB and p.climb._wall == null,
 		"ThornVinesHazard contact must detach climb (state=%d wall=%s)" % [p.state, str(p.climb._wall)])
 
@@ -223,6 +225,8 @@ func _test_lava_pool() -> void:
 	await _step(25)
 	_check(p.health < Player.MAX_HEALTH,
 		"LavaPoolHazard contact must deal burn Injury (health=%.1f)" % p.health)
+	_check(p.wounds.of(Wounds.BURN) > 0.0 and is_zero_approx(p.wounds.of(Wounds.FALL)),
+		"LavaPoolHazard must deal BURN, not plain damage")
 	_check(p.exposure.heat > 0.0,
 		"LavaPoolHazard must raise exposure.heat (heat=%.3f)" % p.exposure.heat)
 
@@ -259,6 +263,8 @@ func _test_arc_pylon() -> void:
 	await _step(25)
 	_check(p.health < Player.MAX_HEALTH,
 		"ArcPylonHazard must shock uninsulated player (health=%.1f)" % p.health)
+	_check(p.wounds.of(Wounds.SHOCK) > 0.0 and is_zero_approx(p.wounds.of(Wounds.FALL)),
+		"ArcPylonHazard must deal SHOCK, not plain damage")
 	_check(p.global_position.x > start_x + 0.1 or p.velocity.x > 0.5,
 		"ArcPylonHazard must knock back uninsulated player (dx=%.2f vx=%.2f)" % [
 			p.global_position.x - start_x, p.velocity.x])
@@ -290,6 +296,8 @@ func _test_cryo_vent() -> void:
 	await _step(25)
 	_check(p.exposure.cold > 0.0 and p.health < Player.MAX_HEALTH,
 		"CryoVentHazard must chill & hurt player (cold=%.3f health=%.1f)" % [p.exposure.cold, p.health])
+	_check(p.wounds.of(Wounds.FROST) > 0.0 and is_zero_approx(p.wounds.of(Wounds.FALL)),
+		"CryoVentHazard must deal FROST, not plain damage")
 
 	# Spray/build solid voxels directly in front of nozzle to plug it.
 	_city.world.build_sphere(base + Vector3(0.0, 0.55, 0.0), 0.75, Mat.CONCRETE)
@@ -300,7 +308,7 @@ func _test_cryo_vent() -> void:
 	var hp_after_plug := p.health
 	var cold_after_plug := p.exposure.cold
 	await _step(35)
-	_check(is_equal_approx(p.health, hp_after_plug) and p.exposure.cold <= cold_after_plug + 0.001,
+	_check(p.health >= hp_after_plug - 0.001 and p.exposure.cold <= cold_after_plug + 0.001,
 		"Plugged CryoVentHazard must stop harming/chilling player (hp %.1f->%.1f cold %.3f->%.3f)" % [
 			hp_after_plug, p.health, cold_after_plug, p.exposure.cold])
 	vent.free()
@@ -399,6 +407,8 @@ func _test_blazing_brazier_hold_safety() -> void:
 	await _step(30)
 	_check(p.health < Player.MAX_HEALTH,
 		"Review Focus #5: unheld lit BlazingBrazier must hurt player on contact (health=%.1f)" % p.health)
+	_check(p.wounds.of(Wounds.BURN) > 0.0 and is_zero_approx(p.wounds.of(Wounds.FALL)),
+		"BlazingBrazier must deal BURN, not plain damage")
 
 	# Holding the lit BlazingBrazier via begin_hold() deals 0 self-damage.
 	p.health = Player.MAX_HEALTH

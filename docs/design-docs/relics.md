@@ -58,7 +58,7 @@ To keep 60 fps on M1 hardware even at 15+ stacks while letting HUD numbers still
 
 | # | Relic ID | Title | One-Line Blurb | Effect & Stacking (`n` = stacks) | Curve | Key Hook(s) |
 |---:|---|---|---|---|---|---|
-| 0 | `bloody_burn` | **Bloody Burn** | *Restores 10 HP every minute.* | Starter Pier relic only. While injured, restores `+10 HP` every `60 s` (`HEAL_AMOUNT * stacks`) toward **Injury only**—never clears active Frost or Scorch exposure; timer resets at full HP or `DEAD`. Distinct ember-crimson color; `weight() = 0.0` (never randomly dealt). | Fixed | `on_tick` |
+| 0 | `bloody_burn` | **Bloody Burn** | *Restores 10 HP every minute.* | Starter Pier relic only. While wounded, restores `+10 HP` every `60 s` (`HEAL_AMOUNT * stacks`): fall damage first, then the largest other wound. Never mends flood wounds or clears weather Frost or Scorch; timer resets when nothing it can mend is left or `DEAD`. Distinct ember-crimson color; `weight() = 0.0` (never randomly dealt). | Fixed | `on_tick` |
 
 ### 4.1 Common Tier — White (11 Relics)
 *Core excavation, tank scale, build cadence, and foundational traversal bridges.*

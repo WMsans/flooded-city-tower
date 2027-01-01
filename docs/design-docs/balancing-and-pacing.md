@@ -62,10 +62,22 @@ Sprayed construction, chemistry/launch, and reading free terrain jump routes are
 
 ### 3.1 Health & Recovery Rules (*PEAK* Compounding Bar)
 * **Max Health:** `100 HP`.
-* **One Compounding Bar:** Remaining health is `effective_health = max(0, health - (cold + heat) * 100)`. Permanent **Injury** (`MAX_HEALTH - health`) locks in from the right until Dawn; Cold Snap **Frost** (`cold * 100`) and Heatwave **Scorch** (`heat * 100`) creep directly in from the right, each eating one-for-one into effective health. The player dies/downs when `Injury + Frost + Scorch >= 100` — whether a hit lands on existing Frost/Scorch or creeping exposure lands on existing Injury.
+* **One Compounding Bar:** Every hit stays on the bar as what caused it (`game/player/wounds.gd`), from the right, beside the weather's **Frost** (`cold * 100`) and **Scorch** (`heat * 100`). Remaining health is `effective_health = max(0, 100 - all wounds - (cold + heat) * 100)`; at `0` the player dies/downs, whatever mix got there.
+
+| Wound | Causes | Fades at (HP/s) |
+|---|---|---|
+| **Fall** | landings only | never |
+| **Burn** | on fire, lava, brazier, steam leak, scalding water, explosions | `1`; `5` while wet; `3` near ice or cold |
+| **Frost** | cryo vent | `1`; `5` near fire |
+| **Flood** | swimming in harmful night water | `1`; nothing helps |
+| **Shock** | lightning, pylon, grate, spark box, charged body | `1`; `5` standing on rubber |
+| **Poison** | thorn vines | `1` |
+| **Bruise** | storm debris | `1` |
+
+* **Fade Delay:** each type starts to fade `3.0 s` after its own last hit.
 * **Immediate Counterplay:** Fire within `6 m` drains Frost (full meter in `3.0 s`); cooling, wet footing, or moving drains Scorch (full meter in `4.0 s`). Exposure no longer waits a hidden two-stage timer or ticks a separate `5 HP/s` once full.
-* **Zero Passive Regen (Except `Bloody Burn`):** Injury **never regenerates** during Day or Night by default. The single **Starter Pier** relic **`Bloody Burn`** grants **`+10 HP` every `60 s`** while injured toward **Injury only**—it never clears active Frost or Scorch exposure, so every fall, burn, shock, or storm hit still carries lasting tension through the remainder of the cycle.
-* **Dawn Full Reset:** Reaching **Dawn** restores every living player cleanly to **`100 HP`** and clears all Frost and Scorch (and wakes unrescued downed co-op teammates near the squad at `100 HP` with an empty tank).
+* **Fall Damage Never Regenerates (Except `Bloody Burn`):** The **Starter Pier** relic **`Bloody Burn`** mends **`+10 HP` every `60 s`**: fall damage first, then the largest other wound. It never mends flood wounds or clears weather Frost or Scorch.
+* **Dawn Full Reset:** Reaching **Dawn** restores every living player cleanly to **`100 HP`** and clears every wound, Frost and Scorch (and wakes unrescued downed co-op teammates near the squad at `100 HP` with an empty tank).
 * **Solo Mode:** **Strict permadeath** — `effective_health <= 0` immediately ends the run.
 * **Co-op Mode (2–4p):** At `effective_health <= 0`, the player enters **Downed** ragdoll (bobs in water / tumbles on land). Teammates can revive on the spot (**`3.0 s` interact hold** → revives at **`50 HP`**). If all players are simultaneously downed, the run ends immediately.
 
