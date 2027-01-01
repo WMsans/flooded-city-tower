@@ -1,31 +1,7 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="PackedScene" path="res://game/world/toys/assets/pressure_plate.glb" id="1_model"]
 [ext_resource type="Script" path="res://game/world/toys/rubber_bumper_toy.gd" id="2_script"]
-
-[sub_resource type="ParticleProcessMaterial" id="spark_process"]
-emission_shape = 1
-emission_sphere_radius = 0.45
-direction = Vector3(0, 1, 0)
-spread = 65.0
-initial_velocity_min = 0.4
-initial_velocity_max = 1.2
-gravity = Vector3(0, 0, 0)
-scale_min = 0.5
-scale_max = 1.1
-
-[sub_resource type="StandardMaterial3D" id="spark_mat"]
-transparency = 1
-shading_mode = 0
-specular_mode = 2
-albedo_color = Color(0.35, 0.92, 1, 0.95)
-roughness = 0.8
-billboard_mode = 1
-billboard_keep_scale = true
-
-[sub_resource type="QuadMesh" id="spark_quad"]
-material = SubResource("spark_mat")
-size = Vector2(0.07, 0.07)
 
 [sub_resource type="BoxShape3D" id="body_shape"]
 size = Vector3(1.25, 0.32, 1.25)
@@ -54,15 +30,6 @@ shape = SubResource("body_shape")
 transform = Transform3D(2.3, 0, 0, 0, 1.3, 0, 0, 0, 2.3, 0, 0, 0)
 
 [node name="Vfx" type="Node3D" parent="."]
-
-[node name="ChargedSparks" type="GPUParticles3D" parent="Vfx"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
-emitting = false
-amount = 20
-lifetime = 0.45
-visibility_range_end = 70.0
-process_material = SubResource("spark_process")
-draw_pass_1 = SubResource("spark_quad")
 
 [node name="SiphonArea" type="Area3D" parent="."]
 collision_layer = 16

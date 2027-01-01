@@ -21,12 +21,15 @@ const STEEL_MATS: Array[int] = [Mat.STEEL, Mat.RUSTED_STEEL]
 @export var side_probe_len := 0.85
 @export var top_probe_len := 0.6
 @export var water_arc_radius := 2.2
+@export var vfx_scale := 1.0
+@export var vfx_lift := 0.14 ## m the arcs sit above terminal_origin_y
 
 var _prox_clock := 0.0
 var _contact_clock := 0.0
 var _shock_cds := {} ## int player instance_id -> float seconds remaining
 var _water_shock_cd := 0.0
 var _oil_blast_cd := 0.0
+var _elec_vfx := {}
 
 
 func _init() -> void:
@@ -39,6 +42,14 @@ func _apply_mode() -> void:
 		remove_from_group(GROUP)
 	else:
 		add_to_group(GROUP)
+	if not is_vfx_live() or vfx_root == null:
+		return
+	if _elec_vfx.is_empty():
+		_elec_vfx = ElementalVfx.attach_electric_cluster(vfx_root, {"mode": ElectricArcRig.Mode.LOCAL_TERMINAL,
+			"origin": Vector3(0.0, terminal_origin_y + vfx_lift, 0.0), "scale": vfx_scale,
+			"spark_radius": 0.28 * vfx_scale, "spark_amount": 16, "add_light": true, "light_range": 3.5 * vfx_scale})
+	_elec_vfx.arc_rig.active = true
+	ElementalVfx.set_emitters(_elec_vfx.emitters, true)
 
 
 func _deplete() -> void:
