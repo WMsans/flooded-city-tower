@@ -60,7 +60,7 @@ func _on_exploded(center: Vector3, radius: float, _result: Dictionary) -> void:
 
 
 func _apply_to_player(p: Player, center: Vector3, radius: float, reach: float, d: float) -> void:
-	p.hurt(CHIP)
+	p.hurt(CHIP, Wounds.BURN)
 	if p.state == Player.DEAD:
 		return
 	var core := radius * CORE_FRAC

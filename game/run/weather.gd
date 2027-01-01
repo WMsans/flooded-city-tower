@@ -671,7 +671,7 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 			continue
 		var d := _body_distance(p, at)
 		if d <= BOLT_REACH:
-			p.hurt(BOLT * power)
+			p.hurt(BOLT * power, Wounds.SHOCK)
 			if p.state != Player.DEAD and p.is_local and p.camera_feel != null:
 				p.camera_feel.add_trauma(0.55, &"lightning_hit", 1.0)
 				var side := 1.0 if randf() < 0.5 else -1.0
@@ -687,7 +687,7 @@ func _resolve_strike(at: Vector3, hit: Dictionary) -> void:
 
 
 func _shock_pulse_player(p: Player, power: float) -> void:
-	p.hurt(PULSE * power)
+	p.hurt(PULSE * power, Wounds.SHOCK)
 	if p.state != Player.DEAD and p.chem != null:
 		p.chem.add(&"charged", 0.6)
 	if p.state != Player.DEAD and p.is_local and p.camera_feel != null:

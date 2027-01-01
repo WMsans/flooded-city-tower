@@ -230,7 +230,7 @@ func _hit_players(at: Vector3, dir: Vector3) -> void:
 		if _body_distance(p, at) > IMPACT_REACH or _shielded(p, at, dir):
 			continue
 		var strength := weather.intensity() if weather != null else 1.0
-		p.hurt(HIT * strength)
+		p.hurt(HIT * strength, Wounds.BRUISE)
 		if p.state == Player.DEAD:
 			continue
 		var away := Vector3(p.global_position.x - at.x, 0.0, p.global_position.z - at.z)

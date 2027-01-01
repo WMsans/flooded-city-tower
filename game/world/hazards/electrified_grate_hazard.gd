@@ -215,7 +215,7 @@ func _tick_live(dt: float) -> void:
 		p.velocity.x = push_dir.x * SHOCK_KNOCKBACK
 		p.velocity.z = push_dir.z * SHOCK_KNOCKBACK
 		p.velocity.y = maxf(p.velocity.y, 2.5)
-		p.hurt(SHOCK_DAMAGE)
+		p.hurt(SHOCK_DAMAGE, Wounds.SHOCK)
 		if p.chem != null:
 			p.chem.add(&"charged", 1.0)
 

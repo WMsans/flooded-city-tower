@@ -138,7 +138,7 @@ func _tick_live(dt: float) -> void:
 		var radial := (offset - axis * along).length()
 		var cone_r := lerpf(CONE_BASE_RADIUS, CONE_END_RADIUS, clampf(along / CONE_LENGTH, 0.0, 1.0))
 		if radial <= cone_r:
-			p.hurt(FROST_DPS * step)
+			p.hurt(FROST_DPS * step, Wounds.FROST)
 			if p.exposure != null:
 				p.exposure.cold = minf(p.exposure.cold + COLD_RATE * step, 1.0)
 				if p.exposure.has_method(&"hold_cold"):

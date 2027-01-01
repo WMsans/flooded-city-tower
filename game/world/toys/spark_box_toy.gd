@@ -100,7 +100,7 @@ func _tick_live(dt: float) -> void:
 						if int(surf.get("material", -1)) == Mat.RUBBER:
 							continue
 				_shock_cds[pid] = SHOCK_COOLDOWN
-				p.hurt(CONTACT_DAMAGE)
+				p.hurt(CONTACT_DAMAGE, Wounds.SHOCK)
 				var away := p.global_position - global_position
 				away.y = 0.0
 				var dir := away.normalized() if away.length_squared() > 0.0001 else Vector3.RIGHT

@@ -107,7 +107,7 @@ func _tick_live(dt: float) -> void:
 		var delta := p.global_position - global_position
 		var dist_xz := Vector2(delta.x, delta.z).length()
 		if dist_xz < POOL_RADIUS and absf(delta.y) < CONTACT_HEIGHT:
-			p.hurt(CONTACT_DPS * step)
+			p.hurt(CONTACT_DPS * step, Wounds.BURN)
 			if p.chem != null:
 				p.chem.add(&"burning", CONTACT_BURN)
 		if p.exposure != null:

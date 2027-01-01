@@ -41,7 +41,13 @@ const THROW_SPEED := 14.0 ## m/s along camera aim when a held toy is thrown with
 @export var city: CityWorld
 var active := false ## held still while false (the city is not ready)
 var state := WALK
-var health := MAX_HEALTH
+var wounds := Wounds.new() ## what health has been lost, by what caused it
+var health: float: ## what the wounds leave; set directly, what is missing counts as fall damage
+	get:
+		return maxf(MAX_HEALTH - wounds.total(), 0.0)
+	set(value):
+		wounds.clear()
+		wounds.add(Wounds.FALL, MAX_HEALTH - value)
 var peak_y := 0.0 ## highest y since last on floor, wall, or water
 var land_scale: Callable ## (material, falling_speed, built) -> damage multiplier; unbound means 1.0
 var intent := {"move": Vector2.ZERO, "jump": false, "sprint": false, "dive": false, "siphon": false, "spray": false}
@@ -179,12 +185,7 @@ func floor_contact() -> Dictionary:
 	return best
 
 
-## Permanent Injury locked in since Dawn: what health has been lost.
-func injury() -> float:
-	return MAX_HEALTH - health
-
-
-## Health left after Injury, Frost and Scorch compound.
+## Health left after every wound and the weather's Frost and Scorch compound.
 func effective_health() -> float:
 	if exposure == null:
 		return health
@@ -210,11 +211,11 @@ func die() -> void:
 	died.emit(self)
 
 
-## Hurt to nothing is dead, for good.
-func hurt(amount: float) -> void:
+## Hurt to nothing is dead, for good. `type` is the Wounds type of what did it: only falls are Wounds.FALL.
+func hurt(amount: float, type: int) -> void:
 	if state == DEAD or amount <= 0.0:
 		return
-	health = maxf(health - amount, 0.0)
+	wounds.add(type, amount) # uncapped: a cap could round to a sliver of health and survive
 	health_changed.emit(health)
 	if camera_feel != null:
 		if amount >= 2.0:
@@ -226,11 +227,11 @@ func hurt(amount: float) -> void:
 	check_vitality()
 
 
-## Restores Injury only, clamped to MAX_HEALTH, keeping Frost/Scorch exposure intact.
+## Mends wounds (falls first, never flood), keeping the weather's Frost/Scorch exposure intact.
 func heal(amount: float) -> void:
-	if state == DEAD or amount <= 0.0 or health >= MAX_HEALTH:
+	if state == DEAD or amount <= 0.0 or wounds.healable() <= 0.0:
 		return
-	health = minf(health + amount, MAX_HEALTH)
+	wounds.heal(amount)
 	health_changed.emit(health)
 
 
@@ -240,7 +241,7 @@ func heal_full() -> void:
 		return
 	var was_hurt := health < MAX_HEALTH
 	var was_exposed := exposure != null and (exposure.cold > 0.0 or exposure.heat > 0.0)
-	health = MAX_HEALTH
+	wounds.clear()
 	if exposure != null:
 		exposure.clear()
 	health_changed.emit(health)
@@ -278,7 +279,7 @@ func _physics_process(dt: float) -> void:
 		return # burned or shocked just now: nothing left to swim, walk or spray
 	var water_chest := city.flood.depth_at(global_position + Vector3.UP * CHEST) if city and city.flood else -1.0
 	if city and city.flood and city.flood.harmful and water_chest > SWIM_DEPTH:
-		hurt(NIGHT_WATER * dt)
+		hurt(NIGHT_WATER * dt, Wounds.FLOOD)
 		if state == DEAD:
 			return
 	if climb != null and climb.is_mantling():
@@ -364,9 +365,9 @@ func _active_wind() -> Vector3:
 ## What is on the body hurts it: fire, and charge; frost slows it (in _walk).
 func _suffer(dt: float) -> void:
 	if chem.burning > ChemBody.WRITE:
-		hurt(5.0 * dt)
+		hurt(5.0 * dt, Wounds.BURN)
 	if chem.charged > ChemBody.WRITE:
-		hurt(chem.charged * 8.0 * dt)
+		hurt(chem.charged * 8.0 * dt, Wounds.SHOCK)
 
 
 func _wish(speed: float) -> Vector3:
@@ -463,7 +464,7 @@ func _walk(dt: float) -> void:
 					velocity.y = bounce
 			else:
 				var mult := float(land_scale.call(mat, falling, built)) if land_scale.is_valid() else 1.0
-				hurt(float(info.damage) * mult)
+				hurt(float(info.damage) * mult, Wounds.FALL)
 			if drop >= 1.5 and state != DEAD and camera_feel != null:
 				var t := clampf((drop - 1.5) / 10.5, 0.0, 1.0)
 				var cushion := 0.45 if (mat == Mat.FOAM or mat == Mat.RUBBER) else 1.0

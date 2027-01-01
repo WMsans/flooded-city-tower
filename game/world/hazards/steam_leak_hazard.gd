@@ -129,7 +129,7 @@ func _tick_live(dt: float) -> void:
 			continue
 		var wet_safe := p.chem != null and p.chem.wet > 0.4
 		if radial < CORE_RADIUS and not wet_safe:
-			p.hurt(SCALD_DPS * step)
+			p.hurt(SCALD_DPS * step, Wounds.BURN)
 		else:
 			p.release_climb()
 			var cur := p.velocity.dot(axis)

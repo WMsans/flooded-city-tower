@@ -146,7 +146,7 @@ func _on_sprayer_changed() -> void:
 func _update_health_bar() -> void:
 	if _health_bar == null or player == null:
 		return
-	var injury := clampf(player.injury() / Player.MAX_HEALTH, 0.0, 1.0)
+	var injury := clampf(player.wounds.total() / Player.MAX_HEALTH, 0.0, 1.0)
 	var frost := 0.0
 	var scorch := 0.0
 	if player.exposure != null:
@@ -279,7 +279,7 @@ func _update_vignettes(dt: float) -> void:
 		vignette.set_tint(&"night_water", next)
 		if is_zero_approx(next):
 			_night_water_active = false
-	vignette.set_tint(&"hurt", clampf(player.injury() / Player.MAX_HEALTH, 0.0, 1.0))
+	vignette.set_tint(&"hurt", clampf(player.wounds.total() / Player.MAX_HEALTH, 0.0, 1.0))
 	if player.exposure != null:
 		var cold := player.exposure.cold
 		if player.chem != null:

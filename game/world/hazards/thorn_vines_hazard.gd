@@ -219,7 +219,7 @@ func _tick_contacts(step: float) -> void:
 			p.velocity.z = dir.z * KNOCKBACK
 			if p.velocity.y < 2.2:
 				p.velocity.y = 2.2
-		p.hurt(dmg)
+		p.hurt(dmg, Wounds.POISON)
 	_inside_players = current_inside
 
 
