@@ -3275,7 +3275,10 @@ void CityTerrain::place_natural_obstacles() {
 			}
 		}
 
-		// Emit 1-3 ambient POI surface hazard anchors (floor=2, wall=3, overhang=4, bridge_gap=5) per non-anchor POI.
+		// Emit 1-3 ambient POI surface hazard anchors per non-anchor POI.
+		// Top-down ground hits emit slot=2 (floor, +Y). slot=3 (wall) is emitted only when a
+		// horizontal probe finds a real solid face with open air in front. Overhang/bridge_gap
+		// anchors come from stamped primitives with matching geometry.
 		if (!is_anchor) {
 			const int want_haz = 1 + (int)(hash3(poi_idx, 6131, (int)poi.id, seed + 449u) % 3u);
 			const float rx = poi.size.x * 0.5f * 0.8f;
@@ -3293,23 +3296,44 @@ void CityTerrain::place_natural_obstacles() {
 					}
 				}
 				if (gy < 1.5f) continue;
-				const Vec3 cand(to_world_poi(poi, Vec3(lx, gy + 0.04f, lz)));
-				if (is_sol_w(Vec3(cand.x, cand.y + 0.9f, cand.z))) continue;
+				const Vec3 base_cand(to_world_poi(poi, Vec3(lx, gy + 0.04f, lz)));
+				if (is_sol_w(Vec3(base_cand.x, base_cand.y + 0.9f, base_cand.z))) continue;
+
+				uint8_t slot = 2; // floor
+				Vec3 cand = base_cand;
+				Vec3 nrm(0.0f, 1.0f, 0.0f);
+				// Optionally probe for a real steep outward wall face just behind this spot.
+				if (((h >> 8) & 3u) == 1u) {
+					const Vec3 out_dir = norm_h(Vec3(base_cand.x - poi.center.x, 0.0f, base_cand.z - poi.center.z),
+							Vec3(1.0f, 0.0f, 0.0f));
+					const Vec3 probe_in(base_cand.x - out_dir.x * 1.2f, base_cand.y + 1.2f, base_cand.z - out_dir.z * 1.2f);
+					const Vec3 probe_out(base_cand.x + out_dir.x * 0.6f, base_cand.y + 1.2f, base_cand.z + out_dir.z * 0.6f);
+					if (is_sol_w(probe_in) && !is_sol_w(probe_out)) {
+						slot = 3; // wall
+						nrm = out_dir;
+						// Step forward from probe_in to just outside the wall face.
+						float lo_s = -1.2f, hi_s = 0.6f;
+						for (int it = 0; it < 4; it++) {
+							const float mid = 0.5f * (lo_s + hi_s);
+							const Vec3 mp(base_cand.x + out_dir.x * mid, base_cand.y + 1.2f, base_cand.z + out_dir.z * mid);
+							if (is_sol_w(mp)) lo_s = mid;
+							else hi_s = mid;
+						}
+						cand = Vec3(base_cand.x + out_dir.x * (lo_s + 0.05f), base_cand.y + 1.2f,
+								base_cand.z + out_dir.z * (lo_s + 0.05f));
+					}
+				}
+
 				bool too_close = false;
 				for (const CityHazardSite &prev : poi_hazard_sites) {
 					const float dx = cand.x - prev.pos.x, dy = cand.y - prev.pos.y, dz = cand.z - prev.pos.z;
 					if (dx * dx + dy * dy + dz * dz < 16.0f) { too_close = true; break; }
 				}
 				if (too_close) continue;
-				static const uint8_t slots[4] = {2, 3, 4, 5}; // floor, wall, overhang, bridge_gap
-				const uint8_t slot = slots[(h >> 8) & 3u];
 				CityHazardSite hs;
 				hs.id = "poi_" + std::to_string(poi_idx) + "_amb_" + std::to_string(placed_haz);
 				hs.pos = cand;
-				hs.normal = (slot == 4) ? Vec3(0.0f, -1.0f, 0.0f) : Vec3(0.0f, 1.0f, 0.0f);
-				if (slot == 3) {
-					hs.normal = norm_h(Vec3(cand.x - poi.center.x, 0.0f, cand.z - poi.center.z), Vec3(1, 0, 0));
-				}
+				hs.normal = nrm;
 				hs.yaw = poi.yaw;
 				hs.slot = slot;
 				hs.poi_index = poi_idx;
@@ -3502,7 +3526,8 @@ void CityTerrain::place_chests() {
 			case CityPOI::ISLAND:
 			case CityPOI::RUIN_CLUSTER:
 				tier = 1;
-				if (split_h % 3u == 0u) { target_visible = 1; target_buried = 1; }
+				if (poi_idx == anchor_idx) { target_visible = 2; target_buried = 0; }
+				else if (split_h % 3u == 0u) { target_visible = 1; target_buried = 1; }
 				else { target_visible = 2; target_buried = 0; }
 				break;
 			case CityPOI::SHIP:

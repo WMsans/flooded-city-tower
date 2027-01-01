@@ -217,7 +217,7 @@ inline void obs_add_chute_slab(CityPOI &poi, const Vec3 &origin, float yaw,
 	float qw = cy * cp;
 	float qx = cy * sp;
 	float qy = -sy * cp;
-	float qz = -sy * sp;
+	float qz = sy * sp;
 	if (qw < 0.0f) { qw = -qw; qx = -qx; qy = -qy; qz = -qz; }
 	const float vlen = std::sqrt(qx * qx + qy * qy + qz * qz);
 	CityProp pr;
@@ -484,7 +484,7 @@ inline void stamp_obstacle_primitive(
 		}
 		case SLICK_COLLAR_TOWER: {
 			const float H = 11.0f + float(h % 5u); // 11-15 m
-			const uint8_t slick_mat = (h & 2u) ? CITY_ICE : CITY_RUBBER;
+			const uint8_t slick_mat = (h & 2u) ? CITY_ICE : CITY_GLASS;
 			const float cy0 = H * 0.42f, cy1 = H * 0.68f;
 			obs_add_box(poi, pos, yaw, -1.35f, -1.0f, -1.35f, 1.35f, H, 1.35f, CITY_CONCRETE);
 			// Non-overlapping slick collar wrapping mid-shaft so its material strictly wins
