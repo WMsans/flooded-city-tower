@@ -28,6 +28,8 @@ var _base_albedos: Array[Color] = []
 var _aligned_root: Node3D
 var _hit_shape: CollisionShape3D
 var _area_shape: CollisionShape3D
+var _vfx_aligned: Node3D
+var _vfx := {}
 
 
 func _init() -> void:
@@ -67,6 +69,18 @@ func _apply_mode() -> void:
 	elif is_instance_valid(city) and is_instance_valid(city.world):
 		if city.world.exploded.is_connected(_on_exploded):
 			city.world.exploded.disconnect(_on_exploded)
+	if live and _vfx.is_empty():
+		_vfx = ElementalVfx.attach_thorn_vines_vfx(_vfx_aligned)
+	_sync_vfx_state()
+
+
+func _sync_vfx_state() -> void:
+	if _vfx.is_empty():
+		return
+	var live := not proxy_mode and not cleared_flag
+	ElementalVfx.set_emitters([_vfx.spores], live and not ignited and not brittle)
+	ElementalVfx.set_emitters(_vfx.burn_emitters, live and ignited)
+	ElementalVfx.set_emitters(_vfx.brittle_emitters, live and brittle and not ignited)
 
 
 func _build_visuals() -> void:
@@ -76,6 +90,10 @@ func _build_visuals() -> void:
 	_aligned_root.name = &"Aligned"
 	_aligned_root.transform = Transform3D(align, Vector3.ZERO)
 	visual_root.add_child(_aligned_root)
+
+	_vfx_aligned = Node3D.new()
+	_vfx_aligned.name = &"Aligned"
+	vfx_root.add_child(_vfx_aligned)
 
 	var stem_mat := StandardMaterial3D.new()
 	stem_mat.albedo_color = Color(0.24, 0.06, 0.16)
@@ -280,12 +298,14 @@ func _ignite() -> void:
 		return
 	ignited = true
 	_burn_left = BURN_DURATION
+	_sync_vfx_state()
 
 
 func _make_brittle() -> void:
 	if brittle or cleared_flag:
 		return
 	brittle = true
+	_sync_vfx_state()
 	for i in _vine_mats.size():
 		var mat := _vine_mats[i]
 		var base := _base_albedos[i] if i < _base_albedos.size() else mat.albedo_color
@@ -320,6 +340,8 @@ func _apply_surface_alignment() -> void:
 	var xform := Transform3D(align, align * Vector3(0.0, EXTENTS.y * 0.5, 0.0))
 	if _aligned_root != null:
 		_aligned_root.transform = Transform3D(align, Vector3.ZERO)
+	if _vfx_aligned != null:
+		_vfx_aligned.transform = Transform3D(align, Vector3.ZERO)
 	if _hit_shape != null:
 		_hit_shape.transform = xform
 	if _area_shape != null:
