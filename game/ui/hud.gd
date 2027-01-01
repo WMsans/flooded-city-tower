@@ -9,6 +9,7 @@ const TOAST_FADE := 0.25 ## seconds the pickup toast fades out
 const LOW_HEALTH := 25.0 ## effective HP threshold below which the HealthBar turns low-health red
 const SIPHON_BEAT_CD := 0.25 ## seconds between siphon feedback beats
 const SPRAY_BEAT_CD := 0.25 ## seconds between spray feedback beats
+const SHOCK_EDGE := 0.2 ## most a lingering shock wound tints the screen edge: that tint flickers fast
 const HURT_BEAT_CD := 0.28 ## seconds between hurt feedback beats
 
 const RELIC_CHIP_SCENE := preload("res://game/ui/relic_chip.tscn")
@@ -146,19 +147,12 @@ func _on_sprayer_changed() -> void:
 func _update_health_bar() -> void:
 	if _health_bar == null or player == null:
 		return
-	var injury := clampf(player.wounds.total() / Player.MAX_HEALTH, 0.0, 1.0)
-	var frost := 0.0
-	var scorch := 0.0
-	if player.exposure != null:
-		frost = clampf(player.exposure.cold, 0.0, 1.0)
-		scorch = clampf(player.exposure.heat, 0.0, 1.0)
+	var segments: Array[Dictionary] = [{"id": &"alive", "side": &"left"}]
 	var room := 1.0
-	injury = minf(injury, room)
-	room -= injury
-	frost = minf(frost, room)
-	room -= frost
-	scorch = minf(scorch, room)
-	room -= scorch
+	for lost: Array in _losses():
+		var fraction := clampf(float(lost[1]), 0.0, room)
+		room -= fraction
+		segments.append({"id": lost[0], "fraction": fraction, "color": lost[2], "side": &"right", "icon": lost[3]})
 	var alive := maxf(room, 0.0)
 	var low := player.effective_health() < LOW_HEALTH
 	var alive_color := UiTheme.HEALTH_OK_TOP
@@ -166,16 +160,36 @@ func _update_health_bar() -> void:
 		# 50 ms buckets limit updates while keeping the low-health red visibly pulsing.
 		var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec() / 50) * 0.5)
 		alive_color = UiTheme.HEALTH_LOW_TOP.lerp(UiTheme.HEALTH_LOW_BOT, pulse)
-	var key := PackedInt64Array([alive_color.to_rgba32(), int(round(alive * 10000.0)), int(round(injury * 10000.0)), int(round(frost * 10000.0)), int(round(scorch * 10000.0))])
+	segments[0]["fraction"] = alive
+	segments[0]["color"] = alive_color
+	var key := PackedInt64Array([alive_color.to_rgba32()])
+	for seg in segments:
+		key.append(int(round(float(seg["fraction"]) * 10000.0)))
 	if key == _health_key:
 		return
 	_health_key = key
-	_health_bar.set_segments([
-		{"id": &"alive", "fraction": alive, "color": alive_color, "side": &"left"},
-		{"id": &"injury", "fraction": injury, "color": UiTheme.INJURY_A, "side": &"right", "icon": &"injury"},
-		{"id": &"frost", "fraction": frost, "color": UiTheme.FROST_TOP, "side": &"right", "icon": &"frost"},
-		{"id": &"scorch", "fraction": scorch, "color": UiTheme.SCORCH_TOP, "side": &"right", "icon": &"scorch"},
-	])
+	_health_bar.set_segments(segments)
+
+
+## What eats into the health bar, in order: [segment id, fraction of the bar, color, icon].
+func _losses() -> Array[Array]:
+	var cold := player.exposure.cold if player.exposure != null else 0.0
+	var heat := player.exposure.heat if player.exposure != null else 0.0
+	return [
+		[&"injury", _wound(Wounds.FALL), UiTheme.INJURY_A, &"injury"],
+		[&"bruise", _wound(Wounds.BRUISE), UiTheme.BRUISE, &"bruise"],
+		[&"poison", _wound(Wounds.POISON), UiTheme.POISON, &"poison"],
+		[&"burn", _wound(Wounds.BURN), UiTheme.BURN, &"fire"],
+		[&"scorch", heat, UiTheme.SCORCH_TOP, &"scorch"],
+		[&"frost", _wound(Wounds.FROST) + cold, UiTheme.FROST_TOP, &"frost"],
+		[&"flood", _wound(Wounds.FLOOD), UiTheme.FLOOD, &"flood"],
+		[&"shock", _wound(Wounds.SHOCK), UiTheme.SHOCK, &"charge"],
+	]
+
+
+## A wound type as a fraction of full health.
+func _wound(type: int) -> float:
+	return clampf(player.wounds.of(type) / Player.MAX_HEALTH, 0.0, 1.0)
 
 
 func _update_storage() -> void:
@@ -275,20 +289,20 @@ func _update_vignettes(dt: float) -> void:
 		vignette.set_tint(&"night_water", 0.75)
 		_night_water_active = true
 	elif _night_water_active:
-		var next := move_toward(vignette.get_tint(&"night_water"), 0.0, 4.0 * dt)
+		var next := move_toward(vignette.get_tint(&"night_water"), _wound(Wounds.FLOOD), 4.0 * dt)
 		vignette.set_tint(&"night_water", next)
 		if is_zero_approx(next):
 			_night_water_active = false
-	vignette.set_tint(&"hurt", clampf(player.wounds.total() / Player.MAX_HEALTH, 0.0, 1.0))
+	vignette.set_tint(&"hurt", _wound(Wounds.FALL) + _wound(Wounds.POISON) + _wound(Wounds.BRUISE))
 	if player.exposure != null:
-		var cold := player.exposure.cold
+		var cold := maxf(player.exposure.cold, _wound(Wounds.FROST))
 		if player.chem != null:
 			cold = maxf(cold, player.chem.frozen)
 		vignette.set_tint(&"cold", pow(clampf(cold, 0.0, 1.0), 0.7))
 		vignette.set_tint(&"heat", pow(clampf(player.exposure.heat, 0.0, 1.0), 0.7))
 	if player.chem != null:
-		_fire_active = _sync_chem_tint(&"fire", player.chem.burning, _fire_active)
-		_shock_active = _sync_chem_tint(&"shock", player.chem.charged, _shock_active)
+		_fire_active = _sync_chem_tint(&"fire", maxf(player.chem.burning, _wound(Wounds.BURN)), _fire_active)
+		_shock_active = _sync_chem_tint(&"shock", maxf(player.chem.charged, minf(_wound(Wounds.SHOCK), SHOCK_EDGE)), _shock_active)
 
 
 func _sync_chem_tint(kind: StringName, value: float, was_active: bool) -> bool:

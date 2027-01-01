@@ -33,8 +33,13 @@ const INJURY_A := Color("#e03642")
 const INJURY_B := INJURY_A
 const FROST_TOP := CYAN
 const FROST_BOT := CYAN
-const SCORCH_TOP := ORANGE
-const SCORCH_BOT := ORANGE
+const SCORCH_TOP := Color("#ff9a1f")
+const SCORCH_BOT := SCORCH_TOP
+const BURN := ORANGE
+const FLOOD := Color("#1f4fd8")
+const SHOCK := Color("#ffe03a")
+const POISON := Color("#9b4fd0")
+const BRUISE := Color("#7d7591")
 
 const CHEM_COLORS := {
 	&"fire": Color("#ff5400"),
@@ -51,6 +56,7 @@ const MAT_COLORS := Mat.COLORS
 
 const _ICON_KINDS: Array[StringName] = [
 	&"injury", &"frost", &"scorch", &"fire", &"wet", &"oil", &"charge",
+	&"flood", &"poison", &"bruise",
 ]
 
 static var _shared: Theme = null
@@ -200,7 +206,32 @@ static func _draw_glyph(canvas: CanvasItem, kind: StringName, center: Vector2, s
 					var tip := center + dir * h * 0.62 * s
 					canvas.draw_line(tip, tip + dir.rotated(PI / 4.0) * h * 0.28, color, width * 0.8, true)
 					canvas.draw_line(tip, tip + dir.rotated(-PI / 4.0) * h * 0.28, color, width * 0.8, true)
-		&"scorch", &"fire":
+		&"scorch":
+			# A sun: disc and eight rays.
+			canvas.draw_circle(center, h * 0.42, color)
+			for i in 8:
+				var ray := Vector2.from_angle(TAU * float(i) / 8.0)
+				canvas.draw_line(center + ray * h * 0.60, center + ray * h * 0.95, color, width, true)
+		&"flood":
+			# Two stacked waves.
+			for y: float in [-0.32, 0.32]:
+				var wave := PackedVector2Array()
+				for i in 13:
+					var x := lerpf(-0.9, 0.9, float(i) / 12.0)
+					wave.append(center + Vector2(x, y + 0.22 * sin(x / 0.9 * TAU)) * h)
+				canvas.draw_polyline(wave, color, width, true)
+		&"poison":
+			# Three bubbles.
+			canvas.draw_circle(center + Vector2(-0.25, 0.35) * h, h * 0.48, color)
+			canvas.draw_circle(center + Vector2(0.48, -0.12) * h, h * 0.32, color)
+			canvas.draw_circle(center + Vector2(-0.12, -0.62) * h, h * 0.22, color)
+		&"bruise":
+			# A four-point impact star.
+			var star := PackedVector2Array()
+			for i in 8:
+				star.append(center + Vector2.from_angle(TAU * float(i) / 8.0) * h * (0.95 if i % 2 == 0 else 0.34))
+			canvas.draw_colored_polygon(star, color)
+		&"fire":
 			var flame := PackedVector2Array([
 				center + Vector2(0.0, -0.95) * h,
 				center + Vector2(0.32, -0.32) * h,
