@@ -165,6 +165,70 @@ func is_position_reactive_safe(kind: StringName, pos: Vector3, min_dist := REACT
 	return true
 
 
+## Neutralizes any active POI hazard conflicting with a preserved reactive toy (e.g., Anchor Island ANCHOR_TRIO)
+## within `min_dist` m by swapping it to a non-reactive hazard from its slot pool (or removing it if none exists).
+func resolve_poi_conflict(kind: StringName, pos: Vector3, min_dist := REACTIVE_SAFE_DIST) -> int:
+	var is_ign := is_igniter(kind)
+	var is_exp := is_explosive(kind)
+	if not is_ign and not is_exp:
+		return 0
+	var min_sq := min_dist * min_dist
+	var conflicting: Array[StringName] = []
+	for sid_v in _poi_entries:
+		var sid: StringName = sid_v
+		if not _reactive_sites.has(sid) or _cleared_ids.has(sid):
+			continue
+		var rec: Dictionary = _reactive_sites[sid]
+		var rkind: StringName = rec.kind
+		var rpos: Vector3 = rec.at
+		var conflict := (is_ign and (is_explosive(rkind) or bool(rec.fuel_variant))) \
+			or (is_exp and is_igniter(rkind))
+		if conflict and pos.distance_squared_to(rpos) < min_sq:
+			conflicting.append(sid)
+	for sid in conflicting:
+		_neutralize_poi_entry(sid)
+	return conflicting.size()
+
+
+func _neutralize_poi_entry(sid: StringName) -> void:
+	if not _poi_entries.has(sid):
+		return
+	var entry: Dictionary = _poi_entries[sid]
+	_free_proxy(entry)
+	var live: Variant = entry.get("live")
+	if live != null and is_instance_valid(live):
+		(live as Node).free()
+	entry["live"] = null
+	_reactive_sites.erase(sid)
+
+	var old_kind: StringName = entry.kind
+	if old_kind == &"suspended_load" and bool(entry.fuel_variant):
+		entry["fuel_variant"] = false
+		_spawn_proxy(entry)
+		return
+
+	var pool: Array = SLOT_POOLS.get(entry.slot, SLOT_POOLS[&"floor"])
+	var start := int(hash([city.generator.seed, sid, &"safe_swap"]))
+	if start < 0:
+		start = -start
+	var safe_kind: StringName = &""
+	if not pool.is_empty():
+		start = start % pool.size()
+		for offset in pool.size():
+			var candidate: StringName = pool[(start + offset) % pool.size()]
+			if not is_igniter(candidate) and not is_explosive(candidate):
+				safe_kind = candidate
+				break
+	if safe_kind != &"" and HAZARD_SCRIPTS.has(safe_kind):
+		entry["kind"] = safe_kind
+		entry["fuel_variant"] = false
+		entry["is_toy"] = _is_toy_kind(safe_kind)
+		_spawn_proxy(entry)
+	else:
+		_poi_entries.erase(sid)
+		_cleared_ids[sid] = true
+
+
 static func is_igniter(kind: StringName) -> bool:
 	return IGNITER_KINDS.has(kind)
 

@@ -139,21 +139,55 @@ func lay() -> void:
 	_loaded_tiles.clear()
 	_tile_entries.clear()
 	spawned = 0
-	plan = deal(city.generator)
-	_waiting.assign(range(plan.size()))
-	for i in plan.size():
-		var e: Dictionary = plan[i]
-		e["idx"] = i
-		plan[i] = e
+	var raw_plan := deal(city.generator)
+	var pois: Array = city.generator.get_pois() if city.generator != null else []
+	var anchor_idx := _find_anchor_island(pois)
+	var has_anchor := anchor_idx >= 0
+	var anchor_box: AABB = (pois[anchor_idx] as Dictionary).aabb if has_anchor else AABB()
+	var wh: WorldHazards = city.world_hazards if city != null else null
+
+	# Preserve Anchor Island's ANCHOR_TRIO by neutralizing any conflicting POI hazards first.
+	if has_anchor and wh != null:
+		for e: Dictionary in raw_plan:
+			var kind: StringName = e.kind
+			var at: Vector3 = e.at
+			if anchor_box.has_point(at) and ANCHOR_TRIO.has(kind):
+				if not wh.is_position_reactive_safe(kind, at, HAZARD_SAFE_DIST):
+					wh.resolve_poi_conflict(kind, at, HAZARD_SAFE_DIST)
+
+	plan = []
+	for raw_i in raw_plan.size():
+		var e: Dictionary = raw_plan[raw_i]
 		var kind: StringName = e.kind
+		var at: Vector3 = e.at
+		var is_anchor := has_anchor and anchor_box.has_point(at) and ANCHOR_TRIO.has(kind)
+		if not is_anchor and wh != null and not wh.is_position_reactive_safe(kind, at, HAZARD_SAFE_DIST):
+			var fb := _pick_non_reactive_fallback(city.generator, wh, at, raw_i)
+			if fb == &"":
+				continue
+			e = e.duplicate()
+			e["kind"] = fb
+			kind = fb
+		var idx := plan.size()
+		e["idx"] = idx
+		plan.append(e)
 		var proxy := _instantiate_kind(kind)
 		if proxy == null:
 			continue
-		proxy.position = e.at
+		proxy.position = at
 		proxy.setup(city, e.get("approach", Vector3.FORWARD), true)
-		_set_visibility_range(proxy)
 		_proxy_root.add_child(proxy)
-		_proxies[i] = proxy
+		_set_visibility_range(proxy)
+		_proxies[idx] = proxy
+	_waiting.assign(range(plan.size()))
+
+
+static func _pick_non_reactive_fallback(g: CityTerrainGenerator, wh: WorldHazards, at: Vector3, seed_offset: int) -> StringName:
+	for offset in SAFE_FALLBACKS.size():
+		var fb: StringName = SAFE_FALLBACKS[(seed_offset + offset) % SAFE_FALLBACKS.size()]
+		if is_footing_safe_for(g, fb, at) and wh.is_position_reactive_safe(fb, at, HAZARD_SAFE_DIST):
+			return fb
+	return &""
 
 
 static func _instantiate_kind(kind: StringName) -> ToyProp:
@@ -655,8 +689,8 @@ func _enter_tile(tile: Vector2i, flood_level: float) -> void:
 				if proxy != null:
 					proxy.position = at
 					proxy.setup(city, approach, true)
-					_set_visibility_range(proxy)
 					_proxy_root.add_child(proxy)
+					_set_visibility_range(proxy)
 					entry["proxy"] = proxy
 	_loaded_tiles[tile] = ids
 
