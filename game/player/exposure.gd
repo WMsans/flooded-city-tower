@@ -10,6 +10,7 @@ const COLD_CONDUCTIVE_MULT := 1.5 ## bare Steel / Rusted Steel / Ice / Snow / Pe
 const COLD_INSULATE_MULT := 0.65 ## Foam / Rubber / Timber footing
 const COLD_MAX_RATE := 1.0 / 5.0 ## cap stacked penalties so minimum freeze time is 5 s
 const COLD_CONDUCTIVE_MATS: Array[int] = [Mat.STEEL, Mat.RUSTED_STEEL, Mat.ICE, Mat.SNOW, Mat.PERMAFROST]
+const COLD_FOOTING: Array[int] = [Mat.ICE, Mat.SNOW, Mat.PERMAFROST] ## footing that soothes burns
 const COLD_INSULATE_MATS: Array[int] = [Mat.FOAM, Mat.RUBBER, Mat.TIMBER]
 
 const HEAT_OPEN_LULL_FILL := 20.0 ## seconds under open sky in a Heatwave lull
@@ -140,9 +141,14 @@ func near_fire() -> bool:
 	return _probed(&"fire", func(p: Player) -> bool: return _fire_near(p.global_position, p.city))
 
 
-## Whether live cold is near enough to soothe burns.
+## Whether live cold is near enough to soothe burns: frost on the body, ice underfoot (floes too, which the voxel
+## probe cannot see), or anything cold in reach.
 func near_cold() -> bool:
-	return _probed(&"cold", func(p: Player) -> bool: return _cold_near(p.global_position, p.city))
+	return _probed(&"cold", func(p: Player) -> bool:
+		if p.chem != null and p.chem.frozen > ChemBody.WRITE:
+			return true
+		var foot := _footing(p)
+		return int(foot.get("material", -1)) in COLD_FOOTING or _chilled(foot) or _cold_near(p.global_position, p.city))
 
 
 ## Whether the player stands on or grips rubber.

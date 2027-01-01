@@ -9,7 +9,7 @@ const TOAST_FADE := 0.25 ## seconds the pickup toast fades out
 const LOW_HEALTH := 25.0 ## effective HP threshold below which the HealthBar turns low-health red
 const SIPHON_BEAT_CD := 0.25 ## seconds between siphon feedback beats
 const SPRAY_BEAT_CD := 0.25 ## seconds between spray feedback beats
-const SHOCK_EDGE := 0.2 ## most a lingering shock wound tints the screen edge: that tint flickers fast
+const WOUND_EDGE := 0.2 ## most a lingering burn or shock tints the screen edge: full tint means it is happening now
 const HURT_BEAT_CD := 0.28 ## seconds between hurt feedback beats
 
 const RELIC_CHIP_SCENE := preload("res://game/ui/relic_chip.tscn")
@@ -301,8 +301,8 @@ func _update_vignettes(dt: float) -> void:
 		vignette.set_tint(&"cold", pow(clampf(cold, 0.0, 1.0), 0.7))
 		vignette.set_tint(&"heat", pow(clampf(player.exposure.heat, 0.0, 1.0), 0.7))
 	if player.chem != null:
-		_fire_active = _sync_chem_tint(&"fire", maxf(player.chem.burning, _wound(Wounds.BURN)), _fire_active)
-		_shock_active = _sync_chem_tint(&"shock", maxf(player.chem.charged, minf(_wound(Wounds.SHOCK), SHOCK_EDGE)), _shock_active)
+		_fire_active = _sync_chem_tint(&"fire", maxf(player.chem.burning, minf(_wound(Wounds.BURN), WOUND_EDGE)), _fire_active)
+		_shock_active = _sync_chem_tint(&"shock", maxf(player.chem.charged, minf(_wound(Wounds.SHOCK), WOUND_EDGE)), _shock_active)
 
 
 func _sync_chem_tint(kind: StringName, value: float, was_active: bool) -> bool:
