@@ -34,6 +34,7 @@ const DEEP := 1.5 ## water this deep breaks a fall
 const NIGHT_WATER := 14.0 ## HP/s lost while swimming in harmful night water
 const PICKUP_REACH := 2.2 ## metres from the chest a chest/pickup can be interacted with
 const CARRY_REACH := 2.6 ## metres from the camera a ToyProp can be picked up with Ctrl
+const THROW_SPEED := 14.0 ## m/s along camera aim when a held toy is thrown with Spray
 
 @export var is_local := true ## driven by this machine's input
 
@@ -51,6 +52,9 @@ var climb: ClimbController
 var held_toy: ToyProp = null
 var _look_pitch := 0.0
 var _wind_phase := 0.0
+var _spray_was := false
+var _throw_spray_lock := false ## suppress spray until the throw press is released
+var _throw_carry_lock := false ## suppress re-grabbing until the carry key is released
 
 @onready var camera: Camera3D = $Camera
 @onready var sprayer: SiphonSprayer = $Sprayer
@@ -247,6 +251,9 @@ func heal_full() -> void:
 func _physics_process(dt: float) -> void:
 	if not active or state == DEAD:
 		_release_held_toy(false)
+		_throw_spray_lock = false
+		_throw_carry_lock = false
+		_spray_was = false
 		peak_y = global_position.y
 		if climb != null:
 			climb.clear_prompts()
@@ -287,16 +294,26 @@ func _physics_process(dt: float) -> void:
 		else:
 			_walk(dt)
 	var dive_held := bool(intent.get("dive", false))
+	var spray_held := bool(intent.get("spray", false))
+	var throw_pressed := spray_held and not _spray_was
+	if not dive_held:
+		_throw_carry_lock = false
+	if not spray_held:
+		_throw_spray_lock = false
 	var mantling := climb != null and climb.is_mantling()
 	if state == WALK and not mantling:
 		if held_toy != null:
 			if not is_instance_valid(held_toy) or held_toy.depleted:
 				_release_held_toy(false)
+			elif throw_pressed:
+				throw_held_toy()
+				_throw_spray_lock = true
+				_throw_carry_lock = true
 			elif not dive_held:
 				_release_held_toy(true)
 			elif get_world_3d() == null or not held_toy.step_hold(dt, camera, get_world_3d().direct_space_state):
 				_release_held_toy(false)
-		elif dive_held:
+		elif dive_held and not _throw_carry_lock:
 			var pick := nearest_carryable_toy()
 			if pick != null:
 				held_toy = pick
@@ -316,9 +333,10 @@ func _physics_process(dt: float) -> void:
 	_apply_camera()
 	if sprayer != null and state != DEAD: # a landing may have killed
 		var free := state != CLIMB and not (climb != null and climb.is_mantling()) and held_toy == null # both hands are on the wall or carrying a toy
-		sprayer.step(dt, free and bool(intent.get("siphon", false)), free and bool(intent.get("spray", false)))
+		sprayer.step(dt, free and bool(intent.get("siphon", false)), free and spray_held and not _throw_spray_lock)
 	if climb != null and state != DEAD:
 		climb.update_prompts(dt, intent, _look_pitch, state == SWIM)
+	_spray_was = spray_held
 
 
 ## Blown at `accel` (m/s^2) for this physics frame and the next: walking or swimming drifts with it.
@@ -548,6 +566,20 @@ func nearest_carryable_toy() -> ToyProp:
 ## Whether the player can start holding a toy under the crosshair right now.
 func can_hold_toy() -> bool:
 	return active and state == WALK and not (climb != null and climb.is_mantling()) and (held_toy == null or not is_instance_valid(held_toy)) and nearest_carryable_toy() != null
+
+
+## Throws the carried toy along camera aim, adding the player's current velocity.
+func throw_held_toy(speed := THROW_SPEED) -> bool:
+	if held_toy == null or not is_instance_valid(held_toy) or camera == null:
+		return false
+	var toy := held_toy
+	held_toy = null
+	var aim := -camera.global_basis.z.normalized()
+	toy.end_hold(velocity + aim * speed)
+	if camera_feel != null:
+		camera_feel.add_trauma(0.06, &"throw", 0.25, 0.1)
+		camera_feel.add_kick(Vector3.ZERO, Vector3.ZERO, 0.0, Vector3.ZERO, Vector3(deg_to_rad(-0.8), 0.0, 0.0))
+	return true
 
 
 ## Clears the held toy if it matches `toy` (used by ToyProp._deplete()).

@@ -122,6 +122,9 @@ func _register_defaults() -> void:
 			return ""
 		return "Open" if pickup.state == Pickup.State.CLOSED else "Take"
 	)
+	register_prompt(&"toy_throw", &"spray", 95, func(p: Player) -> String:
+		return "Throw" if p.held_toy != null and is_instance_valid(p.held_toy) else ""
+	)
 	register_prompt(&"toy_hold", &"dive", 90, func(p: Player) -> String:
 		if p.held_toy != null and is_instance_valid(p.held_toy):
 			return "Release"

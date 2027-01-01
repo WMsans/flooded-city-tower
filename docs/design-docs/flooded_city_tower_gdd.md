@@ -93,7 +93,7 @@ Every player carries one tool: the **Siphon-Sprayer**. There is no ability wheel
 
 * **Primary Hold:** Siphon / Carve into the tank (trimming the oldest bottom layers first when full)
 * **Secondary Hold:** Spray from the tank (**Tap:** close-range pulse)
-* **Movement:** Walk, sprint, jump, surface-swim; `Space` + forward against a wall to sticky-cling latch/mantle, `Ctrl` at a ledge to mount down over the edge onto the wall below, `WASD` 4-way climb (`S` fast slide-down), `Shift` directional lunge, `Space` wall kick-off, `Ctrl` drop off wall; **`Ctrl` while walking near a physics toy holds/carries it** (release to drop; locks sprayer while carrying)
+* **Movement:** Walk, sprint, jump, surface-swim; `Space` + forward against a wall to sticky-cling latch/mantle, `Ctrl` at a ledge to mount down over the edge onto the wall below, `WASD` 4-way climb (`S` fast slide-down), `Shift` directional lunge, `Space` wall kick-off, `Ctrl` drop off wall; **`Ctrl` while walking near a physics toy holds/carries it** (release to drop; `Spray`/`RMB` throws it; locks sprayer while carrying)
 * **Interact:** Pick up relics, revive downed teammates
 
 ---
