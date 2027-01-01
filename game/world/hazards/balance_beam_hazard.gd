@@ -7,6 +7,7 @@ extends WorldHazard
 const PLANK_SIZE := Vector3(6.5, 0.50, 1.8)
 const PLANK_HALF := Vector3(3.25, 0.25, 0.9)
 const PEDESTAL_SIZE := Vector3(0.55, 1.15, 1.9)
+const PEDESTAL := preload("res://game/world/models/pedestal.glb")
 const PIVOT_Y := 1.35
 const TILT_LIMIT_DEG := 32.0
 const PLANK_ANGULAR_DAMP := 2.8
@@ -78,13 +79,9 @@ func _build_visuals() -> void:
 	proxy_mat.roughness = 0.76
 
 	# Central fulcrum pedestal mesh + static Layer-1 collider
-	var ped_mesh := MeshInstance3D.new()
-	var pbm := BoxMesh.new()
-	pbm.size = PEDESTAL_SIZE
-	ped_mesh.mesh = pbm
-	ped_mesh.material_override = stone_mat
-	ped_mesh.position = Vector3(0.0, PEDESTAL_SIZE.y * 0.5, 0.0)
-	visual_root.add_child(ped_mesh)
+	var pedestal := PropModel.make(PEDESTAL, PEDESTAL_SIZE)
+	PropModel.paint(pedestal, stone_mat.albedo_color)
+	visual_root.add_child(pedestal)
 
 	# Steel axle bearing cap across Z
 	var axle := MeshInstance3D.new()

@@ -4,6 +4,7 @@ extends WorldHazard
 ## Coats and slows players until frozen inert by frost; explodes violently on fire or charge while unfrozen.
 
 const BASIN_RADIUS := 1.8 ## 3.6 m wide basin
+const ROCKS := preload("res://game/world/models/rocks.glb")
 const CONTACT_HEIGHT := 0.8
 const TICK_EVERY := 0.25 ## 4 Hz live update
 const SPEED_DAMP := 0.55
@@ -25,20 +26,17 @@ func _init() -> void:
 
 
 func _build_visuals() -> void:
-	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color(0.24, 0.22, 0.20)
-	rim_mat.roughness = 0.78
-
-	var rim := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = BASIN_RADIUS - 0.16
-	torus.outer_radius = BASIN_RADIUS + 0.18
-	torus.rings = 16
-	torus.ring_segments = 6
-	rim.mesh = torus
-	rim.material_override = rim_mat
-	rim.position = Vector3(0.0, 0.10, 0.0)
-	visual_root.add_child(rim)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5519
+	for i in 18:
+		var ang := (float(i) / 18.0) * TAU
+		var size := Vector3(rng.randf_range(0.36, 0.5), rng.randf_range(0.22, 0.38), rng.randf_range(0.6, 0.72))
+		var rock := "Rock_%d" % (i % 5 + 1)
+		var chunk := PropModel.make(ROCKS, size, Basis.IDENTITY, func(n: String) -> String: return n if n == rock else "")
+		PropModel.paint(chunk, Color(0.24, 0.22, 0.20))
+		chunk.position = Vector3(cos(ang) * BASIN_RADIUS, 0.0, sin(ang) * BASIN_RADIUS)
+		chunk.rotation.y = -ang
+		visual_root.add_child(chunk)
 
 	_slick_mesh = MeshInstance3D.new()
 	var disc := CylinderMesh.new()

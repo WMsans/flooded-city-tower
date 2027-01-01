@@ -14,13 +14,13 @@ const FROST_STABILIZE_TIME := 15.0
 const PROX_EVERY := 0.5
 const TANK_RADIUS := 0.38
 const TANK_HEIGHT := 1.06
+const MODEL := preload("res://game/world/models/gas_tank.glb")
 
 var frosted_timer := 0.0
 
 var _prox_clock := 0.0
 var _pulse_clock := 0.0
-var _tank_meshes: Array[MeshInstance3D] = []
-var _band_meshes: Array[MeshInstance3D] = []
+var _tank_mesh: MeshInstance3D
 var _tank_mat: StandardMaterial3D
 var _band_mat: StandardMaterial3D
 var _rig_built := false
@@ -73,82 +73,13 @@ func _build_rig() -> void:
 	_band_mat.albedo_color = Color(0.95, 0.72, 0.12)
 	_band_mat.roughness = 0.52
 
-	# Main cylinder tank body
-	var body := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.34
-	cm.bottom_radius = 0.34
-	cm.height = 0.78
-	cm.radial_segments = 12
-	body.mesh = cm
-	body.material_override = _tank_mat
-	body.position = Vector3(0.0, 0.52, 0.0)
-	visual_root.add_child(body)
-	_tank_meshes.append(body)
-
-	# Rounded top & bottom caps
-	for cap_y in [0.16, 0.88]:
-		var cap := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.34
-		sm.height = 0.30
-		sm.radial_segments = 12
-		sm.rings = 4
-		cap.mesh = sm
-		cap.material_override = _tank_mat
-		cap.position = Vector3(0.0, cap_y, 0.0)
-		visual_root.add_child(cap)
-		_tank_meshes.append(cap)
-
-	# Steel reinforcement collars
-	for ring_y in [0.28, 0.76]:
-		var ring := MeshInstance3D.new()
-		var rm := CylinderMesh.new()
-		rm.top_radius = 0.365
-		rm.bottom_radius = 0.365
-		rm.height = 0.06
-		rm.radial_segments = 12
-		ring.mesh = rm
-		ring.material_override = steel_mat
-		ring.position = Vector3(0.0, ring_y, 0.0)
-		visual_root.add_child(ring)
-
-	# Center hazard warning stripe
-	var band := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	bm.top_radius = 0.352
-	bm.bottom_radius = 0.352
-	bm.height = 0.14
-	bm.radial_segments = 12
-	band.mesh = bm
-	band.material_override = _band_mat
-	band.position = Vector3(0.0, 0.52, 0.0)
-	visual_root.add_child(band)
-	_band_meshes.append(band)
-
-	# Top pressure valve stem + wheel
-	var stem := MeshInstance3D.new()
-	var stm := CylinderMesh.new()
-	stm.top_radius = 0.05
-	stm.bottom_radius = 0.07
-	stm.height = 0.16
-	stm.radial_segments = 8
-	stem.mesh = stm
-	stem.material_override = steel_mat
-	stem.position = Vector3(0.0, 1.02, 0.0)
-	visual_root.add_child(stem)
-
-	var wheel := MeshInstance3D.new()
-	var wm := TorusMesh.new()
-	wm.inner_radius = 0.08
-	wm.outer_radius = 0.12
-	wm.rings = 10
-	wm.ring_segments = 6
-	wheel.mesh = wm
-	wheel.material_override = _band_mat
-	wheel.position = Vector3(0.0, 1.10, 0.0)
-	visual_root.add_child(wheel)
-	_band_meshes.append(wheel)
+	var tank := PropModel.make(MODEL, Vector3(0.74, 1.12, 0.74))
+	var mesh := tank.get_child(0) as MeshInstance3D
+	mesh.set_surface_override_material(0, _tank_mat)
+	mesh.set_surface_override_material(1, _band_mat)
+	mesh.set_surface_override_material(2, steel_mat)
+	visual_root.add_child(tank)
+	_tank_mesh = mesh
 
 	vfx_root = Node3D.new()
 	vfx_root.name = &"Vfx"
@@ -177,14 +108,9 @@ func ignite(_fuse_seconds: float = 0.0) -> void:
 func _apply_mode() -> void:
 	super._apply_mode()
 	# Rebind shared refs to the cel-safe duplicated materials created by ToyProp._apply_mode().
-	if not _tank_meshes.is_empty() and _tank_meshes[0].material_override is StandardMaterial3D:
-		_tank_mat = _tank_meshes[0].material_override as StandardMaterial3D
-		for mi in _tank_meshes:
-			mi.material_override = _tank_mat
-	if not _band_meshes.is_empty() and _band_meshes[0].material_override is StandardMaterial3D:
-		_band_mat = _band_meshes[0].material_override as StandardMaterial3D
-		for mi in _band_meshes:
-			mi.material_override = _band_mat
+	if _tank_mesh != null:
+		_tank_mat = _tank_mesh.get_surface_override_material(0) as StandardMaterial3D
+		_band_mat = _tank_mesh.get_surface_override_material(1) as StandardMaterial3D
 	if proxy_mode or depleted:
 		remove_from_group(GROUP)
 	else:

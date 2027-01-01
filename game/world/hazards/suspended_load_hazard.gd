@@ -7,6 +7,9 @@ extends WorldHazard
 const STRUT_Y := 4.0
 const CEILING_CRATE_Y := -1.85
 const STRUT_SIZE := Vector3(2.2, 0.42, 0.55)
+const LOG := preload("res://game/world/models/log.glb")
+const WOOD_CRATE := preload("res://game/world/models/wood_crate.glb")
+const STEEL_CRATE := preload("res://game/world/models/metal_block.glb")
 const CRATE_Y := 2.4
 const CRATE_SIZE := Vector3(1.5, 1.35, 1.5)
 const CRATE_MASS := 80.0
@@ -124,11 +127,8 @@ func _build_visuals() -> void:
 	_strut_visual.position = Vector3(0.0, STRUT_Y, 0.0)
 	visual_root.add_child(_strut_visual)
 
-	var beam := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = STRUT_SIZE
-	beam.mesh = bm
-	beam.material_override = timber_mat
+	var beam := PropModel.make(LOG, STRUT_SIZE, Basis(Vector3.UP, -PI * 0.25))
+	beam.position.y = -STRUT_SIZE.y * 0.5
 	_strut_visual.add_child(beam)
 
 	# Steel mounting brackets at strut ends
@@ -180,27 +180,21 @@ func _build_visuals() -> void:
 	c_vis.name = &"Visual"
 	_crate.add_child(c_vis)
 
-	var crate_mat := StandardMaterial3D.new()
-	crate_mat.albedo_color = Color(0.76, 0.16, 0.12) if is_fuel_variant else Color(0.32, 0.36, 0.42)
-	crate_mat.roughness = 0.56
+	var crate := PropModel.make(WOOD_CRATE if is_fuel_variant else STEEL_CRATE, CRATE_SIZE)
+	PropModel.paint(crate, Color(1.0, 0.34, 0.26) if is_fuel_variant else Color(0.46, 0.52, 0.62), true)
+	crate.position.y = -CRATE_SIZE.y * 0.5
+	c_vis.add_child(crate)
 
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = Color(0.92, 0.70, 0.14)
-	trim_mat.roughness = 0.52
-
-	var c_mesh := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = CRATE_SIZE
-	c_mesh.mesh = cm
-	c_mesh.material_override = crate_mat
-	c_vis.add_child(c_mesh)
-
-	var band := MeshInstance3D.new()
-	var band_mesh := BoxMesh.new()
-	band_mesh.size = Vector3(CRATE_SIZE.x + 0.04, 0.18, CRATE_SIZE.z + 0.04)
-	band.mesh = band_mesh
-	band.material_override = trim_mat
-	c_vis.add_child(band)
+	if is_fuel_variant:
+		var trim_mat := StandardMaterial3D.new()
+		trim_mat.albedo_color = Color(0.92, 0.70, 0.14)
+		trim_mat.roughness = 0.52
+		var band := MeshInstance3D.new()
+		var band_mesh := BoxMesh.new()
+		band_mesh.size = Vector3(CRATE_SIZE.x + 0.04, 0.18, CRATE_SIZE.z + 0.04)
+		band.mesh = band_mesh
+		band.material_override = trim_mat
+		c_vis.add_child(band)
 
 	var c_vfx := Node3D.new()
 	c_vfx.name = &"Vfx"

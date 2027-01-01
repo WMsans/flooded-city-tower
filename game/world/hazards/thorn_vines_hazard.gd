@@ -4,6 +4,7 @@ extends WorldHazard
 ## Hurts and knocks back touching players; burns to ash on fire, turns brittle on frost, and shatters on blasts.
 
 const EXTENTS := Vector3(2.4, 1.1, 2.4)
+const TENDRILS := preload("res://game/world/models/tendrils.glb")
 const TICK_EVERY := 0.1 ## 10 Hz contact check
 const CHEM_EVERY := 0.5 ## 2 Hz ambient voxel chemistry check
 const ENTRY_BURST := 12.0
@@ -103,51 +104,19 @@ func _build_visuals() -> void:
 	barb_mat.albedo_color = Color(0.58, 0.11, 0.24)
 	barb_mat.roughness = 0.55
 
-	# Clustered arching thorny stems
+	# Clumps of thorny tendrils across the patch
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 41709
-	for i in 12:
-		var angle := (float(i) / 12.0) * TAU + rng.randf_range(-0.22, 0.22)
-		var dist := rng.randf_range(0.18, 0.92)
-		var base := Vector3(cos(angle) * dist, 0.16, sin(angle) * dist)
-		var stem := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.045
-		cyl.bottom_radius = 0.10
-		cyl.height = rng.randf_range(0.75, 1.25)
-		cyl.radial_segments = 5
-		stem.mesh = cyl
-		stem.material_override = stem_mat
-		var tilt := Basis(Vector3.UP, angle) * Basis(Vector3.RIGHT, rng.randf_range(0.45, 0.95))
-		stem.transform = Transform3D(tilt, base + tilt.y * (cyl.height * 0.28))
-		_aligned_root.add_child(stem)
-
-		# Barb cones along each stem
-		for b in 3:
-			var cone := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = 0.0
-			cm.bottom_radius = 0.065
-			cm.height = 0.24
-			cm.radial_segments = 4
-			cone.mesh = cm
-			cone.material_override = barb_mat
-			var along := (float(b) - 0.5) * 0.28
-			var side := Basis(Vector3.UP, float(b) * 2.1 + angle) * Basis(Vector3.RIGHT, 1.15)
-			cone.transform = Transform3D(side, Vector3(0.0, along, 0.0) + side.y * 0.12)
-			stem.add_child(cone)
-
-	# Solid low mound center
-	var mound := MeshInstance3D.new()
-	var ms := SphereMesh.new()
-	ms.radius = 0.95
-	ms.height = 0.72
-	ms.radial_segments = 7
-	ms.rings = 3
-	mound.mesh = ms
-	mound.material_override = stem_mat
-	mound.position = Vector3(0.0, 0.18, 0.0)
-	_aligned_root.add_child(mound)
+	for i in 7:
+		var angle := (float(i) / 6.0) * TAU
+		var dist := 0.0 if i == 6 else rng.randf_range(0.62, 0.82)
+		var size := Vector3(0.95, rng.randf_range(0.7, 1.15), 0.75)
+		var clump := PropModel.make(TENDRILS, size)
+		# material_override, so _collect_vine_mats() can tint them when burning or brittle.
+		(clump.get_child(0) as MeshInstance3D).material_override = stem_mat if i % 2 == 0 else barb_mat
+		clump.position = Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+		clump.rotation.y = rng.randf_range(0.0, TAU)
+		_aligned_root.add_child(clump)
 
 	# Shapes for hit_body (Layer 6 shots) and hazard_area (Player / Toy overlap)
 	_hit_shape = CollisionShape3D.new()

@@ -4,6 +4,7 @@ extends WorldHazard
 ## even in daylight, ignites adjacent volatile toys, and quenches into walkable rock + geyser on water/frost.
 
 const POOL_RADIUS := 1.6 ## 3.2 m wide disc
+const ROCKS := preload("res://game/world/models/rocks.glb")
 const CONTACT_HEIGHT := 0.8
 const RADIANT_RADIUS := 4.5
 const RIM_RADIUS := 2.2
@@ -45,20 +46,15 @@ func _build_visuals() -> void:
 	visual_root.add_child(core)
 
 	# Dark basalt crust rim chunks
-	var crust_mat := StandardMaterial3D.new()
-	crust_mat.albedo_color = Color(0.14, 0.11, 0.12)
-	crust_mat.roughness = 0.78
-
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20481
 	for i in 12:
 		var ang := (float(i) / 12.0) * TAU + rng.randf_range(-0.15, 0.15)
-		var chunk := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(rng.randf_range(0.55, 0.95), rng.randf_range(0.24, 0.42), rng.randf_range(0.45, 0.72))
-		chunk.mesh = bm
-		chunk.material_override = crust_mat
-		chunk.position = Vector3(cos(ang) * (POOL_RADIUS + 0.05), bm.size.y * 0.42, sin(ang) * (POOL_RADIUS + 0.05))
+		var size := Vector3(rng.randf_range(0.55, 0.95), rng.randf_range(0.3, 0.6), rng.randf_range(0.45, 0.72))
+		var rock := "Rock_%d" % (i % 5 + 1)
+		var chunk := PropModel.make(ROCKS, size, Basis.IDENTITY, func(n: String) -> String: return n if n == rock else "")
+		PropModel.paint(chunk, Color(0.14, 0.11, 0.12))
+		chunk.position = Vector3(cos(ang) * (POOL_RADIUS + 0.05), 0.0, sin(ang) * (POOL_RADIUS + 0.05))
 		chunk.rotation = Vector3(rng.randf_range(-0.12, 0.12), -ang, rng.randf_range(-0.12, 0.12))
 		visual_root.add_child(chunk)
 

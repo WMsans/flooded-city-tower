@@ -5,6 +5,7 @@ extends WorldHazard
 
 const CONE_LENGTH := 4.0
 const CONE_BASE_RADIUS := 0.45
+const NOZZLE := preload("res://game/world/models/short_pipe.glb")
 const CONE_END_RADIUS := 1.65
 const PLUG_CHECK_DIST := 0.85
 const TICK_EVERY := 0.25 ## 4 Hz live update
@@ -41,42 +42,13 @@ func _apply_mode() -> void:
 func _build_visuals() -> void:
 	var align := _surface_basis()
 
-	var metal_mat := StandardMaterial3D.new()
-	metal_mat.albedo_color = Color(0.36, 0.46, 0.56)
-	metal_mat.roughness = 0.68
-
-	var frost_mat := StandardMaterial3D.new()
-	frost_mat.albedo_color = Color(0.76, 0.92, 1.0)
-	frost_mat.emission_enabled = true
-	frost_mat.emission = Color(0.45, 0.78, 1.0)
-	frost_mat.emission_energy_multiplier = 0.65
-	frost_mat.roughness = 0.50
-
 	_pipe_root = Node3D.new()
 	_pipe_root.name = &"PipeAligned"
 	_pipe_root.transform = Transform3D(align, Vector3.ZERO)
 	visual_root.add_child(_pipe_root)
 
-	var flange := MeshInstance3D.new()
-	var fm := CylinderMesh.new()
-	fm.top_radius = 0.52
-	fm.bottom_radius = 0.58
-	fm.height = 0.22
-	fm.radial_segments = 10
-	flange.mesh = fm
-	flange.material_override = metal_mat
-	flange.position = Vector3(0.0, 0.11, 0.0)
-	_pipe_root.add_child(flange)
-
-	var nozzle := MeshInstance3D.new()
-	var nm := CylinderMesh.new()
-	nm.top_radius = 0.38
-	nm.bottom_radius = 0.44
-	nm.height = 0.78
-	nm.radial_segments = 10
-	nozzle.mesh = nm
-	nozzle.material_override = frost_mat
-	nozzle.position = Vector3(0.0, 0.56, 0.0)
+	var nozzle := PropModel.make(NOZZLE, Vector3(1.1, 0.95, 1.1))
+	PropModel.paint(nozzle, Color(0.70, 0.86, 1.0), true)
 	_pipe_root.add_child(nozzle)
 
 	# Frost plume under Vfx

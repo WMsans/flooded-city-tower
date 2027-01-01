@@ -5,6 +5,7 @@ extends WorldHazard
 ## sprayed solid voxels underneath or on top. Breaks immediately on explosions or high-impulse hits.
 
 const SLAB_SIZE := Vector3(2.5, 0.25, 2.5)
+const TILE := preload("res://game/world/models/floor_tile.glb")
 const WEIGHT_THRESHOLD := 30.0
 const CRACK_DURATION := 0.6
 const HIGH_IMPULSE_SPEED := 30.0
@@ -78,12 +79,8 @@ func _build_visuals() -> void:
 	rebar_mat.albedo_color = Color(0.52, 0.28, 0.18)
 	rebar_mat.roughness = 0.70
 
-	var slab := MeshInstance3D.new()
-	var sb := BoxMesh.new()
-	sb.size = SLAB_SIZE
-	slab.mesh = sb
-	slab.material_override = concrete_mat
-	slab.position = Vector3(0.0, SLAB_SIZE.y * 0.5, 0.0)
+	var slab := PropModel.make(TILE, SLAB_SIZE)
+	PropModel.paint(slab, concrete_mat.albedo_color)
 	visual_root.add_child(slab)
 
 	# Dark fracture seams on top surface

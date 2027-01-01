@@ -6,6 +6,7 @@ extends WorldHazard
 
 const JET_LENGTH := 4.5
 const CORE_RADIUS := 0.75
+const PIPE := preload("res://game/world/models/curved_pipe.glb")
 const OUTER_RADIUS := 1.35
 const PLUG_CHECK_DIST := 0.85
 const TICK_EVERY := 0.25 ## 4 Hz live update
@@ -41,39 +42,12 @@ func _apply_mode() -> void:
 func _build_visuals() -> void:
 	var align := _surface_basis()
 
-	var brass_mat := StandardMaterial3D.new()
-	brass_mat.albedo_color = Color(0.58, 0.42, 0.24)
-	brass_mat.roughness = 0.64
-
-	var iron_mat := StandardMaterial3D.new()
-	iron_mat.albedo_color = Color(0.28, 0.28, 0.30)
-	iron_mat.roughness = 0.72
-
 	_pipe_root = Node3D.new()
 	_pipe_root.name = &"PipeAligned"
 	_pipe_root.transform = Transform3D(align, Vector3.ZERO)
 	visual_root.add_child(_pipe_root)
 
-	var flange := MeshInstance3D.new()
-	var fm := CylinderMesh.new()
-	fm.top_radius = 0.48
-	fm.bottom_radius = 0.54
-	fm.height = 0.20
-	fm.radial_segments = 10
-	flange.mesh = fm
-	flange.material_override = iron_mat
-	flange.position = Vector3(0.0, 0.10, 0.0)
-	_pipe_root.add_child(flange)
-
-	var pipe := MeshInstance3D.new()
-	var pm := CylinderMesh.new()
-	pm.top_radius = 0.32
-	pm.bottom_radius = 0.38
-	pm.height = 0.65
-	pm.radial_segments = 10
-	pipe.mesh = pm
-	pipe.material_override = brass_mat
-	pipe.position = Vector3(0.0, 0.48, 0.0)
+	var pipe := PropModel.make(PIPE, Vector3(1.0, 0.85, 1.0), Basis(Vector3.BACK, PI * 0.5))
 	_pipe_root.add_child(pipe)
 
 	# Steam jet plume under Vfx

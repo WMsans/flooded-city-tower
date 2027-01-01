@@ -4,6 +4,7 @@ extends ToyProp
 ## High-speed impacts shatter Glass/Ice roofs via VoxelWorld.impact() and crush overlapping ThornVinesHazards.
 
 const SLAB_SIZE := Vector3(2.6, 0.35, 2.6)
+const MODEL := preload("res://game/world/models/metal_block.glb")
 const IMPACT_SPEED := 5.0
 const IMPACT_COOLDOWN := 0.25
 const THORN_PAD := Vector3(0.2, 0.85, 0.2)
@@ -46,10 +47,6 @@ func _build_rig() -> void:
 	steel_mat.albedo_color = Color(0.28, 0.32, 0.37)
 	steel_mat.roughness = 0.62
 
-	var rib_mat := StandardMaterial3D.new()
-	rib_mat.albedo_color = Color(0.20, 0.23, 0.27)
-	rib_mat.roughness = 0.68
-
 	var rivet_mat := StandardMaterial3D.new()
 	rivet_mat.albedo_color = Color(0.45, 0.49, 0.54)
 	rivet_mat.roughness = 0.52
@@ -58,43 +55,16 @@ func _build_rig() -> void:
 	warn_mat.albedo_color = Color(0.88, 0.66, 0.14)
 	warn_mat.roughness = 0.58
 
-	var cy := SLAB_SIZE.y * 0.5
-	var plate := _make_box(SLAB_SIZE, steel_mat)
-	plate.position = Vector3(0.0, cy, 0.0)
+	var plate := PropModel.make(MODEL, SLAB_SIZE)
+	PropModel.paint(plate, steel_mat.albedo_color)
 	visual_root.add_child(plate)
 
-	# Perimeter steel flange frame on top
-	var frame_y := SLAB_SIZE.y + 0.025
-	var frame_w := 0.18
-	for sz in [-1.0, 1.0]:
-		var bar_x := _make_box(Vector3(SLAB_SIZE.x, 0.05, frame_w), rib_mat)
-		bar_x.position = Vector3(0.0, frame_y, sz * (SLAB_SIZE.z * 0.5 - frame_w * 0.5))
-		visual_root.add_child(bar_x)
-	for sx in [-1.0, 1.0]:
-		var bar_z := _make_box(Vector3(frame_w, 0.05, SLAB_SIZE.z - frame_w * 2.0), rib_mat)
-		bar_z.position = Vector3(sx * (SLAB_SIZE.x * 0.5 - frame_w * 0.5), frame_y, 0.0)
-		visual_root.add_child(bar_z)
-
-	# Center cross-braces
-	var rib_x := _make_box(Vector3(SLAB_SIZE.x - 0.36, 0.04, 0.16), rib_mat)
-	rib_x.position = Vector3(0.0, SLAB_SIZE.y + 0.02, 0.0)
-	visual_root.add_child(rib_x)
-	var rib_z := _make_box(Vector3(0.16, 0.04, SLAB_SIZE.z - 0.36), rib_mat)
-	rib_z.position = Vector3(0.0, SLAB_SIZE.y + 0.02, 0.0)
-	visual_root.add_child(rib_z)
-
-	# Corner hazard plates and perimeter rivets
+	# Corner hazard plates
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			var corner := _make_box(Vector3(0.32, 0.06, 0.32), warn_mat)
 			corner.position = Vector3(sx * (SLAB_SIZE.x * 0.5 - 0.16), SLAB_SIZE.y + 0.03, sz * (SLAB_SIZE.z * 0.5 - 0.16))
 			visual_root.add_child(corner)
-			var mid_x := _make_rivet(rivet_mat)
-			mid_x.position = Vector3(sx * 0.55, frame_y + 0.035, sz * (SLAB_SIZE.z * 0.5 - 0.09))
-			visual_root.add_child(mid_x)
-			var mid_z := _make_rivet(rivet_mat)
-			mid_z.position = Vector3(sx * (SLAB_SIZE.x * 0.5 - 0.09), frame_y + 0.035, sz * 0.55)
-			visual_root.add_child(mid_z)
 
 	# Central lifting ring (telegraphs magnetic crane plate)
 	var ring := MeshInstance3D.new()
@@ -162,17 +132,5 @@ static func _make_box(size: Vector3, mat: Material) -> MeshInstance3D:
 	var bm := BoxMesh.new()
 	bm.size = size
 	mi.mesh = bm
-	mi.material_override = mat
-	return mi
-
-
-static func _make_rivet(mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.045
-	cyl.bottom_radius = 0.05
-	cyl.height = 0.04
-	cyl.radial_segments = 6
-	mi.mesh = cyl
 	mi.material_override = mat
 	return mi

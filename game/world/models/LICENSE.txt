@@ -1,0 +1,18 @@
+Models downloaded from Poly Pizza (https://poly.pizza).
+
+CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/) - credit required; scaled and recoloured in game:
+- box_fan.glb      "Window fan" by Poly by Google   https://poly.pizza/m/07cXAzjS23K
+- curved_pipe.glb  "Curved Pipe Long" by J-Toastie  https://poly.pizza/m/IL1ujvK6Zb
+
+CC0 1.0 (public domain):
+- rocks.glb        Quaternius  https://poly.pizza/m/gYhoEOKItJ
+- coil.glb         Quaternius  https://poly.pizza/m/vKySckBbyb
+- tendrils.glb     Quaternius  https://poly.pizza/m/iw6l7gqcdQ
+- log.glb          Quaternius  https://poly.pizza/m/L4E32Wee6C
+- pedestal.glb     Quaternius  https://poly.pizza/m/wUeoDKnFBF
+- gas_tank.glb     Quaternius  https://poly.pizza/m/RoCvKBGkoC
+- metal_block.glb  Quaternius  https://poly.pizza/m/PkI8z04E0e
+- iron_fence.glb   Kay Lousberg  https://poly.pizza/m/MDROOJeCSQ
+- floor_tile.glb   Kay Lousberg  https://poly.pizza/m/F0ZVJsCnI3
+- short_pipe.glb   Kenney      https://poly.pizza/m/vpIGNig6li
+- wood_crate.glb   CircuitZ    https://poly.pizza/m/uJVMXFRdqJ

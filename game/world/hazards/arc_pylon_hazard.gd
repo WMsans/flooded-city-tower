@@ -4,6 +4,7 @@ extends WorldHazard
 ## Shocks uninsulated players within 3.5 m, energizes rubber pads & nearby steel, and ignites adjacent volatile toys.
 
 const PYLON_HEIGHT := 2.4
+const COIL := preload("res://game/world/models/coil.glb")
 const PYLON_RADIUS := 0.65
 const SHOCK_RADIUS := 3.5
 const RUBBER_SAFE_RADIUS := 1.2
@@ -72,30 +73,13 @@ func _build_visuals() -> void:
 	mast.position = Vector3(0.0, 1.15, 0.0)
 	visual_root.add_child(mast)
 
-	# Cyan glowing rings
-	for i in 3:
-		var ring := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.28 + float(i) * 0.05
-		torus.outer_radius = 0.42 + float(i) * 0.05
-		torus.rings = 12
-		torus.ring_segments = 6
-		ring.mesh = torus
-		ring.material_override = cyan_mat
-		ring.position = Vector3(0.0, 0.90 + float(i) * 0.46, 0.0)
-		visual_root.add_child(ring)
-
-	# Top collector sphere
-	var crown := MeshInstance3D.new()
-	var ball := SphereMesh.new()
-	ball.radius = 0.34
-	ball.height = 0.68
-	ball.radial_segments = 10
-	ball.rings = 6
-	crown.mesh = ball
-	crown.material_override = cyan_mat
-	crown.position = Vector3(0.0, PYLON_HEIGHT - 0.28, 0.0)
-	visual_root.add_child(crown)
+	# Glowing coil with a collector cap
+	var coil := PropModel.make(COIL, Vector3(0.95, PYLON_HEIGHT - 0.8, 0.95))
+	var coil_mesh := coil.get_child(0) as MeshInstance3D
+	coil_mesh.set_surface_override_material(0, cyan_mat)
+	coil_mesh.set_surface_override_material(1, steel_mat)
+	coil.position.y = 0.8
+	visual_root.add_child(coil)
 
 	_arc_light = OmniLight3D.new()
 	_arc_light.name = &"ArcGlow"

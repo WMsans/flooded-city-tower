@@ -6,6 +6,7 @@ extends WorldHazard
 ## Unlimited Charge siphon source; each scoop discharges the grate for 6.0 s.
 
 const FRAME_W := 3.0
+const FENCE := preload("res://game/world/models/iron_fence.glb")
 const FRAME_H := 2.6
 const FRAME_D := 0.14
 const POST_W := 0.10
@@ -94,7 +95,7 @@ func _build_visuals() -> void:
 	# Outer vertical side posts (inner faces at x = -1.40 and +1.40)
 	for sx in [-1.0, 1.0]:
 		var px := float(sx) * (FRAME_W * 0.5 - POST_W * 0.5)
-		_add_frame_piece(Vector3(POST_W, FRAME_H, FRAME_D), Vector3(px, FRAME_H * 0.5, 0.0), steel_mat)
+		_add_frame_piece(Vector3(POST_W, FRAME_H, FRAME_D), Vector3(px, FRAME_H * 0.5, 0.0), steel_mat, false)
 
 	# Top and bottom horizontal rails
 	_add_frame_piece(Vector3(FRAME_W, RAIL_H, FRAME_D), Vector3(0.0, FRAME_H - RAIL_H * 0.5, 0.0), steel_mat)
@@ -105,7 +106,13 @@ func _build_visuals() -> void:
 	var pitch := BAR_W + BAR_GAP
 	for i in BAR_COUNT:
 		var bx := (float(i) - float(BAR_COUNT - 1) * 0.5) * pitch
-		_add_frame_piece(Vector3(BAR_W, inner_h, 0.08), Vector3(bx, FRAME_H * 0.5, 0.0), steel_mat)
+		_add_frame_piece(Vector3(BAR_W, inner_h, 0.08), Vector3(bx, FRAME_H * 0.5, 0.0), steel_mat, false)
+
+	# The fence's 8 pickets (at +/-0.25..1.75 of a 4 m model) land on the 2 posts and 6 bar colliders.
+	var post_x := FRAME_W * 0.5 - POST_W * 0.5
+	var fence := PropModel.make(FENCE, Vector3(4.0 * post_x / 1.75, FRAME_H, FRAME_D))
+	PropModel.paint(fence, steel_mat.albedo_color)
+	visual_root.add_child(fence)
 
 	# Glowing insulator coils along the top & mid bar mounts
 	for sx in [-1.15, 0.0, 1.15]:
@@ -153,14 +160,15 @@ func _build_visuals() -> void:
 	add_child(_shock_area)
 
 
-func _add_frame_piece(size: Vector3, pos: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	visual_root.add_child(mi)
+func _add_frame_piece(size: Vector3, pos: Vector3, mat: Material, visible_box := true) -> void:
+	if visible_box:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = size
+		mi.mesh = bm
+		mi.material_override = mat
+		mi.position = pos
+		visual_root.add_child(mi)
 
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
