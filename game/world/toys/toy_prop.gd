@@ -205,15 +205,15 @@ static func has_reactive_chemistry(mat: int, st: Dictionary) -> bool:
 	return false
 
 
-## Resolves a collider (or a WorldHazard's child HitBody) to the target exposing receive_shot().
+## Resolves a collider (or a WorldHazard's child HitBody on HAZARD_HIT_LAYER) to the target exposing receive_shot().
 static func shot_target_of(col: Object) -> Object:
 	if col == null:
 		return null
 	if col.has_method(&"receive_shot"):
 		return col
-	if col is Node:
+	if col is CollisionObject3D and ((col as CollisionObject3D).collision_layer & HAZARD_HIT_LAYER) != 0:
 		var p := (col as Node).get_parent()
-		if p is WorldHazard:
+		if p != null and p.has_method(&"receive_shot"):
 			return p
 	return null
 
@@ -249,12 +249,6 @@ static func splash_in_radius(space: PhysicsDirectSpaceState3D, center: Vector3, 
 				continue
 			seen[target] = true
 			toy.receive_shot(mat, st, center, Vector3.UP, Vector3.ZERO, true)
-		elif target is WorldHazard:
-			var hz := target as WorldHazard
-			if hz.proxy_mode or hz.cleared_flag:
-				continue
-			seen[target] = true
-			hz.receive_shot(mat, st, center, Vector3.UP, Vector3.ZERO, true)
 		else:
 			seen[target] = true
 			target.call(&"receive_shot", mat, st, center, Vector3.UP, Vector3.ZERO, true)
