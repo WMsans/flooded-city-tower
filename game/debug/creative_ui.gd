@@ -16,6 +16,7 @@ var _on := false
 @onready var _grid: GridContainer = $Palette/Margin/Scroll/VBox/Grid
 @onready var _rows: VBoxContainer = $Palette/Margin/Scroll/VBox/Rows
 @onready var _readout: Label = $Readout
+@onready var _fps: Label = $Fps
 
 
 func _ready() -> void:
@@ -29,6 +30,12 @@ func _ready() -> void:
 	_readout.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.6))
 	_readout.add_theme_constant_override(&"shadow_offset_x", 0)
 	_readout.add_theme_constant_override(&"shadow_offset_y", 2)
+	_fps.theme = UiTheme.theme()
+	_fps.add_theme_color_override(&"font_color", UiTheme.CREAM)
+	_fps.add_theme_font_size_override(&"font_size", 16)
+	_fps.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.6))
+	_fps.add_theme_constant_override(&"shadow_offset_x", 0)
+	_fps.add_theme_constant_override(&"shadow_offset_y", 2)
 	set_on(false)
 
 
@@ -100,6 +107,7 @@ func set_readout(pick: String, brush: float, time_label := "") -> void:
 
 func _process(_dt: float) -> void:
 	_palette.visible = _on and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	_fps.text = "%d FPS" % Engine.get_frames_per_second()
 
 
 ## A material's colour as a small square, for the palette buttons.
