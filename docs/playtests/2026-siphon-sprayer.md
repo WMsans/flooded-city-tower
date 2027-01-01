@@ -7,7 +7,7 @@ bottom.
 **Controls:** LMB siphon, RMB spray (a short press at arm's length is the close blast), E take a relic,
 WASD/Space/Shift/Ctrl move, F5 restart. There is one tank, a mix of what you siphoned, and the relics you find change
 its numbers. Debug: F1 flies; with the mouse free (Esc) its palette fills the tank with any material and state, grants
-relics by name (and "+10 Deep Tank"), and sets tonight's weather; `[` and `]` scrub time (silently: no flood rise, no swarm).
+relics by name (and "+10 Deep Tank"), and sets tonight's weather; `[` and `]` scrub time (silently: the flood follows the scrubbed clock, no swarm).
 
 ## What to try, by GDD pillar
 

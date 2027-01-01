@@ -33,6 +33,7 @@ var phase := DAY:
 			return
 		_left = durations.get(v, 0.0)
 		if v == NIGHT and flood:
+			_begin_night_rise()
 			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(v)
 
@@ -41,6 +42,8 @@ var rise_scale := 1.0 ## tonight's rise is this many times its own: a surge fron
 var running := false
 var _left := 0.0
 var _silent := false
+var _rise_from := 0.0 ## flood level before this cycle's night rise
+var _rise_night := -1 ## night _rise_from belongs to
 
 
 func start() -> void:
@@ -119,7 +122,7 @@ func phase_progress() -> float:
 
 
 ## Sets phase (clamped to DAY..DAWN) and elapsed fraction (clamped to 0.0..1.0).
-## When `silent` is true, updates phase and remaining time without emitting `phase_changed` or triggering flood rise
+## When `silent` is true, updates phase, remaining time and flood level without emitting `phase_changed`
 ## (used by creative-mode time scrubbing so visual inspection does not end the run or stack flood rises).
 func set_phase_progress(target_phase: int, progress: float, silent := false) -> void:
 	var p := clampi(target_phase, DAY, DAWN)
@@ -130,6 +133,7 @@ func set_phase_progress(target_phase: int, progress: float, silent := false) -> 
 		phase = p
 		_silent = false
 		_left = new_left
+		_scrub_flood(p, frac)
 		return
 	var changed := p != phase
 	if changed:
@@ -139,8 +143,29 @@ func set_phase_progress(target_phase: int, progress: float, silent := false) -> 
 	_left = new_left
 	if changed:
 		if phase == NIGHT and flood:
+			_begin_night_rise()
 			flood.rise_to(flood.level + rise(), _left * RISE_SHARE)
 		phase_changed.emit(phase)
+
+
+func _begin_night_rise() -> void:
+	_rise_from = flood.level
+	_rise_night = night
+
+
+## Snaps the flood to where this cycle's rise has got to at `target_phase` / `progress`.
+func _scrub_flood(target_phase: int, progress: float) -> void:
+	if flood == null:
+		return
+	if _rise_night != night:
+		_rise_from = flood.level
+		_rise_night = night
+	var amount := 0.0
+	if target_phase == NIGHT:
+		amount = rise() * clampf(progress / RISE_SHARE, 0.0, 1.0)
+	elif target_phase == DAWN:
+		amount = rise()
+	flood.rise_to(_rise_from + amount, 0.0)
 
 
 ## Advances or rewinds elapsed run time by `delta_seconds`, clamping to [DAY 0.0, DAWN].

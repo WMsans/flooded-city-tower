@@ -198,7 +198,8 @@ func set_front(front: StringName, blowing: bool) -> bool:
 	return true
 
 
-## Steps the run clock backward or forward silently by `delta_seconds` when present. Returns whether a clock was stepped.
+## Steps the run clock backward or forward silently by `delta_seconds` when present, syncing the flood with it.
+## Returns whether a clock was stepped.
 func step_time(delta_seconds: float) -> bool:
 	if clock == null:
 		return false
